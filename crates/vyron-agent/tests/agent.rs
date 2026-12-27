@@ -18,6 +18,8 @@ mod mission;
 mod specialists;
 #[path = "agent/table.rs"]
 mod table;
+#[path = "agent/together.rs"]
+mod together;
 #[path = "agent/turns.rs"]
 mod turns;
 #[path = "agent/writers.rs"]
@@ -162,6 +164,7 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         runs: Default::default(),
         copy: None,
         wall: None,
+        among: None,
     }
 }
 

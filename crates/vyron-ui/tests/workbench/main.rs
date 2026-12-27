@@ -26,6 +26,7 @@ mod search;
 mod status_bar;
 mod tabs;
 mod talk;
+mod team;
 mod terminal;
 mod tools;
 mod trust;

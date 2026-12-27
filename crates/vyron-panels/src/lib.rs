@@ -36,6 +36,7 @@ pub mod ollama;
 pub mod sent;
 pub mod solutions;
 pub mod talk;
+pub mod team;
 pub mod terminal;
 pub mod verdict;
 pub mod workspaces;

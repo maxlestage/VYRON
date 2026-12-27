@@ -52,6 +52,8 @@ Le rôle dit à qui vous confiez la mission. *Général* fait ce que vous demand
 
 *Dans le projet* ou *Dans une copie*, au niveau 3 : dans une copie, l'agent modifie les fichiers et lance les tests à côté, et votre projet ne change qu'avec ce que vous acceptez à la fin. La copie n'a ni fichiers privés, ni ce que Git ignore : si les tests ont besoin de paquets, l'agent vous demande de les y installer. Ce qui n'est pas repris est nommé. VYRON garde ce choix.
 
+*Confier à un autre agent, en même temps*, à côté du bouton d'arrêt, donne ce que vous venez d'écrire à un second agent. Le bouton « + » laisse aussi l'agent continuer à côté. Une liste en haut de l'assistant dit alors qui travaille, qui attend et ce qui est prêt à relire. Deux agents ne changent jamais le même fichier en même temps : le second attend que vous ayez accepté ou refusé les changements du premier, puis repart de là.
+
 *Essayer une autre solution*, sous des changements proposés, redonne la même demande à l'agent ou au modèle choisi, sans lui montrer la première réponse. VYRON montre alors les deux côte à côte : fichiers, lignes, temps, coût. *Lancer les tests sur les deux* les essaie chacune dans sa copie du projet et nomme les tests que l'une casse. Vous en gardez une ; l'autre est refusée. Ce que Git ignore, comme des dépendances installées, manque dans ces copies. Le bouton n'apparaît pas quand l'agent de VYRON a déjà écrit dans le projet.
 
 Sous Linux et macOS, un mur du système garde les commandes dans la copie : elles ne lisent ni vos autres fichiers, ni vos clés, et n'ont Internet que si la question le dit et que vous l'acceptez. Ailleurs, une commande que vous autorisez peut agir hors de la copie ; la fiche de la mission dit ce qu'il en est.

@@ -116,6 +116,7 @@ impl Bench {
             copies: Keeper::nowhere(),
             history: None,
             runs: Default::default(),
+            among: None,
             copy: Some(Store {
                 folder: self.dir.join("work"),
                 away: None,

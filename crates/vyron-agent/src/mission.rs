@@ -136,6 +136,11 @@ impl<'a> Person<'a> {
         self.took.set(self.took.get() + asked.elapsed());
         answer
     }
+
+    /// Counts as theirs the time another agent took.
+    pub(crate) fn waited(&self, since: Instant) {
+        self.took.set(self.took.get() + since.elapsed());
+    }
 }
 
 /// Counts what a mission spends, and stops it at its limits.

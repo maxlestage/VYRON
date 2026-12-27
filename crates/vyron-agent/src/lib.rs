@@ -12,6 +12,7 @@ pub mod aside;
 mod before_run;
 mod behind;
 pub mod cited;
+pub mod claims;
 pub mod context;
 pub mod door;
 pub mod external;
@@ -43,6 +44,7 @@ pub use vyron_understand::symbols;
 
 use before_run::{Accepted, allowed};
 use behind::Behind;
+use claims::{Claim, Queue};
 use mission::{Meter, Person};
 use rule::{Backup, Target, Wish};
 use std::collections::BTreeSet;
@@ -50,7 +52,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 use vyron_ai::{Event, Level, Message, Provider, Role};
 use vyron_core::process::{Runs, Turn, Who};
 use vyron_filesystem::copies::{Copied, Keeper, NotKept};
@@ -129,6 +132,10 @@ pub struct Task {
     /// on a system that has one: VYRON itself, which calls
     /// [`vyron_sandbox::instead`] first.
     pub wall: Option<PathBuf>,
+    /// Its part among the agents of the project, and how many may work at
+    /// once: it waits for its turn, and for the files that others have. None
+    /// for one that is alone whatever happens.
+    pub among: Option<(Claim, usize)>,
 }
 
 /// An action, for the person.
@@ -271,6 +278,8 @@ pub enum Update {
     /// A command, or the tests, wait for this one to end; none once their turn
     /// came.
     Waits(Option<Who>),
+    /// It waits for another agent; none once its turn came.
+    Queued(Option<Queue>),
     /// A command always allowed runs, and this has no copy, as the person
     /// was told when they allowed it.
     NotCopied(Copying),
@@ -581,14 +590,42 @@ pub fn run(
 ) {
     task.reach = task.reach.kept_to_its_work(task.copy.is_some());
     let acts = task.reach.level == Autonomy::Act;
+    let claim = task.among.take().map(|(claim, most)| (claim, most.max(1)));
+    if let Some((claim, most)) = &claim {
+        // What it does shows at once in the project, its commands too: the
+        // others would read half of it.
+        let alone = acts && task.copy.is_none();
+        let mut waited = false;
+        let placed = claim.place(*most, alone, cancel, &mut |queue| {
+            waited = true;
+            send(Update::Queued(Some(queue)));
+        });
+        if waited {
+            send(Update::Queued(None));
+        }
+        if !placed {
+            claim.over([]);
+            return send(Update::End(Outcome::Stopped, Vec::new()));
+        }
+    }
+    let claim = claim.map(|(claim, _)| claim);
+    // It keeps what waits for the person, and leaves the rest to the others.
+    let over = |claim: Option<Claim>, changes: &[Change]| {
+        if let Some(claim) = claim {
+            let kept = changes.iter().filter(|c| c.proposed.is_some());
+            claim.over(kept.map(|c| c.path.as_str()));
+        }
+    };
     let Some(store) = task.copy.take().filter(|_| acts) else {
         let mut ws = Workspace::new(&task.root, &task.exclude);
         ws.set_copies(task.copies.clone());
         ws.set_history(task.history.clone());
+        ws.set_claim(claim.clone(), None);
         let outcome = work(task, &mut ws, cancel, answers, &mut send);
         let changes = ws.changes();
         let verdict = ws.verdict(&changes, outcome.said(), &AtomicBool::new(false));
         send(Update::Verdict(Box::new(verdict)));
+        over(claim, &changes);
         return send(Update::End(outcome, changes));
     };
     let copy = Aside::prepare(&task.root, &store, &task.exclude, cancel, aside::LIMITS);
@@ -599,6 +636,7 @@ pub fn run(
                 aside::Problem::Cancelled => Outcome::Stopped,
                 why => Outcome::NoCopy(why),
             };
+            over(claim, &[]);
             return send(Update::End(outcome, Vec::new()));
         }
     };
@@ -609,9 +647,12 @@ pub fn run(
         let own = copy.beside();
         ws.set_behind(Behind { vyron, own });
     }
+    let copy = Arc::new(Mutex::new(copy));
+    ws.set_claim(claim.clone(), Some(copy.clone()));
     // The servers of the editor know the project, not what changes here.
     task.lookup = None;
     let outcome = work(task, &mut ws, cancel, answers, &mut send);
+    let copy = copy.lock().unwrap_or_else(PoisonError::into_inner);
     let (mut changes, mut back) = copy.bring_back();
     // A command may write anywhere in the copy; the project, only where the
     // person said.
@@ -619,14 +660,22 @@ pub fn run(
         let given = ws.comes_back(&change.path);
         if !given {
             back.outside.push(change.path.clone());
+            return false;
         }
-        given
+        // Changed by a command, that asks for no file.
+        let free = ws.takes(&change.path);
+        if !free {
+            back.taken.push(change.path.clone());
+        }
+        free
     });
     let verdict = ws.verdict(&changes, outcome.said(), &AtomicBool::new(false));
     // It goes away before the end is told.
     drop(copy);
+    drop(ws);
     send(Update::Back(Box::new(back)));
     send(Update::Verdict(Box::new(verdict)));
+    over(claim, &changes);
     send(Update::End(outcome, changes));
 }
 
@@ -683,6 +732,7 @@ fn work(
         files: Default::default(),
         reads: Default::default(),
         meter: Meter::start(task.budget, task.spent),
+        news: None,
     };
     let person = Person::new(answers);
     // Said at once: the model is not offered the commands, and may never try
@@ -774,6 +824,9 @@ fn work(
                 call.tool,
                 if ok { "done" } else { "failed" }
             );
+            if let Some(news) = always.news.take() {
+                told.push_str(&format!("\n\n{news}"));
+            }
             if again {
                 told.push_str(
                     "\n\nYou did exactly this just before: do something else, or finish.",
@@ -1143,6 +1196,8 @@ struct Allowed {
     said: bool,
     /// What the mission spends.
     meter: Meter,
+    /// What another agent changed, not told to the model yet.
+    news: Option<String>,
 }
 
 impl Allowed {
@@ -1344,11 +1399,60 @@ fn allowed_read(
     }
 }
 
+/// Takes a file for this mission, after the agent that has it. What it read
+/// of the file is not true any more when that one changed it: it reads it
+/// again first.
+fn after_the_others(
+    ws: &mut Workspace,
+    path: &str,
+    person: &Person,
+    cancel: &AtomicBool,
+    always: &mut Allowed,
+    send: &mut impl FnMut(Update),
+) -> Result<(), String> {
+    let since = Instant::now();
+    let mut waited = false;
+    let taken = ws.take(path, cancel, &mut |queue| {
+        waited = true;
+        send(Update::Queued(Some(queue)));
+    });
+    if waited {
+        person.waited(since);
+        send(Update::Queued(None));
+    }
+    let Some(changed) = taken? else {
+        return Ok(());
+    };
+    if changed.iter().any(|other| other == path) {
+        return Err(format!(
+            "Another agent changed this while you waited for {path}: {}. Nothing was done yet, and {path} is yours now: read it again, then make your change on what it holds.",
+            some(&changed)
+        ));
+    }
+    if !changed.is_empty() {
+        always.news = Some(format!(
+            "While you waited, another agent changed: {}. Read them again before you rely on them.",
+            some(&changed)
+        ));
+    }
+    Ok(())
+}
+
+/// The first of these files, and how many more.
+fn some(files: &[String]) -> String {
+    const SHOWN: usize = 20;
+    let shown = files.iter().take(SHOWN).cloned().collect::<Vec<_>>();
+    match files.len().saturating_sub(SHOWN) {
+        0 => shown.join(", "),
+        more => format!("{}, and {more} more", shown.join(", ")),
+    }
+}
+
 /// Asks the person before a file that runs code is changed, out of review
 /// (in review, every change waits for them anyway), or when one more file is
 /// too many. The path of the file in the project.
 fn allowed_file(
-    ws: &Workspace,
+    ws: &mut Workspace,
     path: &str,
     wish: fn(Target, Backup) -> Wish,
     person: &Person,
@@ -1370,6 +1474,7 @@ fn allowed_file(
     let runs = |p: &str| runs_code(p) || vyron_understand::ci::is_led_to(p, &leads);
     ws.may_be_here(path)?;
     let relative = told_apart(ws, path, runs)?;
+    after_the_others(ws, &relative, person, cancel, always, send)?;
     let target = Target {
         runs_code: runs(&relative),
         ..rule::here()

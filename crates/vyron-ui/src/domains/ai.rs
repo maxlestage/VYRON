@@ -42,6 +42,10 @@ pub struct Ai {
     pub(crate) mission_open: bool,
     /// The conversations kept from one launch to the next.
     pub(crate) talks: crate::talk::Talks,
+    /// The files each agent has, by project.
+    pub(crate) claims: HashMap<std::path::PathBuf, vyron_agent::claims::Claims>,
+    /// Where the agents beside were when the person was last told.
+    pub(crate) told: Vec<(u64, vyron_panels::team::State)>,
     /// The journal of what the AI did.
     pub(crate) journal: crate::ai_journal::AiJournal,
 }

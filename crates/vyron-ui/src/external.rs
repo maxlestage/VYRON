@@ -294,9 +294,17 @@ impl Workbench {
         trying: Option<String>,
         replaces: Option<usize>,
     ) {
+        let t = self.strings();
         let assistant = &mut self.ai.assistant;
         assistant.blocked = None;
         assistant.error = None;
+        if assistant.missions().any(|run| run.running()) {
+            // They would write under the copy it starts from.
+            assistant.to_end = true;
+            assistant.give_back(request.question);
+            assistant.error = Some(t.team_external.to_owned());
+            return;
+        }
         let ready = match self.external_ready(name, &request.root) {
             Ok(ready) => ready,
             Err(why) => {
@@ -848,7 +856,7 @@ impl Workbench {
     /// for it just before leaving: they have not seen it.
     fn external_missed(&self) -> usize {
         let places = self.app.agent_leave.iter().flat_map(|l| &l.places);
-        let turns = places.filter_map(|i| self.ai.assistant.turns.get(*i));
+        let turns = places.filter_map(|i| self.ai.assistant.all_turns().nth(*i));
         let missed = |turn: &Turn| {
             let own = turn.run.as_deref().map_or(0, |run| run.missed());
             own + turn.external.as_deref().map_or(0, Run::missed)
@@ -874,13 +882,17 @@ impl Workbench {
     /// Whether files are being written, or put back: the person leaves once
     /// what came of them is known, see [`Workbench::external_leaves`].
     fn external_writes_first(&mut self, leaving: Leaving) -> bool {
-        let turns = &self.ai.assistant.turns;
-        let writes = |i: &usize| crate::agent::writing_of(&turns[*i]).is_some();
-        let places: Vec<usize> = (0..turns.len()).filter(writes).collect();
+        let count = self.ai.assistant.turns.len();
+        // Those beside are left with the window only.
+        let turns = self.ai.assistant.all_turns().enumerate();
+        let places: Vec<usize> = turns
+            .filter(|(i, _)| *i < count || leaving == Leaving::Quit)
+            .filter(|(_, turn)| crate::agent::writing_of(turn).is_some())
+            .map(|(i, _)| i)
+            .collect();
         if places.is_empty() {
             return false;
         }
-        let count = turns.len();
         self.app.agent_leave.take_if(|l| l.leaving != leaving);
         let leave = self.app.agent_leave.get_or_insert_with(|| Leave {
             leaving,
@@ -913,7 +925,10 @@ impl Workbench {
             self.app.agent_leave = None;
             return;
         }
-        let writes = |i: &usize| turns.get(*i).and_then(crate::agent::writing_of).is_some();
+        let writes = |i: &usize| {
+            let turn = self.ai.assistant.all_turns().nth(*i);
+            turn.and_then(crate::agent::writing_of).is_some()
+        };
         let writes = leave.places.iter().any(writes);
         match self.app.confirm {
             // Asked already, it was too long: it may all be written since.
@@ -1072,7 +1087,7 @@ impl Workbench {
             May::Untrusted
         } else if !held {
             May::NotHeld
-        } else if saving || self.ai.assistant.agent_running() {
+        } else if saving || self.ai.assistant.any_agent_running() {
             // The project must not move under a copy.
             May::Working
         } else {
@@ -1089,6 +1104,12 @@ impl Workbench {
         let here = open.as_deref().map(|root| self.may_write(root));
         let again = !self.ai.assistant.is_answering();
         let terminal = any && home().is_some();
+        // One that writes in the project itself works alone: nothing is
+        // written under it.
+        let alone = |run: &vyron_panels::agent::Run| {
+            run.running() && run.copy.is_none() && run.acts && run.queued.is_none()
+        };
+        let at_work = at_work || self.ai.assistant.missions().any(alone);
         for turn in &mut self.ai.assistant.turns {
             if let Some(run) = turn.run.as_deref_mut() {
                 run.waits = at_work;
@@ -1394,6 +1415,9 @@ mod tests {
             copy: None,
             specialty: Default::default(),
             scribe: Default::default(),
+            acts: false,
+            queued: None,
+            claim: None,
         };
         run.write_accepted(&Default::default());
         let mut turn = Turn::new(Role::Assistant, String::new(), None);
@@ -1438,6 +1462,30 @@ mod tests {
         poll_until(&mut wb, Workbench::is_closing);
         assert_eq!(wb.app.confirm, None);
         assert_eq!(std::fs::read_to_string(file).unwrap(), "two\n");
+    }
+
+    /// An agent of VYRON works beside: an external one waits, and the
+    /// request is given back.
+    #[test]
+    fn an_external_agent_waits_for_those_beside() {
+        let place = place("beside");
+        let (mut wb, file) = writing(&place);
+        poll_until(&mut wb, |wb| !wb.agent_writes());
+        let run = wb.ai.assistant.turns[0].run.as_deref_mut().unwrap();
+        run.outcome = None;
+        wb.ai.assistant.go_aside();
+        let root = file.parent().unwrap().to_path_buf();
+        wb.external_ask(
+            "Agent of Nora",
+            Some(root),
+            "Shout".into(),
+            None,
+            Vec::new(),
+        );
+        let assistant = &wb.ai.assistant;
+        assert!(assistant.launch.is_none() && assistant.turns.is_empty());
+        assert_eq!(assistant.error.as_deref(), Some(wb.strings().team_external));
+        assert_eq!(assistant.input, "Shout");
     }
 
     /// Left all the same, the files go on being written: what is open

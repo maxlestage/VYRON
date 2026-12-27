@@ -628,7 +628,7 @@ impl Workbench {
             self.say(Level::Info, t.oh_busy.to_owned());
             return;
         }
-        if next.writes() && self.ai.assistant.agent_running() {
+        if next.writes() && self.ai.assistant.any_agent_running() {
             self.online_trouble(Trouble::Agent);
             return;
         }

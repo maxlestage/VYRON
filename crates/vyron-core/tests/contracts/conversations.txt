@@ -1,4 +1,4 @@
-version 2.2
+version 2.3
 Did.text: String
 Did.well: bool
 End::Done 
@@ -23,6 +23,7 @@ Said.person: bool
 Said.text: String
 Said.with: Vec<String>
 Said.withheld: bool
+Talk.beside: Vec<Vec<Said>> #[serde(skip_serializing_if="Vec::is_empty")]
 Talk.said: Vec<Said>
 Talk.version: u32
 enum End #[serde(rename_all="snake_case")]

@@ -20,6 +20,7 @@ use vyron_core::log::Level;
 use vyron_core::safe_file::{self, Found, Held, How};
 use vyron_panel::task::{Ended, Task};
 use vyron_panels::talk::{End, Talk};
+use vyron_panels::team::{Beside, State};
 
 /// Only the person can read it. No copy before it: what is erased is.
 const HOW: How = How {
@@ -84,7 +85,7 @@ pub(crate) struct Talks {
     /// The conversations of the projects left since the launch, as they were:
     /// what the agent changed there can still be undone. With each, whether
     /// what is on the disk was read before, and is there.
-    left: HashMap<PathBuf, (bool, Vec<Turn>)>,
+    left: HashMap<PathBuf, (bool, Vec<Turn>, Vec<Beside>)>,
     /// What is shown was found in `left`, all of it.
     whole: bool,
     /// The agent was at work, or waited, when another project was opened: its
@@ -117,7 +118,7 @@ fn write(file: &Path, done: &Mutex<u64>, number: u64, talk: &Talk) -> std::io::R
     if *done > number {
         return Ok(());
     }
-    if talk.said.is_empty() {
+    if talk.is_empty() {
         erase(file)?;
     } else {
         let bytes = serde_json::to_vec(talk).map_err(std::io::Error::other)?;
@@ -196,6 +197,12 @@ impl Workbench {
         turns[..whole.min(turns.len())].iter().filter(ours)
     }
 
+    /// The same, with those of the other agents.
+    fn talk_all(&self) -> impl Iterator<Item = &Turn> {
+        let beside = self.ai.assistant.beside.iter().flat_map(|b| &b.turns);
+        self.talk_turns().chain(beside)
+    }
+
     /// Follows the conversation: that of the project open is shown, and kept
     /// as it goes.
     pub(crate) fn talk_poll(&mut self) {
@@ -210,7 +217,7 @@ impl Workbench {
                 self.talk_unsaved(&e);
             }
         }
-        if self.ai.talks.place.is_none() || signature(self.talk_turns()) == self.ai.talks.written {
+        if self.ai.talks.place.is_none() || signature(self.talk_all()) == self.ai.talks.written {
             return;
         }
         let since = self.ai.talks.asked.map(|asked| asked.elapsed());
@@ -243,9 +250,17 @@ impl Workbench {
         vyron_security::veil::Known,
     )> {
         let root = self.ai.talks.of.clone()?;
-        let written = signature(self.talk_turns());
+        let written = signature(self.talk_all());
+        let mut known = self.ai.assistant.known.clone();
         let talk = if self.config.settings.ai.keep_conversations {
-            Talk::of(self.talk_turns(), &root, self.strings())
+            let t = self.strings();
+            let mut talk = Talk::of(self.talk_turns(), &root, t);
+            for beside in &self.ai.assistant.beside {
+                known.merge(&beside.known);
+                talk.beside.push(Talk::of(&beside.turns, &root, t).said);
+            }
+            talk.beside.retain(|said| !said.is_empty());
+            talk
         } else {
             Talk::default()
         };
@@ -253,15 +268,13 @@ impl Workbench {
         let (file, done) = (place.file.clone(), place.done.clone());
         self.ai.talks.written = written;
         self.ai.talks.number += 1;
-        let known = self.ai.assistant.known.clone();
         Some((file, done, self.ai.talks.number, talk, known))
     }
 
     /// Writes what is not written yet, now: the project is left, or the
     /// window closes.
     pub(crate) fn talk_keep(&mut self) {
-        if signature(self.talk_turns()) == self.ai.talks.written && self.ai.talks.writing.is_none()
-        {
+        if signature(self.talk_all()) == self.ai.talks.written && self.ai.talks.writing.is_none() {
             return;
         }
         if let Some((file, done, number, mut talk, mut known)) = self.talk_to_write() {
@@ -298,12 +311,14 @@ impl Workbench {
             self.ai.talks.stays = false;
             return;
         }
-        let at_work = self.ai.assistant.is_answering() || self.agent_writes();
+        let assistant = &self.ai.assistant;
+        let at_work =
+            assistant.is_answering() || assistant.any_agent_running() || self.agent_writes();
         let waits = |turn: &Turn| {
             let own = turn.run.as_deref().map_or(0, |run| run.at_stake());
             own + turn.external.as_deref().map_or(0, |run| run.at_stake()) > 0
         };
-        if at_work || self.ai.assistant.turns.iter().any(waits) {
+        if at_work || self.ai.assistant.all_turns().any(waits) {
             self.ai.talks.stays = true;
             return;
         }
@@ -322,13 +337,17 @@ impl Workbench {
         let (gone, here): (Vec<_>, Vec<_>) = turns
             .into_iter()
             .partition(|turn| turn.project.is_some() && turn.project.as_ref() == before.as_ref());
+        let assistant = &mut self.ai.assistant;
+        let beside = std::mem::take(&mut assistant.beside);
         if let Some(before) = before
-            && !gone.is_empty()
+            && !(gone.is_empty() && beside.is_empty())
         {
             let whole = talks.reading.is_none();
-            talks.left.insert(before, (whole, gone));
+            talks.left.insert(before, (whole, gone, beside));
         }
-        let (whole, mut shown) = talks.left.remove(&root).unwrap_or_default();
+        let (whole, mut shown, beside) = talks.left.remove(&root).unwrap_or_default();
+        self.ai.assistant.beside = beside;
+        self.ai.assistant.shown = self.ai.assistant.next_id();
         talks.whole = whole;
         shown.extend(here);
         self.ai.assistant.turns = shown;
@@ -356,7 +375,7 @@ impl Workbench {
         };
         talks.reading = None;
         let unwanted = std::mem::take(&mut talks.unwanted);
-        let (place, talk, aside) = match ended {
+        let (place, mut talk, aside) = match ended {
             Ended::Done(Opened::Kept(place, talk, aside)) => (place, talk, aside),
             Ended::Done(Opened::Newer(file)) => return self.tell_newer(&file),
             _ => return,
@@ -371,22 +390,39 @@ impl Workbench {
         }
         // Left and found again since the launch: it is there already.
         let there = self.ai.talks.whole;
-        let kept = self.config.settings.ai.keep_conversations && !unwanted;
-        if !kept || there {
+        if !self.config.settings.ai.keep_conversations || there {
             // Written again, or erased.
             self.ai.talks.written = 0;
             return;
         }
-        if talk.said.is_empty() {
-            return;
+        if unwanted {
+            // The person started again from nothing: those beside stay.
+            talk.said.clear();
         }
+        for said in std::mem::take(&mut talk.beside) {
+            let assistant = &mut self.ai.assistant;
+            let id = assistant.next_id();
+            let of = Talk {
+                said,
+                ..Talk::default()
+            };
+            assistant.beside.push(Beside {
+                id,
+                turns: of.turns(&root),
+                known: Default::default(),
+            });
+        }
+        // The one shown comes last in the list.
+        self.ai.assistant.shown = self.ai.assistant.next_id();
         let turns = &mut self.ai.assistant.turns;
         let since = std::mem::take(turns);
         turns.extend(talk.turns(&root));
-        self.ai.talks.written = signature(&self.ai.assistant.turns);
-        let last = self.ai.assistant.turns.last();
-        let mission = last.and_then(|turn| turn.past.as_ref()?.mission.as_ref());
-        let interrupted = mission.is_some_and(|m| m.end == End::Interrupted);
+        let written = signature(self.talk_all());
+        self.ai.talks.written = if unwanted { 0 } else { written };
+        let cut = |turns: &[Turn]| State::of(turns) == State::Interrupted;
+        let assistant = &self.ai.assistant;
+        let beside = assistant.beside.iter().any(|b| cut(&b.turns));
+        let interrupted = beside || cut(&assistant.turns);
         self.ai.assistant.turns.extend(since);
         self.ai.assistant.to_end = true;
         if interrupted {

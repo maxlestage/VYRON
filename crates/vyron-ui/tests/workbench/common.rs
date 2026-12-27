@@ -405,13 +405,21 @@ pub(crate) fn script_server(replies: Vec<&'static str>) -> String {
 pub(crate) fn script_server_asked(
     replies: Vec<&'static str>,
 ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let mut replies = replies.into_iter();
+    model_that_says(move |_| replies.next().unwrap_or("Nothing more."))
+}
+
+/// A model that chooses each reply by the request, and the requests it
+/// received.
+pub(crate) fn model_that_says(
+    mut say: impl FnMut(&str) -> &'static str + Send + 'static,
+) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let log = seen.clone();
     std::thread::spawn(move || {
-        let mut replies = replies.into_iter();
         for mut socket in visitors(listener) {
             let mut request = Vec::new();
             let mut buf = [0u8; 8192];
@@ -439,7 +447,7 @@ pub(crate) fn script_server_asked(
             let (kind, body) = if text.starts_with("GET") {
                 ("application/json", r#"{"data":[{"id":"tiny"}]}"#.to_owned())
             } else {
-                let reply = replies.next().unwrap_or("Nothing more.");
+                let reply = say(&text);
                 let content = format!(
                     "\"{}\"",
                     reply

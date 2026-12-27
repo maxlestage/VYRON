@@ -129,6 +129,7 @@ mod snippets;
 mod solutions;
 pub mod spell;
 mod talk;
+mod team;
 mod tool_host;
 use vyron_panel::spinner;
 pub(crate) mod split;

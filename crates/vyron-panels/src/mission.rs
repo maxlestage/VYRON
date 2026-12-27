@@ -477,6 +477,18 @@ fn limits(
             done |= r.drag_stopped() || r.lost_focus() || (r.changed() && !busy);
         });
     }
+    ui.horizontal(|ui| {
+        let value = DragValue::new(&mut limits.agents).range(1..=MissionSettings::MOST_AGENTS);
+        let r = ui.add(value.speed(0.1));
+        let label = ui.label(
+            RichText::new(t.mission_agents)
+                .size(12.0)
+                .color(colors.text_muted),
+        );
+        let r = r.labelled_by(label.id).on_hover_text(t.mission_agents_hint);
+        busy |= r.has_focus() || r.dragged();
+        done |= r.drag_stopped() || r.lost_focus() || (r.changed() && !busy);
+    });
     if done && limits != *mission.chosen {
         ui.data_mut(|d| d.remove::<MissionSettings>(draft));
         return Some(limits);
@@ -784,6 +796,7 @@ mod tests {
             thousand_tokens: 0,
             files: 3,
             commands: 0,
+            agents: 3,
         };
         let given = budget(&chosen, Level::Max);
         let wanted = Budget {

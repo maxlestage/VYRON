@@ -44,6 +44,8 @@ Son niveau dit ce qu'elle peut faire seule, et ce sont les outils qui l'arrêten
 
 Une même mission peut être donnée deux fois, au même agent ou à un autre (`vyron-agent/src/solutions.rs`). La seconde ne reçoit rien de la première et travaille toujours dans une copie. Pour comparer, VYRON refait lui-même les changements acceptés de chacune dans une copie neuve, y lance la commande de tests du projet derrière le mur quand il y en a un, et relit la santé. Si l'une échoue, il lance aussi les tests du projet tel qu'il est : un test qui échouait déjà n'est reproché à personne.
 
+Plusieurs missions peuvent avancer en même temps dans un projet, chacune dans sa conversation : [plusieurs agents en même temps](multi-agent-system.md).
+
 ## Ce qui reste d'un lancement à l'autre
 La conversation de chaque projet est écrite un instant après chaque message et chaque action de l'agent (`vyron-panels/src/talk.rs` pour ce qui est gardé, `vyron-ui/src/talk.rs` pour quand). Une mission sans fin écrite est une mission interrompue : VYRON la propose, et ne la relance jamais seul. Le modèle reçoit alors la liste de ce qui a été fait, pas ce qui avait été lu ; ce qui était dépensé compte toujours dans ses limites.
 
@@ -64,4 +66,4 @@ La liste vit avec la réponse. Le nom de chaque fichier envoyé et le nombre de 
 
 ## Ce qui n'y est pas encore
 - **Un agent qui travaille seul**, derrière un mur : [ceux de Linux et de macOS](../security/sandboxing.md) sont là, P2-12 apporte celui de Windows. La copie est faite : [dans le projet, ou dans une copie](autonomy-levels.md#dans-le-projet-ou-dans-une-copie).
-- **Plusieurs agents ensemble** : P2-18.
+- **Une mission découpée par VYRON entre plusieurs agents** : c'est vous qui confiez chaque mission ([plusieurs agents en même temps](multi-agent-system.md)).

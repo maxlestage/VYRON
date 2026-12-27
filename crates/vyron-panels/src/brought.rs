@@ -126,6 +126,7 @@ pub(crate) fn told(ui: &mut Ui, back: &Back, index: usize, t: &Strings, colors: 
         ("clashes", t.xa_clashes, &clashes, colors.text),
         ("online", t.xa_online, &back.online, colors.warning),
         ("outside", t.mission_outside, &back.outside, colors.warning),
+        ("taken", t.team_taken, &back.taken, colors.warning),
         ("meanwhile", t.xa_meanwhile, &back.meanwhile, colors.warning),
     ] {
         if !files.is_empty() {

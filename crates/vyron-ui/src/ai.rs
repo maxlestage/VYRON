@@ -888,6 +888,7 @@ pub(crate) fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     }
     wb.external_before_drawing();
     header(wb, ui, t, colors);
+    wb.team_list(ui, t, colors);
     egui::Panel::bottom("vyron-ai-question")
         .frame(Frame::NONE.inner_margin(Margin {
             top: 6,
@@ -1117,10 +1118,16 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
 }
 
 impl Workbench {
-    /// Starts another conversation, unless an external agent would lose its
-    /// work: the person is asked first.
+    /// Starts another conversation. The agent of VYRON goes on beside, with
+    /// what waits for the person; where an external one would lose its work,
+    /// the person is asked first.
     pub(crate) fn new_conversation(&mut self) {
-        if !self.external_asks_first(crate::workbench::Leaving::NewConversation) {
+        // What is typed next is its first message.
+        self.ai.assistant.focus = true;
+        self.focus_editor = false;
+        if self.team_goes_on() {
+            self.ai.assistant.go_aside();
+        } else if !self.external_asks_first(crate::workbench::Leaving::NewConversation) {
             self.forget_conversation();
         }
     }
@@ -1371,6 +1378,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         focused && chosen.is_none() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
     let mut send = false;
     let mut stop = false;
+    let mut also = false;
     let mut toggle = false;
     let mut agent = false;
     let mut review = false;
@@ -1466,6 +1474,10 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                     if answering {
                         if icon_button(ui, icons::STOP, t.ai_stop, 26.0, true, colors).clicked() {
                             stop = true;
+                        }
+                        if wb.team_can_grow() && !wb.ai.assistant.input.trim().is_empty() {
+                            let r = icon_button(ui, icons::ADD, t.team_also, 26.0, false, colors);
+                            also = r.clicked();
                         }
                     } else {
                         let r = icon_button(
@@ -1611,6 +1623,9 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     }
     if stop {
         wb.ai.assistant.stop();
+    }
+    if also {
+        wb.team_also();
     }
     if send || enter {
         wb.send_question();

@@ -225,7 +225,7 @@ impl Workbench {
     /// Does it, the documents being saved. `unsaved` is what Neovim answers.
     pub(super) fn online_do(&mut self, next: Next, unsaved: Option<vyron_nvim::Unsaved>) {
         // It can have begun while the host was asked.
-        if next.writes() && self.ai.assistant.agent_running() {
+        if next.writes() && self.ai.assistant.any_agent_running() {
             self.online_trouble(Trouble::Agent);
             return;
         }

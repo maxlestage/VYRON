@@ -26,6 +26,9 @@ const MOST_SAID: usize = 200;
 /// The most text kept, in bytes: the oldest messages go first.
 const MOST_TEXT: usize = 1 << 20;
 
+/// The most conversations kept beside: the oldest go first.
+const MOST_BESIDE: usize = 20;
+
 /// The most actions kept of a mission: the last ones.
 const MOST_DID: usize = 200;
 
@@ -37,6 +40,10 @@ pub struct Talk {
     pub version: u32,
     /// The messages, in their order.
     pub said: Vec<Said>,
+    /// The conversations beside it, of the other agents: the messages of
+    /// each.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub beside: Vec<Vec<Said>>,
 }
 
 /// A message kept.
@@ -316,6 +323,31 @@ fn name_only(label: String) -> Context {
     }
 }
 
+/// Hides the secrets of what is said, and lets the oldest messages go when
+/// there are too many.
+fn hide(all: &mut Vec<Said>, known: &mut Known) {
+    let mut room = MOST_TEXT;
+    let fits = all.iter().rev().take(MOST_SAID).take_while(|said| {
+        let len = said.len();
+        let fits = len <= room;
+        room = room.saturating_sub(len);
+        fits
+    });
+    // The last one always stays, what it says being too long or not.
+    let stay = fits.count().max(1);
+    all.drain(..all.len().saturating_sub(stay));
+    let mut hide = |text: &mut String| {
+        let hidden = known.hide(text, 0..text.len());
+        *text = vyron_security::secrets::mask_text(&hidden);
+    };
+    for said in all.iter_mut() {
+        hide(&mut said.text);
+        said.with.iter_mut().for_each(&mut hide);
+        let did = said.mission.iter_mut().flat_map(|m| &mut m.did);
+        did.for_each(|did| hide(&mut did.text));
+    }
+}
+
 impl Talk {
     /// What is kept of these messages, those said in the project in `root`.
     /// Their secrets are not hidden yet: see [`Talk::hide`].
@@ -326,31 +358,22 @@ impl Talk {
         Talk {
             version: VERSION,
             said: ours.filter_map(|turn| Said::of(turn, t)).collect(),
+            beside: Vec::new(),
         }
+    }
+
+    /// Whether there is nothing to keep.
+    pub fn is_empty(&self) -> bool {
+        self.said.is_empty() && self.beside.is_empty()
     }
 
     /// Hides the secrets of all it says, those `known` and those that look
     /// like one, and lets the oldest messages go when there are too many.
     pub fn hide(&mut self, known: &mut Known) {
-        let mut room = MOST_TEXT;
-        let fits = self.said.iter().rev().take(MOST_SAID).take_while(|said| {
-            let len = said.len();
-            let fits = len <= room;
-            room = room.saturating_sub(len);
-            fits
-        });
-        // The last one always stays, what it says being too long or not.
-        let stay = fits.count().max(1);
-        self.said.drain(..self.said.len().saturating_sub(stay));
-        let mut hide = |text: &mut String| {
-            let hidden = known.hide(text, 0..text.len());
-            *text = vyron_security::secrets::mask_text(&hidden);
-        };
-        for said in &mut self.said {
-            hide(&mut said.text);
-            said.with.iter_mut().for_each(&mut hide);
-            let did = said.mission.iter_mut().flat_map(|m| &mut m.did);
-            did.for_each(|did| hide(&mut did.text));
+        let old = self.beside.len().saturating_sub(MOST_BESIDE);
+        self.beside.drain(..old);
+        for said in [&mut self.said].into_iter().chain(&mut self.beside) {
+            hide(said, known);
         }
     }
 

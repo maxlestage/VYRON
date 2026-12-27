@@ -89,6 +89,7 @@ fn main() -> ExitCode {
         copies: Keeper::nowhere(),
         history: None,
         runs: Default::default(),
+        among: None,
         copy: (level == Autonomy::Act).then(|| Store {
             folder: out.join(".work"),
             away: None,

@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 use vyron_core::CommandId;
 use vyron_ui::Options;
 
-type Window = egui_kittest::Harness<'static, vyron_ui::Workbench>;
+pub(crate) type Window = egui_kittest::Harness<'static, vyron_ui::Workbench>;
 
 /// A launch of VYRON whose data is in `data`, on the project in `dir`.
-fn launch(data: &Path, dir: &Path, endpoint: &str) -> Window {
+pub(crate) fn launch(data: &Path, dir: &Path, endpoint: &str) -> Window {
     let options = Options {
         paths: Some(vyron_settings::Paths::under(data, data)),
         ..Options::default()
@@ -25,7 +25,7 @@ fn launch(data: &Path, dir: &Path, endpoint: &str) -> Window {
     h
 }
 
-fn ask(h: &mut Window, command: CommandId, question: &str) {
+pub(crate) fn ask(h: &mut Window, command: CommandId, question: &str) {
     h.state_mut().run(command);
     h.run_steps(3);
     h.event(Event::Text(question.into()));
@@ -34,7 +34,7 @@ fn ask(h: &mut Window, command: CommandId, question: &str) {
     h.run_steps(2);
 }
 
-fn shows(h: &Window, text: &str) -> bool {
+pub(crate) fn shows(h: &Window, text: &str) -> bool {
     let label = egui_kittest::kittest::by().label_contains(text);
     h.query_all(label).next().is_some()
 }
@@ -51,7 +51,11 @@ fn kept(data: &Path) -> Vec<(PathBuf, String)> {
 }
 
 /// Draws frames until what is on the disk is as `is` says.
-fn wait_for_disk(h: &mut Window, data: &Path, is: impl Fn(&[(PathBuf, String)]) -> bool) {
+pub(crate) fn wait_for_disk(
+    h: &mut Window,
+    data: &Path,
+    is: impl Fn(&[(PathBuf, String)]) -> bool,
+) {
     let start = std::time::Instant::now();
     while !is(&kept(data)) {
         let late = start.elapsed() > std::time::Duration::from_secs(15);
@@ -61,7 +65,7 @@ fn wait_for_disk(h: &mut Window, data: &Path, is: impl Fn(&[(PathBuf, String)]) 
     }
 }
 
-fn project(name: &str) -> PathBuf {
+pub(crate) fn project(name: &str) -> PathBuf {
     let dir = temp(name);
     std::fs::write(dir.join("notes.txt"), "one\n").unwrap();
     dir

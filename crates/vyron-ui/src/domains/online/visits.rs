@@ -260,7 +260,7 @@ impl Workbench {
     /// not written yet.
     pub(super) fn agent_places(&self) -> impl Iterator<Item = &Path> {
         let assistant = &self.ai.assistant;
-        let turns = assistant.turns.iter().flat_map(|turn| {
+        let turns = assistant.all_turns().flat_map(|turn| {
             let ours = turn
                 .run
                 .as_ref()

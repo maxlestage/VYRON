@@ -519,6 +519,8 @@ pub struct MissionSettings {
     pub files: u32,
     /// The commands and the tests run.
     pub commands: u32,
+    /// How many agents work at once: one more waits for its turn.
+    pub agents: u32,
 }
 
 impl MissionSettings {
@@ -526,6 +528,8 @@ impl MissionSettings {
     pub const MOST_STEPS: u32 = 1000;
     /// The most minutes: a day.
     pub const MOST_MINUTES: u32 = 24 * 60;
+    /// The most agents at once.
+    pub const MOST_AGENTS: u32 = 8;
 }
 
 impl Default for MissionSettings {
@@ -536,6 +540,7 @@ impl Default for MissionSettings {
             thousand_tokens: 1000,
             files: 25,
             commands: 50,
+            agents: 3,
         }
     }
 }
@@ -1330,6 +1335,11 @@ impl Settings {
                 problems.push(format!("ai.mission.{name} must be between 0 and {most}"));
                 *value = most;
             }
+        }
+        if !(1..=MissionSettings::MOST_AGENTS).contains(&mission.agents) {
+            let most = MissionSettings::MOST_AGENTS;
+            problems.push(format!("ai.mission.agents must be between 1 and {most}"));
+            mission.agents = mission.agents.clamp(1, most);
         }
         for (command, shortcut) in &self.keybindings {
             // One for a command of a newer VYRON may be written as only it

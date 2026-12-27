@@ -6173,6 +6173,56 @@ pub struct Strings {
     pub agent_delete: &'static str,
     /// A command run: the command.
     pub agent_run: &'static str,
+    /// How many agents work at once, in the limits of a mission.
+    pub mission_agents: &'static str,
+    /// What this limit does.
+    pub mission_agents_hint: &'static str,
+    /// The list of the agents, in the assistant.
+    pub team_title: &'static str,
+    /// The same: how many are at work.
+    pub team_at_work: &'static str,
+    /// An agent works.
+    pub team_works: &'static str,
+    /// An agent waits: as many as this work already.
+    pub team_waits_place: &'static str,
+    /// An agent waits: one writes in the project itself.
+    pub team_waits_alone: &'static str,
+    /// An agent waits for a file another one has: the file, what the other was asked.
+    pub team_waits_file: &'static str,
+    /// An agent waits for the person.
+    pub team_asks: &'static str,
+    /// The changes of an agent wait for the person: how many files.
+    pub team_review: &'static str,
+    /// The work of an agent is proved by the tests.
+    pub team_proved: &'static str,
+    /// The work of an agent is not proved.
+    pub team_unproved: &'static str,
+    /// An agent has nothing left to do, and had nothing to prove.
+    pub team_over: &'static str,
+    /// An agent was stopped before its end.
+    pub team_stopped: &'static str,
+    /// An agent failed.
+    pub team_failed: &'static str,
+    /// VYRON was closed while an agent worked.
+    pub team_interrupted: &'static str,
+    /// A conversation without an agent, in the list.
+    pub team_talk: &'static str,
+    /// A conversation where nothing is said yet, in the list.
+    pub team_new: &'static str,
+    /// Stops an agent of the list: what it was asked.
+    pub team_stop: &'static str,
+    /// Takes a conversation out of the list: what it is about.
+    pub team_close: &'static str,
+    /// Why another conversation cannot be shown now.
+    pub team_busy: &'static str,
+    /// Gives the task typed to another agent, while this one works.
+    pub team_also: &'static str,
+    /// Said when an agent beside waits for the person, or is over: what it was asked, where it is.
+    pub team_told: &'static str,
+    /// An external agent cannot start yet.
+    pub team_external: &'static str,
+    /// Files a command changed, that another agent has.
+    pub team_taken: &'static str,
     /// The step under way: its number, the most steps.
     pub agent_step: &'static str,
     /// A command of the agent waits for its turn: for whom.

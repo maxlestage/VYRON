@@ -280,7 +280,7 @@ impl Workbench {
             self.ai.private.agreed.insert(ask.trip);
         } else {
             // The questions after this one go without it.
-            for turn in &mut self.ai.assistant.turns {
+            for turn in self.ai.assistant.all_turns_mut() {
                 for c in turn.context.iter_mut().chain(&mut turn.mentions) {
                     if c.file.as_ref() == Some(&ask.trip.0) {
                         c.text = WITHHELD.to_owned();

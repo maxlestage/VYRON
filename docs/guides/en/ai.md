@@ -52,6 +52,8 @@ The role says who you give the mission to. *General* does what you ask. *Review*
 
 *In the project* or *In a copy*, at level 3: in a copy, the agent changes the files and runs the tests on the side, and your project changes only with what you accept at the end. The copy has no private files, and nothing that Git ignores: if the tests need packages, the agent asks you to install them there. What is not taken is named. VYRON keeps this choice.
 
+*Give it to another agent, at the same time*, beside the stop button, gives what you have just typed to a second agent. The “+” button lets the agent go on beside too. A list at the top of the assistant then says who works, who waits and what is ready to review. Two agents never change the same file at the same time: the second one waits until you accept or refuse the changes of the first, then starts from there.
+
 *Try another solution*, under proposed changes, gives the same request to the agent or the model chosen, without showing it the first answer. VYRON then shows both side by side: files, lines, time, cost. *Run the tests on both* tries each in its own copy of the project and names the tests that one breaks. You keep one; the other is refused. What Git ignores, such as installed dependencies, is missing from these copies. The button does not appear when VYRON's agent has already written in the project.
 
 On Linux and macOS, a wall of the system keeps the commands in the copy: they read neither your other files nor your keys, and have the Internet only if the question says so and you agree. Elsewhere, a command you allow can act outside the copy; the card of the mission says which.

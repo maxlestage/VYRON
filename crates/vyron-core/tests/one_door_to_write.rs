@@ -247,6 +247,7 @@ const KNOWN: &[Known] = &[
         functions: &[
             "make_within",
             "fill",
+            "catch_up",
             "drop",
             "make_outside",
             "sweep",

@@ -150,6 +150,9 @@ pub struct Back {
     /// There were too many files in the project: some new ones were not
     /// looked at.
     pub meanwhile_cut: bool,
+    /// The files changed by a command, that another agent has: they are not
+    /// proposed.
+    pub taken: Vec<String>,
     /// Why the copy, or the project, could not be compared.
     pub problem: Option<Problem>,
 }
@@ -411,6 +414,92 @@ impl Aside {
         self.repositories = found.repositories.into_iter().collect();
         self.left.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(())
+    }
+
+    /// Brings in the copy what changed in the project since, when another
+    /// agent wrote there: the files this one did not change. Says which, those
+    /// deleted too. What it changed itself stays as it wrote it, and is a
+    /// clash at the end if the project changed it too.
+    pub(crate) fn catch_up(&mut self, cancel: &AtomicBool) -> Result<Vec<String>, Problem> {
+        let mut new = Vec::new();
+        let most = self.base.len() + self.limits.files;
+        let mut rules = self.rules.clone();
+        let found = walk(
+            &self.project,
+            &self.exclude,
+            &mut rules,
+            false,
+            most,
+            cancel,
+        )?;
+        let known: HashSet<&str> = (self.left.iter().map(|l| l.path.as_str()))
+            .chain(self.apart.keys().map(String::as_str))
+            .collect();
+        let there = |path: &String| self.base.contains_key(path) || known.contains(path.as_str());
+        let files = found.files.into_iter();
+        let asked: Vec<String> = files
+            .filter(|path| !there(path) && !crate::is_private(path))
+            .collect();
+        let aside = self.rules.among(&self.project, &asked)?;
+        new.extend(asked.into_iter().filter(|path| !aside.contains_key(path)));
+        let mut brought = Vec::new();
+        for (path, base) in self.base.clone() {
+            stopped(cancel)?;
+            let now = match look(&self.project, &path) {
+                Look::File => match read(&at(&self.project, &path), self.limits.file) {
+                    Ok(bytes) if Sha256::digest(&bytes)[..] == base[..] => continue,
+                    Ok(bytes) => Some(bytes),
+                    Err(_) => continue,
+                },
+                Look::Missing | Look::Folder => None,
+                Look::Not(_) => continue,
+            };
+            let to = at(&self.root, &path);
+            let its_own = !matches!(look(&self.root, &path), Look::File)
+                || !read(&to, self.limits.file)
+                    .is_ok_and(|bytes| Sha256::digest(&bytes)[..] == base[..]);
+            if its_own {
+                continue;
+            }
+            match now {
+                Some(bytes) => {
+                    std::fs::write(&to, &bytes)?;
+                    self.base
+                        .insert(path.clone(), Sha256::digest(&bytes).into());
+                }
+                None => {
+                    std::fs::remove_file(&to)?;
+                    self.base.remove(&path);
+                }
+            }
+            brought.push(path);
+        }
+        // Now that what was deleted is, a folder may take its place.
+        for path in new {
+            stopped(cancel)?;
+            let from = at(&self.project, &path);
+            let Ok(bytes) = read(&from, self.limits.file) else {
+                continue;
+            };
+            let to = at(&self.root, &path);
+            let parent = path.rsplit_once('/').map_or("", |(p, _)| p);
+            // Made by this agent, or in the place of what it made: a clash.
+            if parents(&path).any(|p| matches!(look(&self.root, p), Look::File | Look::Not(_)))
+                || std::fs::create_dir_all(at(&self.root, parent)).is_err()
+            {
+                continue;
+            }
+            let Ok(mut file) = File::create_new(&to) else {
+                continue;
+            };
+            file.write_all(&bytes)?;
+            keep_executable(&from, &to);
+            self.base
+                .insert(path.clone(), Sha256::digest(&bytes).into());
+            brought.push(path);
+        }
+        brought.sort();
+        Ok(brought)
     }
 
     /// Keeps what a file of the project that is not copied is now: a print
@@ -1587,6 +1676,48 @@ mod tests {
 
     fn paths(compared: &Compared) -> Vec<&str> {
         compared.changes.iter().map(|c| c.path.as_str()).collect()
+    }
+
+    /// Another agent wrote in the project: the copy starts again from it, but
+    /// for what this agent changed.
+    #[test]
+    fn a_copy_catches_up_with_the_project() {
+        let Some(b) = Bench::with_git("catch-up") else {
+            return;
+        };
+        b.put(".gitignore", "out/\n");
+        b.put("old.txt", "old\n");
+        b.put("both.txt", "one\n");
+        let mut copy = b.copy();
+        assert!(copy.catch_up(&GO).unwrap().is_empty());
+        put(copy.root(), "both.txt", "mine\n");
+        put(copy.root(), "mine.txt", "mine\n");
+        b.put("src/cart.rs", "ONE\ntwo\nthree\n");
+        b.put("both.txt", "theirs\n");
+        b.put("mine.txt", "theirs\n");
+        b.put("web/new.js", "new\n");
+        b.put("out/big.bin", "made\n");
+        b.put(".env", "KEY=1\n");
+        std::fs::remove_file(at(&b.project, "old.txt")).unwrap();
+        let brought = copy.catch_up(&GO).unwrap();
+        let mut brought: Vec<_> = brought.iter().map(String::as_str).collect();
+        brought.sort_unstable();
+        assert_eq!(brought, ["old.txt", "src/cart.rs", "web/new.js"]);
+        let text = |path: &str| std::fs::read_to_string(at(copy.root(), path)).ok();
+        assert_eq!(text("src/cart.rs").as_deref(), Some("ONE\ntwo\nthree\n"));
+        assert_eq!(text("web/new.js").as_deref(), Some("new\n"));
+        assert_eq!(text("both.txt").as_deref(), Some("mine\n"));
+        for path in ["old.txt", "out/big.bin", ".env"] {
+            assert_eq!(text(path), None, "{path}");
+        }
+        // What the others did is not told as the work of this one.
+        put(copy.root(), "src/cart.rs", "ONE\ntwo\nTHREE\n");
+        let done = copy.compare(&GO).unwrap();
+        assert_eq!(paths(&done), ["src/cart.rs"]);
+        let mut clashes = done.clashes.clone();
+        clashes.sort_unstable();
+        assert_eq!(clashes, ["both.txt", "mine.txt"]);
+        assert!(copy.catch_up(&GO).unwrap().is_empty());
     }
 
     #[test]

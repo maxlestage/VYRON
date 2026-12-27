@@ -445,6 +445,9 @@ fn an_agent_keeps_it() {
         copy: None,
         specialty: Default::default(),
         scribe: Default::default(),
+        acts: false,
+        queued: None,
+        claim: None,
     };
     let mut turn = Turn::new(Role::Assistant, String::new(), None);
     turn.run = Some(Box::new(run));

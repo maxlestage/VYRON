@@ -288,6 +288,10 @@ pub struct Assistant {
     /// The solution being written, and the one refused after it, by their
     /// turns.
     pub keeping: Option<(usize, usize)>,
+    /// The number of the conversation shown.
+    pub shown: u64,
+    /// The other ones, whose agents go on: see [`crate::team`].
+    pub beside: Vec<crate::team::Beside>,
 }
 
 /// A question that waits for what the tools of the project know (`@hotspots`,
@@ -339,6 +343,8 @@ impl Default for Assistant {
             specialty: Default::default(),
             comparison: None,
             keeping: None,
+            shown: 0,
+            beside: Vec::new(),
         }
     }
 }

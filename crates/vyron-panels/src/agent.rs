@@ -5,6 +5,7 @@ use crate::changes::{self, How, Kept, May, Rules, Want};
 use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
+use vyron_agent::claims::{Claim, Queue};
 use vyron_agent::verdict::Verdict;
 use vyron_agent::{Act, Approval, Budget, Copying, Held, Limit, Outcome};
 use vyron_agent::{Permit, Specialty, Spent, Update, Why};
@@ -129,6 +130,13 @@ pub struct Run {
     pub specialty: Specialty,
     /// What writes the journal of this task.
     pub scribe: Scribe,
+    /// It may write and run by itself.
+    pub acts: bool,
+    /// What it waits for, of another agent.
+    pub queued: Option<Queue>,
+    /// Its part among the agents of the project, until nothing of it waits
+    /// for the person: see [`Run::let_go`].
+    pub claim: Option<Claim>,
 }
 
 /// What comes from the work.
@@ -205,6 +213,21 @@ impl Run {
     /// Refuses every change proposed: nothing is written.
     pub fn refuse_all(&mut self) {
         noted::decided(&self.scribe, &mut self.files, changes::refuse_all);
+    }
+
+    /// Leaves to the other agents the files nothing waits for any more: those
+    /// written, or refused.
+    pub fn let_go(&mut self) {
+        if self.running() || self.writing.is_some() {
+            return;
+        }
+        if let Some(claim) = &self.claim {
+            let kept = self.files.iter().filter(|f| f.at_stake());
+            claim.over(kept.map(|f| f.path()));
+        }
+        if self.at_stake() == 0 {
+            self.claim = None;
+        }
     }
 
     /// Still at work.
@@ -480,6 +503,10 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
         ui.horizontal(|ui| {
             vyron_panel::spinner::spinner(ui);
             let mut text = match &run.copy {
+                _ if run.queued.is_some() => {
+                    let queue = run.queued.as_ref().map(|q| crate::team::queued(q, t));
+                    queue.unwrap_or_default()
+                }
                 Some(InCopy { made: None, .. }) => t.xa_copying.to_owned(),
                 _ => {
                     let step = fill(t.agent_step, &[&run.step.max(1), &run.budget.steps]);
@@ -489,7 +516,9 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
             if !run.thinking.is_empty() {
                 text = format!("{text} · {}", t.ai_thinking);
             }
-            ui.label(RichText::new(text).size(12.0).color(colors.text_muted));
+            // As wide as the panel, and never wider: it would push all of it.
+            let text = RichText::new(text).size(12.0).color(colors.text_muted);
+            ui.add(egui::Label::new(text).wrap());
         });
     }
 }
@@ -780,8 +809,34 @@ pub(crate) mod tests {
             copy: None,
             specialty: Default::default(),
             scribe: Default::default(),
+            acts: false,
+            queued: None,
+            claim: None,
         };
         (run, answered)
+    }
+
+    /// A long wait does not make the panel wider than it is.
+    #[test]
+    fn what_it_waits_for_holds_in_the_panel() {
+        let (mut run, _) = task(&std::env::temp_dir());
+        run.queued = Some(Queue::File {
+            path: "a/long/path/to/some/file.py".into(),
+            by: "a long request that goes on and on and on".into(),
+        });
+        let mut stage = Stage::with(
+            Fake::default(),
+            (run, 0.0),
+            |ui, (run, wide), _, t, colors| {
+                ui.set_max_width(260.0);
+                steps(ui, run, 0, t, colors);
+                *wide = ui.min_rect().width();
+                false
+            },
+        );
+        stage.assert_shows(&["Waits for a/long/path/to/some/file.py"]);
+        let wide = stage.view().1;
+        assert!(wide > 0.0 && wide <= 261.0, "{wide}");
     }
 
     /// The task on stage, as its answer shows it.

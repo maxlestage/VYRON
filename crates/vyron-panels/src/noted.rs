@@ -122,6 +122,7 @@ pub fn mission(scribe: &Scribe, update: &Update, steps: &[Step]) {
         | Update::Tested(_)
         | Update::Usage(..)
         | Update::Verdict(_)
+        | Update::Queued(_)
         | Update::End(..) => {}
     }
 }

@@ -12,7 +12,7 @@
 | `extension-catalog` | 1.0 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-choices` | 1.0 | Les extensions installées, et ce que vous leur permettez | VYRON | [Le guide des extensions](../guides/fr/extensions.md) |
 | `update` | 1.0 | Le fichier signé `vyron-update.json` d'une version | VYRON et la publication | [Ce qu'une version doit passer](../quality/release-criteria.md) |
-| `settings` | 1.4 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
+| `settings` | 1.5 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
 | `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
 | `project-memory` | 1.0 | `.vyron/memory.json`, les notes d'un projet | vos projets, et votre équipe | [Comprendre un projet](../guides/fr/understand-a-project.md) |
@@ -20,7 +20,7 @@
 | `api-keys` | 1.0 | Les clés des fournisseurs, quand le trousseau du système manque | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `refused-folders` | 1.0 | `refused.json`, les dossiers à qui vous avez dit non : une liste de chemins | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `unsaved-texts` | 1.0 | Vos textes non enregistrés, retrouvés après une fermeture | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
-| `conversations` | 2.2 | `conversations/`, la conversation de chaque projet avec l'assistant | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
+| `conversations` | 2.3 | `conversations/`, la conversation de chaque projet avec l'assistant | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `debug-arguments` | 1.0 | Les arguments de vos programmes à déboguer | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `known-projects` | 1.0 | `projects.json`, l'identité de chaque projet | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `kept-copies` | 1.0 | Les copies d'avant de ce que l'agent change | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
@@ -96,3 +96,5 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `conversations` | 2.2 | 27/12/2026 | `specialty` : le rôle de l'agent d'une mission ; un VYRON plus ancien l'ignore |
 | `platform-names` | 3.0 | 27/12/2026 | Quatre rôles de plus dans `Specialty` : architecture, développement, débogage, sécurité ; `ALL` a donc une autre taille |
 | `platform-names` | 4.0 | 27/12/2026 | Trois rôles de plus dans `Specialty` : performance, documentation, version ; `Kind` dit ce qu'est un fichier, et `held_back` le prend à la place de `test` ; les refus `NotADocument` et `NotOfARelease` |
+| `settings` | 1.5 | 27/12/2026 | Combien d'agents travaillent en même temps, `ai.mission.agents` |
+| `conversations` | 2.3 | 27/12/2026 | `beside` : les conversations des autres agents du projet ; un VYRON plus ancien les ignore |

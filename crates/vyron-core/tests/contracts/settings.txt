@@ -1,4 +1,4 @@
-version 1.4
+version 1.5
 AiSettings.addresses: BTreeMap<String,String>
 AiSettings.agent: String
 AiSettings.agent_advice: bool
@@ -98,6 +98,7 @@ LayoutSettings.frame_times: bool
 LayoutSettings.left_sidebar: bool
 LayoutSettings.right_sidebar: bool
 LayoutSettings.security_tools: bool
+MissionSettings.agents: u32
 MissionSettings.commands: u32
 MissionSettings.files: u32
 MissionSettings.minutes: u32

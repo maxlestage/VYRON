@@ -5,8 +5,8 @@
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use vyron_core::process::{self, Ended, Order, Outputs, Runs, Step};
 use vyron_core::search::Query;
@@ -19,7 +19,9 @@ use vyron_platform_core::TaskId;
 use vyron_security::secrets::DOTS;
 use vyron_security::veil::Known;
 
+use crate::aside::Aside;
 use crate::behind::{Behind, Start};
+use crate::claims::{Claim, Queue, Taken};
 use crate::door::Part;
 use crate::lookup::{self, Ask, Lookup, Place};
 use crate::rule::{Backup, InMission, Kind, Reach, Wish};
@@ -215,6 +217,10 @@ pub struct Workspace {
     written: Changes,
     /// The project, when this is a copy of it: nothing done here changes it.
     copy_of: Option<PathBuf>,
+    /// What it takes among the other agents of the project.
+    claim: Option<Claim>,
+    /// What keeps this copy as the project is.
+    keeper: Option<Arc<Mutex<Aside>>>,
     /// What puts up the wall its commands run behind, where there is one.
     behind: Option<Behind>,
     /// What this copy came without.
@@ -280,6 +286,8 @@ impl Workspace {
             runs: Runs::default(),
             written: Changes::new(By::Agent),
             copy_of: None,
+            claim: None,
+            keeper: None,
             behind: None,
             apart: Default::default(),
             symbols: None,
@@ -317,6 +325,53 @@ impl Workspace {
         // The model may have read a whole path of it.
         self.opened = project.to_path_buf();
         self.copy_of = Some(project.to_path_buf());
+    }
+
+    /// Its part among the other agents of the project.
+    pub(crate) fn set_claim(&mut self, claim: Option<Claim>, keeper: Option<Arc<Mutex<Aside>>>) {
+        (self.claim, self.keeper) = (claim, keeper);
+    }
+
+    /// Takes a file it is about to change: another agent may have it, and is
+    /// waited for. When it waited, the files that are not as it read them any
+    /// more.
+    pub(crate) fn take(
+        &mut self,
+        rel: &str,
+        cancel: &AtomicBool,
+        waits: &mut dyn FnMut(Queue),
+    ) -> Result<Option<Vec<String>>, String> {
+        let Some(claim) = &self.claim else {
+            return Ok(None);
+        };
+        let bytes = |ws: &Workspace| ws.current(&ws.root.join(rel), rel);
+        let before = bytes(self);
+        match claim.take(rel, cancel, waits) {
+            Taken::Now => Ok(None),
+            Taken::Stopped => Err("Stopped.".into()),
+            Taken::Never(by) => Err(format!(
+                "Another agent works on {rel}, and waits for a file that you changed: \"{by}\". You cannot change {rel} in this mission. Do not try again: finish what does not need it, and say in the summary what is left to do."
+            )),
+            Taken::Later => {
+                let mut changed = Vec::new();
+                if let Some(keeper) = &self.keeper {
+                    let mut keeper = keeper.lock().unwrap_or_else(|e| e.into_inner());
+                    changed = keeper.catch_up(cancel).map_err(|_| {
+                        format!("Another agent had {rel}, and the copy could not follow what it wrote: do not change it, and say so in the summary.")
+                    })?;
+                }
+                self.forget_symbols();
+                if self.keeper.is_none() && bytes(self) != before {
+                    changed.push(rel.to_owned());
+                }
+                Ok(Some(changed))
+            }
+        }
+    }
+
+    /// Takes what a command changed, unless another agent has it.
+    pub(crate) fn takes(&self, rel: &str) -> bool {
+        self.claim.as_ref().is_none_or(|c| c.takes(rel))
     }
 
     /// The commands run behind a wall: they see and change nothing but this

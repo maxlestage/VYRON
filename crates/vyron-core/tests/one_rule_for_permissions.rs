@@ -37,7 +37,7 @@ struct Known {
 const KNOWN: &[Known] = &[
     Known {
         file: "vyron-agent/src/aside.rs",
-        functions: &["fill", "ignored", "meanwhile"],
+        functions: &["fill", "catch_up", "ignored", "meanwhile"],
         why: "private files are left out of the copy an external agent works in, whatever is allowed",
     },
     Known {

@@ -209,10 +209,17 @@ impl Workbench {
         let compared = self.ai.assistant.other.is_some();
         // What one that writes tests changes beside them stays in its copy.
         let compared = compared || specialty == Specialty::Tests;
+        // Beside others, it does not write under them.
+        let claims = self.team_of(&root);
+        let compared = compared || claims.at_work() > 0;
         let aside =
             reach.level == Autonomy::Act && (compared || self.config.settings.ai.agent_copy);
+        let acts = reach.level == Autonomy::Act;
         let copy = aside.then(|| self.agent_copies());
         let wall = self.app.wall.clone();
+        let claim = claims.join(&request);
+        let most = self.config.settings.ai.mission.agents as usize;
+        let among = Some((claim.clone(), most));
         let history = self.history_place();
         let versions = history.clone();
         let runs = self.runs.clone();
@@ -251,6 +258,7 @@ impl Workbench {
                 runs,
                 copy,
                 wall,
+                among,
             };
             vyron_agent::run(task, w.stop_flag(), &answers, send);
         });
@@ -283,6 +291,9 @@ impl Workbench {
             copy: aside.then(InCopy::default),
             specialty,
             scribe,
+            acts,
+            queued: None,
+            claim: Some(claim),
         }));
         self.add_turn(turn);
     }
@@ -360,16 +371,18 @@ impl Workbench {
     /// agent at work starts nothing more in the one it works in. It ends its
     /// task, and says what is left to run.
     pub(crate) fn agent_follow_trust(&mut self) {
-        let at_work = |run: &&Run| run.outcome.is_none() && run.permit.may_run();
-        let Some(root) = self.agent_run().filter(at_work).map(|r| r.root.clone()) else {
-            return;
-        };
-        let open = self.explorer.tree.as_ref().map(|t| t.root());
-        if open == Some(root.as_path()) && !self.is_held(&root) {
+        let at_work = |run: &Run| run.outcome.is_none() && run.permit.may_run();
+        if !self.ai.assistant.missions().any(at_work) {
             return;
         }
-        let last = self.ai.assistant.turns.last_mut();
-        if let Some(run) = last.and_then(|t| t.run.as_deref_mut()) {
+        let open = self.open_root().filter(|root| !self.is_held(root));
+        for turn in self.ai.assistant.all_turns_mut() {
+            let Some(run) = turn.run.as_deref_mut().filter(|run| at_work(run)) else {
+                continue;
+            };
+            if open.as_ref() == Some(&run.root) {
+                continue;
+            }
             run.permit.withdraw();
             // Nothing is left to allow.
             if matches!(run.pending, Some(Ask::Command(..))) {
@@ -378,15 +391,10 @@ impl Workbench {
         }
     }
 
-    /// The task of the agent under way, or the last one.
-    fn agent_run(&self) -> Option<&Run> {
-        self.ai.assistant.turns.last()?.run.as_deref()
-    }
-
     /// What is being done of the decisions of the person, for either kind of
     /// agent, that of a conversation they left too.
     fn writings(&self) -> impl Iterator<Item = &Writing> {
-        let turns = self.ai.assistant.turns.iter();
+        let turns = self.ai.assistant.all_turns();
         turns.filter_map(writing_of).chain(&self.ai.left_writing)
     }
 
@@ -409,8 +417,9 @@ impl Workbench {
         self.agent_follow_trust();
         let t = self.strings();
         let lost = fill(t.task_lost, &[&t.agent]);
-        // What was accepted or undone, in any task of the conversation.
-        let runs = self.ai.assistant.turns.iter_mut();
+        let (here, mut shown) = (self.ai.assistant.turns.len(), false);
+        // What was accepted or undone, in any task.
+        let runs = self.ai.assistant.all_turns_mut();
         let mut changed: Vec<_> = runs
             .filter_map(|t| t.run.as_deref_mut()?.settle(&lost))
             .flatten()
@@ -421,143 +430,21 @@ impl Workbench {
             changed.extend(over.into_iter().flatten());
             left
         });
-        let asks = self.agent_updates(lost, &mut changed);
+        let mut asks = Vec::new();
+        for (i, turn) in self.ai.assistant.all_turns_mut().enumerate() {
+            if turn.run.as_deref().is_none_or(|run| !run.running()) {
+                continue;
+            }
+            let waits = agent_updates(turn, &lost, &mut asks, &mut changed);
+            shown |= waits && i < here;
+        }
+        // It waits for the person: its buttons come in view.
+        self.ai.assistant.to_end |= shown;
+        self.team_poll();
         self.all_changed(changed);
         for (ask, reply) in asks {
             self.lsp_agent_ask(ask, reply);
         }
-    }
-
-    /// Takes what the task at work sent: its questions to the language
-    /// servers are given back, and what it wrote goes in `changed`.
-    fn agent_updates(
-        &mut self,
-        lost: String,
-        changed: &mut Vec<Changes>,
-    ) -> Vec<(lookup::Ask, lookup::Reply)> {
-        let Some(turn) = self.ai.assistant.turns.last_mut() else {
-            return Vec::new();
-        };
-        let Some(run) = turn.run.as_deref_mut() else {
-            return Vec::new();
-        };
-        let asks: Vec<_> = run
-            .lookups
-            .as_ref()
-            .map(|a| a.try_iter().collect())
-            .unwrap_or_default();
-        let mut updates = run.updates.items();
-        let ended = run.updates.poll();
-        if ended.is_some() {
-            // What it said just before it ended.
-            updates.extend(run.updates.items());
-        }
-        // A task whose work stopped before its end ends, saying so: it
-        // does not stay at work for ever.
-        if ended == Some(Ended::Lost) && !updates.iter().any(|u| matches!(u, News::Over(..))) {
-            updates.push(News::Over(Outcome::Failed(lost), Vec::new()));
-        }
-        let before = run.pending.clone();
-        for news in updates {
-            let update = match news {
-                News::Told(update) => update,
-                News::Over(outcome, files) => {
-                    run.pending = None;
-                    run.thinking.clear();
-                    // Lost, it did not say so itself.
-                    run.copies.rest();
-                    if let Outcome::Done(summary) = &outcome {
-                        turn.text = summary.clone();
-                    }
-                    noted::ended(&run.scribe, &outcome, run.verdict.as_ref());
-                    run.files = files;
-                    run.outcome = Some(outcome);
-                    break;
-                }
-            };
-            noted::mission(&run.scribe, &update, &run.steps);
-            match update {
-                Update::Step(n) => {
-                    run.step = n;
-                    run.thinking.clear();
-                }
-                Update::Spent(spent, budget) => (run.spent, run.budget) = (spent, budget),
-                Update::Reached(limit) => {
-                    run.pending = Some(vyron_panels::agent::Ask::More(limit));
-                }
-                Update::Thinking(piece) => run.thinking.push_str(&piece),
-                Update::Said(text) => run.steps.push(Step::Said(text)),
-                Update::Act(act) => {
-                    if let vyron_agent::Act::Read(path, _) = &act {
-                        read_private(&mut turn.private, run.root.join(path));
-                    }
-                    run.steps.push(Step::Act(act, None, false));
-                }
-                Update::PrivateRead(path) => {
-                    read_private(&mut turn.private, run.root.join(path));
-                }
-                Update::Result(ok, text) => {
-                    run.turn_after = None;
-                    Step::result(&mut run.steps, ok, text);
-                }
-                Update::Waits(who) => run.turn_after = who,
-                Update::Held(why) => run.steps.push(Step::Held(why)),
-                Update::Approve { command, copies } if run.permit.may_run() => {
-                    run.pending = Some(Ask::Command(command, copies));
-                }
-                // Asked while the folder was left: it is refused already.
-                Update::Approve { .. } => {}
-                Update::NotCopied(copies) => run.steps.push(Step::NotCopied(copies)),
-                Update::ApproveFile(path) => {
-                    run.pending = Some(vyron_panels::agent::Ask::File(path));
-                }
-                Update::ApproveRead(path) => {
-                    run.pending = Some(vyron_panels::agent::Ask::Read(path));
-                }
-                Update::ApproveTouch { path, delete, why } => {
-                    run.pending = Some(vyron_panels::agent::Ask::Touch { path, delete, why });
-                }
-                Update::Changed(written) => {
-                    for path in written.paths() {
-                        if !run.touched.iter().any(|p| p == path) {
-                            run.touched.push(path.to_path_buf());
-                        }
-                    }
-                    changed.push(written);
-                }
-                Update::Copied(files, left) => {
-                    if let Some(copy) = &mut run.copy {
-                        copy.made = Some((files, left));
-                    }
-                }
-                Update::InCopy(path) => {
-                    if let Some(copy) = &mut run.copy
-                        && !copy.changed.contains(&path)
-                    {
-                        copy.changed.push(path);
-                    }
-                }
-                Update::Back(back) => {
-                    if let Some(copy) = &mut run.copy {
-                        copy.back = *back;
-                    }
-                }
-                Update::Tested(tests) => run.tests.push(*tests),
-                Update::Verdict(verdict) => run.verdict = Some(*verdict),
-                Update::Sent(more) => turn.sent.extend(more),
-                Update::Usage(i, o) => {
-                    let (a, b, _) = turn.usage.unwrap_or_default();
-                    turn.usage = Some((a + i, b + o, false));
-                }
-                // It comes as `News::Over`.
-                Update::End(..) => {}
-            }
-        }
-        if run.pending.is_some() && run.pending != before {
-            // It waits for the person: its buttons come in view.
-            self.ai.assistant.to_end = true;
-        }
-        asks
     }
 
     /// Does what a click in a task asked.
@@ -569,6 +456,131 @@ impl Workbench {
             Asked::GiveUp => self.talk_give_up(),
         }
     }
+}
+
+/// Takes what a task at work sent: its questions to the language servers
+/// go in `asks`, and what it wrote in `changed`. Whether it has just begun
+/// to wait for the person.
+fn agent_updates(
+    turn: &mut Turn,
+    lost: &str,
+    asks: &mut Vec<(lookup::Ask, lookup::Reply)>,
+    changed: &mut Vec<Changes>,
+) -> bool {
+    let Some(run) = turn.run.as_deref_mut() else {
+        return false;
+    };
+    asks.extend(run.lookups.iter().flat_map(|a| a.try_iter()));
+    let mut updates = run.updates.items();
+    let ended = run.updates.poll();
+    if ended.is_some() {
+        // What it said just before it ended.
+        updates.extend(run.updates.items());
+    }
+    // A task whose work stopped before its end ends, saying so: it
+    // does not stay at work for ever.
+    if ended == Some(Ended::Lost) && !updates.iter().any(|u| matches!(u, News::Over(..))) {
+        updates.push(News::Over(Outcome::Failed(lost.to_owned()), Vec::new()));
+    }
+    let before = run.pending.clone();
+    for news in updates {
+        let update = match news {
+            News::Told(update) => update,
+            News::Over(outcome, files) => {
+                run.pending = None;
+                run.queued = None;
+                run.thinking.clear();
+                // Lost, it did not say so itself.
+                run.copies.rest();
+                if let Outcome::Done(summary) = &outcome {
+                    turn.text = summary.clone();
+                }
+                noted::ended(&run.scribe, &outcome, run.verdict.as_ref());
+                run.files = files;
+                run.outcome = Some(outcome);
+                break;
+            }
+        };
+        noted::mission(&run.scribe, &update, &run.steps);
+        match update {
+            Update::Step(n) => {
+                run.step = n;
+                run.thinking.clear();
+            }
+            Update::Spent(spent, budget) => (run.spent, run.budget) = (spent, budget),
+            Update::Reached(limit) => {
+                run.pending = Some(vyron_panels::agent::Ask::More(limit));
+            }
+            Update::Thinking(piece) => run.thinking.push_str(&piece),
+            Update::Said(text) => run.steps.push(Step::Said(text)),
+            Update::Act(act) => {
+                if let vyron_agent::Act::Read(path, _) = &act {
+                    read_private(&mut turn.private, run.root.join(path));
+                }
+                run.steps.push(Step::Act(act, None, false));
+            }
+            Update::PrivateRead(path) => {
+                read_private(&mut turn.private, run.root.join(path));
+            }
+            Update::Result(ok, text) => {
+                run.turn_after = None;
+                Step::result(&mut run.steps, ok, text);
+            }
+            Update::Waits(who) => run.turn_after = who,
+            Update::Queued(queue) => run.queued = queue,
+            Update::Held(why) => run.steps.push(Step::Held(why)),
+            Update::Approve { command, copies } if run.permit.may_run() => {
+                run.pending = Some(Ask::Command(command, copies));
+            }
+            // Asked while the folder was left: it is refused already.
+            Update::Approve { .. } => {}
+            Update::NotCopied(copies) => run.steps.push(Step::NotCopied(copies)),
+            Update::ApproveFile(path) => {
+                run.pending = Some(vyron_panels::agent::Ask::File(path));
+            }
+            Update::ApproveRead(path) => {
+                run.pending = Some(vyron_panels::agent::Ask::Read(path));
+            }
+            Update::ApproveTouch { path, delete, why } => {
+                run.pending = Some(vyron_panels::agent::Ask::Touch { path, delete, why });
+            }
+            Update::Changed(written) => {
+                for path in written.paths() {
+                    if !run.touched.iter().any(|p| p == path) {
+                        run.touched.push(path.to_path_buf());
+                    }
+                }
+                changed.push(written);
+            }
+            Update::Copied(files, left) => {
+                if let Some(copy) = &mut run.copy {
+                    copy.made = Some((files, left));
+                }
+            }
+            Update::InCopy(path) => {
+                if let Some(copy) = &mut run.copy
+                    && !copy.changed.contains(&path)
+                {
+                    copy.changed.push(path);
+                }
+            }
+            Update::Back(back) => {
+                if let Some(copy) = &mut run.copy {
+                    copy.back = *back;
+                }
+            }
+            Update::Tested(tests) => run.tests.push(*tests),
+            Update::Verdict(verdict) => run.verdict = Some(*verdict),
+            Update::Sent(more) => turn.sent.extend(more),
+            Update::Usage(i, o) => {
+                let (a, b, _) = turn.usage.unwrap_or_default();
+                turn.usage = Some((a + i, b + o, false));
+            }
+            // It comes as `News::Over`.
+            Update::End(..) => {}
+        }
+    }
+    run.pending.is_some() && run.pending != before
 }
 
 #[cfg(test)]
@@ -618,6 +630,9 @@ mod tests {
             copy: None,
             specialty: Default::default(),
             scribe: Default::default(),
+            acts: false,
+            queued: None,
+            claim: None,
         }));
         wb.ai.assistant.turns.push(turn);
         let start = std::time::Instant::now();
