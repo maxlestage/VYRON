@@ -1000,6 +1000,64 @@ fn a_text_that_is_no_file_does_not_hold_the_agent() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// What the agent asks comes in view with its buttons, wherever the person
+/// was reading: it waits for them.
+#[test]
+fn what_the_agent_asks_comes_in_view() {
+    let dir = temp("agent-in-view");
+    let run = |command: &str| {
+        format!(
+            "{}\n```json\n{{\"tool\":\"run\",\"command\":\"{command}\"}}\n```",
+            "I look at it from another side.\n\n".repeat(6)
+        )
+    };
+    let replies = [run("echo one"), run("echo two"), run("echo three")];
+    let replies = replies.map(|reply| &*Box::leak(reply.into_boxed_str()));
+    let endpoint = script_server(replies.to_vec());
+    let mut h = harness(with_a_place(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.run();
+    h.event(Event::Text("Check".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    let refuse = |h: &egui_kittest::Harness<'static, vyron_ui::Workbench>| {
+        h.query_by_label("Refuse").map(|button| button.rect())
+    };
+    for command in ["echo one", "echo two", "echo three"] {
+        wait_for(&mut h, &format!("Runs {command}"));
+        wait_for(&mut h, "Refuse");
+        settle(&mut h);
+        let field = h.get_by_role(egui::accesskit::Role::MultilineTextInput);
+        let button = refuse(&h).expect("the button is drawn");
+        let field = field.rect();
+        assert!(
+            button.bottom() < field.top(),
+            "{command}: {button:?} under {field:?}"
+        );
+        // The person reads what came before.
+        h.hover_at(button.center());
+        h.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, 400.0),
+            source: egui::MouseWheelSource::Unknown,
+            phase: egui::TouchPhase::Move,
+            modifiers: Default::default(),
+        });
+        settle(&mut h);
+        h.get_by_label("Refuse").click_accesskit();
+        h.run();
+    }
+    drop(h);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The agent and the tools of the window share the same list of what runs.
 #[test]
 fn the_agent_waits_for_what_the_person_runs_in_the_project() {
@@ -1277,6 +1335,18 @@ fn another_solution_starts_from_the_same_project() {
     assert!(!dir.join("second.txt").exists());
 }
 
+/// Gives the agent another role, in the list.
+pub(crate) fn be(
+    h: &mut egui_kittest::Harness<'static, vyron_ui::Workbench>,
+    now: &str,
+    role: &str,
+) {
+    h.get_by_label(&format!("Role: {now}")).click();
+    settle(h);
+    h.get_by_label(role).click();
+    settle(h);
+}
+
 /// The agent that reviews is chosen with a click, and its request with it.
 /// It changes nothing, whatever the model tries and the settings allow.
 #[test]
@@ -1309,10 +1379,8 @@ fn a_review_of_the_changes_only_reads() {
     settle(&mut h);
     h.state_mut().run(CommandId::AskAgent);
     settle(&mut h);
-    h.get_by_label("Tests").click();
-    settle(&mut h);
-    h.get_by_label("Review").click();
-    settle(&mut h);
+    be(&mut h, "General", "Tests");
+    be(&mut h, "Tests", "Review");
     h.get_by_label_contains("Mission: level 1, it advises");
     h.event(Event::Text(" Thanks.".into()));
     h.run();
@@ -1328,6 +1396,38 @@ fn a_review_of_the_changes_only_reads() {
     assert!(asked[0].contains("a.txt (+1 -1)"), "{}", asked[0]);
     drop(h);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The files a plan would make are not there yet: that is what it says of
+/// them, and nothing else is said.
+#[test]
+fn a_plan_may_name_the_files_it_would_make() {
+    let dir = temp("agent-plan");
+    std::fs::write(dir.join("a.py"), "one = 1\n").unwrap();
+    let endpoint = script_server(vec![
+        "```json\n{\"tool\":\"finish\",\"summary\":\"`a.py:1` calls `pay/new.py` (new), as `pay/ghost.py` does.\"}\n```",
+    ]);
+    let mut h = harness(with_a_place(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::AskAgent);
+    settle(&mut h);
+    be(&mut h, "General", "Architecture");
+    h.event(Event::Text("take cards".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    let t = Locale::En.strings();
+    wait_for(&mut h, &fill(t.cited_none, &[&"pay/ghost.py"]));
+    settle(&mut h);
+    h.get_by_label_contains("Files to make: 1 (pay/new.py)");
+    let made = fill(t.cited_none, &[&"pay/new.py"]);
+    assert!(h.query_by_label(&made).is_none());
+    drop(h);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// The one that writes tests works in a copy even when the settings say no,
@@ -1352,8 +1452,7 @@ fn the_agent_that_writes_tests_brings_only_tests_back() {
     settle(&mut h);
     h.state_mut().run(CommandId::AskAgent);
     settle(&mut h);
-    h.get_by_label("Tests").click();
-    settle(&mut h);
+    be(&mut h, "General", "Tests");
     h.get_by_label_contains("In a copy");
     h.key_press(Key::Enter);
     wait_for(&mut h, "Nothing is written before you accept");

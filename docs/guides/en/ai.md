@@ -44,7 +44,9 @@ The level says what the agent may do, and VYRON stops it when it tries more. At 
 
 At the end, VYRON says what is proved, from what it saw by itself and not from the words of the agent. *Done · proved by the tests* appears only when tests passed after the last change. Otherwise it says *not proved*, and why: no test, tests that are too old, or stopped before their end. The card also says whether a secret was added, which files to read first and what nobody checked.
 
-The role says who you give the mission to. *General* does what you ask. *Review* reads what you changed and says what may break, without changing or running anything: VYRON checks that it read all of it and that the places it names are there. *Tests* writes tests and nothing else, in a copy; another file it changes is not taken, and VYRON counts the new tests it sees passing.
+The role says who you give the mission to. *General* does what you ask. *Review* reads what you changed and says what may break, without changing or running anything: VYRON checks that it read all of it and that the places it names are there. *Security* answers each alert of Security Scanner, without changing anything either; VYRON names those left without an answer. *Architecture* says how to make a change, file by file.
+
+*Development* changes the code and writes the tests that go with it: without a new test that passed, the work is shown as *not proved*. *Debugging* looks for why something fails and fixes it: VYRON remembers the tests it saw failing, then passing once the code had changed. *Tests* writes tests and nothing else, in a copy; another file it changes is not taken, and VYRON counts the new tests it sees passing.
 
 *In the project* or *In a copy*, at level 3: in a copy, the agent changes the files and runs the tests on the side, and your project changes only with what you accept at the end. The copy has no private files, and nothing that Git ignores: if the tests need packages, the agent asks you to install them there. What is not taken is named. VYRON keeps this choice.
 

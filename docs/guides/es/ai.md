@@ -44,7 +44,9 @@ El nivel dice lo que el agente puede hacer, y VYRON lo detiene si intenta más. 
 
 Al final, VYRON dice lo que está probado, por lo que ha visto él mismo y no por las palabras del agente. *Terminado · probado por los tests* solo aparece si los tests pasaron después del último cambio. Si no, dice *sin probar*, y por qué: ningún test, tests demasiado antiguos o parados antes del final. La ficha dice también si se ha añadido un secreto, qué archivos leer primero y lo que nadie ha comprobado.
 
-El rol dice a quién confías la misión. *General* hace lo que pides. *Revisión* lee lo que has cambiado y dice qué puede fallar, sin modificar ni ejecutar nada: VYRON comprueba que lo ha leído todo y que los lugares citados existen. *Tests* escribe tests y nada más, en una copia; si cambia otro archivo, no se recupera, y VYRON cuenta los tests nuevos que ve pasar.
+El rol dice a quién confías la misión. *General* hace lo que pides. *Revisión* lee lo que has cambiado y dice qué puede fallar, sin modificar ni ejecutar nada: VYRON comprueba que lo ha leído todo y que los lugares citados existen. *Seguridad* responde a cada alerta de Security Scanner, también sin modificar nada; VYRON nombra las que se quedan sin respuesta. *Arquitectura* dice cómo hacer un cambio, archivo por archivo.
+
+*Desarrollo* cambia el código y escribe los tests que lo acompañan: sin un test nuevo que haya pasado, el trabajo se muestra como *sin probar*. *Depuración* busca por qué algo falla y lo corrige: VYRON recuerda los tests que ha visto fallar y luego pasar una vez cambiado el código. *Tests* escribe tests y nada más, en una copia; si cambia otro archivo, no se recupera, y VYRON cuenta los tests nuevos que ve pasar.
 
 *En el proyecto* o *En una copia*, en el nivel 3: en una copia, el agente cambia los archivos y ejecuta las pruebas aparte, y tu proyecto solo cambia con lo que aceptas al final. La copia no tiene archivos privados ni lo que Git ignora: si las pruebas necesitan paquetes, el agente te pide instalarlos allí. Lo que no se recupera se nombra. VYRON guarda esta elección.
 

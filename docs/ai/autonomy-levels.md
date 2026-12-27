@@ -22,12 +22,19 @@ Sous la question, vous choisissez aussi à qui la mission est donnée. Comme un 
 | Rôle | Ce qu'il fait | Ce qui est refusé | La preuve que VYRON rend |
 |---|---|---|---|
 | Général | ce que vous demandez | ce que refuse le niveau | les tests, comme pour toute mission |
+| Architecture | dire comment faire un changement, fichier par fichier | changer un fichier, lancer un programme : il reste au niveau 1 | les fichiers cités qui n'existent pas, et ceux du plan dont il n'a pas regardé qui les utilise |
+| Développement | changer le code, avec ses tests | ce que refuse le niveau | au moins un nouveau test vu réussir après son dernier changement |
+| Débogage | trouver pourquoi quelque chose échoue, et le corriger | ce que refuse le niveau | les tests vus échouer, puis réussir une fois le code changé |
 | Relecture | lire ce qui a changé, et dire ce qui peut casser | changer un fichier, lancer un programme : il reste au niveau 1 | les fichiers changés qu'il n'a pas lus en entier, et les endroits cités qui n'existent pas |
 | Tests | écrire des tests | changer un autre fichier | les nouveaux tests vus réussir après son dernier changement |
+| Sécurité | répondre à chaque alerte de Security Scanner | changer un fichier, lancer un programme : il reste au niveau 1 | les alertes restées sans réponse, et les endroits cités qui n'existent pas |
 
 - **Tests travaille toujours dans une copie** au niveau 3. Une commande peut y changer n'importe quoi : seuls les fichiers de tests reviennent, et le reste est nommé.
 - **Un fichier de tests** est reconnu à son nom ou à son dossier. Un test écrit au milieu d'un fichier de code, comme en Rust, n'en est pas un : cet agent les écrit dans `tests/`.
-- **« Prouvé »** demande plus à Tests : des tests qui réussissent sans qu'aucun soit nouveau ne prouvent rien de son travail.
+- **« Prouvé »** demande plus à Tests et à Développement : des tests qui réussissent sans qu'aucun soit nouveau ne prouvent rien de leur travail. Débogage doit avoir vu l'échec avant la correction : un test changé pour qu'il passe ne compte pas.
+- **Chacun part de ce que VYRON sait déjà** : la forme du projet pour Architecture, les tests en échec pour Débogage, les alertes pour Sécurité, ce qui a changé pour Relecture. Les lignes d'un fichier privé n'y sont pas.
+- **Sécurité reçoit 30 endroits au plus**, les plus graves d'abord. VYRON dit combien il en reste.
+- **Débogage n'a pas le débogueur** : il lit, lance les tests et les commandes que vous acceptez.
 - **Le rôle vaut jusqu'à la fermeture de VYRON.** Une mission interrompue reprend avec le sien.
 
 ## Les dossiers donnés
@@ -61,8 +68,8 @@ Le modèle est aussi prévenu, et ne reçoit pas les outils qui ne lui serviraie
 - `each_level_keeps_its_promise` : aucun accord ne fait dépasser un niveau.
 - `a_mission_that_advises_changes_nothing`, `a_mission_that_proposes_leaves_the_disk_alone`, `a_mission_that_acts_stays_in_its_folders` : un faux modèle essaie tout, et l'accord est toujours donné.
 - `an_agent_keeps_to_its_work` : un rôle ne fait que refuser, quoi qu'il soit voulu.
-- `a_reviewer_only_reads`, `one_that_writes_tests_writes_nothing_else` : un faux modèle essaie de sortir de son rôle, et l'accord est toujours donné.
-- `a_review_is_worth_what_it_was_shown`, `the_new_tests_are_counted_by_the_editor` : la preuve vient de VYRON, pas des mots de l'agent.
+- `those_that_answer_only_read`, `one_that_writes_tests_writes_nothing_else` : un faux modèle essaie de sortir de son rôle, et l'accord est toujours donné.
+- `a_review_is_worth_what_it_was_shown`, `the_new_tests_are_counted_by_the_editor`, `a_plan_looks_at_what_it_would_change`, `one_that_develops_brings_a_test`, `one_that_repairs_saw_it_fail`, `each_alert_needs_its_answer` : la preuve vient de VYRON, pas des mots de l'agent.
 - `a_link_does_not_widen_the_folders_given` : un lien n'ouvre rien.
 - `a_mission_in_a_copy_leaves_the_project_as_it_is` : plusieurs fichiers changés, un paquet installé, les tests lancés, et pas un octet du projet ne bouge avant l'accord.
 - `without_a_copy_nothing_starts`, `a_file_changed_meanwhile_stays_as_the_person_left_it`, `what_is_out_of_the_folders_stays_in_the_copy`, `what_a_tool_can_make_again_is_not_given_nor_taken` : ce que la copie laisse de côté.

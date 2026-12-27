@@ -4,7 +4,7 @@ use super::*;
 use crate::changes::{Kept, proposals};
 use crate::stage::Stage;
 use vyron_agent::cited::Absent;
-use vyron_agent::verdict::{NewTests, Review};
+use vyron_agent::verdict::{Alerts, NewTests, Plan, Repair, Review};
 use vyron_agent::{Change, Proposed};
 use vyron_core::i18n::{EN, ES, FR};
 use vyron_panel::fake::Fake;
@@ -229,6 +229,107 @@ fn a_review_tells_what_it_did_not_read() {
     let colors = Fake::colors();
     let (_, color) = look(&reviewed(whole), true, &colors);
     assert_ne!(color, colors.success);
+}
+
+/// A plan and the answers to the alerts say what they left out, and are never
+/// a success of the code.
+#[test]
+fn a_plan_and_the_alerts_tell_what_was_left_out() {
+    let answered = |given: Given| Verdict {
+        given: Some(given),
+        looked: 0,
+        ..verdict(Proof::Nothing)
+    };
+    let names = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+    let plan = Plan {
+        files: 2,
+        new: names(&["src/tax.rs"]),
+        places: 3,
+        ..Plan::default()
+    };
+    let part = Plan {
+        unseen: names(&["src/cart.rs"]),
+        ..plan.clone()
+    };
+    let alerts = Alerts {
+        asked: 2,
+        more: 4,
+        places: 2,
+        ..Alerts::default()
+    };
+    let left = Alerts {
+        unanswered: names(&["app.py:7"]),
+        ..alerts.clone()
+    };
+    for (given, shows) in [
+        (
+            Given::Plan(plan),
+            &[
+                "Done · each file of the plan was placed in the project",
+                "Files of the plan, with what uses them looked at: 2 of 2",
+                "Files to make: 1 (src/tax.rs)",
+                "Places named, all found: 2",
+            ][..],
+        ),
+        (
+            Given::Plan(part),
+            &["Done · plan to check", "1 of 2", "Not placed: src/cart.rs"],
+        ),
+        (
+            Given::Plan(Plan::default()),
+            &["Done · no file of the project named"],
+        ),
+        (
+            Given::Alerts(alerts),
+            &[
+                "Done · each alert has its answer",
+                "with an answer: 2 of 2",
+                "Less grave alerts, left aside: 4",
+            ],
+        ),
+        (
+            Given::Alerts(left),
+            &["Done · answers to check", "Without an answer: app.py:7"],
+        ),
+        (
+            Given::Alerts(Alerts::default()),
+            &["Done · Security Scanner found nothing"],
+        ),
+    ] {
+        let told = answered(given);
+        let colors = Fake::colors();
+        assert_ne!(look(&told, true, &colors).1, colors.success);
+        stage(told, true, Vec::new()).assert_shows(shows);
+    }
+}
+
+/// Tests that pass prove nothing of one that was to repair, and saw none
+/// failing before.
+#[test]
+fn a_repair_shows_the_test_that_failed() {
+    let repaired = |proof: Proof, fixed: &[&str], failing: &[&str]| Verdict {
+        given: Some(Given::Repair(Repair {
+            fixed: fixed.iter().map(|n| (*n).to_owned()).collect(),
+            failing: failing.iter().map(|n| (*n).to_owned()).collect(),
+        })),
+        ..verdict(proof)
+    };
+    let colors = Fake::colors();
+    let good = repaired(Proof::Passed, &["total"], &[]);
+    assert_eq!(look(&good, true, &colors).1, colors.success);
+    stage(good, true, Vec::new()).assert_shows(&[
+        "Done · proved by the tests",
+        "Tests failing before, passing since the fix: 1 (total)",
+    ]);
+    let none = repaired(Proof::Passed, &[], &[]);
+    assert_eq!(look(&none, true, &colors).1, colors.warning);
+    stage(none, true, Vec::new()).assert_shows(&["no test seen failing, then passing"]);
+    stage(
+        repaired(Proof::Failing, &["total"], &["tax"]),
+        true,
+        Vec::new(),
+    )
+    .assert_shows(&["some tests fail", "Tests still failing: 1 (tax)"]);
 }
 
 /// Tests that pass prove nothing of one that wrote none.

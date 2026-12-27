@@ -20,12 +20,11 @@ use vyron_security::secrets::DOTS;
 use vyron_security::veil::Known;
 
 use crate::behind::{Behind, Start};
-use crate::cited::{self, absent, cited};
 use crate::door::Part;
 use crate::lookup::{self, Ask, Lookup, Place};
-use crate::rule::{Backup, InMission, Reach, Specialty, Wish};
+use crate::rule::{Backup, InMission, Reach, Wish};
 use crate::semantic::{self, Semantic};
-use crate::verdict::{Given, Review, Verdict, Where, Witness};
+use crate::verdict::{Given, Verdict, Where, Witness};
 use crate::{Autonomy, Permit};
 use vyron_core::short::ends;
 use vyron_understand::symbols::{self, Symbol};
@@ -37,6 +36,7 @@ mod changed;
 mod planned;
 mod to_lose;
 mod uses;
+mod work;
 
 pub(crate) use changed::Which;
 pub(crate) use inside::is_git_folder;
@@ -254,6 +254,10 @@ pub struct Workspace {
     seen: Witness,
     /// What was shown of the changes, for an agent that reviews them.
     reviewed: changed::Reviewed,
+    /// What the scanner found, for an agent that answers for it.
+    alerts: work::Alerted,
+    /// The files whose place in the project was looked at.
+    placed: std::collections::BTreeSet<String>,
 }
 
 /// What a tool says when it may not start anything.
@@ -294,6 +298,8 @@ impl Workspace {
             tested: BTreeMap::new(),
             seen: Witness::default(),
             reviewed: Default::default(),
+            alerts: Default::default(),
+            placed: Default::default(),
         }
     }
 
@@ -529,33 +535,11 @@ impl Workspace {
             Where::Project
         };
         let mut verdict = crate::verdict::of(&self.root, at, changes, &self.seen);
-        verdict.given = match self.reach.specialty {
-            Specialty::General => None,
-            Specialty::Tests => {
-                verdict.expects_new_tests(changes);
-                Some(Given::Tests(self.seen.new_tests()))
-            }
-            Specialty::Review => Some(Given::Review(self.review_given(said, cancel))),
-        };
-        verdict
-    }
-
-    /// What a review is worth: which changes it was shown, and whether the
-    /// places it names are there.
-    fn review_given(&self, said: Option<&str>, cancel: &AtomicBool) -> Review {
-        let place = cited::Place {
-            root: &self.root,
-            exclude: &self.exclude,
-            away: self.away.as_ref().map(|(away, _)| &**away),
-            besides: &[],
-        };
-        let said = said.unwrap_or_default();
-        Review {
-            files: self.reviewed.files(),
-            unread: self.reviewed.unread(),
-            places: cited(said).len(),
-            absent: absent(said, &place, cancel),
+        verdict.given = self.given_back(said, cancel);
+        if let Some(Given::Tests(_)) = verdict.given {
+            verdict.expects_new_tests(changes);
         }
+        verdict
     }
 
     /// How far the mission goes. What is out of its reach is refused here,
@@ -1656,6 +1640,29 @@ fn loose_find(text: &str, old: &str) -> Option<std::ops::Range<usize>> {
     found
 }
 
+/// Where the lines of `old` are almost in `text`: the number, from 0, of the
+/// first line that is not the same there, and what `old` has in its place.
+/// None when no place has most of them, or when two are as near.
+fn nearly<'a>(text: &str, old: &'a str) -> Option<(usize, &'a str)> {
+    let wanted: Vec<&str> = old.trim_matches('\n').lines().map(str::trim_end).collect();
+    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    // An empty line is the same everywhere: it says nothing of the place.
+    let told = wanted.iter().filter(|w| !w.is_empty()).count();
+    let same = |from: usize| {
+        let there = wanted.iter().zip(&lines[from..]);
+        there.filter(|(w, l)| w == l && !w.is_empty()).count()
+    };
+    let last = lines.len().checked_sub(wanted.len())?;
+    let most = (0..=last).map(same).max()?;
+    let mut places = (0..=last).filter(|from| same(*from) == most);
+    let from = places.next()?;
+    if 2 * most < told || most == 0 || places.next().is_some() {
+        return None;
+    }
+    let apart = (0..wanted.len()).find(|k| wanted[*k] != lines[from + k])?;
+    Some((from + apart, wanted[apart]))
+}
+
 /// How many lines were added and removed: the common start and end set
 /// aside, by the longest common subsequence of the rest.
 pub fn counts(before: &str, after: &str) -> (usize, usize) {
@@ -2688,6 +2695,35 @@ mod tests {
             "pub const DOTS: [&str; 2] = [\"••••\", \"••••\"];\n",
         )
         .unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A model that copied one line badly is told which one, and what the
+    /// file has there: reading it again, it would do the same.
+    #[test]
+    fn a_text_copied_badly_is_told_where_it_differs() {
+        let (dir, mut ws) = project();
+        let secret = ["Zq8vRt", "2pLx91Bw"].concat();
+        let text = format!(
+            "def cents(text):\n    \"\"\"`\"2.50\"` gives 250.\"\"\"\n    return 1\n\n\npassword = \"{secret}\"\nport = 80\nhost = 1\n"
+        );
+        std::fs::write(dir.join("src/money.py"), text).unwrap();
+        let old = "def cents(text):\n    \"\"\"\"2.50\" gives 250.\"\"\"\n    return 1";
+        let told = ws.edit("src/money.py", old, "", false).unwrap_err();
+        assert!(told.contains("almost at line 2,"), "{told}");
+        assert!(told.contains("`\"2.50\"` gives"), "{told}");
+        // The secrets of the file stay hidden.
+        let old = "password = \"x\"\nport = 80\nhost = 1";
+        let told = ws.edit("src/money.py", old, "", false).unwrap_err();
+        assert!(
+            told.contains("almost at line 6,") && !told.contains(&secret),
+            "{told}"
+        );
+        // Nothing like it: it is only told to read again.
+        for old in ["nothing\nlike\nthis", "port = 81"] {
+            let told = ws.edit("src/money.py", old, "", false).unwrap_err();
+            assert!(told.contains("read the file again"), "{told}");
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 

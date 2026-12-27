@@ -309,15 +309,24 @@ fn an_agent_keeps_to_its_work() {
         let runs = matches!(wish, Wish::Run { .. });
         for test in BOTH {
             let kept = |who: Specialty| who.held_back(test, &wish);
-            assert_eq!(kept(Specialty::General), None);
+            for free in [Specialty::General, Specialty::Developer, Specialty::Debug] {
+                assert_eq!(kept(free), None);
+            }
             let advice = (changes || runs).then_some(Why::Advice);
-            assert_eq!(kept(Specialty::Review), advice, "{wish:?}");
+            for reads in [Specialty::Architect, Specialty::Review, Specialty::Security] {
+                assert_eq!(kept(reads), advice, "{reads:?} {wish:?}");
+            }
             let none = (changes && !test).then_some(Why::NotATest);
             assert_eq!(kept(Specialty::Tests), none, "{wish:?}");
         }
     }
-    let most = Specialty::ALL.map(Specialty::most);
-    assert_eq!(most, [Autonomy::Act, Autonomy::Advise, Autonomy::Act]);
+    for each in Specialty::ALL {
+        assert_eq!(Specialty::from_id(each.id()), Some(each));
+        let held = wishes()
+            .iter()
+            .any(|wish| each.held_back(true, wish).is_some());
+        assert_eq!(held, each.most() == Autonomy::Advise, "{each:?}");
+    }
 }
 
 /// What each level is for, whatever the person agreed to.

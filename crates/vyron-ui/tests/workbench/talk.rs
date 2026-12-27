@@ -144,8 +144,7 @@ fn a_mission_is_resumed_by_the_same_agent() {
     let mut h = launch(&data, &dir, &endpoint);
     h.state_mut().run(CommandId::AskAgent);
     settle(&mut h);
-    h.get_by_label("Tests").click();
-    settle(&mut h);
+    crate::ai::be(&mut h, "General", "Tests");
     h.key_press(Key::Enter);
     wait_for(&mut h, "The agent wants to run this command");
     wait_for_disk(&mut h, &data, |kept| {

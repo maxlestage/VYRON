@@ -73,8 +73,12 @@ pub fn level(level: Autonomy, t: &Strings) -> (&'static str, &'static str) {
 pub fn agent(specialty: Specialty, t: &Strings) -> (&'static str, &'static str) {
     match specialty {
         Specialty::General => (t.mission_general, t.agent_hint),
+        Specialty::Architect => (t.mission_architect, t.mission_architect_hint),
+        Specialty::Developer => (t.mission_developer, t.mission_developer_hint),
+        Specialty::Debug => (t.mission_debug, t.mission_debug_hint),
         Specialty::Review => (t.mission_review, t.mission_review_hint),
         Specialty::Tests => (t.mission_tests, t.mission_tests_hint),
+        Specialty::Security => (t.mission_security, t.mission_security_hint),
     }
 }
 
@@ -82,14 +86,18 @@ pub fn agent(specialty: Specialty, t: &Strings) -> (&'static str, &'static str) 
 fn request(specialty: Specialty, t: &Strings) -> &'static str {
     match specialty {
         Specialty::General => "",
+        Specialty::Architect => t.mission_architect_ask,
+        Specialty::Developer => t.mission_developer_ask,
+        Specialty::Debug => t.mission_debug_ask,
         Specialty::Review => t.mission_review_ask,
         Specialty::Tests => t.mission_tests_ask,
+        Specialty::Security => t.mission_security_ask,
     }
 }
 
 /// Puts the request of this agent in the box, unless the person wrote there.
 pub fn suggest(input: &mut String, specialty: Specialty, t: &Strings) {
-    let offered = |each: Specialty| input.trim() == request(each, t);
+    let offered = |each: Specialty| input.trim() == request(each, t).trim();
     if Specialty::ALL.into_iter().any(offered) {
         *input = request(specialty, t).to_owned();
     }
@@ -238,15 +246,25 @@ pub fn card(
     let mut chosen = None;
     ui.horizontal_wrapped(|ui| {
         ui.label(small(t.mission_agent.to_owned()));
-        for each in Specialty::ALL {
-            let (name, hint) = agent(each, t);
-            let text = RichText::new(name).size(11.5);
-            let button = egui::Button::selectable(mission.specialty == each, text);
-            let r = ui.add(button.corner_radius(10.0)).on_hover_text(hint);
-            if r.clicked() && mission.specialty != each {
-                chosen = Some(Change::Agent(each));
+        let name = |each| RichText::new(agent(each, t).0).size(11.5);
+        let now = agent(mission.specialty, t).0;
+        let shown =
+            RichText::new(format!("{now}  {}", vyron_panel::icons::CHEVRON_DOWN)).size(11.5);
+        let list = ui.menu_button(shown, |ui| {
+            ui.set_min_width(150.0);
+            for each in Specialty::ALL {
+                let on = mission.specialty == each;
+                let r = ui.selectable_label(on, name(each));
+                if r.on_hover_text(agent(each, t).1).clicked() {
+                    chosen = (!on).then_some(Change::Agent(each));
+                    ui.close();
+                }
             }
-        }
+        });
+        list.response.widget_info(|| {
+            let text = fill(t.mission_line, &[&t.mission_agent, &now]);
+            egui::WidgetInfo::labeled(egui::Role::ComboBox, true, text)
+        });
     });
     if mission.specialty != Specialty::General {
         let (_, hint) = agent(mission.specialty, t);
@@ -635,9 +653,20 @@ mod tests {
             ..About::default()
         });
         stage.tall(4000.0);
-        stage.click("Review");
-        stage.click("Tests");
-        let wanted = [Specialty::Review, Specialty::Tests].map(Change::Agent);
+        stage.assert_hides(&["Architecture", "Security"]);
+        for name in [
+            "Architecture",
+            "Development",
+            "Debugging",
+            "Review",
+            "Tests",
+            "Security",
+        ] {
+            stage.click("General");
+            stage.click(name);
+        }
+        let wanted = Specialty::ALL[1..].iter().copied().map(Change::Agent);
+        let wanted: Vec<_> = wanted.collect();
         assert_eq!(stage.view().changed, wanted);
         stage.view().specialty = Specialty::Review;
         stage.draw();
@@ -647,6 +676,18 @@ mod tests {
             "No command, no test.",
         ]);
         stage.assert_hides(&["level 2", "level 3", "In a copy", "The whole project"]);
+        for only_reads in [Specialty::Architect, Specialty::Security] {
+            stage.view().specialty = only_reads;
+            stage.draw();
+            stage.assert_shows(&["It changes nothing and runs nothing.", "level 1"]);
+            stage.assert_hides(&["level 2", "level 3", "In a copy"]);
+        }
+        // These act, where the person says.
+        for acts in [Specialty::Developer, Specialty::Debug] {
+            stage.view().specialty = acts;
+            stage.draw();
+            stage.assert_shows(&["level 3", "In the project", "In a copy"]);
+        }
         stage.view().specialty = Specialty::Tests;
         stage.draw();
         stage.assert_shows(&[
@@ -672,6 +713,12 @@ mod tests {
             assert_eq!(input, t.mission_review_ask);
             suggest(&mut input, Specialty::Tests, t);
             assert_eq!(input, t.mission_tests_ask);
+            // One that ends by a space, for the person to go on.
+            suggest(&mut input, Specialty::Debug, t);
+            assert!(
+                input.ends_with(": ") || input.ends_with(":\u{a0}"),
+                "{input:?}"
+            );
             suggest(&mut input, Specialty::General, t);
             assert_eq!(input, "");
             input.push_str("Look at the total");

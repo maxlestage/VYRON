@@ -44,7 +44,9 @@ Le niveau dit ce que l'agent peut faire, et VYRON l'arrête s'il essaie davantag
 
 À la fin, VYRON dit ce qui est prouvé, avec ses propres constats et non les mots de l'agent. *Terminé · prouvé par les tests* n'apparaît que si des tests ont réussi après le dernier changement. Sinon il est écrit *non prouvé*, et pourquoi : aucun test, des tests trop anciens, ou arrêtés avant la fin. La fiche dit aussi si un secret a été ajouté, quels fichiers relire en premier et ce que personne n'a vérifié.
 
-Le rôle dit à qui vous confiez la mission. *Général* fait ce que vous demandez. *Relecture* lit ce que vous avez changé et dit ce qui peut casser, sans rien modifier ni lancer : VYRON vérifie qu'il a tout lu et que les endroits cités existent. *Tests* écrit des tests et rien d'autre, dans une copie ; un autre fichier changé n'est pas repris, et VYRON compte les nouveaux tests qu'il voit réussir.
+Le rôle dit à qui vous confiez la mission. *Général* fait ce que vous demandez. *Relecture* lit ce que vous avez changé et dit ce qui peut casser, sans rien modifier ni lancer : VYRON vérifie qu'il a tout lu et que les endroits cités existent. *Sécurité* répond à chaque alerte de Security Scanner, sans rien modifier non plus ; VYRON nomme celles qui restent sans réponse. *Architecture* dit comment faire un changement, fichier par fichier.
+
+*Développement* change le code et écrit les tests qui vont avec : sans un nouveau test réussi, le travail est montré comme *non prouvé*. *Débogage* cherche pourquoi quelque chose échoue et le corrige : VYRON retient les tests qu'il a vus échouer, puis réussir une fois le code changé. *Tests* écrit des tests et rien d'autre, dans une copie ; un autre fichier changé n'est pas repris, et VYRON compte les nouveaux tests qu'il voit réussir.
 
 *Dans le projet* ou *Dans une copie*, au niveau 3 : dans une copie, l'agent modifie les fichiers et lance les tests à côté, et votre projet ne change qu'avec ce que vous acceptez à la fin. La copie n'a ni fichiers privés, ni ce que Git ignore : si les tests ont besoin de paquets, l'agent vous demande de les y installer. Ce qui n'est pas repris est nommé. VYRON garde ce choix.
 

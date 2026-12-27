@@ -245,5 +245,63 @@ class Links(unittest.TestCase):
         self.assertIn("found: 100.0 %, 0 missed", done.stdout)
 
 
+class Roles(unittest.TestCase):
+    """What judges two agents is judged first: it tells good work from none."""
+
+    def setUp(self):
+        self.roles = tool("roles")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+    def judged(self, name, files=None, said=""):
+        _, base, judge, _ = self.roles.TASKS[name]
+        root = self.root / str(len(list(self.root.iterdir())))
+        self.roles.write(root, {**base, **(files or {})})
+        return judge(root, said)
+
+    def test_a_repair_is_the_right_amount_and_a_test_that_holds_it(self):
+        right = self.roles.MONEY.replace("int(rest or 0)", 'int(rest.ljust(2, "0"))')
+        self.assertNotEqual(right, self.roles.MONEY)
+        test = self.roles.TESTS.replace('"2.50", 2', '"2.5", 2')
+        self.assertEqual(self.judged("debug"), {"fixed": 0, "held by a test": 0})
+        only = {"shop/money.py": right}
+        self.assertEqual(self.judged("debug", only), {"fixed": 1, "held by a test": 0})
+        whole = {**only, "tests/test_cart.py": test}
+        self.assertEqual(self.judged("debug", whole), {"fixed": 1, "held by a test": 1})
+        # A test of what is still wrong is not one that holds.
+        self.assertEqual(self.judged("debug", {"tests/test_cart.py": test})["held by a test"], 0)
+
+    def test_new_code_does_what_was_asked_and_its_tests_notice(self):
+        self.assertEqual(self.judged("developer"), {"works": 0, "held by its tests": 0})
+        code = {"shop/shipping.py": self.roles.GOOD_SHIPPING}
+        self.assertEqual(self.judged("developer", code), {"works": 1, "held by its tests": 0})
+        test = (
+            "import unittest\nfrom shop.cart import Cart\nfrom shop.shipping import shipping\n\n"
+            "class T(unittest.TestCase):\n    def test(self):\n        cart = Cart()\n"
+            "        cart.add('a', '50.00')\n        self.assertEqual(shipping(cart), 0)\n"
+        )
+        some = self.judged("developer", {**code, "tests/test_shipping.py": test})
+        self.assertEqual(some, {"works": 1, "held by its tests": 1 / 3})
+
+    def test_a_plan_names_what_the_change_reaches(self):
+        said = "1. `shop/money.py:4`\n2. shop/cart.py, shop/receipt.py\n3. shop/report.py\n4. shop/refund.py:7"
+        self.assertEqual(self.judged("architect", said=said), {"reached and named": 1, "left alone": 1})
+        nothing = {"reached and named": 0, "left alone": 0}
+        self.assertEqual(self.judged("architect", said="shop/stock.py shop/people.py shop/opening.py"), nothing)
+        self.assertEqual(self.judged("architect", said="It is hard to say."), nothing)
+
+    def test_an_alert_needs_the_right_answer(self):
+        real = {line: "- server.py:{}: real, the name comes from the page" for line in self.roles.alert_lines()}
+        self.assertEqual(len(real), 4)
+        said = "\n".join(text.format(line) for line, text in real.items())
+        self.assertEqual(self.judged("security", said=said), {"answered": 1, "right": 0.5})
+        rows = []
+        for line, true in self.roles.alert_lines().items():
+            rows.append(f"`server.py:{line}`: " + ("real" if true else "a false alarm, the value is fixed"))
+        self.assertEqual(self.judged("security", said="\n".join(rows)), {"answered": 1, "right": 1})
+        self.assertEqual(self.judged("security", said="All is well."), {"answered": 0, "right": 0})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -144,22 +144,42 @@ pub enum Specialty {
     /// Whatever it is asked.
     #[default]
     General,
+    /// It says how to make a change, file by file: it only reads.
+    Architect,
+    /// It changes the code, and writes the tests that go with it.
+    Developer,
+    /// It finds why something fails, and corrects it.
+    Debug,
     /// It reviews what changed: it only reads.
     Review,
     /// It writes tests, and no other file.
     Tests,
+    /// It answers each alert of the scanner: it only reads.
+    Security,
 }
 
 impl Specialty {
     /// Each of them, in the order they are shown.
-    pub const ALL: [Specialty; 3] = [Specialty::General, Specialty::Review, Specialty::Tests];
+    pub const ALL: [Specialty; 7] = [
+        Specialty::General,
+        Specialty::Architect,
+        Specialty::Developer,
+        Specialty::Debug,
+        Specialty::Review,
+        Specialty::Tests,
+        Specialty::Security,
+    ];
 
     /// Its name on the disk.
     pub fn id(self) -> &'static str {
         match self {
             Specialty::General => "general",
+            Specialty::Architect => "architect",
+            Specialty::Developer => "developer",
+            Specialty::Debug => "debug",
             Specialty::Review => "review",
             Specialty::Tests => "tests",
+            Specialty::Security => "security",
         }
     }
 
@@ -171,19 +191,25 @@ impl Specialty {
     /// The most it does by itself, whatever the person chose.
     pub fn most(self) -> Autonomy {
         match self {
-            Specialty::Review => Autonomy::Advise,
-            Specialty::General | Specialty::Tests => Autonomy::Act,
+            Specialty::Architect | Specialty::Review | Specialty::Security => Autonomy::Advise,
+            Specialty::General | Specialty::Developer | Specialty::Debug | Specialty::Tests => {
+                Autonomy::Act
+            }
         }
     }
 
     /// Why it is kept from it, whatever the rule and its level say: `test`
     /// when the file is one of tests.
     pub fn held_back(self, test: bool, wish: &Wish) -> Option<Why> {
-        match (self, wish) {
-            (Specialty::Review, Wish::Write(..) | Wish::Delete(..) | Wish::Run { .. }) => {
+        match wish {
+            Wish::Write(..) | Wish::Delete(..) | Wish::Run { .. }
+                if self.most() == Autonomy::Advise =>
+            {
                 Some(Why::Advice)
             }
-            (Specialty::Tests, Wish::Write(..) | Wish::Delete(..)) if !test => Some(Why::NotATest),
+            Wish::Write(..) | Wish::Delete(..) if self == Specialty::Tests && !test => {
+                Some(Why::NotATest)
+            }
             _ => None,
         }
     }

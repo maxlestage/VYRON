@@ -58,11 +58,11 @@ fn only_tests_run_after_the_last_change_prove_it() {
     assert_eq!(proof(&seen), Proof::Missing);
     seen.tested(&fails("pytest"));
     assert_eq!(proof(&seen), Proof::Failing);
-    seen.changed();
+    seen.changed(false);
     assert_eq!(proof(&seen), Proof::Older);
     seen.tested(&passes("pytest"));
     assert_eq!(proof(&seen), Proof::Passed);
-    seen.changed();
+    seen.changed(false);
     assert_eq!(proof(&seen), Proof::Older);
     let held = [Proof::Passed, Proof::Older, Proof::Missing, Proof::Nothing];
     let held = held.map(Proof::holds);
@@ -111,7 +111,7 @@ fn what_the_tests_leave_aside_is_said() {
     seen.tested(&passes("pytest other"));
     let both = [("adds", Outcome::Failed), ("hides", Outcome::Failed)];
     seen.tested(&run("pytest", &both, 1));
-    seen.changed();
+    seen.changed(false);
     let now = [("adds", Outcome::Passed), ("later", Outcome::Skipped)];
     seen.tested(&run("pytest", &now, 0));
     seen.ran();
@@ -194,4 +194,44 @@ fn what_is_on_the_disk_is_read() {
     let told = of(&dir, Where::Project, &changes, &Witness::default());
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!((told.secrets.len(), told.looked), (1, 2));
+}
+
+/// A test is repaired when it was seen failing, then passing once the code had
+/// changed: not when only the test did, nor when it passes by chance.
+#[test]
+fn a_repair_is_a_test_seen_failing_then_passing() {
+    let names = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+    let repair = |fixed: &[&str], failing: &[&str]| Repair {
+        fixed: names(fixed),
+        failing: names(failing),
+    };
+    let mut seen = Witness::default();
+    seen.tested(&passes("pytest"));
+    assert_eq!(seen.repair(), Repair::default());
+    seen.tested(&fails("pytest"));
+    assert_eq!(seen.repair(), repair(&[], &["adds"]));
+    // Only its test changed.
+    seen.changed(true);
+    assert_eq!(seen.repair(), Repair::default(), "nothing was tried since");
+    seen.tested(&passes("pytest"));
+    assert_eq!(seen.repair(), Repair::default());
+    // The code changed, in more than one go.
+    seen.tested(&fails("pytest"));
+    seen.changed(false);
+    seen.tested(&fails("pytest"));
+    seen.changed(false);
+    seen.changed(true);
+    seen.tested(&passes("pytest"));
+    assert_eq!(seen.repair(), repair(&["adds"], &[]));
+    // Another command says nothing of it, and it stays repaired after.
+    seen.tested(&passes("pytest"));
+    seen.tested(&fails("pytest other.py"));
+    assert_eq!(seen.repair(), repair(&["adds"], &["adds"]));
+    let mut told = told(&seen, &[change("a.py", "1", "2")]);
+    told.given = Some(Given::Repair(seen.repair()));
+    assert_eq!(told.holds(), Some(false));
+    // It fails again.
+    seen.changed(false);
+    seen.tested(&fails("pytest"));
+    assert_eq!(seen.repair(), repair(&[], &["adds"]));
 }

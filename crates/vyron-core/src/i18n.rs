@@ -6616,6 +6616,36 @@ pub struct Strings {
     pub vd_new_failed: &'static str,
     /// Commands of tests that never ran before the changes: what is new in them is not known.
     pub vd_new_unknown: &'static str,
+    /// All that a plan names was looked at.
+    pub vd_plan_whole: &'static str,
+    /// A plan the person has to check.
+    pub vd_plan_part: &'static str,
+    /// A plan that names no file.
+    pub vd_plan_none: &'static str,
+    /// Each alert of the scanner was answered.
+    pub vd_alerts_whole: &'static str,
+    /// Answers the person has to check.
+    pub vd_alerts_part: &'static str,
+    /// The scanner had nothing to answer for.
+    pub vd_alerts_none: &'static str,
+    /// The tests pass, and none was seen failing before.
+    pub vd_no_repair: &'static str,
+    /// How many files of the plan were looked at, of how many.
+    pub vd_plan_placed: &'static str,
+    /// Those that were not.
+    pub vd_plan_unseen: &'static str,
+    /// How many files the plan makes, and which.
+    pub vd_plan_new: &'static str,
+    /// How many alerts were answered, of how many.
+    pub vd_alerts_told: &'static str,
+    /// Those that were not.
+    pub vd_alerts_left: &'static str,
+    /// How many alerts the agent was not given.
+    pub vd_alerts_more: &'static str,
+    /// How many tests were repaired, and which.
+    pub vd_fixed: &'static str,
+    /// How many still fail, and which.
+    pub vd_still: &'static str,
     /// Asks for another solution of the same mission.
     pub so_another: &'static str,
     /// What it does.
@@ -6726,6 +6756,30 @@ pub struct Strings {
     pub mission_review_ask: &'static str,
     /// A request to start from, for the one that writes tests.
     pub mission_tests_ask: &'static str,
+    /// The agent that plans.
+    pub mission_architect: &'static str,
+    /// The agent that writes code with its tests.
+    pub mission_developer: &'static str,
+    /// The agent that repairs.
+    pub mission_debug: &'static str,
+    /// The agent that answers the alerts.
+    pub mission_security: &'static str,
+    /// What it is there for.
+    pub mission_architect_hint: &'static str,
+    /// What it is there for.
+    pub mission_developer_hint: &'static str,
+    /// What it is there for.
+    pub mission_debug_hint: &'static str,
+    /// What it is there for.
+    pub mission_security_hint: &'static str,
+    /// The request to start from.
+    pub mission_architect_ask: &'static str,
+    /// The request to start from.
+    pub mission_developer_ask: &'static str,
+    /// The request to start from.
+    pub mission_debug_ask: &'static str,
+    /// The request to start from.
+    pub mission_security_ask: &'static str,
     /// The one that writes tests changes no other file.
     pub mission_writes_tests: &'static str,
     /// First level of autonomy: it changes nothing.

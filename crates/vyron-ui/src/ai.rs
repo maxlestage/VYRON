@@ -25,6 +25,7 @@ use vyron_agent::cited;
 use vyron_agent::context::{self, Piece, Sent, Why};
 use vyron_agent::door::{self, Back, Part, Question};
 use vyron_agent::index::Index;
+use vyron_agent::verdict::Given;
 use vyron_ai::{CATALOG, Event, Level, Message, Price, Provider, Role};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -739,6 +740,13 @@ impl Workbench {
         // What the agent changed is named with reason: made, or deleted.
         let files = (turn.run.as_deref()).map_or(&[][..], |r| r.files.as_slice());
         let mut besides: Vec<_> = files.iter().map(|f| (f.path().to_owned(), None)).collect();
+        // The files a plan would make are named as such.
+        if let Some(Given::Plan(plan)) = (turn.run.as_deref())
+            .and_then(|r| r.verdict.as_ref())
+            .and_then(|v| v.given.as_ref())
+        {
+            besides.extend(plan.new.iter().map(|path| (path.clone(), None)));
+        }
         // Another project may be open since it was asked.
         let of = turn.project.clone();
         let Some(root) = self.open_root().filter(|r| of.as_ref() == Some(r)) else {

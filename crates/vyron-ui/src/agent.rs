@@ -457,6 +457,7 @@ impl Workbench {
         if ended == Some(Ended::Lost) && !updates.iter().any(|u| matches!(u, News::Over(..))) {
             updates.push(News::Over(Outcome::Failed(lost), Vec::new()));
         }
+        let before = run.pending.clone();
         for news in updates {
             let update = match news {
                 News::Told(update) => update,
@@ -551,6 +552,10 @@ impl Workbench {
                 // It comes as `News::Over`.
                 Update::End(..) => {}
             }
+        }
+        if run.pending.is_some() && run.pending != before {
+            // It waits for the person: its buttons come in view.
+            self.ai.assistant.to_end = true;
         }
         asks
     }

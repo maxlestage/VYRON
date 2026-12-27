@@ -3,6 +3,7 @@
 
 use crate::changes::FileChange;
 use egui::{Color32, Frame, Label, Margin, RichText, Ui};
+use vyron_agent::cited::Absent;
 use vyron_agent::verdict::{Given, Proof, Sensitive, Unchecked, Verdict};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -21,9 +22,8 @@ const NAMED: usize = 3;
 pub fn title(verdict: &Verdict, done: bool, t: &Strings) -> String {
     let word = if done { t.vd_done } else { t.vd_unfinished };
     let proof = match (verdict.proof, &verdict.given) {
-        (_, Some(Given::Review(review))) if review.files == 0 => t.vd_review_none,
-        (_, Some(given @ Given::Review(_))) if given.holds() => t.vd_review_whole,
-        (_, Some(Given::Review(_))) => t.vd_review_part,
+        (_, Some(given)) if given.is_an_answer() => of_an_answer(given, t),
+        (Proof::Passed, Some(Given::Repair(_))) if verdict.holds() == Some(false) => t.vd_no_repair,
         (Proof::Passed, _) if verdict.holds() == Some(false) => t.vd_no_new_test,
         (Proof::Passed, _) => t.vd_passed,
         (Proof::Failing, _) => t.vd_failing,
@@ -35,13 +35,46 @@ pub fn title(verdict: &Verdict, done: bool, t: &Strings) -> String {
     format!("{word} · {proof}")
 }
 
+/// What is said of an agent that only read: how far it went, and whether what
+/// it says is there.
+fn of_an_answer(given: &Given, t: &Strings) -> &'static str {
+    let (nothing, none, whole, part) = match given {
+        Given::Plan(plan) => (
+            plan.places == 0,
+            t.vd_plan_none,
+            t.vd_plan_whole,
+            t.vd_plan_part,
+        ),
+        Given::Alerts(alerts) => (
+            alerts.asked == 0 && given.holds(),
+            t.vd_alerts_none,
+            t.vd_alerts_whole,
+            t.vd_alerts_part,
+        ),
+        Given::Review(review) => (
+            review.files == 0,
+            t.vd_review_none,
+            t.vd_review_whole,
+            t.vd_review_part,
+        ),
+        Given::Tests(_) | Given::Repair(_) => return t.vd_nothing,
+    };
+    match given.holds() {
+        _ if nothing => none,
+        true => whole,
+        false => part,
+    }
+}
+
 /// Its sign and its colour. Only what is done and proved is a success.
 fn look(verdict: &Verdict, done: bool, colors: &Palette) -> (&'static str, Color32) {
     let proved = verdict.holds() == Some(true);
     match (verdict.proof, &verdict.given) {
         // Reading proves nothing of the code: whole, it is no success of it.
-        (_, Some(given @ Given::Review(_))) if done && given.holds() => (icons::INFO, colors.text),
-        (_, Some(Given::Review(_))) => (icons::WARNING, colors.warning),
+        (_, Some(given)) if given.is_an_answer() => match done && given.holds() {
+            true => (icons::INFO, colors.text),
+            false => (icons::WARNING, colors.warning),
+        },
         (Proof::Passed, _) if done && proved => (icons::CHECK, colors.success),
         (Proof::Failing, _) => (icons::ERROR, colors.error),
         (Proof::Nothing, _) => (icons::INFO, colors.text_muted),
@@ -74,36 +107,49 @@ fn unchecked(what: &Unchecked, t: &Strings) -> String {
 
 /// What came of an agent that has one work, a sentence each.
 fn of_its_work(given: &Given, t: &Strings) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut tests = |text: &str, tests: &[String]| {
-        if !tests.is_empty() {
-            out.push(fill(text, &[&tests.len(), &names(tests)]));
-        }
+    let count = |text: &str, all: &[String]| {
+        (!all.is_empty()).then(|| fill(text, &[&all.len(), &names(all)]))
     };
-    match given {
-        Given::Tests(new) => {
-            tests(t.vd_new_passed, &new.passed);
-            tests(t.vd_new_failed, &new.failed);
-            if !new.unknown.is_empty() {
-                out.push(fill(t.vd_new_unknown, &[&names(&new.unknown)]));
-            }
-        }
-        Given::Review(review) => {
-            if review.files > 0 {
-                let read = review.files.saturating_sub(review.unread.len());
-                out.push(fill(t.vd_review_read, &[&read, &review.files]));
-            }
-            if !review.unread.is_empty() {
-                out.push(fill(t.vd_review_unread, &[&names(&review.unread)]));
-            }
-            match (review.places, review.absent.len()) {
-                (0, _) => {}
-                (all, 0) => out.push(fill(t.vd_places, &[&all])),
-                (all, absent) => out.push(fill(t.vd_places_absent, &[&all, &absent])),
-            }
-        }
-    }
-    out
+    let list = |text: &str, all: &[String]| (!all.is_empty()).then(|| fill(text, &[&names(all)]));
+    // So many of them, but for those left out.
+    let part = |text: &str, all: usize, left: &[String]| {
+        (all > 0).then(|| fill(text, &[&all.saturating_sub(left.len()), &all]))
+    };
+    let places = |all: usize, absent: &[Absent]| match (all, absent.len()) {
+        (0, _) => None,
+        (_, 0) => Some(fill(t.vd_places, &[&all])),
+        (_, absent) => Some(fill(t.vd_places_absent, &[&all, &absent])),
+    };
+    let said = match given {
+        Given::Tests(new) => vec![
+            count(t.vd_new_passed, &new.passed),
+            count(t.vd_new_failed, &new.failed),
+            list(t.vd_new_unknown, &new.unknown),
+        ],
+        Given::Repair(repair) => vec![
+            count(t.vd_fixed, &repair.fixed),
+            count(t.vd_still, &repair.failing),
+        ],
+        Given::Review(review) => vec![
+            part(t.vd_review_read, review.files, &review.unread),
+            list(t.vd_review_unread, &review.unread),
+            places(review.places, &review.absent),
+        ],
+        Given::Plan(plan) => vec![
+            part(t.vd_plan_placed, plan.files, &plan.unseen),
+            list(t.vd_plan_unseen, &plan.unseen),
+            count(t.vd_plan_new, &plan.new),
+            // One to make is not lost.
+            places(plan.places - plan.new.len().min(plan.places), &plan.absent),
+        ],
+        Given::Alerts(alerts) => vec![
+            part(t.vd_alerts_told, alerts.asked, &alerts.unanswered),
+            list(t.vd_alerts_left, &alerts.unanswered),
+            (alerts.more > 0).then(|| fill(t.vd_alerts_more, &[&alerts.more])),
+            places(alerts.places, &alerts.absent),
+        ],
+    };
+    said.into_iter().flatten().collect()
 }
 
 /// Shows what is proved of the work, `done` when it got to its end by

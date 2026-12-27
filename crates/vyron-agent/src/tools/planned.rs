@@ -3,7 +3,7 @@
 //! one, then the change. Until the last step nothing is touched, and nothing
 //! is shown as changed.
 
-use super::{Change, HIDDEN, Workspace, absent, clear, counts, loose_find, show};
+use super::{Change, HIDDEN, Workspace, absent, clear, counts, loose_find, nearly, show};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use vyron_filesystem::copies::{Copied, Doing, Keeper, LARGEST, NotKept, Stamp};
@@ -208,6 +208,20 @@ impl Workspace {
         })
     }
 
+    /// What to do of a text that is not in the file: the first line where it
+    /// is not the same as the place it is the most like, when there is one.
+    fn told_apart(&self, text: &str, old: &str) -> String {
+        let Some((at, given)) = nearly(text, old) else {
+            return "read the file again, and copy the text exactly, without the line numbers"
+                .into();
+        };
+        let shown = self.hidden_lines(text, at, 1).pop().unwrap_or_default();
+        format!(
+            "it is almost at line {}, where the file has\n{shown}\nand old has\n{given}\nCopy that line exactly, or give only the lines to change",
+            at + 1
+        )
+    }
+
     /// Plans to replace a text that is once in a file (or every time, if
     /// asked).
     pub fn plan_edit(
@@ -233,9 +247,8 @@ impl Workspace {
                     if old.contains(DOTS) {
                         return Err(HIDDEN.into());
                     }
-                    return Err(format!(
-                        "old was not found in {rel}: read the file again, and copy the text exactly, without the line numbers"
-                    ));
+                    let apart = self.told_apart(&text, &old);
+                    return Err(format!("old was not found in {rel}: {apart}"));
                 };
                 let mut t = text.clone();
                 t.replace_range(range, &new);
@@ -350,7 +363,7 @@ impl Workspace {
             give_up(copied);
             return Err(e);
         }
-        self.seen.changed();
+        self.seen.changed(self.is_test(&rel));
         let order = self.originals.len();
         self.originals
             .entry(rel.clone())

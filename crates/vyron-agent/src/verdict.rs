@@ -83,8 +83,14 @@ pub enum Unchecked {
 pub enum Given {
     /// It reviewed the changes.
     Review(Review),
-    /// It wrote tests.
+    /// It wrote tests, alone or with the code they try.
     Tests(NewTests),
+    /// It corrected what failed.
+    Repair(Repair),
+    /// It said how to make a change.
+    Plan(Plan),
+    /// It went through the alerts of the scanner.
+    Alerts(Alerts),
 }
 
 /// What a review is worth.
@@ -112,13 +118,68 @@ pub struct NewTests {
     pub unknown: Vec<String>,
 }
 
+/// The tests that failed during the mission.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Repair {
+    /// They were seen failing, then passing once the code had changed: a
+    /// file that is not one of tests.
+    pub fixed: Vec<String>,
+    /// They were still failing the last time they ran.
+    pub failing: Vec<String>,
+}
+
+/// What a plan is worth.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Plan {
+    /// How many files of code it names, that are there.
+    pub files: usize,
+    /// Those whose place in the project was never looked at: what uses them
+    /// is not known.
+    pub unseen: Vec<String>,
+    /// The files it would make.
+    pub new: Vec<String>,
+    /// How many places it names.
+    pub places: usize,
+    /// Those that are not there, nor said to be new.
+    pub absent: Vec<Absent>,
+}
+
+/// What the answers to the alerts of the scanner are worth.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Alerts {
+    /// How many places it was given to answer for, the gravest first.
+    pub asked: usize,
+    /// Those its answer does not name.
+    pub unanswered: Vec<String>,
+    /// How many more there are, less grave, that it was not given.
+    pub more: usize,
+    /// How many places its answer names.
+    pub places: usize,
+    /// Those that are not there.
+    pub absent: Vec<Absent>,
+}
+
 impl Given {
-    /// Whether it is what was expected: a review of all the changes that names
-    /// only what is there; at least one new test, all of them passing.
+    /// Whether it is what was expected: a review of all the changes, a plan
+    /// that looked at what it would touch, an answer to each alert, that name
+    /// only what is there; at least one new test, or one repaired, and none
+    /// that fails.
     pub fn holds(&self) -> bool {
         match self {
             Given::Review(review) => review.unread.is_empty() && review.absent.is_empty(),
             Given::Tests(tests) => !tests.passed.is_empty() && tests.failed.is_empty(),
+            Given::Repair(repair) => !repair.fixed.is_empty() && repair.failing.is_empty(),
+            Given::Plan(plan) => plan.unseen.is_empty() && plan.absent.is_empty(),
+            Given::Alerts(alerts) => alerts.unanswered.is_empty() && alerts.absent.is_empty(),
+        }
+    }
+
+    /// Whether it only read: what it gives back is an answer, that proves
+    /// nothing of the code.
+    pub fn is_an_answer(&self) -> bool {
+        match self {
+            Given::Review(_) | Given::Plan(_) | Given::Alerts(_) => true,
+            Given::Tests(_) | Given::Repair(_) => false,
         }
     }
 }
@@ -142,12 +203,11 @@ pub struct Verdict {
 
 impl Verdict {
     /// Whether the mission may say that it succeeded: `None` when there is
-    /// nothing to prove. One that was to write tests has to have written some.
+    /// nothing to prove. One that was to write tests has to have written some,
+    /// and one that was to repair, to have repaired something.
     pub fn holds(&self) -> Option<bool> {
-        let given = match &self.given {
-            Some(given @ Given::Tests(_)) => given.holds(),
-            Some(Given::Review(_)) | None => true,
-        };
+        let given = self.given.as_ref().filter(|given| !given.is_an_answer());
+        let given = given.is_none_or(Given::holds);
         self.proof.holds().map(|proved| proved && given)
     }
 
@@ -220,6 +280,16 @@ struct Seen {
     new: Vec<(String, bool)>,
 }
 
+/// A test seen failing.
+#[derive(Debug, Clone)]
+struct Failed {
+    name: String,
+    /// The code changed since it failed for the last time.
+    code: bool,
+    /// It passed since, after a change of the code.
+    fixed: bool,
+}
+
 /// What VYRON saw of a mission while it worked.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Witness {
@@ -230,13 +300,18 @@ pub(crate) struct Witness {
     after: usize,
     /// A file changed since the start.
     touched: bool,
+    /// The tests seen failing, by the command and what tells each one.
+    failed: BTreeMap<(String, String), Failed>,
 }
 
 impl Witness {
-    /// A file changed.
-    pub(crate) fn changed(&mut self) {
+    /// A file changed; `test` when it is one of tests.
+    pub(crate) fn changed(&mut self, test: bool) {
         self.touched = true;
         self.tests.values_mut().for_each(|seen| seen.older = true);
+        if !test {
+            self.failed.values_mut().for_each(|test| test.code = true);
+        }
     }
 
     /// A command ran, and it was no test.
@@ -248,6 +323,7 @@ impl Witness {
     /// Tests ran.
     pub(crate) fn tested(&mut self, run: &Run) {
         self.after = 0;
+        self.compare(run);
         let tests = run.results.iter().map(|r| (r.key(), r.name.clone()));
         let now: BTreeMap<String, String> = tests.collect();
         let last = Ran::of(run);
@@ -273,6 +349,51 @@ impl Witness {
             new,
         };
         self.tests.insert(run.command.clone(), seen);
+    }
+
+    /// What became of the tests that failed.
+    fn compare(&mut self, run: &Run) {
+        for result in &run.results {
+            let key = (run.command.clone(), result.key());
+            match result.outcome {
+                Outcome::Failed => {
+                    let failed = Failed {
+                        name: result.name.clone(),
+                        code: false,
+                        fixed: false,
+                    };
+                    self.failed.insert(key, failed);
+                }
+                Outcome::Passed => match self.failed.get_mut(&key) {
+                    Some(test) if test.code || test.fixed => test.fixed = true,
+                    // It passes with the same code, or with another test.
+                    Some(_) => {
+                        self.failed.remove(&key);
+                    }
+                    None => {}
+                },
+                Outcome::Skipped => {}
+            }
+        }
+    }
+
+    /// The tests seen failing, that pass since the code changed, and those
+    /// that still fail: told once the last change was tried.
+    pub(crate) fn repair(&self) -> Repair {
+        let mut out = Repair::default();
+        for ((command, _), test) in &self.failed {
+            if self.tests.get(command).is_none_or(|seen| seen.older) {
+                continue;
+            }
+            let list = match test.fixed {
+                true => &mut out.fixed,
+                false => &mut out.failing,
+            };
+            if !list.contains(&test.name) {
+                list.push(test.name.clone());
+            }
+        }
+        out
     }
 
     /// The tests that are new since the start, in the runs after the last

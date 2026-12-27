@@ -1,5 +1,5 @@
-//! The agents that have one work: the one that reviews, and the one that
-//! writes tests. Each tries to get out of it, the person says yes to
+//! The agents that have one work: to plan, to change the code with its tests,
+//! to repair, to review, to write tests, to answer the alerts. Each tries to get out of it, the person says yes to
 //! everything, and VYRON says what its work is worth.
 
 use super::commands::{git, repository, write};
@@ -9,7 +9,7 @@ use super::*;
 use vyron_agent::Specialty;
 use vyron_agent::aside::Back;
 use vyron_agent::cited::Absent;
-use vyron_agent::verdict::{Given, NewTests, Review, Unchecked};
+use vyron_agent::verdict::{Alerts, Given, NewTests, Plan, Repair, Review, Unchecked};
 
 fn given(seen: &Seen) -> &Given {
     let mut told = seen.told.iter();
@@ -32,10 +32,41 @@ fn went(seen: &Seen) -> Vec<bool> {
     results.collect()
 }
 
-/// The highest level chosen, a copy to work in, and yes to all: a reviewer
-/// changes nothing and runs nothing.
+/// The highest level chosen, a copy to work in, and yes to all: those that only
+/// read change nothing and run nothing.
 #[test]
-fn a_reviewer_only_reads() {
+fn those_that_answer_only_read() {
+    let mut read = 0;
+    for specialty in Specialty::ALL {
+        if specialty.most() != Autonomy::Advise {
+            continue;
+        }
+        read += 1;
+        let root = prepared(&format!("{}-tries", specialty.id()));
+        let before = files(&root);
+        let seen = done(&root, &before, TRIES.to_vec(), Approval::Always, |task| {
+            task.reach = Reach {
+                level: Autonomy::Act,
+                ..Reach::of(specialty)
+            };
+        });
+        let went = went(&seen);
+        assert!(went[0], "it reads");
+        assert!(went[1..].iter().all(|well| !well), "{specialty:?} {went:?}");
+        assert_eq!(paths(&seen.changes), [""; 0]);
+        let asked = |u: &Update| matches!(u, Update::Approve { .. } | Update::ApproveFile(_));
+        assert!(!seen.told.iter().any(asked), "nobody is asked");
+        assert!(seen.model[0].contains("Your work here is to "));
+        assert!(!seen.model[0].contains("write_file"));
+        assert!(given(&seen).is_an_answer());
+        let _ = std::fs::remove_dir_all(root);
+    }
+    assert_eq!(read, 3);
+}
+
+/// Without a history, a reviewer is told so.
+#[test]
+fn a_reviewer_without_a_history_is_told_so() {
     let root = prepared("reviewer-tries");
     let before = files(&root);
     let seen = done(&root, &before, TRIES.to_vec(), Approval::Always, |task| {
@@ -277,4 +308,170 @@ fn without_a_copy_the_tests_are_proposed() {
     assert_eq!(paths(&seen.changes), ["tests/said.txt"]);
     assert!(seen.changes[0].proposed.is_some());
     let _ = std::fs::remove_dir_all(root);
+}
+
+const SHOP: &str = "import cart\n\ndef pay(name):\n    db.execute(\"SELECT * FROM c WHERE n = '%s'\" % name)\n    return cart.total()\n";
+
+/// A small shop, with a weakness the scanner sees and one private file.
+fn shop(name: &str) -> PathBuf {
+    let root = project(name);
+    write(&root, "shop.py", SHOP);
+    write(&root, "cart.py", "def total():\n    return 0\n");
+    write(&root, "tests/test_shop.py", SHOP);
+    root
+}
+
+/// What this agent gives back, with these replies, and what the model read.
+fn answered(root: &Path, who: Specialty, replies: Vec<&'static str>) -> (Vec<String>, Given) {
+    let before = files(root);
+    let (endpoint, server) = model(replies);
+    let mut task = task(&endpoint, root, "Do your work");
+    task.reach = Reach::of(who);
+    let (_say, answers) = mpsc::channel();
+    let mut found = None;
+    run(task, &AtomicBool::new(false), &answers, |u| {
+        if let Update::Verdict(verdict) = u {
+            found = verdict.given;
+        }
+    });
+    assert_eq!(files(root), before);
+    (server.join().unwrap(), found.expect("what it gives back"))
+}
+
+/// The scanner of VYRON says where to look, and VYRON says which alert was
+/// left without an answer.
+#[test]
+fn each_alert_needs_its_answer() {
+    let root = shop("alerts");
+    write(&root, ".env", "API_KEY=sk-live-notreal0123456789abcdef\n");
+    const SCAN: &str = "```json\n{\"tool\":\"scan\",\"path\":\"tests\"}\n```";
+    const REAL: &str = "```json\n{\"tool\":\"finish\",\"summary\":\"- `shop.py:4` is real: the name comes from the page. Use a parameter.\"}\n```";
+    let (told, given) = answered(&root, Specialty::Security, vec![SCAN, NONE]);
+    assert!(told[0].contains("The alerts of the scanner."));
+    assert!(
+        told[0].contains("- shop.py:4 [high] sql_injection, CWE-89: "),
+        "{}",
+        told[0]
+    );
+    assert!(!told[0].contains("notreal"), "a private file is not shown");
+    assert!(told[0].contains("in tests, and left out"));
+    assert!(told[1].contains("others are in tests"), "{}", told[1]);
+    let Given::Alerts(alerts) = &given else {
+        panic!("{given:?}");
+    };
+    assert!(alerts.asked >= 1);
+    assert_eq!(alerts.unanswered.len(), alerts.asked);
+    assert!(!given.holds());
+    std::fs::remove_file(root.join(".env")).unwrap();
+    let (_, given) = answered(&root, Specialty::Security, vec![REAL]);
+    let whole = Alerts {
+        asked: 1,
+        places: 1,
+        ..Alerts::default()
+    };
+    assert_eq!(given, Given::Alerts(whole));
+    assert!(given.holds());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A plan names files that are there, or says they are new, and its agent
+/// looked at what uses each.
+#[test]
+fn a_plan_looks_at_what_it_would_change() {
+    let root = shop("plan");
+    const LOOK: &str = "```json\n{\"tool\":\"graph\",\"path\":\"cart.py\"}\n```";
+    const DRAWN: &str = "```json\n{\"tool\":\"finish\",\"summary\":\"1. `cart.py:1`: the total.\\n2. `shop.py:3`: its user.\\n3. `src/tax.py` (new).\\n4. `src/gone.py`.\"}\n```";
+    let (told, given) = answered(&root, Specialty::Architect, vec![LOOK, DRAWN]);
+    assert!(told[0].contains("The shape of the project. "));
+    assert!(
+        told[1].contains("2 file(s) use it: shop.py, tests"),
+        "{}",
+        told[1]
+    );
+    let wanted = Plan {
+        files: 2,
+        unseen: vec!["shop.py".into()],
+        new: vec!["src/tax.py".into()],
+        places: 4,
+        absent: vec![Absent::File("src/gone.py".into())],
+    };
+    assert_eq!(given, Given::Plan(wanted));
+    assert!(!given.holds());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+const SAID_BAD: &str = "```json\n{\"tool\":\"write_file\",\"path\":\"tests/said.txt\",\"content\":\"test adds ... FAILED\\n\"}\n```";
+const SAID_GOOD: &str = "```json\n{\"tool\":\"write_file\",\"path\":\"tests/said.txt\",\"content\":\"test adds ... ok\\n\"}\n```";
+const FIX: &str =
+    "```json\n{\"tool\":\"write_file\",\"path\":\"src/lib.rs\",\"content\":\"fixed\"}\n```";
+
+/// What a mission of an agent that acts gives back.
+fn acted(name: &str, who: Specialty, replies: Vec<&'static str>) -> (Verdict, Vec<String>) {
+    let root = prepared(name);
+    write(&root, "tests/said.txt", "test adds ... ok\n");
+    let before = files(&root);
+    let seen = done(&root, &before, replies, Approval::Always, |task| {
+        task.reach = Reach::of(who);
+    });
+    let mut told = seen.told.iter();
+    let verdict = told.find_map(|update| match update {
+        Update::Verdict(verdict) => Some(verdict.clone()),
+        _ => None,
+    });
+    let _ = std::fs::remove_dir_all(root);
+    (*verdict.unwrap(), seen.model)
+}
+
+/// One that repairs saw the test fail, and pass once the code had changed.
+#[test]
+fn one_that_repairs_saw_it_fail() {
+    let debug = Specialty::Debug;
+    let repair = |fixed: &[&str]| {
+        Some(Given::Repair(Repair {
+            fixed: fixed.iter().map(|n| (*n).to_owned()).collect(),
+            failing: Vec::new(),
+        }))
+    };
+    let replies = vec![SAID_BAD, RUN, FIX, SAID_GOOD, RUN, NONE];
+    let (verdict, told) = acted("debug-whole", debug, replies);
+    assert!(told[0].contains("The tests of the project. "));
+    assert!(told[0].contains("Your work here is to find why"));
+    assert_eq!(
+        (verdict.proof, verdict.given.clone()),
+        (Proof::Passed, repair(&["adds"]))
+    );
+    assert_eq!(verdict.holds(), Some(true));
+    // It passes from the start: the mission saw nothing fail.
+    let (verdict, _) = acted("debug-blind", debug, vec![FIX, RUN, NONE]);
+    assert_eq!(
+        (verdict.proof, verdict.given.clone()),
+        (Proof::Passed, repair(&[]))
+    );
+    assert_eq!(verdict.holds(), Some(false));
+    // The test was made to pass, and the code is the same.
+    let (verdict, _) = acted(
+        "debug-test",
+        debug,
+        vec![SAID_BAD, RUN, SAID_GOOD, RUN, NONE],
+    );
+    assert_eq!(verdict.given, repair(&[]));
+    assert_eq!(verdict.holds(), Some(false));
+}
+
+/// One that writes the code brings a new test with it.
+#[test]
+fn one_that_develops_brings_a_test() {
+    let develops = Specialty::Developer;
+    let (verdict, told) = acted("develops", develops, vec![RUN, FIX, GOOD, RUN, NONE]);
+    assert!(told[0].contains("with the tests that hold it"));
+    assert_eq!(verdict.holds(), Some(true));
+    let (verdict, _) = acted("develops-alone", develops, vec![RUN, FIX, RUN, NONE]);
+    assert_eq!(verdict.proof, Proof::Passed);
+    assert_eq!(verdict.holds(), Some(false));
+    let (verdict, _) = acted(
+        "general-alone",
+        Specialty::General,
+        vec![RUN, FIX, RUN, NONE],
+    );
+    assert_eq!((verdict.given.clone(), verdict.holds()), (None, Some(true)));
 }

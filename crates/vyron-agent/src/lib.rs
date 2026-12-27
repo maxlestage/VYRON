@@ -347,11 +347,16 @@ Rules:
         },
         work = match specialty {
             Specialty::General => "",
+            Specialty::Architect => ARCHITECT,
+            Specialty::Developer => DEVELOPER,
+            Specialty::Debug => DEBUGGER,
             Specialty::Review => REVIEWER,
             Specialty::Tests => TESTER,
+            Specialty::Security => GUARD,
         },
         changes = match specialty {
             Specialty::Review => CHANGES,
+            Specialty::Security => ALERTS,
             _ => "",
         },
         language = task.language,
@@ -395,6 +400,30 @@ const TESTER: &str = r#"
 
 Your work here is to write tests, and nothing else: any other file stays as it is, whatever you try. When you can run the tests, run them once before you write anything, then again after with the same command: the editor counts by itself the new ones it saw pass, and tells the person. Write them where the project keeps its own, in its style: what the code should do, the limits, the errors. A test that fails because the code is wrong is worth more than one that passes: leave it as it should be, do not weaken it, and say so when you finish."#;
 
+/// What an agent that plans is told of its work.
+const ARCHITECT: &str = r#"
+
+Your work here is to say how to make the change, and nothing else: nothing here changes a file nor runs a command, whatever you try. First find the files it touches. Then, for each file of code you would change, ask the graph tool about it, one path at a time: what uses it is what the change can break. Finish with a plan: the files in the order to change them, one line each, `path:line`, what changes there, and who is reached by it; then the tests to change or to write; then what can go wrong, and what you are not sure of. After the path of a file to make, write (new), this very word. Prefer what the project already has to something new. The editor checks by itself that each file you name is there, and that you asked the graph about it, and tells the person."#;
+
+/// What an agent that writes code with its tests is told of its work.
+const DEVELOPER: &str = r#"
+
+Your work here is to make the change with the tests that hold it. When you can run the tests, run them once before you write anything, then again after with the same command: the editor counts by itself the new ones it saw pass, and tells the person that the work is not proved without at least one. Read what uses the code you change before you change it, and an example of its tests before you write yours. A change without a new test is not finished."#;
+
+/// What an agent that repairs is told of its work.
+const DEBUGGER: &str = r#"
+
+Your work here is to find why something fails, and to correct it. When you can run the tests, see it fail before you change any code: run the tests; when none fails for this reason, write the one that does, and run it. Then look for the cause, not the place where it shows: follow the value back to where it goes wrong. Change the code there, as little as you can, and run the same tests again. Never make a test pass by changing what it expects, unless the test itself is what is wrong: say why. The editor tells the person by itself which tests it saw fail, then pass once the code had changed: without one, the work is shown as not proved. Finish with the cause, in one sentence, then what you changed."#;
+
+/// What an agent that answers the alerts is told of its work.
+const GUARD: &str = r#"
+
+Your work here is to go through the security alerts of the project, and nothing else: nothing here changes a file nor runs a command, whatever you try. A scanner that reads line by line found them: some are real, others are not. For each, read the code around it, and where its values come from: is it reached by what somebody else sends? Finish with one line for each alert, the most serious first, that starts with its `path:line` as you were given it: real or not, why, and what to do about it. Then what you found yourself that the scanner did not. Never write a way to attack: say what to correct. The editor checks by itself that each alert has its line, and tells the person which have none."#;
+
+/// What an agent that answers the alerts is told of them.
+const ALERTS: &str = r#"- {"tool":"alerts","path":"src"}: what the security scanner finds under a folder, or in a file.
+"#;
+
 /// What an agent that reviews is told of the changes.
 const CHANGES: &str = r#"- {"tool":"changes","path":"src/cart.rs"}: the lines that changed in a file since the last commit, as Git writes them; without path, those of all the files that hold in one answer. With "branch":true, what the commits of the branch changed instead. With "start":400, a long answer from this line on.
 "#;
@@ -411,8 +440,9 @@ const IN_COPY: &str = "- You work in a copy of the project: the person reviews y
 /// What the model is told of a wall.
 const WALLED: &str = "- Commands and tests run behind a wall. They write only in the copy, in $HOME and in $TMPDIR, which are empty folders of their own; they read neither the files nor the keys of the person; they have no network, but for the servers they start themselves. A \"permission denied\" out of the copy is this wall: do not look for a way around it. When a command needs the Internet, to install packages for example, add \"network\":true to its action: the person is told, and decides.\n";
 
-/// What the model is told to do: the project, the request.
-fn brief(task: &Task, ws: &Workspace, under_review: &str, beside: &str) -> String {
+/// What the model is told to do: the project, what its agent starts from, the
+/// request.
+fn brief(task: &Task, ws: &Workspace, start: &str, beside: &str) -> String {
     let name = task
         .root
         .file_name()
@@ -428,10 +458,10 @@ fn brief(task: &Task, ws: &Workspace, under_review: &str, beside: &str) -> Strin
         text.push_str(context);
         text.push_str("\n\n");
     }
-    if !under_review.is_empty() {
+    if !start.is_empty() {
         // The names of the files are those of the project: a name can hide a
         // secret, that the door hides.
-        text.push_str(&format!("Under review. {under_review}\n"));
+        text.push_str(&format!("{}\n\n", start.trim_end()));
     }
     if task.reach.level != Autonomy::Advise && !task.reach.folders.is_empty() {
         text.push_str(&format!(
@@ -598,15 +628,12 @@ fn work(
         ws.set_semantic(s);
     }
     let system = system(&task, searches, ws);
-    let under_review = match task.reach.specialty {
-        Specialty::Review => ws.under_review(),
-        _ => String::new(),
-    };
+    let start = ws.starts_from(cancel);
     // At most half of what the model takes: the rest is for its work.
-    let others = (system.len() + brief(&task, ws, &under_review, "").len()).min(task.room / 2);
+    let others = (system.len() + brief(&task, ws, &start, "").len()).min(task.room / 2);
     let room = context::room(task.room / 2, others, context::BESIDE);
     let beside = context::beside(std::mem::take(&mut task.beside), room);
-    let brief = brief(&task, ws, &under_review, &ws.hide_parts(&beside.parts));
+    let brief = brief(&task, ws, &start, &ws.hide_parts(&beside.parts));
     if !beside.sent.is_empty() {
         send(Update::Sent(beside.sent));
     }
@@ -886,7 +913,15 @@ fn act(
                 _ => Fact::History,
             };
             send(Update::Act(Act::Project(call.tool.clone(), path.clone())));
-            ws.project_fact(fact, &path, cancel)
+            let told = ws.project_fact(fact, &path, cancel)?;
+            if fact == Fact::Graph {
+                ws.was_placed(&path);
+            }
+            Ok(told)
+        }
+        "alerts" => {
+            send(Update::Act(Act::Project(call.tool.clone(), path.clone())));
+            ws.alerts_of(&path, cancel)
         }
         "changes" => {
             send(Update::Act(Act::Project(call.tool.clone(), path.clone())));

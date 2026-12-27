@@ -1,4 +1,4 @@
-version 2.2
+version 3.0
 Actor: Clone
 Actor: Copy
 Actor: Debug
@@ -139,9 +139,13 @@ Specialty: fn from_id(id:&str)->Option<Specialty>
 Specialty: fn held_back(self,test:bool,wish:&Wish)->Option<Why>
 Specialty: fn id(self)->&'static str
 Specialty: fn most(self)->Autonomy
-Specialty::ALL = [Specialty::General,Specialty::Review,Specialty::Tests]
+Specialty::ALL = [Specialty::General,Specialty::Architect,Specialty::Developer,Specialty::Debug,Specialty::Review,Specialty::Tests,Specialty::Security,]
+Specialty::Architect 
+Specialty::Debug 
+Specialty::Developer 
 Specialty::General 
 Specialty::Review 
+Specialty::Security 
 Specialty::Tests 
 String: From<ProjectId>
 Target.lock: Lock

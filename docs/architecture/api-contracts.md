@@ -6,7 +6,7 @@
 
 | Contrat | Version | Ce que c'est | Qui compte dessus | Sa page |
 |---|---|---|---|---|
-| `platform-names` | 2.2 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
+| `platform-names` | 3.0 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `platform-events` | 1.0 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
 | `extension-api` | 1.1 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-catalog` | 1.0 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
@@ -94,3 +94,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `conversations` | 2.1 | 27/12/2026 | `proved` : si les tests prouvaient le travail d'une mission ; un VYRON plus ancien l'ignore |
 | `platform-names` | 2.2 | 27/12/2026 | Le rôle d'un agent, `Specialty`, qui ne fait que retirer des droits, et le refus `NotATest` |
 | `conversations` | 2.2 | 27/12/2026 | `specialty` : le rôle de l'agent d'une mission ; un VYRON plus ancien l'ignore |
+| `platform-names` | 3.0 | 27/12/2026 | Quatre rôles de plus dans `Specialty` : architecture, développement, débogage, sécurité ; `ALL` a donc une autre taille |
