@@ -238,7 +238,11 @@ fn words(entry: &Entry, t: &Strings, colors: &Palette) -> (&'static str, String,
         What::Refused => (icons::CLOSE, with(t.aj_refused), colors.warning),
         What::Undone => (icons::HISTORY, with(t.aj_undone), colors.warning),
         What::Ended => match said {
-            "done" => (icons::CHECK, with(t.aj_ended), colors.success),
+            "done" => match entry.ok {
+                Some(true) => (icons::CHECK, with(t.aj_ended_proved), colors.success),
+                Some(false) => (icons::CHECK, with(t.aj_ended_unproved), colors.warning),
+                None => (icons::CHECK, with(t.aj_ended), colors.success),
+            },
             "answered" => (icons::CHECK, with(t.aj_answered), colors.success),
             "stopped" => (icons::STOP, t.aj_stopped.to_owned(), colors.warning),
             "limit" => (icons::STOP, t.aj_limit.to_owned(), colors.warning),
@@ -600,16 +604,15 @@ fn row(
 
 /// How a task ended, in a word.
 fn ending(task: &[&Line], t: &Strings) -> &'static str {
-    let ends: HashSet<&str> = (task.iter())
-        .filter(|l| l.entry.what == What::Ended)
-        .map(|l| l.entry.said.as_str())
-        .collect();
-    match ends.iter().next() {
+    let end = task.iter().find(|l| l.entry.what == What::Ended);
+    match end.map(|l| (l.entry.said.as_str(), l.entry.ok)) {
         None => t.jn_no_end,
-        Some(&"done") => t.aj_ended,
-        Some(&"answered") => t.aj_answered,
-        Some(&"stopped") => t.aj_stopped,
-        Some(&"limit") => t.aj_limit,
+        Some(("done", Some(true))) => t.aj_ended_proved,
+        Some(("done", Some(false))) => t.aj_ended_unproved,
+        Some(("done", None)) => t.aj_ended,
+        Some(("answered", _)) => t.aj_answered,
+        Some(("stopped", _)) => t.aj_stopped,
+        Some(("limit", _)) => t.aj_limit,
         Some(_) => t.aj_ended_badly,
     }
 }

@@ -253,7 +253,7 @@ pub(super) fn read(run: &mut Run) {
 }
 
 /// Whether a run holds such a check.
-pub(super) fn is_checked(run: &Run) -> bool {
+pub(crate) fn is_checked(run: &Run) -> bool {
     run.results.iter().any(|r| is_check(&r.name))
 }
 

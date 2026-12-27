@@ -678,6 +678,35 @@ fn without(
     )
 }
 
+/// A file of a change that Git was not asked about, on both of its sides;
+/// `None` where it is not there.
+#[derive(Debug, Clone, Copy)]
+pub struct Sides<'a> {
+    /// Relative to the root.
+    pub file: &'a Path,
+    /// What it held.
+    pub before: Option<&'a [u8]>,
+    /// What it holds.
+    pub after: Option<&'a [u8]>,
+}
+
+/// The secrets a change adds, those of tests left out, and the files that
+/// none could be looked for in: images, files too large, or written by
+/// tools.
+pub fn secrets_added(files: &[Sides<'_>]) -> (Vec<Secret>, Vec<PathBuf>) {
+    let (mut old, mut new, mut unread) = (Vec::new(), Vec::new(), Vec::new());
+    for side in files {
+        let read = |bytes| radar::read_file(side.file, bytes).map(|(_, secrets)| secrets);
+        old.extend(side.before.and_then(read).unwrap_or_default());
+        match side.after.map(read) {
+            Some(Some(secrets)) => new.extend(secrets),
+            Some(None) => unread.push(side.file.to_path_buf()),
+            None => {}
+        }
+    }
+    (added_secrets(&old, new), unread)
+}
+
 /// The secrets of `new` that were not in `old`, those of tests left out.
 /// One that only moved, in its file or to another, is not new.
 fn added_secrets(old: &[Secret], new: Vec<Secret>) -> Vec<Secret> {

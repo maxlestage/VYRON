@@ -1,0 +1,190 @@
+//! What the person reads of what is proved.
+
+use super::*;
+use crate::changes::{Kept, proposals};
+use crate::stage::Stage;
+use vyron_agent::{Change, Proposed};
+use vyron_core::i18n::{EN, ES, FR};
+use vyron_panel::fake::Fake;
+use vyron_security::secrets::What;
+
+fn verdict(proof: Proof) -> Verdict {
+    Verdict {
+        proof,
+        looked: 2,
+        secrets: Vec::new(),
+        sensitive: Vec::new(),
+        unchecked: Vec::new(),
+    }
+}
+
+fn secret(file: &str, line: usize, sure: bool) -> Secret {
+    Secret {
+        what: What::PasswordInClear,
+        service: "",
+        file: file.into(),
+        line,
+        column: 0,
+        preview: "aB3d…".into(),
+        mark: line as u64,
+        in_git: true,
+        sure,
+        in_test: false,
+    }
+}
+
+type Shown = (Verdict, bool, Vec<FileChange>);
+
+fn stage(verdict: Verdict, done: bool, files: Vec<FileChange>) -> Stage<Shown> {
+    let shown = (verdict, done, files);
+    Stage::with(
+        Fake::default(),
+        shown,
+        |ui, (v, done, files), _, t, colors| {
+            show(ui, v, *done, files, t, colors);
+            false
+        },
+    )
+}
+
+#[test]
+fn only_what_the_tests_prove_is_told_as_proved() {
+    let proofs = [
+        (Proof::Passed, "Done · proved by the tests"),
+        (Proof::Failing, "Done · some tests fail"),
+        (Proof::Broken, "Done · not proved: the tests did not get"),
+        (
+            Proof::Older,
+            "Done · not proved: files changed after the tests",
+        ),
+        (Proof::Missing, "Done · not proved: VYRON saw no test run"),
+    ];
+    let colors = Fake::colors();
+    for (proof, says) in proofs {
+        let shown = stage(verdict(proof), true, Vec::new());
+        shown.assert_shows(&[says, "No secret added (files looked into: 2)"]);
+        shown.assert_hides(&["Not checked", "To read first"]);
+        // A success has its sign and its colour; nothing else has them.
+        let success = (icons::CHECK, colors.success);
+        assert_eq!(
+            look(proof, true, &colors) == success,
+            proof == Proof::Passed
+        );
+        assert_ne!(
+            look(proof, false, &colors),
+            success,
+            "stopped before its end"
+        );
+        // The three languages tell the proofs apart.
+        for t in [&EN, &FR, &ES] {
+            let same = |p: &(Proof, &str)| title(p.0, true, t) == title(proof, true, t);
+            assert_eq!(proofs.iter().filter(|p| same(p)).count(), 1);
+        }
+    }
+    stage(verdict(Proof::Passed), false, Vec::new())
+        .assert_shows(&["Unfinished · proved by the tests"]);
+}
+
+#[test]
+fn an_answer_without_a_change_says_nothing() {
+    let mut answer = verdict(Proof::Nothing);
+    answer.looked = 0;
+    stage(answer.clone(), true, Vec::new()).assert_hides(&["Done", "secret"]);
+    // Commands may have changed something all the same.
+    answer.unchecked = vec![Unchecked::ByCommands(3)];
+    stage(answer, true, Vec::new()).assert_shows(&[
+        "Done · no file changed by the agent",
+        "Commands run in the project: 3.",
+    ]);
+}
+
+#[test]
+fn secrets_and_what_nobody_checked_are_told() {
+    let list = |names: &[&str]| names.iter().map(|n| n.to_string()).collect();
+    let mut told = verdict(Proof::Passed);
+    told.secrets = vec![
+        secret("src/pay.rs", 4, true),
+        secret("src/pay.rs", 9, false),
+    ];
+    told.sensitive = vec![
+        (".env".into(), Sensitive::Private),
+        ("build.rs".into(), Sensitive::Runs),
+    ];
+    told.unchecked = vec![
+        Unchecked::NotWritten,
+        Unchecked::OnlyRead,
+        Unchecked::NotAgain(list(&["a", "b", "c", "d", "e"])),
+        Unchecked::Skipped(4),
+        Unchecked::TestsGone(list(&["adds"])),
+        Unchecked::TestsChanged(list(&["tests/add.rs"])),
+        Unchecked::CommandsAfter(1),
+        Unchecked::ByCommands(2),
+        Unchecked::NotRead(list(&["logo.png"])),
+    ];
+    let shown = stage(told, true, Vec::new());
+    shown.assert_shows(&[
+        "Secrets added: 2. Take them out",
+        "src/pay.rs:5 · aB3d…",
+        "src/pay.rs:10 · aB3d… · to check",
+        "To read first",
+        ".env · private file",
+        "build.rs · runs when the project is built or tested",
+        "Not checked",
+        "The changes are only proposed: no test could try them.",
+        "The scripts were read, not tried.",
+        "Tests not run again after the last change: a, b, c +2",
+        "Tests skipped: 4",
+        "Tests gone along the way: adds",
+        "The agent changed the tests themselves: tests/add.rs",
+        "Commands run after the last tests: 1",
+        "Commands run in the project: 2.",
+        "Secrets not looked for in: logo.png",
+    ]);
+    shown.assert_hides(&["No secret added"]);
+}
+
+fn proposed(paths: [&str; 2]) -> Vec<FileChange> {
+    let changes = paths.map(|path| Change {
+        path: path.into(),
+        proposed: Some(Proposed::Bytes(b"two\n".to_vec())),
+        ..Change::default()
+    });
+    let root = std::env::temp_dir().join("vyron-verdict-nowhere");
+    proposals(&root, changes.to_vec(), Kept::Text)
+}
+
+/// The tests tried all the changes together: with some refused, they do not
+/// prove what is left.
+#[test]
+fn a_change_refused_is_not_covered_by_the_proof() {
+    const PART: &str = "The proof is of all the changes together";
+    let files = proposed(["a.txt", "b.txt"]);
+    let mut shown = stage(verdict(Proof::Passed), true, files);
+    shown.assert_hides(&[PART]);
+    shown.view().2[0].refuse();
+    shown.draw();
+    shown.assert_shows(&["Not checked", PART]);
+    // Nothing was proved: there is nothing to take back.
+    shown.view().0.proof = Proof::Missing;
+    shown.draw();
+    shown.assert_hides(&[PART]);
+}
+
+/// What the person refused or undid is not there any more: its secret is not
+/// to be taken out.
+#[test]
+fn nothing_is_said_of_what_is_gone() {
+    let mut told = verdict(Proof::Missing);
+    told.secrets = vec![secret("src/pay.rs", 4, true)];
+    told.sensitive = vec![("build.rs".into(), Sensitive::Runs)];
+    let files = proposed(["src/pay.rs", "build.rs"]);
+    let mut shown = stage(told, true, files);
+    shown.assert_shows(&["src/pay.rs:5", "build.rs · runs when"]);
+    shown.view().2[0].refuse();
+    shown.draw();
+    shown.assert_shows(&["not proved", "build.rs · runs when"]);
+    shown.assert_hides(&["src/pay.rs", "Secrets added", "No secret added"]);
+    shown.view().2[1].refuse();
+    shown.draw();
+    shown.assert_hides(&["not proved", "build.rs"]);
+}

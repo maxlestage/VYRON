@@ -6542,6 +6542,54 @@ pub struct Strings {
     pub agent_proof_cut: &'static str,
     /// No test failed, and the command ended in error all the same.
     pub agent_proof_error: &'static str,
+    /// The work got to its end.
+    pub vd_done: &'static str,
+    /// The work stopped before its end.
+    pub vd_unfinished: &'static str,
+    /// After it: tests ran after the last change, and pass.
+    pub vd_passed: &'static str,
+    /// After it: some tests fail.
+    pub vd_failing: &'static str,
+    /// After it: the tests did not get to their end.
+    pub vd_broken: &'static str,
+    /// After it: files changed after the tests.
+    pub vd_older: &'static str,
+    /// After it: files changed, and no test ran.
+    pub vd_missing: &'static str,
+    /// After it: the agent changed no file.
+    pub vd_nothing: &'static str,
+    /// No secret is added; how many files were looked into.
+    pub vd_no_secret: &'static str,
+    /// Secrets are added; how many.
+    pub vd_secrets: &'static str,
+    /// Above the files to look at first.
+    pub vd_sensitive: &'static str,
+    /// Why a file is to be read first: keys, passwords.
+    pub vd_private: &'static str,
+    /// Why a file is to be read first: the project runs it.
+    pub vd_runs: &'static str,
+    /// Above what nobody checked.
+    pub vd_unchecked: &'static str,
+    /// The person did not keep all that the tests tried.
+    pub vd_in_part: &'static str,
+    /// The changes are only proposed.
+    pub vd_not_written: &'static str,
+    /// Scripts were read, and not tried.
+    pub vd_only_read: &'static str,
+    /// Tests that did not run again after the last change: the commands.
+    pub vd_not_again: &'static str,
+    /// Tests skipped; how many.
+    pub vd_skipped: &'static str,
+    /// Tests that ran at first and are not there any more.
+    pub vd_tests_gone: &'static str,
+    /// The agent changed these files of tests.
+    pub vd_tests_changed: &'static str,
+    /// Commands ran after the last tests; how many.
+    pub vd_commands_after: &'static str,
+    /// Commands ran in the project; how many.
+    pub vd_by_commands: &'static str,
+    /// Files no secret could be looked for in.
+    pub vd_not_read: &'static str,
     /// Undoes the change of a file.
     pub agent_revert: &'static str,
     /// A change undone.
@@ -8408,6 +8456,10 @@ pub struct Strings {
     pub aj_undone: &'static str,
     /// AI Journal: a task ended well.
     pub aj_ended: &'static str,
+    /// A mission was done, and its tests prove it.
+    pub aj_ended_proved: &'static str,
+    /// A mission was done, and no test proves it.
+    pub aj_ended_unproved: &'static str,
     /// AI Journal: a question was answered.
     pub aj_answered: &'static str,
     /// AI Journal: a task was stopped.

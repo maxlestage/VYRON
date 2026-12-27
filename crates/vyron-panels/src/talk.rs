@@ -73,6 +73,10 @@ pub struct Mission {
     pub spent: Kept,
     /// It worked in a copy of the project.
     pub in_copy: bool,
+    /// Whether its tests prove what it did; none when it changed nothing, or
+    /// for a VYRON that did not say it yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proved: Option<bool>,
 }
 
 /// An action, as the person read it.
@@ -195,6 +199,7 @@ impl Mission {
             },
             spent: run.spent.into(),
             in_copy: run.copy.is_some(),
+            proved: run.verdict.as_ref().and_then(|v| v.proof.holds()),
         }
     }
 
@@ -361,6 +366,15 @@ impl Talk {
     }
 }
 
+/// Whether the tests of a mission done prove its work, in a few words.
+pub fn proof(proved: bool, t: &Strings) -> &'static str {
+    if proved {
+        t.aj_ended_proved
+    } else {
+        t.aj_ended_unproved
+    }
+}
+
 /// A message of another launch: what the agent did, and an interrupted
 /// mission, to resume or give up.
 pub fn past(ui: &mut Ui, past: &mut Past, t: &Strings, colors: &Palette) -> Option<Asked> {
@@ -382,7 +396,12 @@ pub fn past(ui: &mut Ui, past: &mut Past, t: &Strings, colors: &Palette) -> Opti
         ui.add(Label::new(small(files)).wrap());
     }
     match mission.end {
-        End::Done => return None,
+        End::Done => {
+            if let Some(proved) = mission.proved {
+                ui.add(Label::new(small(proof(proved, t).to_owned())).wrap());
+            }
+            return None;
+        }
         End::Stopped => {
             ui.label(small(t.agent_stopped.to_owned()));
             return None;
@@ -419,6 +438,7 @@ pub fn past(ui: &mut Ui, past: &mut Past, t: &Strings, colors: &Palette) -> Opti
 
 #[cfg(test)]
 mod tests {
+    use super::past as past_of;
     use super::*;
     use crate::stage::Stage;
     use std::path::PathBuf;
@@ -454,6 +474,7 @@ mod tests {
                 ..Kept::default()
             },
             in_copy: false,
+            proved: Some(false),
         }
     }
 
@@ -492,6 +513,30 @@ mod tests {
         // Kept again, nothing is lost.
         assert_eq!(Talk::of(&back, &root(), t), read);
         assert_eq!(Spent::from(mission(End::Done).spent).time.as_secs(), 65);
+    }
+
+    /// A mission of another launch says whether its tests proved it; one kept
+    /// by a VYRON that did not know it says nothing of it.
+    #[test]
+    fn a_mission_done_keeps_its_proof() {
+        let kept = serde_json::to_string(&mission(End::Done)).unwrap();
+        let old = kept.replace(",\"proved\":false", "");
+        assert_ne!(old, kept);
+        let old: Mission = serde_json::from_str(&old).unwrap();
+        assert_eq!(old.proved, None);
+        let shown = |mission: Mission| {
+            let past = Past {
+                mission: Some(mission),
+                ..Past::default()
+            };
+            Stage::with(Fake::default(), past, |ui, view, _, t, colors| {
+                past_of(ui, view, t, colors).is_some()
+            })
+        };
+        let told = "not proved by the tests";
+        shown(mission(End::Done)).assert_shows(&[told]);
+        shown(old).assert_hides(&["proved"]);
+        shown(mission(End::Stopped)).assert_hides(&["proved"]);
     }
 
     #[test]

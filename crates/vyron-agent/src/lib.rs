@@ -27,6 +27,7 @@ pub mod review;
 mod rule;
 pub mod semantic;
 pub mod tools;
+pub mod verdict;
 
 use aside::Aside;
 pub use before_run::Copying;
@@ -288,6 +289,9 @@ pub enum Update {
     Tested(Box<vyron_understand::test_radar::Run>),
     /// Tokens sent and received by a step.
     Usage(u64, u64),
+    /// What is proved of the work, and what is not: just before the end, when
+    /// there was a work.
+    Verdict(Box<verdict::Verdict>),
     /// The end, with the files changed.
     End(Outcome, Vec<Change>),
 }
@@ -350,7 +354,7 @@ Rules:
         } else if !task.commands.may_run() {
             "- No command and no test runs here: the person does not trust this project yet. Finish, and say what to run once they do.\n"
         } else {
-            "- To fix a bug or a failing test, prove it: run_tests before you change anything, to see what fails, then again after, to see it pass; say both in the summary. A test Test Radar calls unstable may fail by chance: run it again before you believe it.\n- After changes, build or test when the project has a way to, and fix what fails.\n"
+            "- To fix a bug or a failing test, prove it: run_tests before you change anything, to see what fails, then again after, to see it pass; say both in the summary. The person is told which tests ran after your last change, by the editor itself: only run_tests counts for that, not run, and without it the work is shown as not proved. A test Test Radar calls unstable may fail by chance: run it again before you believe it.\n- After changes, build or test when the project has a way to, and fix what fails.\n"
         },
         copied = match (ws.is_copy(), ws.is_walled()) {
             (false, _) => String::new(),
@@ -485,7 +489,9 @@ pub fn run(
         ws.set_copies(task.copies.clone());
         ws.set_history(task.history.clone());
         let outcome = work(task, &mut ws, cancel, answers, &mut send);
-        return send(Update::End(outcome, ws.changes()));
+        let changes = ws.changes();
+        send(Update::Verdict(Box::new(ws.verdict(&changes))));
+        return send(Update::End(outcome, changes));
     };
     let copy = Aside::prepare(&task.root, &store, &task.exclude, cancel, aside::LIMITS);
     let copy = match copy {
@@ -518,9 +524,11 @@ pub fn run(
         }
         given
     });
+    let verdict = ws.verdict(&changes);
     // It goes away before the end is told.
     drop(copy);
     send(Update::Back(Box::new(back)));
+    send(Update::Verdict(Box::new(verdict)));
     send(Update::End(outcome, changes));
 }
 
@@ -890,6 +898,7 @@ fn act(
             always.may_start(send)?;
             always.meter.command();
             let told = tell_named(ws, &command, send);
+            ws.command_runs();
             let ran = ws.run(&command, online, &always.permit, COMMAND_LIMIT, cancel);
             let around = around(turn, ran.is_ok());
             by_command(ws, send);

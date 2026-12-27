@@ -5,6 +5,7 @@ use crate::changes::{self, How, Kept, May, Rules, Want};
 use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
+use vyron_agent::verdict::Verdict;
 use vyron_agent::{Act, Approval, Budget, Copying, Held, Limit, Outcome};
 use vyron_agent::{Permit, Spent, Update, Why};
 use vyron_core::Strings;
@@ -109,6 +110,8 @@ pub struct Run {
     pub permit: Permit,
     /// The runs of the tests, in their order: the proof of the work.
     pub tests: Vec<vyron_understand::test_radar::Run>,
+    /// What VYRON says of the work, once it ended.
+    pub verdict: Option<Verdict>,
     /// Its changes are neither written nor undone for now: another agent
     /// works from the project as it is. Set before each drawing.
     pub waits: bool,
@@ -685,6 +688,10 @@ pub fn review(
             );
         }
     }
+    if let Some(verdict) = &run.verdict {
+        let done = matches!(outcome, Outcome::Done(_));
+        crate::verdict::show(ui, verdict, done, &run.files, t, colors);
+    }
     proof(ui, &run.tests, t, colors);
     if let Some(copy) = &run.copy {
         if !matches!(outcome, Outcome::Done(_)) && !run.files.is_empty() {
@@ -754,6 +761,7 @@ mod tests {
             lookups: None,
             permit: Permit::new(true),
             tests: Vec::new(),
+            verdict: None,
             waits: false,
             copies: Keeper::nowhere(),
             history: None,

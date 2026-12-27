@@ -24,6 +24,7 @@ use crate::door::Part;
 use crate::lookup::{self, Ask, Lookup, Place};
 use crate::rule::{Backup, Reach, Wish};
 use crate::semantic::{self, Semantic};
+use crate::verdict::{Verdict, Where, Witness};
 use crate::{Autonomy, Permit};
 use vyron_core::short::ends;
 use vyron_understand::symbols::{self, Symbol};
@@ -246,6 +247,8 @@ pub struct Workspace {
     /// The first run of each command of the tests, to compare the others
     /// with.
     tested: BTreeMap<String, vyron_understand::test_radar::Run>,
+    /// What is said of the work once it ends.
+    seen: Witness,
 }
 
 /// What a tool says when it may not start anything.
@@ -284,6 +287,7 @@ impl Workspace {
             // the start.
             known: crate::private_values(root).into(),
             tested: BTreeMap::new(),
+            seen: Witness::default(),
         }
     }
 
@@ -461,6 +465,7 @@ impl Workspace {
         let may = || permit.may_run();
         let (start, limit) = (self.start(online)?, crate::proof::LIMIT);
         let (run, late) = crate::proof::run(start, &self.root, command, &may, cancel, limit);
+        self.seen.tested(&run);
         let text = crate::proof::report(&run, self.tested.get(command), &self.sources.runs, late);
         if !run.results.is_empty() && !cancel.load(Ordering::Relaxed) {
             // The checks of a script are no tests to follow from day to day.
@@ -477,6 +482,24 @@ impl Workspace {
                 .or_insert_with(|| run.clone());
         }
         Ok((run, text))
+    }
+
+    /// A command that is no test is about to run.
+    pub(crate) fn command_runs(&mut self) {
+        self.seen.ran();
+    }
+
+    /// What is proved of these changes, and what is not. Blocks: it reads
+    /// the files changed.
+    pub(crate) fn verdict(&self, changes: &[Change]) -> Verdict {
+        let at = if self.is_copy() {
+            Where::Copy
+        } else if self.reviewing() {
+            Where::Proposed
+        } else {
+            Where::Project
+        };
+        crate::verdict::of(&self.root, at, changes, &self.seen)
     }
 
     /// How far the mission goes. What is out of its reach is refused here,

@@ -40,6 +40,8 @@ Une mission a un objectif, un niveau et des limites (`vyron-agent/src/mission.rs
 
 Son niveau dit ce qu'elle peut faire seule, et ce sont les outils qui l'arrêtent : [les niveaux d'autonomie](autonomy-levels.md).
 
+À la fin, VYRON rend son propre constat (`vyron-agent/src/verdict.rs`), sans croire les mots de l'agent. Une mission n'est « prouvée » que si des tests lancés par l'outil `run_tests` ont réussi après le dernier changement, et si aucun test en échec n'a été laissé de côté. Le constat dit aussi quels secrets sont ajoutés, quels fichiers relire en premier et ce que personne n'a vérifié. Les tests d'un agent externe ne sont pas vus par VYRON : son travail n'est jamais annoncé comme prouvé. Le journal et la conversation gardée le répètent.
+
 ## Ce qui reste d'un lancement à l'autre
 La conversation de chaque projet est écrite un instant après chaque message et chaque action de l'agent (`vyron-panels/src/talk.rs` pour ce qui est gardé, `vyron-ui/src/talk.rs` pour quand). Une mission sans fin écrite est une mission interrompue : VYRON la propose, et ne la relance jamais seul. Le modèle reçoit alors la liste de ce qui a été fait, pas ce qui avait été lu ; ce qui était dépensé compte toujours dans ses limites.
 
@@ -51,6 +53,7 @@ Le fichier porte le nom de l'identité du projet, dans les données de VYRON. La
 - `a_tool_sends_no_secret_even_encoded` compare ce qui est montré à ce qu'un faux modèle a reçu.
 - `a_mission_tells_its_limits_and_stops_at_them` : une mission dit ses limites avant de partir, et s'y arrête.
 - `a_mission_cut_by_the_end_of_vyron_is_resumed` : une mission coupée se retrouve, avec ce qui était fait.
+- `a_mission_without_a_test_after_its_changes_is_not_proved` : dire « tous les tests passent » ne suffit pas.
 - `the_changes_are_read_as_git_writes_them` : un programme réglé dans Git ne change pas ce qui part.
 
 ## Ce qui en est gardé

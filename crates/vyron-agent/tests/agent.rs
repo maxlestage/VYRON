@@ -27,6 +27,7 @@ use std::sync::{Arc, mpsc};
 use vyron_agent::context::{self, Piece};
 use vyron_agent::door::Part;
 use vyron_agent::review::{Unwritten, Written};
+use vyron_agent::verdict::{Proof, Unchecked, Verdict};
 use vyron_agent::{Act, Approval, Copying, Held, Outcome, Permit, Task, Update, run};
 use vyron_agent::{Autonomy, Budget, Limit, Reach, Spent};
 use vyron_agent::{Change, NotReverted};
@@ -547,6 +548,81 @@ fn the_agent_proves_its_fix_with_the_tests_before_and_after() {
     assert_eq!(history.read().unwrap().len(), 2);
     let _ = std::fs::remove_dir_all(kept);
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[cfg(unix)]
+/// What VYRON says at the end of a mission whose model answers `replies`:
+/// just before the end, and once.
+fn verdict(name: &str, replies: Vec<&'static str>) -> Verdict {
+    let root = project(name);
+    std::fs::write(root.join("check.sh"), "echo 'test tests::add ... ok'\n").unwrap();
+    let (endpoint, server) = model(replies);
+    let (answer, answers) = mpsc::channel();
+    let mut updates = Vec::new();
+    let asked = task(&endpoint, &root, "add is wrong");
+    run(asked, &AtomicBool::new(false), &answers, |u| {
+        if matches!(u, Update::Approve { .. }) {
+            answer.send(Approval::Once).unwrap();
+        }
+        updates.push(u);
+    });
+    server.join().unwrap();
+    let _ = std::fs::remove_dir_all(root);
+    let told = |u: &Update| matches!(u, Update::Verdict(_));
+    assert_eq!(updates.iter().filter(|u| told(u)).count(), 1);
+    assert!(matches!(
+        updates.pop(),
+        Some(Update::End(Outcome::Done(_), _))
+    ));
+    match updates.pop() {
+        Some(Update::Verdict(verdict)) => *verdict,
+        other => panic!("before the end: {other:?}"),
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_mission_without_a_test_after_its_changes_is_not_proved() {
+    const TESTS: &str = "```json\n{\"tool\":\"run_tests\",\"command\":\"sh check.sh\"}\n```";
+    const EDIT: &str = "```json\n{\"tool\":\"edit_file\",\"path\":\"src/lib.rs\",\"old\":\"    a - b\",\"new\":\"    a + b\"}\n```";
+    const RUN: &str = "```json\n{\"tool\":\"run\",\"command\":\"sh check.sh\"}\n```";
+    const END: &str = "```json\n{\"tool\":\"finish\",\"summary\":\"All the tests pass.\"}\n```";
+
+    // The words of the model change nothing.
+    let none = verdict("verdict-none", vec![EDIT, END]);
+    assert_eq!(
+        (none.proof, none.proof.holds()),
+        (Proof::Missing, Some(false))
+    );
+    assert!(none.is_worth_saying());
+    assert_eq!((none.looked, none.secrets.len()), (1, 0));
+
+    // Tests that ran too early prove nothing of what came next.
+    let early = verdict("verdict-early", vec![TESTS, EDIT, END]);
+    assert_eq!(
+        (early.proof, early.proof.holds()),
+        (Proof::Older, Some(false))
+    );
+    let again = Unchecked::NotAgain(vec!["sh check.sh".into()]);
+    assert!(early.unchecked.contains(&again), "{:?}", early.unchecked);
+
+    // Started as a mere command, they are not read: it is no proof.
+    let command = verdict("verdict-command", vec![EDIT, RUN, END]);
+    assert_eq!(command.proof, Proof::Missing);
+    let ran = Unchecked::ByCommands(1);
+    assert!(command.unchecked.contains(&ran), "{:?}", command.unchecked);
+
+    // After the last change, they do.
+    let after = verdict("verdict-after", vec![EDIT, TESTS, END]);
+    assert_eq!(
+        (after.proof, after.proof.holds()),
+        (Proof::Passed, Some(true))
+    );
+
+    // An answer that changes nothing has nothing to prove.
+    let answer = verdict("verdict-answer", vec![END]);
+    assert_eq!((answer.proof, answer.proof.holds()), (Proof::Nothing, None));
+    assert!(!answer.is_worth_saying());
 }
 
 /// A file that runs code (a build script, a manifest, a workflow) is not

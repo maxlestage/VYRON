@@ -9,6 +9,7 @@ use crate::changes::{Fate, FileChange};
 use serde_json::Value;
 use std::path::Path;
 use vyron_agent::external::{self as engine, Kind, Status};
+use vyron_agent::verdict::Verdict;
 use vyron_agent::{Act, Approval, Held, Limit, Outcome, Update};
 use vyron_filesystem::What as Done;
 use vyron_journal::{Scribe, What};
@@ -119,6 +120,7 @@ pub fn mission(scribe: &Scribe, update: &Update, steps: &[Step]) {
         | Update::Waits(_)
         | Update::Tested(_)
         | Update::Usage(..)
+        | Update::Verdict(_)
         | Update::End(..) => {}
     }
 }
@@ -152,8 +154,8 @@ pub fn sent_to(scribe: &Scribe, sent: &[vyron_agent::context::Sent], model: &str
     }
 }
 
-/// Writes how a mission ended.
-pub fn ended(scribe: &Scribe, outcome: &Outcome) {
+/// Writes how a mission ended, and whether its tests prove what it did.
+pub fn ended(scribe: &Scribe, outcome: &Outcome, verdict: Option<&Verdict>) {
     let (word, on) = match outcome {
         Outcome::Done(summary) => ("done", summary.clone()),
         Outcome::Failed(why) => ("failed", short(why)),
@@ -161,7 +163,7 @@ pub fn ended(scribe: &Scribe, outcome: &Outcome) {
         Outcome::Reached(reached) => ("limit", limit(*reached).to_owned()),
         Outcome::NoCopy(_) => ("no-copy", String::new()),
     };
-    scribe.agent(What::Ended, on, word);
+    scribe.ended(on, word, verdict.and_then(|v| v.proof.holds()));
 }
 
 /// The word of an answer.

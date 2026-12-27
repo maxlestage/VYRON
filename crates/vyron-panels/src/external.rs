@@ -29,6 +29,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use vyron_agent::aside::{Back, Left};
 use vyron_agent::external::{self as engine, About, Kind, Once, Status};
+use vyron_agent::verdict::Verdict;
 use vyron_agent::{Approval, Permit};
 use vyron_ai::Role;
 use vyron_core::Strings;
@@ -172,6 +173,8 @@ pub struct Finished {
     pub outcome: Ending,
     /// The changes to review.
     pub files: Vec<FileChange>,
+    /// What VYRON says of them.
+    pub verdict: Option<Verdict>,
     /// What else is told of the copy.
     pub back: Back,
     /// How many tools it used past those shown.
@@ -189,6 +192,7 @@ impl Finished {
         Finished {
             outcome: Ending::Told(ended.outcome),
             files: changes::proposals(root, ended.changes, kept),
+            verdict: ended.verdict,
             back: ended.back,
             more_tools: ended.more_tools,
             last_open: false,
@@ -201,6 +205,7 @@ impl Finished {
         Finished {
             outcome: Ending::Lost,
             files: Vec::new(),
+            verdict: None,
             back: Back::default(),
             more_tools: 0,
             last_open: false,
@@ -1430,6 +1435,7 @@ mod tests {
         engine::Update::End(Box::new(engine::Ended {
             outcome,
             changes: Vec::new(),
+            verdict: None,
             back: Back::default(),
             more_tools: 3,
         }))
@@ -2198,6 +2204,21 @@ mod tests {
             stage.assert_shows(&[text]);
             stage.assert_hides(&[NOTHING]);
         }
+
+        // VYRON sees no test of an external agent: what it did is never told
+        // as proved.
+        let stage = over(done(), |end| {
+            end.changes = vec![change("a.txt")];
+            end.verdict = Some(Verdict {
+                proof: vyron_agent::verdict::Proof::Missing,
+                looked: 1,
+                secrets: Vec::new(),
+                sensitive: Vec::new(),
+                unchecked: Vec::new(),
+            });
+        })
+        .stage();
+        stage.assert_shows(&["Done · not proved: VYRON saw no test run", "a.txt"]);
 
         // What stayed, with why, once opened.
         let mut stage = over(done(), |end| {

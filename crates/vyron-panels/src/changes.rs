@@ -133,6 +133,20 @@ impl FileChange {
         &self.fate
     }
 
+    /// Whether nothing of it is in the project, nor waits: refused, undone
+    /// or not written.
+    pub fn is_gone(&self) -> bool {
+        matches!(
+            self.fate,
+            Fate::Refused | Fate::Undone | Fate::Failed(_) | Fate::NotWritten(_)
+        )
+    }
+
+    /// Whether some of it is not in the project, or all of it.
+    pub fn is_left_out(&self) -> bool {
+        self.is_gone() || self.partly
+    }
+
     /// What the person is told of it.
     pub fn notes(&self) -> &[Note] {
         &self.notes
@@ -259,7 +273,7 @@ impl FileChange {
         Some(self.hand(index, Work::Undo { left, over }, rules, sure))
     }
 
-    fn refuse(&mut self) {
+    pub(crate) fn refuse(&mut self) {
         self.fate = Fate::Refused;
         self.notes.clear();
     }

@@ -437,6 +437,7 @@ fn an_agent_keeps_it() {
         lookups: None,
         permit: vyron_agent::Permit::new(true),
         tests: Vec::new(),
+        verdict: None,
         waits: false,
         history: None,
         turn_after: None,

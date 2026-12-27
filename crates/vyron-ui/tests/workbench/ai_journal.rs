@@ -120,7 +120,8 @@ fn a_mission_is_written_from_its_request_to_what_is_undone() {
             r#"ai Did "echo checked" "run" None"#,
             r#"ai Question "echo checked" "command" None"#,
             r#"you Answered "echo checked" "once" Some(true)"#,
-            r#"ai Ended "Fixed add." "done" None"#,
+            // No test ran: it is not told as proved.
+            r#"ai Ended "Fixed add." "done" Some(false)"#,
             r#"you Undone "src/lib.rs" "" None"#,
         ],
     );

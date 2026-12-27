@@ -86,6 +86,9 @@ impl End<'_> {
         if !done && !end.files.is_empty() {
             self.warn(ui, t.xa_unfinished.to_owned());
         }
+        if let Some(verdict) = &end.verdict {
+            crate::verdict::show(ui, verdict, done, &end.files, t, colors);
+        }
         if answered && end.is_empty() {
             small(ui, t.xa_no_change, colors.text_muted);
         }

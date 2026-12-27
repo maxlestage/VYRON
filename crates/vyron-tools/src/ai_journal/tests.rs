@@ -65,6 +65,29 @@ fn the_tasks_of_the_project_are_shown_the_newest_open() {
     stage.assert_shows(&["Look at the accounts"]);
 }
 
+/// A mission done says whether its tests prove it, open or closed.
+#[test]
+fn a_mission_done_is_told_with_its_proof() {
+    let data = Folder::with(&[]);
+    let folder = data.0.join("ai-journal");
+    let writer = Writer::start(folder.clone()).unwrap();
+    for (id, proved) in [("1", Some(true)), ("2", Some(false)), ("3", None)] {
+        let scribe = writer.scribe().of(id, Who::Agent).at("/shop", "");
+        scribe.person(What::Asked, "tiny", format!("Task {id}"));
+        scribe.ended("The summary", "done", proved);
+    }
+    assert!(writer.settle(Duration::from_secs(20)));
+    let mut stage = open(&folder, Some("/shop"));
+    // The newest is open; the others say it on their line.
+    stage.assert_shows(&[
+        "Done · The summary",
+        "Done, not proved by the tests",
+        "Done, proved by the tests",
+    ]);
+    stage.click(&format!("{}  Task 2", icons::CHEVRON_RIGHT));
+    stage.assert_shows(&["Done, not proved by the tests · The summary"]);
+}
+
 #[test]
 fn a_word_brings_the_whole_task() {
     let data = Folder::with(&[]);

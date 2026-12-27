@@ -20,7 +20,7 @@
 | `api-keys` | 1.0 | Les clés des fournisseurs, quand le trousseau du système manque | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `refused-folders` | 1.0 | `refused.json`, les dossiers à qui vous avez dit non : une liste de chemins | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `unsaved-texts` | 1.0 | Vos textes non enregistrés, retrouvés après une fermeture | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
-| `conversations` | 2.0 | `conversations/`, la conversation de chaque projet avec l'assistant | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
+| `conversations` | 2.1 | `conversations/`, la conversation de chaque projet avec l'assistant | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `debug-arguments` | 1.0 | Les arguments de vos programmes à déboguer | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `known-projects` | 1.0 | `projects.json`, l'identité de chaque projet | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `kept-copies` | 1.0 | Les copies d'avant de ce que l'agent change | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
@@ -91,3 +91,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `platform-names` | 2.1 | 27/12/2026 | L'identité d'un dossier d'une autre machine, `ProjectId::of_remote` |
 | `remote-copy` | 1.0 | 27/12/2026 | Première version : `copy.json` et `list.json` |
 | `state` | 1.2 | 27/12/2026 | Les dossiers d'autres machines où vous laissez VYRON lancer des programmes, `commands_there` |
+| `conversations` | 2.1 | 27/12/2026 | `proved` : si les tests prouvaient le travail d'une mission ; un VYRON plus ancien l'ignore |

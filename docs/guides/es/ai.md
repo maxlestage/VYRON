@@ -42,6 +42,8 @@ Antes de empezar, *Misión* debajo de la pregunta dice hasta dónde llega: el ob
 
 El nivel dice lo que el agente puede hacer, y VYRON lo detiene si intenta más. En el nivel 1, aconseja: no cambia ningún archivo y no ejecuta nada. En el nivel 2, propone, y aceptas cada cambio. En el nivel 3, actúa, y aún te pregunta antes de un comando, un archivo privado o un archivo que ejecuta código.
 
+Al final, VYRON dice lo que está probado, por lo que ha visto él mismo y no por las palabras del agente. *Terminado · probado por los tests* solo aparece si los tests pasaron después del último cambio. Si no, dice *sin probar*, y por qué: ningún test, tests demasiado antiguos o parados antes del final. La ficha dice también si se ha añadido un secreto, qué archivos leer primero y lo que nadie ha comprobado.
+
 *En el proyecto* o *En una copia*, en el nivel 3: en una copia, el agente cambia los archivos y ejecuta las pruebas aparte, y tu proyecto solo cambia con lo que aceptas al final. La copia no tiene archivos privados ni lo que Git ignora: si las pruebas necesitan paquetes, el agente te pide instalarlos allí. Lo que no se recupera se nombra. VYRON guarda esta elección.
 
 En Linux y macOS, un muro del sistema mantiene los comandos en la copia: no leen tus otros archivos ni tus claves, y solo tienen Internet si la pregunta lo dice y tú aceptas. En los demás sistemas, un comando que permites puede actuar fuera de la copia; la ficha de la misión lo dice.

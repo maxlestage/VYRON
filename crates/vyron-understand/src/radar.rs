@@ -82,7 +82,7 @@ const NEVER_READ: &[&str] = &[
 ];
 
 /// The largest file read.
-pub(crate) const LARGEST: u64 = 1024 * 1024;
+pub const LARGEST: u64 = 1024 * 1024;
 /// The most files read.
 const MOST_FILES: usize = 30_000;
 /// The most files whose lines Git is asked about.

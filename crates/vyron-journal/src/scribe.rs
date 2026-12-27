@@ -63,6 +63,15 @@ impl Scribe {
         self.write(Entry::new(who, What::Came).on(on).ok(ok));
     }
 
+    /// Writes how the task ended, and whether its tests prove the work:
+    /// `None` when there was nothing to prove.
+    pub fn ended(&self, on: impl Into<String>, said: impl Into<String>, proved: Option<bool>) {
+        let who = self.agent.clone().unwrap_or(Who::Agent);
+        let mut entry = Entry::new(who, What::Ended).on(on).said(said);
+        entry.ok = proved;
+        self.write(entry);
+    }
+
     /// Writes what the person did of it.
     pub fn person(&self, what: What, on: impl Into<String>, said: impl Into<String>) {
         self.write(Entry::new(Who::Person, what).on(on).said(said));

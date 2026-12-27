@@ -42,6 +42,8 @@ Before it starts, *Mission* under the question tells how far it goes: the object
 
 The level says what the agent may do, and VYRON stops it when it tries more. At level 1, it advises: it changes no file and runs nothing. At level 2, it proposes, and you accept each change. At level 3, it acts, and still asks you before a command, a private file or a file that runs code.
 
+At the end, VYRON says what is proved, from what it saw by itself and not from the words of the agent. *Done · proved by the tests* appears only when tests passed after the last change. Otherwise it says *not proved*, and why: no test, tests that are too old, or stopped before their end. The card also says whether a secret was added, which files to read first and what nobody checked.
+
 *In the project* or *In a copy*, at level 3: in a copy, the agent changes the files and runs the tests on the side, and your project changes only with what you accept at the end. The copy has no private files, and nothing that Git ignores: if the tests need packages, the agent asks you to install them there. What is not taken is named. VYRON keeps this choice.
 
 On Linux and macOS, a wall of the system keeps the commands in the copy: they read neither your other files nor your keys, and have the Internet only if the question says so and you agree. Elsewhere, a command you allow can act outside the copy; the card of the mission says which.

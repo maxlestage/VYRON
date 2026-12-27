@@ -71,6 +71,11 @@ const KNOWN: &[Known] = &[
         why: "how the copy of a private file is kept",
     },
     Known {
+        file: "vyron-agent/src/verdict.rs",
+        functions: &["sensitive"],
+        why: "tells the person which files changed to read first, once the work is over",
+    },
+    Known {
         file: "vyron-filesystem/src/door.rs",
         functions: &["lock"],
         why: "finds the fact: `may` asks",

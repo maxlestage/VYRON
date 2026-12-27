@@ -1382,6 +1382,7 @@ mod tests {
             lookups: None,
             permit: Permit::new(true),
             tests: Vec::new(),
+            verdict: None,
             waits: false,
             history: None,
             turn_after: None,

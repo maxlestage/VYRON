@@ -265,6 +265,7 @@ impl Workbench {
             lookups: Some(asks),
             permit,
             tests: Vec::new(),
+            verdict: None,
             waits: false,
             copies,
             history,
@@ -454,7 +455,7 @@ impl Workbench {
                     if let Outcome::Done(summary) = &outcome {
                         turn.text = summary.clone();
                     }
-                    noted::ended(&run.scribe, &outcome);
+                    noted::ended(&run.scribe, &outcome, run.verdict.as_ref());
                     run.files = files;
                     run.outcome = Some(outcome);
                     break;
@@ -528,6 +529,7 @@ impl Workbench {
                     }
                 }
                 Update::Tested(tests) => run.tests.push(*tests),
+                Update::Verdict(verdict) => run.verdict = Some(*verdict),
                 Update::Sent(more) => turn.sent.extend(more),
                 Update::Usage(i, o) => {
                     let (a, b, _) = turn.usage.unwrap_or_default();
@@ -589,6 +591,7 @@ mod tests {
             lookups: None,
             permit: Permit::new(true),
             tests: Vec::new(),
+            verdict: None,
             waits: false,
             copies: Keeper::nowhere(),
             history: None,

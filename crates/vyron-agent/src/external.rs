@@ -31,6 +31,7 @@ use vyron_security::unicode;
 use vyron_security::veil::{self, Hidden};
 
 use crate::aside::{Aside, Back, LIMITS, Left, Limits, Problem, Store};
+use crate::verdict::{self, Verdict, Where, Witness};
 use crate::{Approval, Change, Permit};
 
 mod check;
@@ -310,6 +311,9 @@ pub struct Ended {
     /// What the agent changed in its copy, to [review](crate::review):
     /// nothing is written, whatever the outcome.
     pub changes: Vec<Change>,
+    /// What is proved of them: VYRON sees none of the tests of an external
+    /// agent. `None` when nothing was started.
+    pub verdict: Option<Verdict>,
     /// What else the person is told of the copy.
     pub back: Back,
     /// How many tools it used past those shown.
@@ -384,6 +388,7 @@ fn run_within(
     let mut ended = Ended {
         outcome: Outcome::Stopped,
         changes: Vec::new(),
+        verdict: None,
         back: Back::default(),
         more_tools: 0,
     };
@@ -396,6 +401,9 @@ fn run_within(
             (ended.outcome, ended.more_tools) =
                 talk(task, &copy, cancel, leash, answers, &mut send);
             (ended.changes, ended.back) = copy.bring_back();
+            let seen = Witness::default();
+            let of = verdict::of(copy.root(), Where::Copy, &ended.changes, &seen);
+            ended.verdict = Some(of);
             // The copy goes away before the end is told.
         }
     }
