@@ -238,6 +238,10 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q neovim && nvim --version | head -1
       - name: A real PostgreSQL, MySQL and MariaDB, for the tests of Database Studio
         run: scripts/database-servers.sh "$RUNNER_TEMP/databases" >> "$GITHUB_ENV"
+      - name: A real SSH server, for the tests of the projects on another computer
+        run: |
+          sudo apt-get install -y -q openssh-server
+          scripts/ssh-server.sh "$RUNNER_TEMP/ssh" >> "$GITHUB_ENV"
       - name: The tests pass
         run: cargo test --workspace --locked
       # What scripts/rehearsal.sh builds to try a release (rehearsal.yml): the

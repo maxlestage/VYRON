@@ -1,0 +1,16 @@
+[package]
+name = "vyron-ssh"
+description = "Projects on another computer, in VYRON: the ssh of the system carries SFTP, spoken here, and nothing is installed there."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+vyron-core.workspace = true
+
+[lints]
+workspace = true

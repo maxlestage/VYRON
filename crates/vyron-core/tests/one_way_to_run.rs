@@ -32,6 +32,10 @@ const TALKED_WITH: &[(&str, &str)] = &[
         "a language server, asked and answering",
     ),
     (
+        "vyron-ssh/src/link.rs",
+        "the ssh of the system, asked and answering",
+    ),
+    (
         "vyron-tools/src/playground.rs",
         "Code Playground: a compiler and a program without a shell",
     ),

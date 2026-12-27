@@ -142,6 +142,13 @@ const KNOWN: &[Known] = &[
         why: "starts a language server: `lsp_server_for` and `lsp_install` ask",
     },
     Known {
+        file: "vyron-ssh/src/link.rs",
+        functions: &["files"],
+        settled: true,
+        why: "starts the `ssh` of the system, to a computer the person names: nothing \
+              of the project chooses it, and nothing runs there",
+    },
+    Known {
         file: "vyron-nvim/src/lib.rs",
         functions: &["login_path", "spawn"],
         settled: false,

@@ -6082,6 +6082,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vyron-ssh"
+version = "0.1.0"
+dependencies = [
+ "vyron-core",
+]
+
+[[package]]
 name = "vyron-terminal"
 version = "0.1.0"
 dependencies = [
