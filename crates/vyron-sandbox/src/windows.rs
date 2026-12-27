@@ -24,6 +24,11 @@ use std::process::ExitCode;
 /// To read, to write, to run and to delete; not to change who can.
 const ITS_OWN: AccessMask = AccessMask(0x0013_01FF);
 
+/// What Windows writes of the container. Without a description it makes none
+/// and says so; `rappct` 0.13.3 takes that for one already there, and nothing
+/// starts in a container that does not exist.
+const WHAT_IT_IS: &str = "What an agent of VYRON runs in a copy of a project";
+
 /// Puts up the wall, runs the program in it and gives back its code; an
 /// error when it did not start.
 pub(crate) fn run(asked: &Asked) -> Result<ExitCode, String> {
@@ -32,7 +37,7 @@ pub(crate) fn run(asked: &Asked) -> Result<ExitCode, String> {
     let folder = std::env::current_dir().map_err(|e| e.to_string())?;
     let folder = plain(&folder);
     // One for each copy: two missions do not reach each other.
-    let profile = AppContainerProfile::ensure(&name(asked), "VYRON", None);
+    let profile = AppContainerProfile::ensure(&name(asked), "VYRON", Some(WHAT_IT_IS));
     let profile = profile.map_err(|e| e.to_string())?;
     let code = started(asked, &profile, program, line, folder);
     // Windows made a folder for it. One left behind serves the next time.
@@ -77,7 +82,15 @@ fn started(
             ..LaunchOptions::default()
         },
     )
-    .map_err(|e| said(&e))?;
+    .map_err(|e| {
+        let made = profile.folder_path().is_ok_and(|folder| folder.is_dir());
+        let but = if made {
+            ""
+        } else {
+            ". Its container has no folder"
+        };
+        format!("{}{but}", said(&e))
+    })?;
     // Nothing is typed to it.
     drop(child.stdin.take());
     let (out, err) = (child.stdout.take(), child.stderr.take());

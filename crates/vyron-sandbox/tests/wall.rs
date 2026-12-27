@@ -467,10 +467,11 @@ struct Way {
     added: Vec<&'static str>,
 }
 
-/// Windows refuses to start a program in a container, and `rappct` 0.13.3
+/// When Windows refuses to start a program in a container, `rappct` 0.13.3
 /// hides why: it looks for a variable of its own before it reads the error,
 /// which is then always 203, « no such variable ». With that variable it
-/// writes the true one first.
+/// writes the true one first. Each way to start one is tried, to know which
+/// of them Windows takes.
 #[cfg(windows)]
 fn the_way_windows_starts_it(b: &Bench) -> Way {
     let wall = b.wall(Network::Own);

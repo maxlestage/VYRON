@@ -936,8 +936,11 @@ mod tests {
         stage.write("Find a file or a function…", "cart");
         stage.assert_shows(&[&cart, "3 lines", "Uses (3)", "Used by (0)"]);
         stage.assert_shows(&[&price, &tax, &money]);
-        // A file it uses leads to its own links.
+        // A file it uses leads to its own links. Its code and its past take
+        // their place above them once read: a link still moves before.
+        stage.wait(|p| !p.view.is_busy());
         stage.click(&price);
+        stage.wait(|p| !p.view.is_busy());
         stage.assert_shows(&["2 lines", "Uses (1)", "Used by (2)", &cart, &tax]);
         stage.assert_hides(&[&money]);
         stage.click("Open");
@@ -1014,7 +1017,10 @@ mod tests {
         // A file says which functions it has, and how many use each.
         stage.write("Find a file or a function…", "cart.py");
         stage.assert_shows(&["Functions and types (2)", "taxed", "total"]);
+        let read = |stage: &mut Stage<GraphState>| stage.wait(|p| !p.view.is_busy());
+        read(&mut stage);
         stage.click("taxed");
+        read(&mut stage);
         let cart = PathBuf::from("shop").join("cart.py").display().to_string();
         stage.assert_shows(&[&format!("{cart}:1"), "Used by (1)", "total · cart.py"]);
         // The test tries it through another function.
@@ -1023,8 +1029,10 @@ mod tests {
             "test_total · test_cart.py, in 2 steps",
         ]);
         stage.click("total · cart.py");
+        read(&mut stage);
         stage.assert_shows(&["main.py (outside any function)", "Uses (1)"]);
         stage.click("Back to the file");
+        read(&mut stage);
         stage.assert_shows(&["Functions and types (2)"]);
         // The name of a function finds it too; what may be another says so.
         stage.assert_hides(&["may be another"]);
@@ -1046,7 +1054,9 @@ mod tests {
         stage.view().search = "settle".to_owned();
         stage.view().find();
         stage.draw();
+        read(&mut stage);
         stage.click("Bill.settle_up · bill.py");
+        read(&mut stage);
         stage.assert_shows(&[
             "weigh · bag.py ?",
             "may be another of the same name",

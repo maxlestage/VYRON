@@ -1210,13 +1210,18 @@ mod tests {
             let history = History::of_project(&private.0.join("test-radar"), &project(folder));
             history.read().unwrap().len()
         };
-        let mut host = Fake::on(&folder.0);
-        host.kept = Some(private.0.clone());
-        host.project = Some(Known::at_once(Some(project(&before))));
-        let mut stage = Stage::<TestRadarState>::open(host);
+        let host = || {
+            let mut host = Fake::on(&folder.0);
+            host.kept = Some(private.0.clone());
+            host.project = Some(Known::at_once(Some(project(&before))));
+            host
+        };
+        let mut stage = Stage::<TestRadarState>::open(host());
         stage.view().command = "echo tests/test_a.py::test_of_a PASSED".to_owned();
         stage.draw();
-        stage.click("Run");
+        // Started without an image drawn: its end, soon there, is not taken
+        // yet when the project changes.
+        stage.view().run_tests(&mut host());
         assert!(stage.view().running());
         // It is looked for, then found to be another one.
         let (known, teller) = Known::later();
