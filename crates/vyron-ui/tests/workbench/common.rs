@@ -61,15 +61,21 @@ pub(crate) fn from_git(file: &Path) -> String {
 
 /// Who comes to a server of a test, which speaks HTTP. Port Monitor, in a test
 /// beside this one, asks every server of the machine for its first page: that
-/// visit is not the test's doing, and is left out.
+/// visit is not the test's doing, and is left out, even when it goes before
+/// it said a word.
 pub(crate) fn visitors(server: std::net::TcpListener) -> impl Iterator<Item = std::net::TcpStream> {
-    std::iter::from_fn(move || server.accept().ok()).filter_map(|(visitor, _)| {
+    let next = move || {
+        // A visitor gone before it is let in is an error on Windows: the next
+        // one still comes.
+        (0..100).find_map(|_| server.accept().ok())
+    };
+    std::iter::from_fn(next).filter_map(|(visitor, _)| {
         let mut start = [0u8; 256];
         let n = visitor.peek(&mut start).unwrap_or(0);
         let start = String::from_utf8_lossy(&start[..n]);
         let monitor =
             start.starts_with("GET / HTTP/1.0\r\n") && start.contains("\r\nUser-Agent: vyron\r\n");
-        (!monitor).then_some(visitor)
+        (n > 0 && !monitor).then_some(visitor)
     })
 }
 
@@ -575,6 +581,24 @@ pub(crate) fn http_server(
         seen
     });
     (port, seen)
+}
+
+/// Port Monitor of another test gave up before it said a word: its visit does
+/// not take the place of the one awaited.
+#[test]
+fn a_visit_that_says_nothing_is_not_answered() {
+    use std::io::{Read, Write};
+    let (port, seen) = http_server(1, |_, _| "{}".to_owned());
+    let come = || std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    for _ in 0..3 {
+        drop(come());
+    }
+    let mut stream = come();
+    stream.write_all(b"GET /me HTTP/1.1\r\n\r\n").unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer:?}");
+    assert_eq!(seen.join().unwrap(), ["GET /me HTTP/1.1\r\n"]);
 }
 
 /// Now, as Git reads dates.
