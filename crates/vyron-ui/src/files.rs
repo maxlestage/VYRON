@@ -630,6 +630,13 @@ impl Workbench {
         doc.map(|d| d.title())
     }
 
+    /// Whether what is at `path` is on its way to the trash.
+    pub(crate) fn is_being_trashed(&self, path: &Path) -> bool {
+        let going =
+            |job: &FileJob| matches!(&job.work, FileWork::Trash(gone) if path.starts_with(gone));
+        self.explorer.file_jobs.iter().any(going)
+    }
+
     /// The person is told to wait, when a file at or under `path` is being
     /// saved.
     fn is_told_to_wait(&mut self, path: &Path) -> bool {
@@ -940,6 +947,43 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(wb.explorer.file_jobs.is_empty(), "the work is over");
+    }
+
+    /// Saved while it goes to the trash, a file would come back.
+    #[test]
+    fn what_goes_to_the_trash_is_not_saved_meanwhile() {
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.change_settings(|s| s.appearance.locale = Some(vyron_core::Locale::En));
+        let ctx = egui::Context::default();
+        let dir = std::env::temp_dir().join(format!("vyron-going-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("notes")).unwrap();
+        let dir = real(&dir);
+        let (folder, file) = (dir.join("notes"), dir.join("notes/a.txt"));
+        std::fs::write(&file, "one\n").unwrap();
+        wb.open_path(file.clone());
+        wb.wait_until_idle();
+        wb.docs[0].buffer.insert("mine, ");
+        // A trash that takes its time.
+        let (end, over) = std::sync::mpsc::channel::<()>();
+        let gone = folder.clone();
+        let job: FileThread = Box::new(move |_| {
+            let _ = over.recv();
+            let done = std::fs::remove_dir_all(gone).map_err(|e| e.to_string());
+            (done, Changes::new(By::Person))
+        });
+        wb.start_file_job(FileWork::Trash(folder), job, Arc::default(), Arc::default());
+        assert!(!wb.save(0));
+        let said = wb.message().map(|m| m.text.clone()).unwrap_or_default();
+        assert!(said.starts_with("a.txt is going to the trash"), "{said}");
+        end.send(()).unwrap();
+        wait_over(&mut wb, &ctx);
+        assert!(!file.exists() && wb.docs[0].is_dirty());
+        // Gone, it is saved if the person asks for it.
+        assert!(wb.save(0));
+        wb.wait_until_idle();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine, one\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Nobody knows what a copy that was lost left: its folder is read again.

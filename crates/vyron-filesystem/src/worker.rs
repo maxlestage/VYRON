@@ -229,7 +229,11 @@ fn handle(request: Request) -> Response {
             history,
         } => {
             let mut door = Door::of_person(history);
-            let saved = door.save(&path, &text, encoding, line_ending);
+            // Its folder went away with it: the person asks for both back.
+            let folder = path.parent().filter(|folder| !folder.exists());
+            let saved = folder
+                .map_or(Ok(()), |folder| door.folder(folder))
+                .and_then(|()| door.save(&path, &text, encoding, line_ending));
             let result = saved.map_err(|e| e.to_string());
             let stamp = door.stamp();
             let mut changes = door.close();

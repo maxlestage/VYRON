@@ -307,6 +307,58 @@ fn what_another_program_just_wrote_is_not_saved_over() {
     }
 }
 
+/// A file deleted while it is open with changes stays deleted: saving alone
+/// used to make it again. The person can still save it.
+#[test]
+fn a_file_deleted_is_not_made_again_by_itself() {
+    use vyron_settings::AutoSave;
+    let dir = project();
+    let main = std::fs::canonicalize(dir.join("src/main.rs")).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir)]);
+    h.state_mut().run(CommandId::OpenFolder);
+    h.state_mut().open_path(main.clone());
+    settle(&mut h);
+    h.state_mut().change_settings(|s| {
+        s.files.auto_save = AutoSave::AfterDelay;
+        s.files.auto_save_delay_ms = 0;
+    });
+    let was = std::fs::read(&main).unwrap();
+    std::fs::remove_file(&main).unwrap();
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.insert("// mine ");
+    h.run_steps(12);
+    settle(&mut h);
+    assert!(!main.exists(), "it came back");
+    assert!(h.state().active_document().unwrap().is_dirty());
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("was deleted on the disk"), "{said}");
+
+    // Back as it was, another branch chosen for example: saved by itself again.
+    std::fs::write(&main, was).unwrap();
+    h.run_steps(12);
+    settle(&mut h);
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    assert!(!h.state().active_document().unwrap().is_dirty());
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.insert("still ");
+    h.run_steps(12);
+    settle(&mut h);
+    let text = std::fs::read_to_string(&main).unwrap();
+    assert!(text.starts_with("// mine still fn main()"), "{text:?}");
+
+    // Asked for, it is made again.
+    std::fs::remove_file(&main).unwrap();
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.insert("here ");
+    h.run_steps(12);
+    assert!(!main.exists());
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    let text = std::fs::read_to_string(&main).unwrap();
+    assert!(text.starts_with("// mine still here fn main()"), "{text:?}");
+}
+
 #[test]
 fn files_changed_elsewhere_are_followed() {
     let dir = project();

@@ -38,6 +38,9 @@ impl Workbench {
             && d.is_dirty()
             && d.saving.is_none()
             && !both
+            // Deleted: written again, it would come back by itself.
+            && !self.guard.disk.is_gone(d.id)
+            && !d.path.as_ref().is_some_and(|p| self.is_being_trashed(p))
             // The person is told why when they save it themselves.
             && !d.path.as_ref().is_some_and(|p| self.online_lists(p))
     }
@@ -45,7 +48,7 @@ impl Workbench {
     /// Saves without a message; `tidy` also trims as a save asked for does.
     fn save_quietly(&mut self, index: usize, tidy: bool) {
         let id = self.docs[index].id;
-        if self.write(index, tidy) {
+        if !self.finds_gone(index) && self.write(index, tidy) {
             self.guard.auto_save.quiet.insert(id);
         }
     }

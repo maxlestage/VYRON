@@ -1367,6 +1367,13 @@ impl Workbench {
         if self.online_keeps_from_writing(&path) || !self.may_overwrite(index) {
             return false;
         }
+        // Written before it is gone, it would come back.
+        if self.is_being_trashed(&path) {
+            let t = self.strings();
+            let name = self.docs[index].title();
+            self.say(Level::Warn, fill(t.ex_being_trashed, &[&name]));
+            return false;
+        }
         // Its file is being replaced: this text is that of before.
         if self.online_holds(self.docs[index].id) {
             let t = self.strings();

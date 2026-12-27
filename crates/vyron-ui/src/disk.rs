@@ -41,6 +41,12 @@ impl DiskState {
         self.gone.insert(id);
     }
 
+    /// Whether the person was told that the file of this document is gone:
+    /// only they make it again.
+    pub(crate) fn is_gone(&self, id: DocumentId) -> bool {
+        self.gone.contains(&id)
+    }
+
     /// The file of a document, as it was when its text was read or saved;
     /// none if it changed since, or is not known.
     pub(crate) fn known(&self, id: DocumentId) -> Option<Stamp> {
@@ -138,6 +144,7 @@ impl Workbench {
         };
         let now_on_disk = Stamp::of(&path);
         let before = self.guard.disk.stamps.get(&id).copied();
+        let was_gone = now_on_disk.is_some() && self.guard.disk.gone.remove(&id);
         match (before, now_on_disk) {
             (_, None) => {
                 if self.guard.disk.gone.insert(id) {
@@ -151,7 +158,7 @@ impl Workbench {
                 if dirty {
                     self.guard.disk.both.insert(id);
                 }
-                if self.guard.disk.gone.remove(&id) && !dirty {
+                if was_gone && !dirty {
                     self.reload_and_say(i);
                 }
             }
@@ -195,6 +202,17 @@ impl Workbench {
             self.look_at_file(index);
         }
         !self.guard.disk.both.contains(&id)
+    }
+
+    /// Whether the file of a document, that was there, is not any more:
+    /// looked at now, and said the first time.
+    pub(crate) fn finds_gone(&mut self, index: usize) -> bool {
+        let d = &self.docs[index];
+        let known = self.guard.disk.stamps.contains_key(&d.id);
+        if known && d.path.as_deref().is_some_and(|p| Stamp::of(p).is_none()) {
+            self.look_at_file(index);
+        }
+        self.guard.disk.is_gone(self.docs[index].id)
     }
 
     /// Reloads a document that follows its file, and says so if its text
