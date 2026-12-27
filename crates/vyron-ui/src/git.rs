@@ -1023,7 +1023,7 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         if ui.add_enabled(!busy, button).on_hover_text(help).clicked() {
             wb.git_commit();
         }
-        if busy || wb.ai.tools.commit.is_some() {
+        if busy || wb.ai.tools.commit.is_some() || wb.ai.tools.commit_reading.is_some() {
             crate::spinner::spinner(ui);
         } else if crate::chrome::icon_button(
             ui,
@@ -1038,6 +1038,13 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
             wb.ai_commit_message();
         }
     });
+    // What the message was written from, while it is there.
+    if !wb.git.state.message.is_empty() {
+        let sent = &wb.ai.tools.commit_sent;
+        crate::ai_changes::sent_list(ui, "vyron-ai-commit-sent", sent, t, colors);
+    } else if wb.ai.tools.commit.is_none() {
+        wb.ai.tools.commit_sent.clear();
+    }
     // What an online project published cannot be redone from here.
     if online {
         wb.git.state.amend = false;

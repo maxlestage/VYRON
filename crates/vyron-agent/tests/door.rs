@@ -67,6 +67,24 @@ fn the_door_is_the_only_way_to_a_model() {
     }
 }
 
+/// The changes of a project go to a model without the lines of its private
+/// files, told by the form Git gives them: a program set by the person must
+/// not write them another way.
+#[test]
+fn the_changes_are_read_as_git_writes_them() {
+    for (name, text) in sources() {
+        let code = text.split("#[cfg(test)]").next().unwrap();
+        for call in ["output(&[\"diff\"", "output(&[\"show\"", "text(&[\"diff\""] {
+            assert!(!code.contains(call), "{name}: use Repo::changes");
+        }
+        if code.contains("without_private(") {
+            let known = ["vyron-agent/src/door.rs", "vyron-agent/src/context.rs"];
+            let asks = code.contains(".changes(&[");
+            assert!(known.contains(&name.as_str()) || asks, "{name}");
+        }
+    }
+}
+
 /// A model that answers each request with these pieces, and gives back what
 /// it read.
 fn model(answers: Vec<Vec<String>>) -> (Provider, std::thread::JoinHandle<Vec<String>>) {

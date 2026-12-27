@@ -10,6 +10,7 @@
 
 pub mod aside;
 mod before_run;
+pub mod context;
 pub mod door;
 pub mod external;
 pub mod known;

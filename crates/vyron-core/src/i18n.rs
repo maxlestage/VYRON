@@ -5557,6 +5557,24 @@ pub struct Strings {
     pub ax_review_ask: &'static str,
     /// Subtitle: files, added, removed.
     pub ax_review_sent: &'static str,
+    /// The files whose changes were sent whole, and how many there are.
+    pub sent_files: &'static str,
+    /// A file, and what is said of it.
+    pub sent_row: &'static str,
+    /// The lines sent of a file, and how many it has.
+    pub sent_lines: &'static str,
+    /// Only the name of the file was sent.
+    pub sent_name: &'static str,
+    /// Why a file was sent: it changed.
+    pub sent_changed: &'static str,
+    /// Why a file was not: a tool writes it.
+    pub sent_generated: &'static str,
+    /// Why a file was not: it is private.
+    pub sent_private: &'static str,
+    /// Lines are missing from what was sent.
+    pub sent_short: &'static str,
+    /// The start of a long text was sent alone.
+    pub sent_cut: &'static str,
     /// Findings and how many are serious.
     pub ax_review_found: &'static str,
     /// Severity.

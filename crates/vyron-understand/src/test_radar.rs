@@ -1158,7 +1158,7 @@ pub fn code_state(root: &Path) -> Option<String> {
             .map(|o| o.stdout)
     };
     let head = git(&["rev-parse", "HEAD"])?;
-    let diff = git(&["diff", "HEAD"]).unwrap_or_default();
+    let diff = git(&["diff", "--no-ext-diff", "--no-textconv", "HEAD"]).unwrap_or_default();
     // Those of the whole repository, as `diff` does.
     let others = [
         "ls-files",

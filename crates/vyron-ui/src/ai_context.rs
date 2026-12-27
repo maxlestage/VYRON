@@ -336,16 +336,11 @@ impl Workbench {
             .as_ref()
             .map(|t| t.root().to_path_buf())?;
         let repo = vyron_git::Repo::discover(&root)?;
-        let text = |args: &[&str]| {
-            repo.output(args)
-                .map(|o| String::from_utf8_lossy(&o).into_owned())
-                .unwrap_or_default()
-        };
-        let mut diff = text(&["diff", "HEAD", "--no-color"]);
+        let mut diff = repo.changes(&["HEAD"]).unwrap_or_default();
         if diff.trim().is_empty() {
-            diff = text(&["diff", "--no-color"]);
+            diff = repo.changes(&[]).unwrap_or_default();
         }
-        let new = text(&["ls-files", "--others", "--exclude-standard"]);
+        let new = repo.new_files().unwrap_or_default();
         if !new.trim().is_empty() {
             diff.push_str("\nNew files, not yet in Git:\n");
             diff.push_str(new.trim_end());

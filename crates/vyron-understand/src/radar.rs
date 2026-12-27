@@ -248,7 +248,7 @@ pub(crate) fn read_file(rel: &Path, bytes: &[u8]) -> Option<(Vec<Marker>, Vec<Se
 }
 
 /// Lock files are written by tools, and full of hashes.
-fn is_lock_file(rel: &Path) -> bool {
+pub fn is_lock_file(rel: &Path) -> bool {
     let name = rel
         .file_name()
         .map(|n| n.to_string_lossy())

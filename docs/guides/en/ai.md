@@ -29,6 +29,7 @@ The passwords, keys and tokens VYRON recognises are hidden in everything VYRON s
 - `Ctrl+Shift+I` (*Edit with the Assistant*): say what to change; the change shows line by line, `Ctrl+Enter` accepts, `Esc` rejects.
 - The ✦ before a problem in *Problems* fixes it with AI.
 - A right click: explain, document, write tests, make faster or simpler, translate to another language.
+- *AI Review* reads your changes over, and the ✦ of the Git panel writes the commit message. When there are too many for one request, the files you write go before those of a tool (`Cargo.lock`). *Files sent whole to the AI* says, file by file, what went and what the AI did not read. Of a private file, only the name goes.
 - *Toggle AI Suggestions* proposes what follows, in grey; `Tab` takes it.
 
 ## Let the agent work

@@ -288,6 +288,25 @@ fn the_commit_message_the_review_and_the_changes_named_send_no_secret() {
         h.state().commit_message_draft(),
         "feat: a VYRON_SECRET_1_KEEP"
     );
+    // What it was written from is told with it, and goes with it: one
+    // written by hand after a commit comes from nothing sent.
+    h.state_mut().run(CommandId::ShowGit);
+    h.run_steps(3);
+    let told = fill(t().sent_files, &[&1, &2]);
+    assert!(shows(&h, &told));
+    let field = by()
+        .role(egui::accesskit::Role::MultilineTextInput)
+        .predicate(|n| n.value().as_deref() == Some("feat: a VYRON_SECRET_1_KEEP"));
+    h.get(field).focus();
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.key_press(Key::Delete);
+    h.run_steps(3);
+    assert_eq!(h.state().commit_message_draft(), "");
+    h.event(Event::Text("By hand".into()));
+    h.run_steps(3);
+    assert_eq!(h.state().commit_message_draft(), "By hand");
+    assert!(!shows(&h, &told));
 
     h.state_mut().run(CommandId::ShowAiReview);
     h.run_steps(3);
@@ -304,6 +323,90 @@ fn the_commit_message_the_review_and_the_changes_named_send_no_secret() {
     h.key_press(Key::Enter);
     let all = asked(&mut h, &seen, 3, &secret);
     assert!(!all.contains("Lyon") && !all.contains("Grenoble"), "{all}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Many show the changes with a program of their own, set in Git: the lines of
+/// a private file are not told from the others in what it writes.
+#[cfg(unix)]
+#[test]
+fn a_program_that_shows_the_changes_its_way_sends_no_private_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(dir) = changed("secret-difft") else {
+        return; // No git here.
+    };
+    let program = dir.join(".git/show");
+    std::fs::write(&program, "#!/bin/sh\necho \"== $1\"\ncat \"$5\"\n").unwrap();
+    let rights = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(&program, rights).unwrap();
+    let set = std::process::Command::new("git")
+        .current_dir(&dir)
+        .args(["config", "diff.external", ".git/show"])
+        .status();
+    assert!(set.is_ok_and(|s| s.success()));
+    let (mut h, seen) = window("feat: a", Some(&dir));
+    let secret = password();
+    h.state_mut().run(CommandId::WriteCommitMessage);
+    let all = asked(&mut h, &seen, 1, &secret);
+    assert!(!all.contains("Lyon") && !all.contains("Grenoble"), "{all}");
+    assert!(all.contains("+++ b/.env"), "{all}");
+    h.state_mut().run(CommandId::ShowAiReview);
+    h.run_steps(3);
+    h.get(by().label_contains(t().ax_review_ask)).click();
+    let all = asked(&mut h, &seen, 2, &secret);
+    assert!(!all.contains("Lyon") && !all.contains("Grenoble"), "{all}");
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    h.state_mut().run(CommandId::AskAssistant);
+    h.run_steps(3);
+    h.event(Event::Text(format!("Is @{} fine?", t().ai_at_diff)));
+    h.run_steps(2);
+    h.key_press(Key::Enter);
+    let all = asked(&mut h, &seen, 3, &secret);
+    assert!(!all.contains("Lyon") && !all.contains("Grenoble"), "{all}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The lock file comes first in the changes, and is longer than what goes:
+/// the code goes all the same, and the person is told what did not.
+#[test]
+fn a_review_reads_the_code_and_says_what_it_did_not_read() {
+    let Some(dir) = changed("review-lock") else {
+        return; // No git here.
+    };
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(args)
+            .status();
+        assert!(done.is_ok_and(|s| s.success()));
+    };
+    std::fs::write(dir.join("Cargo.lock"), "a = \"0123456789\"\n".repeat(4_000)).unwrap();
+    git(&["add", "-A"]);
+    let (mut h, seen) = window("[high] shop.py:1 — a password in the code", Some(&dir));
+    h.state_mut().run(CommandId::ShowAiReview);
+    h.run_steps(3);
+    h.get(by().label_contains(t().ax_review_ask)).click();
+    let all = asked(&mut h, &seen, 1, &password());
+    assert!(all.contains("+++ b/shop.py"), "the code went");
+    assert!(
+        all.contains("not shown here: Cargo.lock"),
+        "the model knows"
+    );
+    wait(&mut h, "no finding", |h| {
+        !h.state().ai.tools.review.findings.is_empty()
+    });
+    // One of the three went whole; the list says it of each.
+    let told = fill(t().sent_files, &[&1, &3]);
+    h.get(by().label_contains(&told)).click();
+    h.run_steps(6);
+    for (file, why) in [
+        ("Cargo.lock", t().sent_generated),
+        (".env", t().sent_private),
+        ("shop.py", t().sent_changed),
+    ] {
+        assert!(shows(&h, &fill(t().sent_row, &[&file, &why])), "{file}");
+    }
     let _ = std::fs::remove_dir_all(dir);
 }
 

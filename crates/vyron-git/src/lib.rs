@@ -1031,6 +1031,28 @@ impl Repo {
         run(c).map(|o| o.stdout)
     }
 
+    /// The changes as Git itself writes them, whatever the configuration of
+    /// the person: a program that shows them its own way (`diff.external`), or
+    /// that reads a file for Git (`textconv`, which opens encrypted ones),
+    /// does not run. What is made of these lines counts on their form.
+    pub fn changes(&self, args: &[&str]) -> Result<String, GitError> {
+        let mut c = self.command();
+        c.args(["-c", "core.quotePath=false", "diff", "--no-color"])
+            .args(["--no-ext-diff", "--no-textconv", "--submodule=short"])
+            .args(["--src-prefix=a/", "--dst-prefix=b/"])
+            .args(args);
+        run(c).map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    }
+
+    /// The new files that Git does not know yet, those it ignores left out,
+    /// one on each line.
+    pub fn new_files(&self) -> Result<String, GitError> {
+        let mut c = self.command();
+        c.args(["-c", "core.quotePath=false", "ls-files"])
+            .args(["--others", "--exclude-standard"]);
+        run(c).map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    }
+
     /// Packs the loose objects and drops what nothing points to any more
     /// (`git gc`); returns what git said.
     pub fn gc(&self) -> Result<String, GitError> {

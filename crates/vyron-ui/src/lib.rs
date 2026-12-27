@@ -6,6 +6,7 @@
 
 pub mod agent;
 pub mod ai;
+mod ai_changes;
 mod ai_context;
 mod ai_edit;
 pub mod ai_job;

@@ -79,6 +79,11 @@ impl Part {
         (short, true)
     }
 
+    /// How many lines it has.
+    pub fn lines(&self) -> usize {
+        self.text().lines().count()
+    }
+
     /// The answer takes the place of this one: its secrets must come back.
     pub fn replaced(self) -> Part {
         Part {
@@ -87,7 +92,8 @@ impl Part {
         }
     }
 
-    fn text(&self) -> &str {
+    /// Its text, its secrets in it: for this crate alone.
+    pub(crate) fn text(&self) -> &str {
         &self.whole[self.piece.clone()]
     }
 }
@@ -106,8 +112,19 @@ impl<T: Into<String>> From<T> for Part {
 
 /// The parts of a sentence, `part` in place of its [`SLOT`].
 pub fn filled(sentence: &str, part: Part) -> Vec<Part> {
+    filled_with(sentence, vec![part])
+}
+
+/// The parts of a sentence, `parts` in place of its [`SLOT`], one after the
+/// other.
+pub fn filled_with(sentence: &str, parts: Vec<Part>) -> Vec<Part> {
     match sentence.split_once(SLOT) {
-        Some((before, after)) => vec![before.into(), part, after.into()],
+        Some((before, after)) => {
+            let mut all = vec![before.into()];
+            all.extend(parts);
+            all.push(after.into());
+            all
+        }
         None => vec![sentence.into()],
     }
 }

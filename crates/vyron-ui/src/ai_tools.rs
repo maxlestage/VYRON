@@ -18,7 +18,7 @@ use crate::workbench::Workbench;
 use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use vyron_agent::door::{Part, SLOT, Target, filled, without_private};
+use vyron_agent::door::{Part, SLOT, Target, filled};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -26,7 +26,7 @@ use vyron_panels::assist::{self, Finding, Risk, Severity, TARGETS};
 use vyron_security::veil::Known;
 
 /// The most text of a diff sent to the model.
-const DIFF_LIMIT: usize = 40_000;
+pub(crate) const DIFF_LIMIT: usize = 40_000;
 /// The most lines of the terminal sent to the model.
 const TERMINAL_LINES: usize = 150;
 
@@ -77,8 +77,12 @@ pub struct ReviewState {
     pub open: bool,
     /// What the changes are compared with: `HEAD`, a branch, a commit.
     pub base: String,
-    /// What was sent: files changed, lines added and removed.
-    pub sent: Option<(usize, usize, usize)>,
+    /// The changes being read.
+    pub reading: Option<crate::ai_changes::Reading>,
+    /// Files changed, lines added and removed.
+    pub size: Option<(usize, usize, usize)>,
+    /// What was sent of each file.
+    pub sent: Vec<vyron_agent::context::Sent>,
     /// The review.
     pub job: Option<AiJob>,
     /// What it found, once written.
@@ -108,6 +112,10 @@ pub struct TranslateState {
 pub struct AiToolsState {
     /// The commit message being written.
     pub commit: Option<AiJob>,
+    /// The changes it is written from, being read.
+    pub commit_reading: Option<crate::ai_changes::Reading>,
+    /// What was sent of each file.
+    pub commit_sent: Vec<vyron_agent::context::Sent>,
     /// AI Shell.
     pub shell: ShellState,
     /// AI Review.
@@ -156,22 +164,6 @@ pub fn risk_text(risk: Risk, t: &Strings) -> &'static str {
     }
 }
 
-/// Files changed, lines added and removed, in a unified diff.
-fn diff_size(diff: &str) -> (usize, usize, usize) {
-    let mut files = 0;
-    let (mut added, mut removed) = (0, 0);
-    for l in diff.lines() {
-        if l.starts_with("diff --git ") {
-            files += 1;
-        } else if l.starts_with('+') && !l.starts_with("+++") {
-            added += 1;
-        } else if l.starts_with('-') && !l.starts_with("---") {
-            removed += 1;
-        }
-    }
-    (files, added, removed)
-}
-
 /// At most `limit` characters of `text`, cut at a line.
 pub(crate) fn cut(text: &str, limit: usize) -> String {
     if text.len() <= limit {
@@ -201,16 +193,6 @@ impl Workbench {
     /// The message of the next commit, as written in the Git panel.
     pub fn commit_message_draft(&self) -> &str {
         &self.git.state.message
-    }
-
-    /// The repository of the project.
-    fn ai_repo(&self) -> Option<vyron_git::Repo> {
-        let root = self
-            .explorer
-            .tree
-            .as_ref()
-            .map(|t| t.root().to_path_buf())?;
-        vyron_git::Repo::discover(&root)
     }
 
     /// Does one of the actions on the selection, or the whole file when
@@ -252,41 +234,6 @@ impl Workbench {
             CodeAction::Explain => return,
         };
         self.edit_with_instruction(instruction.to_owned());
-    }
-
-    /// Writes the message of the next commit from the changes.
-    pub(crate) fn ai_commit_message(&mut self) {
-        let t = self.strings();
-        let Some(repo) = self.ai_repo() else {
-            self.say(Level::Info, self.git_no_repo(t.ax_no_repo));
-            return;
-        };
-        let text = |args: &[&str]| {
-            repo.output(args)
-                .map(|o| String::from_utf8_lossy(&o).into_owned())
-                .unwrap_or_default()
-        };
-        let mut diff = text(&["diff", "--cached", "--no-color"]);
-        if diff.trim().is_empty() {
-            diff = text(&["diff", "HEAD", "--no-color"]);
-        }
-        if diff.trim().is_empty() {
-            diff = text(&["diff", "--no-color"]);
-        }
-        let untracked = text(&["ls-files", "--others", "--exclude-standard"]);
-        if diff.trim().is_empty() && untracked.trim().is_empty() {
-            self.say(Level::Info, t.git_clean.to_owned());
-            return;
-        }
-        let style = text(&["log", "--format=%s", "-10"]);
-        let question = fill(
-            t.ax_commit_question,
-            &[&style.trim(), &untracked.trim(), &SLOT],
-        );
-        // The lines of the private files stay here.
-        let parts = about(&question, without_private(&diff).into(), DIFF_LIMIT);
-        let job = self.ask_question(t.ax_commit_system, parts, None, None);
-        self.ai.tools.commit = Some(job);
     }
 
     /// Opens AI Shell.
@@ -363,43 +310,6 @@ impl Workbench {
         r.open = true;
     }
 
-    /// Sends the changes to be reviewed.
-    fn ask_review(&mut self) {
-        let t = self.strings();
-        let Some(repo) = self.ai_repo() else {
-            self.say(Level::Info, self.git_no_repo(t.ax_no_repo));
-            return;
-        };
-        let base = self.ai.tools.review.base.trim().to_owned();
-        let base = if base.is_empty() {
-            "HEAD".to_owned()
-        } else {
-            base
-        };
-        let diff = repo
-            .output(&["diff", &base, "--no-color", "--unified=5"])
-            .map(|o| String::from_utf8_lossy(&o).into_owned());
-        let diff = match diff {
-            Ok(d) => d,
-            Err(e) => {
-                self.say(Level::Error, fill(t.ax_review_failed, &[&base, &e]));
-                return;
-            }
-        };
-        if diff.trim().is_empty() {
-            self.say(Level::Info, fill(t.ax_review_nothing, &[&base]));
-            return;
-        }
-        self.ai.tools.review.sent = Some(diff_size(&diff));
-        self.ai.tools.review.findings.clear();
-        self.ai.tools.review.read = false;
-        let question = fill(t.ax_review_question, &[&base, &SLOT]);
-        // The lines of the private files stay here.
-        let parts = about(&question, without_private(&diff).into(), DIFF_LIMIT);
-        let job = self.ask_question(t.ax_review_system, parts, None, None);
-        self.ai.tools.review.job = Some(job);
-    }
-
     /// Opens AI Translate with the selection, or the file.
     pub(crate) fn show_ai_translate(&mut self) {
         let t = self.strings();
@@ -453,7 +363,15 @@ impl Workbench {
             None => (text.clone().into(), None),
         };
         // It opens as a file: its secrets are put back.
-        let parts = about(&question, part.replaced(), DIFF_LIMIT);
+        let others = question.chars().count() + t.ax_translate_system.chars().count();
+        let limit = self.provider().entry.prompt_limit;
+        let room = vyron_agent::context::room(limit, others, DIFF_LIMIT);
+        let of = part.lines();
+        let parts = about(&question, part.clone().replaced(), room);
+        let sent = part.at_most(room).0.lines();
+        if sent < of {
+            self.say(Level::Warn, fill(t.sent_cut, &[&sent, &of]));
+        }
         let job = self.ask_question(
             t.ax_translate_system,
             parts,
@@ -481,6 +399,7 @@ impl Workbench {
 
     /// Takes what the model answers.
     pub(crate) fn ai_tools_poll(&mut self) {
+        self.ai_changes_poll();
         let t = self.strings();
         let a = &mut self.ai.tools;
         let mut message = None;
@@ -780,7 +699,7 @@ fn review_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, c
     }
     let mut asked = Asked::default();
     let r = &mut wb.ai.tools.review;
-    let subtitle = match r.sent {
+    let subtitle = match r.size {
         Some((files, added, removed)) => fill(t.ax_review_sent, &[&files, &added, &removed]),
         None => String::new(),
     };
@@ -803,7 +722,7 @@ fn review_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, c
                 ui.label(t.ax_review_base);
                 ui.add(egui::TextEdit::singleline(&mut r.base).desired_width(180.0))
                     .on_hover_text(t.ax_review_base_help);
-                let ok = !writing(r.job.as_ref());
+                let ok = r.reading.is_none() && !writing(r.job.as_ref());
                 if primary(
                     ui,
                     ok,
@@ -814,6 +733,10 @@ fn review_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, c
                 }
             });
             ui.add_space(8.0);
+            if r.reading.is_some() {
+                crate::spinner::spinner(ui);
+            }
+            crate::ai_changes::sent_list(ui, "vyron-ai-review-sent", &r.sent, t, colors);
             let Some(job) = &r.job else {
                 return;
             };
@@ -893,9 +816,11 @@ fn review_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, c
     }
     if let Some((path, line)) = asked.open
         && let Some(root) = wb
-            .ai_repo()
-            .map(|r| r.root().to_path_buf())
-            .or_else(|| wb.explorer.tree.as_ref().map(|t| t.root().to_path_buf()))
+            .explorer
+            .tree
+            .as_ref()
+            .map(|t| t.root().to_path_buf())
+            .map(|root| vyron_git::Repo::discover(&root).map_or(root, |r| r.root().to_path_buf()))
     {
         wb.ai.tools.review.open = false;
         wb.open_at(root.join(path), line.saturating_sub(1), 0);
@@ -1006,13 +931,6 @@ fn translate_window(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn counts_what_a_diff_changes() {
-        let diff =
-            "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1,2 @@\n-a\n+b\n+c\ndiff --git a/y b/y\n";
-        assert_eq!(diff_size(diff), (2, 2, 1));
-    }
 
     #[test]
     fn a_long_text_is_cut_at_a_line() {

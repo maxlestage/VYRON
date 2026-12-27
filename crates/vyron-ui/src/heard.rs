@@ -564,6 +564,8 @@ fn assistant(wb: &mut Workbench, event: &PlatformEvent) {
     match event {
         PlatformEvent::ProjectClosed(_) => {
             wb.ai.tools.commit = None;
+            wb.ai.tools.commit_reading = None;
+            wb.ai.tools.commit_sent.clear();
             wb.ai.tools.review = crate::ai_tools::ReviewState {
                 open: wb.ai.tools.review.open,
                 ..Default::default()
