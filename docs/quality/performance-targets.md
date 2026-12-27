@@ -4,14 +4,14 @@
 
 « 95 fois sur 100 » veut dire : sur cent essais, quatre-vingt-quinze ont pris moins que ce temps. Une moyenne cacherait les quelques fois où l'on attend.
 
-| Ce que vous faites | Mesuré sur | Fois | Objectif, 95 fois sur 100 | Le 27/12/2026 |
+| Ce que vous faites | Mesuré sur | Fois | Objectif, 95 fois sur 100 | Chez GitHub, le 27/12/2026 |
 |---|---|---|---|---|
-| Taper une lettre | un fichier de 10 000 lignes | 100 | 50 ms | 12,7 ms |
-| Ouvrir la palette de commandes | un projet de 50 modules | 40 | 100 ms | 35,3 ms |
-| Chercher un fichier par son nom | un projet de 5 000 modules | 40 | 250 ms | 41,6 ms |
-| Zoomer dans Project Graph | un projet de 500 modules | 60 | 100 ms | 27,4 ms |
-| Lancer VYRON sur un projet déjà ouvert une fois | un projet de 50 modules | 20 | 2 000 ms | 142 ms |
-| Lancer VYRON et reprendre une session | 10 fichiers ouverts | 20 | 3 000 ms | 135 ms |
+| Taper une lettre | un fichier de 10 000 lignes | 100 | 50 ms | 19,9 ms |
+| Ouvrir la palette de commandes | un projet de 50 modules | 40 | 100 ms | 63,9 ms |
+| Chercher un fichier par son nom | un projet de 5 000 modules | 40 | 250 ms | 79,7 ms |
+| Zoomer dans Project Graph | un projet de 500 modules | 60 | 100 ms | 50,8 ms |
+| Lancer VYRON sur un projet déjà ouvert une fois | un projet de 50 modules | 20 | 2 000 ms | 368 ms |
+| Lancer VYRON et reprendre une session | 10 fichiers ouverts | 20 | 3 000 ms | 216 ms |
 
 Avant la première mesure, la palette mettait 160 ms à s'afficher en entier : elle apparaissait en fondu. Elle s'affiche maintenant d'un coup.
 
@@ -31,7 +31,7 @@ Avant la première mesure, la palette mettait 160 ms à s'afficher en entier : e
 
 Une machine de GitHub est partagée, et son modèle change : en dessous du double, l'écart peut venir d'elle. Cette alerte voit donc un fort ralentissement, pas une lente dérive. Elle n'empêche ni une fusion ni une version. Le site garde alors les chiffres d'avant, jusqu'à ce que quelqu'un ait regardé.
 
-Quand un temps change pour une bonne raison, le nouveau s'écrit dans `packaging/delais.json`, dans le même commit.
+Quand un temps change pour une bonne raison, le nouveau s'écrit dans `packaging/delais.json`, dans le même commit. Il vient d'une machine de GitHub, celle qui compare : la même version de VYRON y met une fois et demie à deux fois et demie le temps d'un autre ordinateur.
 
 ## Ce qui n'est pas mesuré
 

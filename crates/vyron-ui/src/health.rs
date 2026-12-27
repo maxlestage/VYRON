@@ -621,6 +621,58 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     }
 }
 
+/// The step to do first, of the project read; none while it is. Its room is
+/// kept from the start: what is under the card does not move when it comes.
+fn what_comes_first(
+    ui: &mut Ui,
+    read: Option<&Health>,
+    whole: bool,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    let line = ui.fonts_mut(|f| f.row_height(&egui::FontId::proportional(12.0)));
+    let room = ui.spacing().interact_size.y + ui.spacing().item_spacing.y + line;
+    ui.scope(|ui| {
+        ui.set_min_height(room.ceil());
+        let Some(h) = read else {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(crate::icons::LOADING)
+                        .size(12.0)
+                        .color(colors.text_muted),
+                );
+                ui.label(
+                    RichText::new(t.ph_reading)
+                        .size(12.0)
+                        .color(colors.text_muted),
+                );
+            });
+            return;
+        };
+        let Some(step) = h.steps.first() else {
+            if whole {
+                ui.label(
+                    RichText::new(t.ph_all_good)
+                        .size(12.0)
+                        .color(colors.success),
+                );
+            }
+            return;
+        };
+        let (title, advice) = words(step.kind, step.count, t);
+        let colour = vyron_tools::severity_colour(step.kind.severity(), colors);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(t.ph_first)
+                    .size(12.0)
+                    .color(colors.text_muted),
+            );
+            ui.label(RichText::new(title).size(13.0).strong().color(colour));
+        });
+        ui.label(RichText::new(advice).size(12.0).color(colors.text_muted));
+    });
+}
+
 /// The card of the welcome screen: the grade and what to do first. The
 /// project is read the first time the card shows.
 pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
@@ -685,45 +737,9 @@ pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors
                     });
                 }
             });
-            match (&wb.understand.health.data, wb.understand.health.reading()) {
-                (_, true) | (None, _) => {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(crate::icons::LOADING)
-                                .size(12.0)
-                                .color(colors.text_muted),
-                        );
-                        ui.label(
-                            RichText::new(t.ph_reading)
-                                .size(12.0)
-                                .color(colors.text_muted),
-                        );
-                    });
-                }
-                (Some(h), false) => match h.steps.first() {
-                    None if !wb.understand.health.unread.is_whole() => {}
-                    None => {
-                        ui.label(
-                            RichText::new(t.ph_all_good)
-                                .size(12.0)
-                                .color(colors.success),
-                        );
-                    }
-                    Some(step) => {
-                        let (title, advice) = words(step.kind, step.count, t);
-                        let colour = vyron_tools::severity_colour(step.kind.severity(), colors);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(
-                                RichText::new(t.ph_first)
-                                    .size(12.0)
-                                    .color(colors.text_muted),
-                            );
-                            ui.label(RichText::new(title).size(13.0).strong().color(colour));
-                        });
-                        ui.label(RichText::new(advice).size(12.0).color(colors.text_muted));
-                    }
-                },
-            }
+            let health = &wb.understand.health;
+            let read = health.data.as_ref().filter(|_| !health.reading());
+            what_comes_first(ui, read, health.unread.is_whole(), t, colors);
             let worse = wb.understand.health.trend.worse.len();
             if worse > 0 && !wb.understand.health.reading() {
                 ui.label(
@@ -756,6 +772,40 @@ pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the reading finds used to push the buttons under it down, some
+    /// seconds after the project was opened.
+    #[test]
+    fn what_comes_first_has_its_room_while_the_project_is_read() {
+        let colors = Workbench::new(crate::Options::default()).colors();
+        let ctx = egui::Context::default();
+        let step = Step {
+            kind: Kind::Untested,
+            count: 1,
+            items: Vec::new(),
+        };
+        let good = Health::default();
+        let to_do = Health {
+            steps: vec![step],
+            ..Health::default()
+        };
+        for locale in vyron_core::Locale::ALL {
+            let tall = |read: Option<&Health>| {
+                let mut height = 0.0;
+                let mut frame = ctx.run_ui(Default::default(), |ui| {
+                    let top = ui.next_widget_position().y;
+                    what_comes_first(ui, read, true, locale.strings(), &colors);
+                    height = ui.min_rect().bottom() - top;
+                });
+                frame.textures_delta.clear();
+                height
+            };
+            let reading = tall(None);
+            assert!(reading > 30.0, "{reading}");
+            assert_eq!(tall(Some(&to_do)), reading, "{locale:?}");
+            assert_eq!(tall(Some(&good)), reading, "{locale:?}");
+        }
+    }
 
     #[test]
     fn a_reading_that_stops_unexpectedly_says_so_and_may_start_again() {
