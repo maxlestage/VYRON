@@ -100,6 +100,12 @@ fn lignes(lang t m) = t.travail.lignes.map(fn([nom libelle])
   [libelle _case(lang s "memoire" t.taille.mo) _case(lang s "repos" "%") _case(lang s "touche" "ms") _case(lang s "p50" "ms") _case(lang s "p95" "ms")]
 end)
 
+## The table of what a person waits: a name, two times, and the target.
+fn attentes(lang t m) = t.attente.lignes.map(fn([nom libelle])
+  d = _nommee(m.delais nom)
+  [libelle _case(lang d "p50" "ms") _case(lang d "p95" "ms") _case(lang d "objectif" "ms")]
+end)
+
 ## How the opening times were taken.
 fn lead(lang t m) = dire(t.mesure_lead [["n" nombre(lang m.lancements)]])
 

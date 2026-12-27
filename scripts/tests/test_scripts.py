@@ -64,6 +64,7 @@ class Measures(unittest.TestCase):
             "a row less": lambda m: m["scenarios"].pop(),
             "a key more": lambda m: m.update(more=1),
             "a typing without its time": lambda m: m["scenarios"][1].pop("touche"),
+            "a delay taken once": lambda m: m["delais"][0].update(fois=1),
         }
         for why, change in wrong.items():
             with self.subTest(why):
@@ -94,6 +95,56 @@ class Measures(unittest.TestCase):
             self.tool.write_file(file, 50)
             lines = file.read_text(encoding="utf-8").splitlines()
         self.assertEqual((len(lines), lines[0], lines[-1]), (50, "fn main() {", "}"))
+
+
+class Delays(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tool = tool("delais")
+
+    def test_the_names_are_those_the_site_shows(self):
+        self.assertEqual(list(self.tool.DONE), self.tool.screens.DELAYS)
+        kept = json.loads((SCRIPTS.parent / "packaging/delais.json").read_text(encoding="utf-8"))
+        self.assertEqual([one["nom"] for one in kept], self.tool.screens.DELAYS)
+
+    def test_95_in_100_are_under_the_time_said(self):
+        times = list(range(1, 101))
+        self.assertEqual((self.tool.rank(times, 0.5), self.tool.rank(times, 0.95)), (50, 95))
+        self.assertEqual(self.tool.rank(reversed(times[:20]), 0.95), 19)
+        self.assertEqual(self.tool.rank([7], 0.95), 7)
+
+    def test_a_list_is_there_once_its_words_are(self):
+        def picture(words, ground):
+            return struct.pack("<2000I", *([7] * words + [ground] * (2000 - words)))
+
+        found = [(0.0, picture(0, 1)), (0.1, picture(0, 2)), (0.2, picture(300, 2)), (0.3, picture(400, 2))]
+        self.assertEqual(self.tool.first(found), 0.1)
+        self.assertEqual(self.tool.whole(found), 0.3)
+        self.assertIsNone(self.tool.whole(found[:1]))
+
+    def test_only_a_cursor_that_blinks_is_no_change(self):
+        def picture(changed):
+            return struct.pack("<2000I", *([7] * changed + [0] * (2000 - changed)))
+
+        self.assertTrue(self.tool.alike(picture(0), picture(20)))
+        self.assertFalse(self.tool.alike(picture(0), picture(200)))
+
+    def test_twice_as_long_is_told_not_a_slower_machine(self):
+        def one(**times):
+            return [{"nom": name, "p95": time} for name, time in times.items()]
+
+        kept = one(frappe=20.0, projet=300.0)
+        self.assertEqual(self.tool.slower(kept, one(frappe=45.0, projet=590.0)), [])
+        self.assertEqual(len(self.tool.slower(kept, one(frappe=51.0, projet=601.0))), 2)
+        self.assertEqual(len(self.tool.slower(kept, one(frappe=20.0))), 1)
+        self.assertEqual(len(self.tool.slower(kept, one(frappe=20.0, projet=300.0, autre=1.0))), 1)
+
+    def test_the_projects_measured_are_always_the_same(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            made = [self.tool.project(Path(folder), 50) for folder in (a, b)]
+            read = [{str(f.relative_to(m)): f.read_text() for f in m.rglob("*") if f.is_file()} for m in made]
+        self.assertEqual(read[0], read[1])
+        self.assertEqual(len(read[0]), 50 + 2 + 3)
 
 
 class Systems(unittest.TestCase):

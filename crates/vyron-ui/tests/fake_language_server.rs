@@ -37,7 +37,9 @@ fn until(h: &mut Harness<'static, Workbench>, what: &str, done: impl Fn(&Workben
     while !done(h.state()) {
         assert!(
             start.elapsed() < Duration::from_secs(20),
-            "waited too long: {what}"
+            "waited too long: {what}; the window says {:?}; in front, {:?}",
+            said(h.state()),
+            h.state().active_document().map(|d| d.buffer.text())
         );
         h.run();
         std::thread::sleep(Duration::from_millis(20));
@@ -773,7 +775,8 @@ fn an_answer_about_a_text_that_changed_changes_nothing() {
         h.key_press(Key::Enter);
         h.run();
         std::fs::write(dir.join("fake-lsp-go.txt"), "").unwrap();
-        until(&mut h, what, |wb| said(wb) == EN.ai_edit_changed);
+        let asked = format!("{what}, {scenario}");
+        until(&mut h, &asked, |wb| said(wb) == EN.ai_edit_changed);
         h.run();
         for (name, text) in CARTS {
             let on_disk = std::fs::read_to_string(dir.join("src").join(name)).unwrap();

@@ -144,6 +144,7 @@ pub(super) fn palette(
     modal::veil(ctx, window);
     egui::Area::new(window)
         .order(Order::Foreground)
+        .fade_in(false)
         .anchor(Align2::CENTER_TOP, vec2(0.0, 64.0))
         .show(ctx, |ui| {
             Frame::new()

@@ -18,8 +18,20 @@ pub struct Header {
     pub refresh: bool,
 }
 
-/// A small coloured label.
+/// A small coloured label. In a row that wraps, it goes to the next line
+/// rather than out of the window: a frame does not by itself.
 pub fn chip(ui: &mut Ui, text: &str, color: Color32, colors: &Palette) -> egui::Response {
+    if ui.layout().main_wrap() && ui.cursor().left() > ui.max_rect().left() + 1.0 {
+        let galley = egui::WidgetText::from(RichText::new(text).size(11.0)).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        );
+        if galley.size().x + 12.0 > ui.available_size_before_wrap().x {
+            ui.end_row();
+        }
+    }
     Frame::new()
         .fill(mix(colors.surface, color, 0.18))
         .corner_radius(6)
@@ -92,6 +104,8 @@ pub fn veil(ctx: &Context, window: Id) {
     let area = egui::Area::new(window.with("veil"))
         .order(Order::Foreground)
         .fixed_pos(screen.min)
+        // The palette does not wait for it (`command_palette.rs`).
+        .fade_in(false)
         // Not what Tab goes to.
         .sense(Sense::CLICK | Sense::DRAG);
     // The window stays right above its veil, whichever is clicked, and both

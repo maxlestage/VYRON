@@ -310,6 +310,14 @@ fn _mesures(t lang m) = bloc("mesures" "section-measures" [
     ])
     div({class: "reveal" style: {"--i": 2}}, [island(taille.component {textes: chiffres_mesures.tailles(lang t m)})])
   ])
+  h3({class: "sub-title reveal" id: "attente"}, [t.attente.titre])
+  p({class: "reveal muted"}, [t.attente.lead])
+  div({class: "cmp-wrap reveal" role: "region" tabindex: "0" "aria-labelledby": "attente"}, [
+    table({class: "cmp cmp-list cmp-measures"}, [
+      thead([tr(t.attente.colonnes.map(fn(c) = th({scope: "col"}, [c])))])
+      tbody(chiffres_mesures.attentes(lang t m).map(fn(ligne) = tr(ligne.enumerate.map(fn([i c]) = if i == 0 then th({scope: "row"}, [c]) else td({"data-nom": t.attente.colonnes[i]}, [c])))))
+    ])
+  ])
   h3({class: "sub-title reveal" id: "travail"}, [t.travail.titre])
   p({class: "reveal muted"}, [t.travail.lead])
   div({class: "cmp-wrap reveal" role: "region" tabindex: "0" "aria-labelledby": "travail"}, [

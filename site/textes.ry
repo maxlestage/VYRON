@@ -420,8 +420,8 @@ fr = typographie.francais({
   mesure_titre: "Des chiffres, pas seulement des promesses."
   mesure_lead: "Chaque chiffre est mesuré sur la version actuelle de VYRON. Temps d'ouverture et mémoire sont la médiane de @n lancements, chronométrés jusqu'à l'image affichée. La CI refait ces mesures à chaque version construite : aucune n'est recopiée à la main."
   mesure_objectif: "de l'objectif"
-  mesure_note: "VYRON @version (commit @commit), @systeme, @processeur@coeurs cœurs virtuels, sans carte graphique (rendu logiciel). Mesuré le @date avec scripts/mesures-site.py, que vous pouvez lancer chez vous."
-  mesure_note_ci: "VYRON @version (commit @commit), @systeme, @processeur@coeurs cœurs virtuels, sans carte graphique (rendu logiciel). Mesuré le @date par la CI, sur une machine de GitHub partagée avec d'autres, dont le modèle peut changer : d'une version à l'autre, une partie de l'écart peut venir d'elle. Le script est scripts/mesures-site.py, que vous pouvez lancer chez vous."
+  mesure_note: "VYRON @version (commit @commit), @systeme, @processeur@coeurs cœurs virtuels, sans carte graphique (rendu logiciel). Mesuré le @date avec scripts/delais.py et scripts/mesures-site.py, que vous pouvez lancer chez vous."
+  mesure_note_ci: "VYRON @version (commit @commit), @systeme, @processeur@coeurs cœurs virtuels, sans carte graphique (rendu logiciel). Mesuré le @date par la CI, sur une machine de GitHub partagée avec d'autres, dont le modèle peut changer : d'une version à l'autre, une partie de l'écart peut venir d'elle. Les scripts sont scripts/delais.py et scripts/mesures-site.py, que vous pouvez lancer chez vous."
   mesure_atteint_fois: "Objectif : moins de 2 s, atteint @fois fois plus vite."
   mesure_atteint: "Objectif : moins de 2 s, atteint."
   mesure_manque: "Objectif : moins de 2 s, pas encore atteint."
@@ -435,6 +435,19 @@ fr = typographie.francais({
     memoire_million_detail: "Le texte entier reste en mémoire, prêt à être édité."
     programme: "Le programme entier"
     programme_detail: "Un seul exécutable, sans moteur de navigateur."
+  }
+  attente: {
+    titre: "Combien de temps attendez-vous ?"
+    lead: "Des projets d'essai, toujours les mêmes, sont ouverts puis utilisés comme vous le feriez. Le temps va de la touche, ou du lancement, jusqu'à l'image affichée. Il comprend le dessin par le processeur : une carte graphique va plus vite."
+    colonnes: ["Ce que vous faites" "Une fois sur deux, sous" "95 fois sur 100, sous" "Objectif"]
+    lignes: [
+      ["frappe" "Taper une lettre dans un fichier de 10 000 lignes"]
+      ["palette" "Ouvrir la palette de commandes"]
+      ["fichier" "Chercher un fichier parmi 5 000"]
+      ["graphe" "Zoomer dans le graphe d'un projet de 500 modules"]
+      ["projet" "Lancer VYRON sur un projet de 50 modules"]
+      ["reprise" "Reprendre une session de 10 fichiers ouverts"]
+    ]
   }
   travail: {
     titre: "Et pendant que vous écrivez ?"
@@ -971,8 +984,8 @@ en = {
   mesure_titre: "Numbers, not just promises."
   mesure_lead: "Every figure is measured on the current version of VYRON. Opening times and memory are the median of @n launches, timed until the picture is on screen. The CI makes these measures again for each build: none is copied by hand."
   mesure_objectif: "of the target"
-  mesure_note: "VYRON @version (commit @commit), @systeme, @processeur@coeurs virtual cores, no graphics card (software rendering). Measured on @date with scripts/mesures-site.py, which you can run yourself."
-  mesure_note_ci: "VYRON @version (commit @commit), @systeme, @processeur@coeurs virtual cores, no graphics card (software rendering). Measured on @date by the CI, on a GitHub machine shared with others, whose model can change: from one build to the next, part of the difference may come from it. The script is scripts/mesures-site.py, which you can run yourself."
+  mesure_note: "VYRON @version (commit @commit), @systeme, @processeur@coeurs virtual cores, no graphics card (software rendering). Measured on @date with scripts/delais.py and scripts/mesures-site.py, which you can run yourself."
+  mesure_note_ci: "VYRON @version (commit @commit), @systeme, @processeur@coeurs virtual cores, no graphics card (software rendering). Measured on @date by the CI, on a GitHub machine shared with others, whose model can change: from one build to the next, part of the difference may come from it. The scripts are scripts/delais.py and scripts/mesures-site.py, which you can run yourself."
   mesure_atteint_fois: "Target: under 2 s, met @fois times faster."
   mesure_atteint: "Target: under 2 s, met."
   mesure_manque: "Target: under 2 s, not met yet."
@@ -986,6 +999,19 @@ en = {
     memoire_million_detail: "The whole text stays in memory, ready to edit."
     programme: "The whole program"
     programme_detail: "A single executable, no browser engine."
+  }
+  attente: {
+    titre: "How long do you wait?"
+    lead: "Test projects, always the same, are opened and then used the way you would. The time goes from the key, or the launch, to the picture on screen. It includes the drawing by the processor: a graphics card is faster."
+    colonnes: ["What you do" "Half the time, under" "95 times in 100, under" "Target"]
+    lignes: [
+      ["frappe" "Type a letter in a file of 10,000 lines"]
+      ["palette" "Open the command palette"]
+      ["fichier" "Look for a file among 5,000"]
+      ["graphe" "Zoom in the graph of a project of 500 modules"]
+      ["projet" "Start VYRON on a project of 50 modules"]
+      ["reprise" "Take back a session of 10 open files"]
+    ]
   }
   travail: {
     titre: "And while you type?"
@@ -1522,8 +1548,8 @@ es = {
   mesure_titre: "Cifras, no solo promesas."
   mesure_lead: "Cada cifra se mide en la versión actual de VYRON. Los tiempos de apertura y la memoria son la mediana de @n arranques, cronometrados hasta que la imagen aparece. La CI repite estas medidas con cada versión compilada: ninguna se copia a mano."
   mesure_objectif: "del objetivo"
-  mesure_note: "VYRON @version (commit @commit), @systeme, @processeur@coeurs núcleos virtuales, sin tarjeta gráfica (renderizado por software). Medido el @date con scripts/mesures-site.py, que puedes ejecutar en tu equipo."
-  mesure_note_ci: "VYRON @version (commit @commit), @systeme, @processeur@coeurs núcleos virtuales, sin tarjeta gráfica (renderizado por software). Medido el @date por la CI, en una máquina de GitHub compartida con otros, cuyo modelo puede cambiar: de una versión a otra, parte de la diferencia puede venir de ella. El script es scripts/mesures-site.py, que puedes ejecutar en tu equipo."
+  mesure_note: "VYRON @version (commit @commit), @systeme, @processeur@coeurs núcleos virtuales, sin tarjeta gráfica (renderizado por software). Medido el @date con scripts/delais.py y scripts/mesures-site.py, que puedes ejecutar en tu equipo."
+  mesure_note_ci: "VYRON @version (commit @commit), @systeme, @processeur@coeurs núcleos virtuales, sin tarjeta gráfica (renderizado por software). Medido el @date por la CI, en una máquina de GitHub compartida con otros, cuyo modelo puede cambiar: de una versión a otra, parte de la diferencia puede venir de ella. Los scripts son scripts/delais.py y scripts/mesures-site.py, que puedes ejecutar en tu equipo."
   mesure_atteint_fois: "Objetivo: menos de 2 s, alcanzado @fois veces más rápido."
   mesure_atteint: "Objetivo: menos de 2 s, alcanzado."
   mesure_manque: "Objetivo: menos de 2 s, aún no alcanzado."
@@ -1537,6 +1563,19 @@ es = {
     memoire_million_detail: "Todo el texto queda en memoria, listo para editar."
     programme: "El programa entero"
     programme_detail: "Un solo ejecutable, sin motor de navegador."
+  }
+  attente: {
+    titre: "¿Cuánto tiempo esperas?"
+    lead: "Proyectos de prueba, siempre los mismos, se abren y se usan como lo harías tú. El tiempo va desde la tecla, o el arranque, hasta la imagen en pantalla. Incluye el dibujo por el procesador: una tarjeta gráfica va más rápido."
+    colonnes: ["Lo que haces" "Una de cada dos veces, menos de" "95 veces de cada 100, menos de" "Objetivo"]
+    lignes: [
+      ["frappe" "Escribir una letra en un archivo de 10 000 líneas"]
+      ["palette" "Abrir la paleta de comandos"]
+      ["fichier" "Buscar un archivo entre 5000"]
+      ["graphe" "Acercar el grafo de un proyecto de 500 módulos"]
+      ["projet" "Arrancar VYRON con un proyecto de 50 módulos"]
+      ["reprise" "Recuperar una sesión de 10 archivos abiertos"]
+    ]
   }
   travail: {
     titre: "¿Y mientras escribes?"

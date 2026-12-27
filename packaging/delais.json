@@ -1,0 +1,44 @@
+[
+  {
+    "nom": "frappe",
+    "fois": 100,
+    "p50": 11.1,
+    "p95": 12.7,
+    "objectif": 50
+  },
+  {
+    "nom": "palette",
+    "fois": 40,
+    "p50": 33.3,
+    "p95": 35.3,
+    "objectif": 100
+  },
+  {
+    "nom": "fichier",
+    "fois": 40,
+    "p50": 35.4,
+    "p95": 41.6,
+    "objectif": 250
+  },
+  {
+    "nom": "graphe",
+    "fois": 60,
+    "p50": 21.3,
+    "p95": 27.4,
+    "objectif": 100
+  },
+  {
+    "nom": "projet",
+    "fois": 20,
+    "p50": 137.9,
+    "p95": 141.5,
+    "objectif": 2000
+  },
+  {
+    "nom": "reprise",
+    "fois": 20,
+    "p50": 131.5,
+    "p95": 135.0,
+    "objectif": 3000
+  }
+]

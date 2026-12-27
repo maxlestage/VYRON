@@ -45,7 +45,7 @@ Every push checks the formatting, the dependencies (`cargo deny`: no known flaw,
 
 In VYRON, *Run Task…* also lists the checks of the site and of the scripts (`.vyron/tasks.toml`).
 
-`scripts/mesures.sh path/to/vyron` measures processor, memory and frame times on test files; `scripts/mesures-site.py` makes the figures of the website's performance page (`site/mesures.json`), which the CI replaces with those of each build; `scripts/chiffres.sh > docs/chiffres.md` counts again the commits, crates, lines and tests.
+`scripts/mesures.sh path/to/vyron` measures processor, memory and frame times on test files; `scripts/delais.py`, how long a person waits, with [its targets](../../quality/performance-targets.md) (in French); `scripts/mesures-site.py` makes the figures of the website's performance page (`site/mesures.json`), which the CI replaces with those of each build; `scripts/chiffres.sh > docs/chiffres.md` counts again the commits, crates, lines and tests.
 
 The CI is red when a program is more than 3 % bigger than the size kept in `packaging/tailles.txt`: when it has a reason to grow, write its new size there.
 

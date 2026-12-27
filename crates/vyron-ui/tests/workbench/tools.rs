@@ -814,6 +814,38 @@ fn the_health_of_the_day_is_kept_without_being_shown_but_not_without_git() {
 }
 
 #[test]
+fn a_long_cycle_stays_in_the_window_of_the_graph() {
+    let dir = temp("graph-long-cycle");
+    std::fs::create_dir_all(&dir).unwrap();
+    for i in 0..30 {
+        let next = (i + 1) % 30;
+        let text = format!("import {{ v }} from './step{next}.js';\nexport const v = {i};\n");
+        std::fs::write(dir.join(format!("step{i}.js")), text).unwrap();
+    }
+    let mut h = harness(Options::default(), vec![Some(dir)]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::P);
+    h.run();
+    settle(&mut h);
+    h.run();
+    h.get_by_value("Cycles (1)");
+    let screen = h.ctx.content_rect();
+    for i in 0..30 {
+        // In the explorer too, behind.
+        for file in h.get_all_by_label(&format!("step{i}.js")) {
+            let rect = file.rect();
+            assert!(rect.right() < screen.right(), "step{i}.js: {rect:?}");
+        }
+    }
+    let search = h.get_by_role(egui::accesskit::Role::TextInput).rect();
+    assert!(
+        search.width() < 320.0,
+        "the column is not pushed: {search:?}"
+    );
+}
+
+#[test]
 fn project_graph_links_the_files_and_finds_the_cycles() {
     let dir = temp("graph");
     std::fs::create_dir_all(dir.join("src")).unwrap();

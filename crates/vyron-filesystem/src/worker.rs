@@ -379,6 +379,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vyron-worker-stamp-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        // As the window opens it: on macOS the temporary folder is a link, and
+        // the history is that of where it leads.
+        let dir = dir.canonicalize().unwrap();
         let (file, history) = (dir.join("a.txt"), dir.join("history"));
         std::fs::write(&file, "old").unwrap();
         // The last version is a pipe: the history waits until it is written.
@@ -406,8 +409,20 @@ mod tests {
         }
         let ours = Stamp::of(&file);
         std::fs::write(&file, "theirs, formatted").unwrap();
-        std::fs::write(&last, "old").unwrap();
-        let Some(Response::Saved { stamp, result, .. }) = worker.wait() else {
+        // On a thread, and again if it was not read the first time: a pipe
+        // waits for its reader, and must not hold the tests for ever.
+        let answered = Arc::new(AtomicUsize::new(0));
+        let over = answered.clone();
+        std::thread::spawn(move || {
+            while over.load(Ordering::SeqCst) == 0 && std::fs::write(&last, "old").is_ok() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        });
+        let answer = worker
+            .responses
+            .recv_timeout(std::time::Duration::from_secs(30));
+        answered.store(1, Ordering::SeqCst);
+        let Ok(Response::Saved { stamp, result, .. }) = answer else {
             panic!("saved");
         };
         assert_eq!(result, Ok(()));

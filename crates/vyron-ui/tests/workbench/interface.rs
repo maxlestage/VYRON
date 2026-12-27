@@ -135,6 +135,32 @@ fn the_palette_finds_and_runs_commands() {
     assert!(!h.state().palette_is_open());
 }
 
+/// Asked for by who already knows what to type: an appearance that takes its
+/// time is waited for (scripts/delais.py, the time to its whole picture).
+#[test]
+fn the_palette_is_there_at_once() {
+    fn darkest(shape: &egui::Shape, wide: f32) -> u8 {
+        match shape {
+            egui::Shape::Rect(r) if (r.rect.width() - wide).abs() < 20.0 => r.fill.a(),
+            egui::Shape::Vec(v) => v.iter().map(|s| darkest(s, wide)).max().unwrap_or(0),
+            _ => 0,
+        }
+    }
+    let mut h = harness(Options::default(), vec![]);
+    let drawn = |h: &Harness<'static, Workbench>, wide| {
+        let shapes = h.output().shapes.iter();
+        shapes.map(|c| darkest(&c.shape, wide)).max().unwrap_or(0)
+    };
+    assert_eq!(drawn(&h, 636.0), 0, "nothing of its width before");
+    // The tests have no animation: a long one, to see any.
+    h.ctx.all_styles_mut(|s| s.animation_time = 100.0);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    // One picture takes the keys and its size, the next one draws it.
+    h.step();
+    h.step();
+    assert_eq!(drawn(&h, 636.0), 255, "the palette hides what is under it");
+}
+
 #[test]
 fn the_palette_puts_the_commands_used_lately_first() {
     let config = temp("used-commands");

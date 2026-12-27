@@ -1,7 +1,7 @@
 {
   "version": "0.1.0",
-  "commit": "76cc14d",
-  "date": "2026-12-23",
+  "commit": "04aca93",
+  "date": "2026-12-27",
   "lancements": 5,
   "machine": {
     "systeme": "Linux x86_64",
@@ -9,88 +9,132 @@
     "coeurs": 4,
     "github": false
   },
-  "programme": 69021200,
+  "programme": 79041680,
   "ouvertures": [
     {
       "nom": "vide",
-      "ms": 247,
-      "memoire": 190
+      "ms": 246,
+      "memoire": 194
     },
     {
       "nom": "l10k",
-      "ms": 260,
-      "memoire": 196,
+      "ms": 256,
+      "memoire": 200,
       "octets": 523938
     },
     {
       "nom": "l100k",
-      "ms": 267,
-      "memoire": 201,
+      "ms": 268,
+      "memoire": 209,
       "octets": 5440184
     },
     {
       "nom": "l1m",
-      "ms": 344,
-      "memoire": 260,
+      "ms": 421,
+      "memoire": 263,
       "octets": 56402680
     },
     {
       "nom": "l3m",
-      "ms": 246,
-      "memoire": 190,
+      "ms": 245,
+      "memoire": 194,
       "octets": 173652676
     }
   ],
   "scenarios": [
     {
       "nom": "vide",
-      "memoire": 193.0,
+      "memoire": 198.0,
       "repos": 0.0
     },
     {
       "nom": "petit",
-      "memoire": 184.0,
-      "repos": 0.2,
-      "touche": 38.1,
+      "memoire": 187.0,
+      "repos": 0.0,
+      "touche": 38.2,
       "p50": 3.7,
-      "p95": 3.9
+      "p95": 4.3
     },
     {
       "nom": "f5",
-      "memoire": 193.0,
+      "memoire": 202.0,
       "repos": 0.0,
-      "touche": 38.7,
+      "touche": 37.5,
       "p50": 3.9,
-      "p95": 4.9
+      "p95": 6.8
     },
     {
       "nom": "f50",
-      "memoire": 247.0,
+      "memoire": 251.0,
       "repos": 0.0,
-      "touche": 39.1,
-      "p50": 4.0,
-      "p95": 7.2
+      "touche": 38.1,
+      "p50": 3.9,
+      "p95": 24.5
     },
     {
       "nom": "minifie",
-      "memoire": 187.0,
+      "memoire": 192.0,
       "repos": 0.0,
-      "touche": 37.0,
+      "touche": 37.5,
       "p50": 3.6,
-      "p95": 4.4
+      "p95": 5.0
     },
     {
       "nom": "ligne50",
-      "memoire": 258.0,
+      "memoire": 263.0,
       "repos": 0.0,
       "touche": 23.5,
-      "p50": 3.8,
-      "p95": 31.4
+      "p50": 3.7,
+      "p95": 30.1
     },
     {
       "nom": "depot",
-      "memoire": 188.0,
+      "memoire": 197.0,
       "repos": 0.0
+    }
+  ],
+  "delais": [
+    {
+      "nom": "frappe",
+      "fois": 100,
+      "p50": 11.1,
+      "p95": 12.7,
+      "objectif": 50
+    },
+    {
+      "nom": "palette",
+      "fois": 40,
+      "p50": 33.3,
+      "p95": 35.3,
+      "objectif": 100
+    },
+    {
+      "nom": "fichier",
+      "fois": 40,
+      "p50": 35.4,
+      "p95": 41.6,
+      "objectif": 250
+    },
+    {
+      "nom": "graphe",
+      "fois": 60,
+      "p50": 21.3,
+      "p95": 27.4,
+      "objectif": 100
+    },
+    {
+      "nom": "projet",
+      "fois": 20,
+      "p50": 137.9,
+      "p95": 141.5,
+      "objectif": 2000
+    },
+    {
+      "nom": "reprise",
+      "fois": 20,
+      "p50": 131.5,
+      "p95": 135.0,
+      "objectif": 3000
     }
   ]
 }

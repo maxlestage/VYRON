@@ -724,6 +724,8 @@ fn side_panel(
                 for c in cycles {
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
+                        // All of a height, the first row as the others.
+                        ui.spacing_mut().interact_size.y = 0.0;
                         for &i in c {
                             let n = layout.graph.nodes[i].file.file_name().map_or_else(
                                 || t.rw_root.to_owned(),

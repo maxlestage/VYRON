@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """The measures the website shows (site/mesures.json), made from a program:
 
-    scripts/mesures-site.py path/to/vyron OUT.json [--commit SHA] [--launches 5]
+    scripts/mesures-site.py path/to/vyron OUT.json --delays DELAYS.json [--commit SHA] [--launches 5]
     scripts/mesures-site.py --check FILE.json
 
 Opens VYRON on nothing, then on files of more and more lines, five times
 each, and times it from the launch to the moment the picture is on screen.
-Then has scripts/mesures.sh type in it. `--check` says whether a file is
+Then has scripts/mesures.sh type in it. The times a person waits are those
+scripts/delais.py wrote in DELAYS.json just before. `--check` says whether a file is
 one the website can show: pages.yml asks before it uses one.
 
 Linux only: needs Xvfb, xdotool and Mesa. The picture is read from the
@@ -47,6 +48,8 @@ DRAWN = 0.95
 SCENARIOS = ["vide", "petit", "f5", "f50", "minifie", "ligne50", "depot"]
 COLUMNS = {3: "memoire", 4: "repos", 5: "touche", 7: "p50", 8: "p95"}
 TYPED = {"petit", "f5", "f50", "minifie", "ligne50"}
+# What scripts/delais.py times.
+DELAYS = ["frappe", "palette", "fichier", "graphe", "projet", "reprise"]
 
 
 class Screen:
@@ -234,7 +237,7 @@ def problems(m):
         if not isinstance(where, dict) or set(where) - set(known):
             found.append(f"not only {known}")
 
-    keys(m, ["version", "commit", "date", "lancements", "machine", "programme", "ouvertures", "scenarios"])
+    keys(m, ["version", "commit", "date", "lancements", "machine", "programme", "ouvertures", "scenarios", "delais"])
     if not isinstance(m, dict):
         return found
     words(m, "version", r"\d{1,4}\.\d{1,4}\.\d{1,4}(-[a-z0-9.]{1,20})?")
@@ -269,6 +272,11 @@ def problems(m):
         number(row, "repos", 0, 100_000)
         for name in ["touche", "p50", "p95"] if row["nom"] in TYPED else []:
             number(row, name, 0, 60_000)
+    for row in named("delais", DELAYS):
+        keys(row, ["nom", "fois", "p50", "p95", "objectif"])
+        number(row, "fois", 20, 10_000)
+        for name in ["p50", "p95", "objectif"]:
+            number(row, name, 0, 60_000)
     return found
 
 
@@ -287,13 +295,15 @@ def main():
     parser.add_argument("program", nargs="?")
     parser.add_argument("out", nargs="?")
     parser.add_argument("--commit", help="the commit the program was built from")
+    parser.add_argument("--delays", metavar="FILE", help="what scripts/delais.py wrote for this program")
     parser.add_argument("--launches", type=int, default=5)
     parser.add_argument("--check", metavar="FILE", help="only check a file")
     asked = parser.parse_args()
     if asked.check:
         sys.exit(0 if check(asked.check) else 1)
-    if not asked.program or not asked.out:
-        parser.error("a program and a file are needed")
+    if not asked.program or not asked.out or not asked.delays:
+        parser.error("a program, a file and its delays are needed")
+    delays = json.loads(Path(asked.delays).read_text())
     for tool in ["Xvfb", "xdotool"]:
         if not shutil.which(tool):
             parser.error(f"{tool} is needed")
@@ -310,6 +320,7 @@ def main():
         "programme": os.path.getsize(program),
         "ouvertures": openings(program, folder, asked.launches),
         "scenarios": scenarios(program, folder),
+        "delais": delays,
     }
     Path(asked.out).write_text(json.dumps(measures, indent=2, ensure_ascii=False) + "\n")
     sys.exit(0 if check(asked.out) else 1)

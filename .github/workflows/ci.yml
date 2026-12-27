@@ -622,13 +622,13 @@ jobs:
 
   # The figures of the performance page of the site, made again from the
   # program just built. A runner is shared: the figures say how VYRON does,
-  # they stop nothing, but a VYRON that dies on a file does.
+  # but a VYRON that dies on a file, or takes twice as long, is an alert.
   measures:
     name: Measures
     needs: build
     if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'schedule' && needs.build.result != 'skipped' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The version of the packages
@@ -643,13 +643,17 @@ jobs:
       - name: VYRON opens files, and is typed in
         run: |
           chmod +x package/vyron
-          scripts/mesures-site.py package/vyron mesures.json --commit "$GITHUB_SHA"
+          scripts/delais.py package/vyron delais.json
+          scripts/mesures-site.py package/vyron mesures.json --delays delais.json --commit "$GITHUB_SHA"
           cat mesures.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mesures
           path: mesures.json
           retention-days: 90
+      # Past what a slower machine explains: docs/quality/performance-targets.md.
+      - name: Nothing makes a person wait twice as long
+        run: scripts/delais.py --against packaging/delais.json package/vyron delais.json
 
   # A tag vX.Y.Z (scripts/release.sh) becomes a GitHub release once
   # everything has passed, on each system, the search for known flaws
