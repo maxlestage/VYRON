@@ -1495,9 +1495,32 @@ fn a_request_that_waits_is_given_up_when_its_file_changes() {
     h.run();
     let http = &h.state().running.http;
     assert_eq!(http.history.len(), 1, "{:?}", http.history);
+    let result = &http.history[0].result;
+    assert!(matches!(result, Some(Ok(_))), "{result:?}");
     let said = h.state().strings().ai_edit_changed;
     assert_eq!(http.note, Some((said.to_owned(), true)));
     assert!(seen.join().unwrap()[0].starts_with("POST /login"));
+}
+
+/// The login failed: nothing says any more that it goes first.
+#[test]
+fn a_request_whose_login_fails_is_given_up() {
+    let text = "# @name login\nPOST http://{{host}}/login\n\n###\nGET http://{{host}}/me\nX-Token: {{login.response.body.$.token}}\n";
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = closed.local_addr().unwrap().port();
+    drop(closed);
+    let (mut h, _) = http_project("http-login-fails", port, text);
+    let start = std::time::Instant::now();
+    while h.state().running.http.sending() {
+        assert!(start.elapsed().as_secs() < 20, "never answered");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        h.run();
+    }
+    h.run();
+    let http = &h.state().running.http;
+    assert_eq!(http.history.len(), 1, "{:?}", http.history);
+    assert!(matches!(http.history[0].result, Some(Err(_))));
+    assert_eq!(http.note, None);
 }
 
 #[test]

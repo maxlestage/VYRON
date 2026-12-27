@@ -226,7 +226,7 @@ fn no_tool_of_the_agent_shows_a_private_file_by_itself() {
     for (number, call) in TOOLS.iter().enumerate() {
         let root = project(&format!("tools-{number}"));
         let file = root.join(".env.ts");
-        std::fs::write(&file, "export const SHOP_KEY = (\"nora\", 4177);\n").unwrap();
+        std::fs::write(&file, "export const SHOP_KEY = (\"nora\", 4177204177);\n").unwrap();
         let reply: &'static str = Box::leak(format!("```json\n{call}\n```").into_boxed_str());
         // The one that ends the task is the last.
         let mut replies = vec![reply];
@@ -247,7 +247,8 @@ fn no_tool_of_the_agent_shows_a_private_file_by_itself() {
             }
         });
         let sent = server.join().unwrap();
-        assert!(!sent.concat().contains("4177"), "{call}: {sent:?}");
+        // Longer than the number of a port or of a process, sent too.
+        assert!(!sent.concat().contains("4177204177"), "{call}: {sent:?}");
         told.extend(named(&sent[0]));
         let _ = std::fs::remove_dir_all(store(&root));
         let _ = std::fs::remove_dir_all(root);

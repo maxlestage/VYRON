@@ -337,7 +337,12 @@ impl Workbench {
                     state.note = Some((t.ai_edit_changed.to_owned(), true));
                 }
             },
-            _ => state.waiting.clear(),
+            // Nothing goes after it: why is with its answer.
+            Some(_) => {
+                state.waiting.clear();
+                state.note = None;
+            }
+            None => {}
         }
     }
 
