@@ -1,7 +1,7 @@
 //! The terminal and the tasks of the project.
 
 use crate::common::*;
-use egui::{Event, Key, Modifiers};
+use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::kittest::Queryable;
 use vyron_core::{CommandId, Language};
 #[cfg(unix)]
@@ -407,4 +407,38 @@ fn the_output_of_the_terminal_opens_in_the_editor() {
         text.ends_with('\n') && !text.ends_with("\n\n"),
         "no empty lines at the end"
     );
+}
+
+#[test]
+fn the_tabs_of_the_bottom_panel_leave_their_room_to_the_buttons() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.layout.bottom_panel = true;
+        s.layout.right_sidebar = true;
+    });
+    let mut names = [0, 0];
+    for width in (1000..=1600).step_by(50) {
+        h.set_size(egui::vec2(width as f32, 800.0));
+        settle(&mut h);
+        for (view, last) in [("Terminal", 0), ("Output", 1)] {
+            h.get_by_role_and_label(Role::Tab, view).click();
+            h.run_steps(6);
+            let tab = h.get_by_role_and_label(Role::Tab, "HTTP").rect();
+            // Beside its name or not, the tab ends before any button.
+            for button in h.query_all_by_role(Role::Button) {
+                let rect = button.rect();
+                // Not the welcome page, cut by the panel.
+                if rect.height() > 40.0 {
+                    continue;
+                }
+                assert!(
+                    !tab.shrink(1.0).intersects(rect),
+                    "{view}, {width}: {rect:?}"
+                );
+            }
+            names[last] += usize::from(tab.width() > 40.0);
+        }
+    }
+    // The names are there as soon as they have the room.
+    assert!(names[0] > 2 && names[1] > names[0], "{names:?}");
 }

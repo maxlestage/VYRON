@@ -125,7 +125,7 @@ pub enum RightView {
 }
 
 /// The views of the bottom panel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BottomView {
     /// The terminal.
     Terminal,

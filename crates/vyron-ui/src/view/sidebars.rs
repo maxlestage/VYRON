@@ -134,11 +134,13 @@ pub(super) fn left_sidebar(
         });
 }
 
-/// A strip of tabs: icon and name, the selected one underlined.
+/// A strip of tabs: icon and name, the selected one underlined. They have
+/// `room` for them.
 pub(super) fn tab_strip<T: Copy + PartialEq>(
     ui: &mut Ui,
     current: &mut T,
     tabs: &[(T, &str, String)],
+    room: f32,
     colors: &Palette,
 ) -> bool {
     let mut changed = false;
@@ -155,7 +157,7 @@ pub(super) fn tab_strip<T: Copy + PartialEq>(
         .iter()
         .map(|(_, icon, name)| width(format!("{icon}  {name}")) + 2.0)
         .sum();
-    let compact = full > ui.available_width();
+    let compact = full > room;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         for (value, icon, name) in tabs {
@@ -223,6 +225,7 @@ pub(super) fn right_sidebar(
         .show_collapsible(ui, open, |ui| {
             // The panel keeps its width whichever view it shows.
             ui.set_min_width(ui.available_width());
+            let room = ui.available_width();
             let changed = tab_strip(
                 ui,
                 &mut wb.layout.right,
@@ -233,6 +236,7 @@ pub(super) fn right_sidebar(
                     (RightView::Inspector, icons::INSPECT, t.inspector.to_owned()),
                     (RightView::Tools, icons::TOOLS, t.tools.to_owned()),
                 ],
+                room,
                 colors,
             );
             // Only the assistant takes the keyboard: the code keeps it.
@@ -318,6 +322,13 @@ pub(super) fn bottom_panel(
         ))
         .show_collapsible(ui, open, |ui| {
             ui.horizontal(|ui| {
+                // The names of the tabs leave their room to the buttons, as
+                // wide as they were for this view.
+                let buttons = ui
+                    .scope_id()
+                    .with(("vyron-bottom-buttons", wb.layout.bottom));
+                let taken: Option<f32> = ui.data(|d| d.get_temp(buttons));
+                let room = ui.available_width() - taken.unwrap_or(0.0);
                 let (e, w) = wb.language.lsp.counts();
                 let problems = format!("{} ({})", t.problems, wb.config.problems.len() + e + w);
                 tab_strip(
@@ -330,6 +341,7 @@ pub(super) fn bottom_panel(
                         (BottomView::Output, icons::OUTPUT, t.output.to_owned()),
                         (BottomView::Http, icons::GLOBE, t.hc_title.to_owned()),
                     ],
+                    room,
                     colors,
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -345,6 +357,11 @@ pub(super) fn bottom_panel(
                     }
                     if wb.layout.bottom == BottomView::Terminal {
                         crate::terminal::header(wb, ui, t, colors);
+                    }
+                    let now = ui.min_rect().width() + 8.0;
+                    if taken.is_none_or(|was| (was - now).abs() > 0.5) {
+                        ui.data_mut(|d| d.insert_temp(buttons, now));
+                        ui.ctx().request_discard("the buttons of the bottom panel");
                     }
                 });
             });
