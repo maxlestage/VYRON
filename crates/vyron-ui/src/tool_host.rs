@@ -11,7 +11,7 @@ use vyron_core::{CommandId, Language, Strings};
 use vyron_editor::TextVersion;
 use vyron_filesystem::{By, Changes, DocumentId, Door, Exclude};
 use vyron_panel::ai_job::{AboutFile, AiJob};
-use vyron_panel::host::{AnswerView, CodeView, Host, MarkdownView};
+use vyron_panel::host::{AnswerView, AtWork, CodeView, Host, MarkdownView};
 use vyron_panel::tool::Tool;
 use vyron_panel::unread::Unread;
 
@@ -43,6 +43,14 @@ impl Host for Workbench {
 
     fn repaint(&self) -> Arc<OnceLock<egui::Context>> {
         self.repaint.clone()
+    }
+
+    fn agents(&self) -> Vec<AtWork> {
+        self.team_at_work()
+    }
+
+    fn show_agent(&mut self, id: u64) {
+        self.team_show(id);
     }
 
     fn runs(&self) -> Runs {

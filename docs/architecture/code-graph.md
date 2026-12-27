@@ -18,6 +18,16 @@ Choisir un fichier ou une fonction ouvre sa fiche (P2-06, `project_graph/element
 - **Sans votre accord**, Git n'est pas lancé dans un projet : la fiche le dit, et montre le reste.
 - **Le délai** : le code et l'histoire sont lus à part, sans arrêter la fenêtre. Le script des mesures ouvre quarante fiches d'un projet de 500 modules ; l'objectif est de 100 ms ([les objectifs de vitesse](../quality/performance-targets.md)).
 
+## Les failles, les agents et vos questions
+Depuis P2-19 (`project_graph/around.rs` et `ask.rs`), le graphe montre aussi ce qui se passe autour du code.
+
+- **Les failles** sont celles de Security Scanner, relues à l'ouverture. Un bouclier marque le fichier ou le dossier, de la couleur de la plus grave ; les tests ne le colorent pas. Une fonction ne montre que celles de ses lignes.
+- **Les agents** sont ceux du projet qui travaillent ou dont les changements vous attendent. Une fusée marque les fichiers qu'ils changent et le dernier où ils sont allés. Un clic ouvre leur conversation.
+- **Une question** part avec ce que vous regardez : ses liens, ses tests, ses failles, ses agents, et 200 lignes de son code au plus. Chaque élément porte un numéro, vingt au plus de chaque sorte.
+- **Les éléments cités** sont listés sous la réponse et mènent à leur place. Un numéro que VYRON n'a jamais donné est signalé, comme une réponse qui ne cite rien. Citer un élément ne prouve pas que la phrase est juste.
+
+Le passage des secrets est celui de toutes les demandes : un fichier privé ne part pas sans votre accord.
+
 ## Comment un lien est décidé
 Chaque nom écrit dans une fonction est rapproché d'une définition, comme son langage le ferait :
 

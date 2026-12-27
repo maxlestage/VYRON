@@ -1,7 +1,10 @@
 //! Project Graph: the files of the project as dots, linked to the files
 //! they use, laid out by forces (`vyron-understand`); on the side, the
-//! functions of a file, what uses them and the tests that try them.
+//! functions of a file, what uses them and the tests that try them, their
+//! security problems, the agents at work there, and what the model says of it.
 
+mod around;
+mod ask;
 mod element;
 mod functions;
 
@@ -12,7 +15,7 @@ use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_panel::host::Host;
+use vyron_panel::host::{AnswerView, Host};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
@@ -22,12 +25,15 @@ use vyron_understand::code::Code;
 use vyron_understand::graph::Graph;
 use vyron_understand::test_radar::Stats;
 
+use around::Around;
 use element::Shown;
 use functions::Asked;
 pub use functions::Functions;
 
 /// Above this many files, the graph opens by folder.
 const MOST_FILE_NODES: usize = 500;
+/// Up to that many dots, each one has its name in the drawing.
+const FEW: usize = 40;
 
 /// A graph laid out: where each dot is, and what is chosen.
 #[derive(Default)]
@@ -203,6 +209,10 @@ pub struct GraphState {
     wanted: Option<Wanted>,
     /// The code and the past of what is chosen.
     pub shown: Shown,
+    /// The security problems of the project, and its agents.
+    pub around: Around,
+    /// The question about what is looked at.
+    pub question: ask::Question,
     /// What the last reading of the project left out.
     unread: Unread,
 }
@@ -227,6 +237,8 @@ impl Default for GraphState {
             known: Vec::new(),
             wanted: None,
             shown: Shown::default(),
+            around: Around::default(),
+            question: ask::Question::default(),
             unread: Unread::default(),
         }
     }
@@ -239,9 +251,9 @@ impl GraphState {
     }
 
     /// Whether anything is still read for what it shows: its files, their
-    /// functions, or the code of what is chosen.
+    /// functions, their security, or the code of what is chosen.
     pub fn is_busy(&self) -> bool {
-        self.reading() || self.code_job.is_some() || self.shown.reading()
+        self.reading() || self.code_job.is_some() || self.shown.reading() || self.around.reading()
     }
 
     /// Lays out the graph of the files, or of their folders.
@@ -296,6 +308,7 @@ impl GraphState {
         self.known = known_tests(host, &root);
         let exclude = host.exclude();
         self.unread = host.unread();
+        self.around.read(root.clone(), host);
         self.job = Some(Task::spawn("vyron-graph", &host.repaint(), move |w| {
             vyron_understand::graph::build(&root, &exclude, w.stop_flag())
         }));
@@ -315,6 +328,10 @@ impl GraphState {
             }
             self.files = Some(graph);
             self.lay_out();
+        }
+        self.around.poll(host);
+        if let Some(asked) = &mut self.question.last {
+            asked.job.poll();
         }
         if let Some(code) = task::take(&mut self.code_job, host, |t| t.pg_title) {
             self.functions.code = Some(code);
@@ -345,6 +362,26 @@ impl GraphState {
 }
 
 impl GraphState {
+    /// Chooses a file in the drawing, or its folder; false when it is not
+    /// there.
+    fn show_file(&mut self, file: &Path) -> bool {
+        self.functions.chosen = None;
+        let shown = match (self.by_folder, file.parent()) {
+            (true, Some(folder)) => folder,
+            _ => file,
+        };
+        let Some(layout) = &self.layout else {
+            return false;
+        };
+        let found = layout.graph.nodes.iter().position(|n| n.file == shown);
+        if let Some(i) = found {
+            self.selected = Some(i);
+            self.pan = layout.pos[i];
+            self.fit = false;
+        }
+        found.is_some()
+    }
+
     /// Lets go of the project read: what is asked for it, what was found.
     fn forget(&mut self) {
         self.job = None;
@@ -353,6 +390,8 @@ impl GraphState {
         self.known.clear();
         self.wanted = None;
         self.shown = Shown::default();
+        self.around.forget();
+        self.question = ask::Question::default();
         self.root = None;
         self.files = None;
         self.layout = None;
@@ -420,6 +459,10 @@ fn window(
     // The file to open, and the line, from 1, of the function chosen.
     let mut open: Option<(PathBuf, Option<usize>)> = None;
     let mut relayout = false;
+    // The conversation of an agent to show.
+    let mut agent = None;
+    me.around.agents = host.agents();
+    let view = ask::view(host);
     let subtitle = match &me.layout {
         Some(l) => fill(
             if me.by_folder {
@@ -487,7 +530,7 @@ fn window(
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     ui.set_width(side);
-                    side_panel(ui, g, t, colors, &mut open);
+                    agent = side_panel(ui, g, view, t, colors, &mut open);
                 });
             });
         },
@@ -498,7 +541,11 @@ fn window(
     if header.refresh {
         me.show_project_graph(host);
     }
-    if let Some((rel, line)) = open {
+    me.send_question(host);
+    if let Some(id) = agent {
+        me.open = false;
+        host.show_agent(id);
+    } else if let Some((rel, line)) = open {
         let root = me.root.clone().unwrap_or_default();
         let path = root.join(rel);
         if path.is_file() {
@@ -513,6 +560,7 @@ fn window(
         // The work before is told to stop.
         me.job = None;
         me.code_job = None;
+        me.around.stop();
         me.wanted = None;
         me.shown = Shown::default();
         closed = true;
@@ -664,6 +712,7 @@ fn canvas(
         }
     }
     let font = egui::FontId::proportional(11.0);
+    let busy = g.around.busy(g.by_folder);
     for i in 0..layout.pos.len() {
         let p = to_screen(layout.pos[i]);
         if !rect.expand(30.0).contains(p) {
@@ -682,7 +731,30 @@ fn canvas(
             Stroke::new(1.0, colors.surface)
         };
         painter.circle(p, r, fill, stroke);
-        let named = near.contains(&i) || r > 9.0 || g.zoom > 1.6;
+        // Above the dot: its gravest problem on the right, an agent on the
+        // left.
+        let file = layout.graph.nodes[i].file.as_path();
+        let mark = |side: f32, icon: &str, color| {
+            let at = p + vec2(side * (r * 0.7 + 5.0), -(r * 0.7 + 5.0));
+            painter.circle_filled(at, 8.0, colors.background);
+            let size = egui::FontId::proportional(13.0);
+            painter.text(at, egui::Align2::CENTER_CENTER, icon, size, color);
+        };
+        if busy.contains(file) {
+            painter.circle_stroke(p, r + 3.0, Stroke::new(1.5, colors.accent));
+        }
+        if let Some(severity) = g.around.worst(file) {
+            let color = crate::security_scanner::colour(severity, colors);
+            mark(1.0, vyron_panel::icons::SHIELD, color);
+        }
+        if busy.contains(file) {
+            mark(-1.0, vyron_panel::icons::ROCKET, colors.accent);
+        }
+        let named = near.contains(&i)
+            || r > 9.0
+            || g.zoom > 1.6
+            || layout.pos.len() <= FEW
+            || busy.contains(file);
         if named {
             let node = &layout.graph.nodes[i];
             let name = if g.by_folder {
@@ -702,8 +774,11 @@ fn canvas(
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default()
             };
+            // Clear of the marks.
+            let marked = busy.contains(file) || g.around.worst(file).is_some();
+            let clear = if marked { 8.0 } else { 0.0 };
             painter.text(
-                p + vec2(r + 3.0, 0.0),
+                p + vec2(r + 3.0 + clear, 0.0),
                 egui::Align2::LEFT_CENTER,
                 name,
                 font.clone(),
@@ -726,14 +801,16 @@ fn canvas(
     }
 }
 
-/// Search, the chosen file and its links, or the cycles.
+/// Search, a question, the chosen file and its links, or the cycles. Gives
+/// the agent whose conversation is asked for.
 fn side_panel(
     ui: &mut Ui,
     g: &mut GraphState,
+    view: AnswerView,
     t: &'static Strings,
     colors: &Palette,
     open: &mut Option<(PathBuf, Option<usize>)>,
-) {
+) -> Option<u64> {
     let search = ui.add(
         egui::TextEdit::singleline(&mut g.search)
             .hint_text(t.pg_search)
@@ -742,10 +819,13 @@ fn side_panel(
     if search.changed() && !g.search.is_empty() {
         g.find();
     }
+    ui.add_space(2.0);
+    ask::field(ui, g, t, colors);
     ui.add_space(6.0);
-    let Some(layout) = &g.layout else {
-        return;
-    };
+    let layout = g.layout.as_ref()?;
+    let spot = g.spot();
+    let mut question = std::mem::take(&mut g.question);
+    let mut cited: Option<Asked> = None;
     let mut pick: Option<usize> = None;
     let mut asked: Option<Asked> = None;
     ScrollArea::vertical()
@@ -753,12 +833,20 @@ fn side_panel(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             let name = |i: usize| place(&layout.graph.nodes[i].file, t);
+            cited = ask::answer(ui, &mut question, view, t, colors);
             if g.functions.chosen.is_none() {
                 asked = functions::found(ui, &g.functions, t, colors);
             }
             match g.selected {
                 _ if g.functions.chosen.is_some() => {
-                    asked = functions::card(ui, &g.functions, &mut g.shown, t, colors);
+                    asked = functions::card(
+                        ui,
+                        &g.functions,
+                        &mut g.shown,
+                        (&g.around, &spot),
+                        t,
+                        colors,
+                    );
                 }
                 Some(s) => {
                     ui.label(RichText::new(name(s)).strong());
@@ -772,6 +860,9 @@ fn side_panel(
                             *open = Some((layout.graph.nodes[s].file.clone(), None));
                         }
                     });
+                    let agent = around::agents(ui, &g.around, &spot, t, colors);
+                    let problem = around::security(ui, &g.around, &spot, t, colors);
+                    asked = agent.or(problem).or(asked.take());
                     element::show(ui, &mut g.shown, t, colors);
                     let uses: Vec<usize> = layout
                         .graph
@@ -818,6 +909,9 @@ fn side_panel(
                         ui.add_space(4.0);
                     }
                     ui.label(RichText::new(t.pg_pick).size(12.0).color(colors.text_muted));
+                    let agent = around::agents(ui, &g.around, &spot, t, colors);
+                    let problem = around::security(ui, &g.around, &spot, t, colors);
+                    asked = agent.or(problem).or(asked.take());
                 }
             }
             if g.code_job.is_some() {
@@ -878,12 +972,20 @@ fn side_panel(
         g.fit = false;
         g.functions.chosen = None;
     }
-    match asked {
-        Some(Asked::Choose(item)) => g.choose(item),
-        Some(Asked::Back) => g.functions.chosen = None,
-        Some(Asked::Open(file, line)) => *open = Some((file, Some(line))),
-        None => {}
+    g.question = question;
+    match cited.or(asked)? {
+        Asked::Choose(item) => g.choose(item),
+        Asked::Back => g.functions.chosen = None,
+        Asked::Open(file, line) => *open = Some((file, Some(line))),
+        Asked::File(file) => {
+            if !g.show_file(&file) {
+                *open = Some((file, None));
+            }
+        }
+        Asked::Named(file, name, line) => g.go_to(&file, &name, line),
+        Asked::Agent(id) => return Some(id),
     }
+    None
 }
 
 #[cfg(test)]

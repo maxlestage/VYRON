@@ -1,13 +1,15 @@
 //! Several agents at once: the conversations beside the one shown, and the
 //! list that says who works, who waits and what is ready to be read.
 
-use crate::agent::Run;
+use crate::agent::{Run, Step};
 use crate::ai::{Assistant, Turn};
+use crate::external;
 use crate::mission;
 use crate::talk::End;
 use egui::{Align, Button, Frame, Label, Layout, Margin, RichText, ScrollArea, Ui, vec2};
+use std::path::{Path, PathBuf};
 use vyron_agent::claims::Queue;
-use vyron_agent::{Outcome, Specialty};
+use vyron_agent::{Act, Outcome, Specialty};
 use vyron_ai::Role;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -56,6 +58,14 @@ impl State {
     pub fn of(turns: &[Turn]) -> State {
         let runs = || turns.iter().rev().filter_map(|t| t.run.as_deref());
         let last = turns.iter().rev().find(|t| t.role != Role::User);
+        if let Some(run) = last.and_then(|t| t.external.as_deref()) {
+            return match (run.pending.is_some(), run.running(), run.at_stake()) {
+                (true, ..) => State::Asks,
+                (_, true, _) => State::Works,
+                (.., 0) => State::Over(None),
+                (.., files) => State::Review(files, None),
+            };
+        }
         let mission = last.and_then(|t| t.past.as_ref()?.mission.as_ref());
         if let Some(mission) = mission.filter(|_| runs().next().is_none()) {
             return match mission.end {
@@ -172,6 +182,53 @@ pub fn short(request: &str) -> String {
 pub fn about(turns: &[Turn]) -> String {
     let asked = turns.iter().rev().find(|t| t.role == Role::User);
     asked.map(|t| short(&t.text)).unwrap_or_default()
+}
+
+/// The files an agent is at: those it changed, whose changes wait or were not
+/// brought to the project yet, and while it works the last one it went to.
+/// From the root of its project.
+pub fn places(turns: &[Turn]) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    let mut add = |path: &Path| {
+        if !found.iter().any(|f| f == path) {
+            found.push(path.to_path_buf());
+        }
+    };
+    for turn in turns {
+        if let Some(run) = turn.run.as_deref() {
+            let waits = run.files.iter().filter(|f| f.at_stake());
+            waits.for_each(|f| add(Path::new(f.path())));
+            if run.running() {
+                let direct = run.touched.iter();
+                direct
+                    .filter_map(|p| p.strip_prefix(&run.root).ok())
+                    .for_each(&mut add);
+                let copy = run.copy.iter().flat_map(|c| &c.changed);
+                copy.for_each(|p| add(Path::new(p)));
+                let last = run.steps.iter().rev().find_map(|step| match step {
+                    Step::Act(Act::Read(path, _) | Act::Edit(path) | Act::Delete(path), ..) => {
+                        Some(path)
+                    }
+                    Step::Act(Act::Write(path, _), ..) => Some(path),
+                    _ => None,
+                });
+                last.into_iter().for_each(|p| add(Path::new(p)));
+            }
+        }
+        if let Some(run) = turn.external.as_deref() {
+            let files = run.end.iter().flat_map(|end| &end.files);
+            let waits = files.filter(|f| f.at_stake());
+            waits.for_each(|f| add(Path::new(f.path())));
+            if run.running() {
+                let tools = run.lines.iter().filter_map(|line| match line {
+                    external::Line::Tool { step, .. } => Some(&step.paths),
+                    _ => None,
+                });
+                tools.flatten().for_each(|p| add(Path::new(p)));
+            }
+        }
+    }
+    found
 }
 
 /// One line of the list.

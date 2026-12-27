@@ -197,7 +197,7 @@ fn replaced(text: &str, start: usize, lines: &[String], code: &str) -> Option<St
 }
 
 /// The colour of a severity.
-fn colour(severity: Severity, colors: &Palette) -> Color32 {
+pub(crate) fn colour(severity: Severity, colors: &Palette) -> Color32 {
     match severity {
         Severity::High => colors.error,
         Severity::Medium => colors.warning,
@@ -206,7 +206,7 @@ fn colour(severity: Severity, colors: &Palette) -> Color32 {
 }
 
 /// A severity in words.
-fn severity_name(severity: Severity, t: &Strings) -> &'static str {
+pub(crate) fn severity_name(severity: Severity, t: &Strings) -> &'static str {
     match severity {
         Severity::High => t.sc_high,
         Severity::Medium => t.sc_medium,

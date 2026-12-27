@@ -31,7 +31,7 @@ The agent uses the same model when it searches the project; it does not make it 
 | Code Timeline | `Ctrl+Alt+T` | every version of a file, from Git and your saves |
 | Hotspots | | the files both big and often changed |
 | Knowledge Map | `Ctrl+Alt+H` | who knows which code, and the bus factor |
-| Project Graph | `Ctrl+Alt+P` | the files and their imports, with the cycles; the card of a file or a function: its code, its history, its tests, its links |
+| Project Graph | `Ctrl+Alt+P` | the files and their imports, with the cycles; the card of a file or a function: its code, its history, its tests, its links, its security problems, the agents at work there |
 | What May Break? | `Alt+Shift+F12` | before you change the function at the caret: the code that depends on it and the tests that go through it |
 | Code Radar | `Ctrl+Alt+R` | the `TODO`s and `FIXME`s with their age, and forgotten secrets |
 | Repo Weight | | what makes the repository heavy, and what to do |
@@ -39,6 +39,10 @@ The agent uses the same model when it searches the project; it does not make it 
 In *Project Graph*, pick a file then one of its functions, or look for it by its name. Its card shows its code and the commits that changed it. It also says what uses it, which tests try it, even through other functions, and what it uses. It is read in your code, without AI and without running anything. A “?” marks a link that is not certain: it may be another function of the same name. “No test found” means that VYRON sees none.
 
 Before you change a function, put the caret in it and press `Alt+Shift+F12`: its card says how many tests go through it, the code that depends on it, and the tests that were already failing. If there is none, write one first.
+
+In the drawing, a shield marks a file where *Security Scanner* finds a problem, and a rocket a file where an agent works or waits for you. The card gives the exact line, and leads to the conversation of the agent.
+
+You can also ask the AI about what you look at: the project, a file or a function. Under the answer, VYRON lists the elements it cites: a click leads there. If it cites none, or makes one up, you are told.
 
 Rename or move the folder of a project: VYRON finds its health curve, its past test runs, the last check of its dependencies and the index of the search by meaning. A copy of the project starts with nothing: the two never mix. If you delete a project and clone it again, VYRON asks whether it is the same one. The moved folder asks for your trust again.
 

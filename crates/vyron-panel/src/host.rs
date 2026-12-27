@@ -14,6 +14,19 @@ use vyron_filesystem::projects::Known;
 use vyron_filesystem::{By, Changes, Door, Exclude};
 use vyron_filesystem::{DocumentId, TextVersion};
 
+/// An agent in the project: at work, or whose changes wait to be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AtWork {
+    /// Its conversation.
+    pub id: u64,
+    /// What it was asked, in a line.
+    pub about: String,
+    /// Where it is, in words.
+    pub state: String,
+    /// The files it changes, and the one it is at: from the root.
+    pub files: Vec<PathBuf>,
+}
+
 /// The window of VYRON, as a tool sees it: its texts, its messages, the
 /// model of the settings, a file to pick, a new document to open.
 pub trait Host {
@@ -156,6 +169,11 @@ pub trait Host {
     fn run_in_terminal(&mut self, title: String, command: String);
     /// Sends the HTTP request under the caret of the document shown.
     fn send_http_at_caret(&mut self);
+    /// The agents at work in the project, and those whose changes wait for
+    /// the person.
+    fn agents(&self) -> Vec<AtWork>;
+    /// Shows the conversation of one.
+    fn show_agent(&mut self, id: u64);
 }
 
 /// Draws an answer of the model.

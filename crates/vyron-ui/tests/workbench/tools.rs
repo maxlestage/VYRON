@@ -813,6 +813,11 @@ fn the_health_of_the_day_is_kept_without_being_shown_but_not_without_git() {
     assert_eq!(h.query_all_by_label_contains("Score of").count(), 0);
 }
 
+/// The search of Project Graph: another field, under it, takes a question.
+fn search_of_the_graph<'h>(h: &'h Harness<'_, Workbench>) -> egui_kittest::Node<'h> {
+    h.get_by(|n| n.placeholder() == Some(Locale::En.strings().pg_search))
+}
+
 #[test]
 fn a_long_cycle_stays_in_the_window_of_the_graph() {
     let dir = temp("graph-long-cycle");
@@ -838,7 +843,7 @@ fn a_long_cycle_stays_in_the_window_of_the_graph() {
             assert!(rect.right() < screen.right(), "step{i}.js: {rect:?}");
         }
     }
-    let search = h.get_by_role(egui::accesskit::Role::TextInput).rect();
+    let search = search_of_the_graph(&h).rect();
     assert!(
         search.width() < 320.0,
         "the column is not pushed: {search:?}"
@@ -887,7 +892,7 @@ fn project_graph_links_the_files_and_finds_the_cycles() {
     h.get_by_value("Cycles (1)");
     h.get_by_label("a.js");
     // The search picks a file: what it uses, what uses it.
-    h.get_by_role(egui::accesskit::Role::TextInput).focus();
+    search_of_the_graph(&h).focus();
     h.run();
     h.event(Event::Text("app".into()));
     h.run();
@@ -916,7 +921,8 @@ fn project_graph_links_the_files_and_finds_the_cycles() {
     h.run();
     // Another search; Open opens the file.
     h.state_mut().understand.project_graph.search.clear();
-    h.get_by_role(egui::accesskit::Role::TextInput).focus();
+    h.run();
+    search_of_the_graph(&h).focus();
     h.event(Event::Text("lone".into()));
     h.run();
     h.run();

@@ -9,6 +9,7 @@ use vyron_agent::claims::Claims;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_panel::host::AtWork;
 use vyron_panel::look::Palette;
 use vyron_panels::agent::Run;
 use vyron_panels::team::{self, Asked, State, about};
@@ -58,6 +59,35 @@ impl Workbench {
             Some(Asked::Close(id)) => self.team_close(id),
             None => {}
         }
+    }
+
+    /// The agents of the project open, at work or whose changes wait for the
+    /// person, for the tools that say where they are.
+    pub(crate) fn team_at_work(&self) -> Vec<AtWork> {
+        let (t, assistant) = (self.strings(), &self.ai.assistant);
+        let shown = (assistant.shown, &assistant.turns);
+        let beside = assistant.beside.iter().map(|b| (b.id, &b.turns));
+        let mut all: Vec<AtWork> = beside
+            .chain([shown])
+            .filter_map(|(id, turns)| {
+                let state = State::of(turns);
+                let here = state.is_at_work() || matches!(state, State::Review(..));
+                here.then(|| AtWork {
+                    id,
+                    about: about(turns),
+                    state: state.text(t),
+                    files: team::places(turns),
+                })
+            })
+            .collect();
+        all.sort_by_key(|agent| agent.id);
+        all
+    }
+
+    /// Shows the assistant, at this conversation.
+    pub(crate) fn team_show(&mut self, id: u64) {
+        self.ai.assistant.bring(id);
+        self.ask_assistant();
     }
 
     fn team_stop(&mut self, id: u64) {

@@ -332,7 +332,9 @@ mod tests {
         let mut stage = open(host);
         // The file: its first lines, its commits, its tests, its links.
         stage.assert_shows(&["# The cart", "History (2)", "Count it twice", "Nora Petit"]);
-        stage.assert_shows(&["Uses (1)", "tax.py", "Tests that try it (1)", "test_total"]);
+        stage.assert_shows(&["Uses (1)", "tax.py"]);
+        stage.scroll("History (2)", 300.0);
+        stage.assert_shows(&["Tests that try it (1)", "test_total"]);
         // A function: its own lines, and the commits that changed them.
         stage.click("taxed");
         stage.wait(|p| p.view.shown.element.is_some());

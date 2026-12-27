@@ -3,6 +3,7 @@
 //! the tests that try it and what it uses (`vyron_understand::code`).
 
 use super::GraphState;
+use super::around::{self, Around, Spot};
 use super::element::{self, Shown};
 use egui::{RichText, Ui};
 use std::path::PathBuf;
@@ -46,6 +47,12 @@ pub enum Asked {
     Back,
     /// Opens a file at a line, from 1.
     Open(PathBuf, usize),
+    /// Shows a file in the drawing, or opens it when it is not there.
+    File(PathBuf),
+    /// Shows the definition of this name, near this line of this file.
+    Named(PathBuf, String, usize),
+    /// Shows the conversation of an agent.
+    Agent(u64),
 }
 
 impl Functions {
@@ -189,6 +196,7 @@ pub fn card(
     ui: &mut Ui,
     f: &Functions,
     shown: &mut Shown,
+    (around, spot): (&Around, &Spot),
     t: &'static Strings,
     colors: &Palette,
 ) -> Option<Asked> {
@@ -214,6 +222,9 @@ pub fn card(
     if !item.test {
         if_changed(ui, code, &chosen.breaks, t, colors);
     }
+    let agent = around::agents(ui, around, spot, t, colors);
+    let problem = around::security(ui, around, spot, t, colors);
+    asked = agent.or(problem).or(asked);
     element::show(ui, shown, t, colors);
     // Each: which, the line that says so, whether it is sure, how far.
     type Rows = Vec<(usize, usize, bool, Option<usize>)>;

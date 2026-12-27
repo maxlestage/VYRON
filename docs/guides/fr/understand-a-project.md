@@ -31,7 +31,7 @@ L'agent se sert du même modèle quand il cherche dans le projet ; il ne lui fai
 | Code Timeline | `Ctrl+Alt+T` | chaque version d'un fichier, depuis Git et vos enregistrements |
 | Hotspots | | les fichiers à la fois gros et souvent modifiés |
 | Knowledge Map | `Ctrl+Alt+H` | qui connaît quel code, et le bus factor |
-| Project Graph | `Ctrl+Alt+P` | les fichiers et leurs imports, avec les cycles ; la fiche d'un fichier ou d'une fonction : son code, son histoire, ses tests, ses liens |
+| Project Graph | `Ctrl+Alt+P` | les fichiers et leurs imports, avec les cycles ; la fiche d'un fichier ou d'une fonction : son code, son histoire, ses tests, ses liens, ses failles, les agents qui y travaillent |
 | Qu'est-ce qui peut casser ? | `Alt+Maj+F12` | avant de modifier la fonction du curseur : le code qui en dépend et les tests qui passent par elle |
 | Code Radar | `Ctrl+Alt+R` | les `TODO` et `FIXME` avec leur âge, et les secrets oubliés |
 | Repo Weight | | ce qui alourdit le dépôt, et quoi faire |
@@ -39,6 +39,10 @@ L'agent se sert du même modèle quand il cherche dans le projet ; il ne lui fai
 Dans *Project Graph*, choisissez un fichier puis une de ses fonctions, ou cherchez-la par son nom. Sa fiche montre son code et les commits qui l'ont changée. Elle dit aussi ce qui l'utilise, les tests qui l'essaient, même à travers d'autres fonctions, et ce qu'elle utilise. C'est lu dans votre code, sans IA et sans rien lancer. Un « ? » marque un lien incertain : c'est peut-être une autre fonction du même nom. « Aucun test trouvé » veut dire que VYRON n'en voit pas.
 
 Avant de modifier une fonction, placez-y le curseur et appuyez sur `Alt+Maj+F12` : sa fiche dit combien de tests passent par elle, le code qui en dépend, et les tests qui échouaient déjà. S'il n'y en a aucun, écrivez-en un d'abord.
+
+Sur le dessin, un bouclier marque un fichier où *Security Scanner* trouve un problème, et une fusée un fichier où un agent travaille ou attend votre accord. La fiche donne la ligne exacte, et mène à la conversation de l'agent.
+
+Vous pouvez aussi poser une question à l'IA sur ce que vous regardez : le projet, un fichier ou une fonction. Sous la réponse, VYRON liste les éléments qu'elle cite : un clic y mène. Si elle n'en cite aucun, ou en invente un, c'est dit.
 
 Renommez ou déplacez le dossier d'un projet : VYRON retrouve sa courbe de santé, ses tests passés, le dernier contrôle de ses dépendances et l'index de la recherche par le sens. Une copie du projet commence sans rien : les deux ne se mélangent pas. Si vous effacez un projet puis le clonez de nouveau, VYRON demande si c'est le même. Le dossier déplacé, lui, redemande votre confiance.
 

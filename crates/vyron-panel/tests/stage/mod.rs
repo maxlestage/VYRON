@@ -295,6 +295,24 @@ impl<T: 'static> Stage<T> {
         all.all(|button| !button.accesskit_node().is_disabled())
     }
 
+    /// Turns the wheel down over the text `label`, by this many points.
+    #[track_caller]
+    #[allow(dead_code, reason = "not every crate that has this stage scrolls")]
+    pub fn scroll(&mut self, label: &str, points: f32) {
+        let mut placed = self.placed().into_iter();
+        let found = placed.find(|(text, _)| text == label);
+        let (_, place) = found.unwrap_or_else(|| panic!("no {label:?} on screen"));
+        self.h.event(egui::Event::PointerMoved(place.center()));
+        self.h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -points),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+            source: egui::MouseWheelSource::Unknown,
+        });
+        self.h.run_steps(30);
+    }
+
     /// Clicks at a place.
     pub fn click_at(&mut self, at: Pos2) {
         self.h.event(Event::PointerMoved(at));

@@ -3324,6 +3324,38 @@ pub struct Strings {
     pub pg_all_lines: &'static str,
     /// Project Graph: shows less of an element.
     pub pg_less: &'static str,
+    /// The security problems found in what is looked at, their number.
+    pub pg_security: &'static str,
+    /// Said while the security problems are looked for.
+    pub pg_security_reading: &'static str,
+    /// Said when no rule found anything there.
+    pub pg_security_none: &'static str,
+    /// A line of the file looked at.
+    pub pg_line: &'static str,
+    /// The agents that are there, their number.
+    pub pg_agents: &'static str,
+    /// Said over an agent: the click shows its conversation.
+    pub pg_agent_open: &'static str,
+    /// The hint where a question is typed, about this.
+    pub pg_ask: &'static str,
+    /// The same, when nothing is chosen.
+    pub pg_ask_project: &'static str,
+    /// The button that sends the question.
+    pub pg_ask_send: &'static str,
+    /// What a question is about when nothing is chosen.
+    pub pg_whole: &'static str,
+    /// Above a question: what it is about.
+    pub pg_asked: &'static str,
+    /// Takes an answer away.
+    pub pg_ask_close: &'static str,
+    /// The elements an answer cites, their number.
+    pub pg_cited: &'static str,
+    /// Said of an answer that cites none.
+    pub pg_cites_none: &'static str,
+    /// Said of the numbers it cites that it was not given.
+    pub pg_cites_unknown: &'static str,
+    /// What the model is told before a question about the graph.
+    pub pg_ask_system: &'static str,
     /// The guide: Project Graph.
     pub gi_graph: &'static str,
     /// Project Memory: its title.

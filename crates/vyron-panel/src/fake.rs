@@ -2,7 +2,7 @@
 //! tool in its tests, with the texts in English.
 
 use crate::ai_job::{AboutFile, AiJob};
-use crate::host::{AnswerView, CodeView, Host, MarkdownView};
+use crate::host::{AnswerView, AtWork, CodeView, Host, MarkdownView};
 use crate::look::Palette;
 use crate::unread::Unread;
 use std::path::{Path, PathBuf};
@@ -67,6 +67,10 @@ pub struct Fake {
     pub runs: Runs,
     /// What is measured goes on once its project is left.
     pub goes_on: bool,
+    /// The agents at work in the project.
+    pub agents: Vec<AtWork>,
+    /// Those whose conversation it showed.
+    pub agents_shown: Vec<u64>,
 }
 
 /// The project of a folder, for the VYRON that keeps its files in `kept`.
@@ -128,6 +132,12 @@ impl Host for Fake {
     }
     fn open_scratch(&mut self, text: &str, _: Language) {
         self.scratch.push(text.to_owned());
+    }
+    fn agents(&self) -> Vec<AtWork> {
+        self.agents.clone()
+    }
+    fn show_agent(&mut self, id: u64) {
+        self.agents_shown.push(id);
     }
     fn goes_on(&self, _: &Path) -> bool {
         self.goes_on
