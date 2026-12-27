@@ -770,6 +770,12 @@ fn protect(path: &Path, readonly: bool) {
 
 /// Replaces a word in every file, from the search of the project.
 fn replace_all(h: &mut Harness<'static, Workbench>, old: &str, new: &str) {
+    ask_to_replace(h, old, new);
+    settle(h);
+}
+
+/// The same, the work only asked for: none of it may be done.
+fn ask_to_replace(h: &mut Harness<'static, Workbench>, old: &str, new: &str) {
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::H);
     h.run();
     h.event(Event::Text(old.into()));
@@ -782,7 +788,34 @@ fn replace_all(h: &mut Harness<'static, Workbench>, old: &str, new: &str) {
     h.get_by_role_and_label(Role::Button, "Replace all").click();
     h.run();
     h.get_by_role_and_label(Role::Button, "Replace").click();
-    settle(h);
+    h.step();
+}
+
+/// VYRON closed while a tool changes many files: it waits for the last one,
+/// and the versions of before are all there.
+#[test]
+fn closing_leaves_no_file_half_way() {
+    let bench = Bench::new("closing");
+    let files: Vec<_> = (0..150)
+        .map(|i| bench.file(&format!("p{i:03}.txt"), "cart\n"))
+        .collect();
+    let mut h = bench.window();
+    ask_to_replace(&mut h, "cart", "basket");
+    let new = |file: &&PathBuf| std::fs::read(file).unwrap() == b"basket\n";
+    h.state_mut().quit();
+    h.step();
+    // The very image that closes the window: nothing runs after it.
+    let closes = |command: &egui::ViewportCommand| *command == egui::ViewportCommand::Close;
+    let window = &h.output().viewport_output[&egui::ViewportId::ROOT];
+    assert!(window.commands.iter().any(closes));
+    assert_eq!(files.iter().filter(new).count(), files.len());
+    let is = [
+        (Origin::Before, "cart\n".to_owned()),
+        (Origin::Tool, "basket\n".to_owned()),
+    ];
+    for file in &files {
+        assert_eq!(kept(&bench, file), is, "{}", file.display());
+    }
 }
 
 /// Replace in every file: one announcement for those written, their versions
