@@ -524,25 +524,13 @@ jobs:
       - name: The tests pass on macOS
         id: tests
         if: matrix.name == 'macos'
-        timeout-minutes: 60
+        # Twice what a first run without a cache takes, interface included.
+        timeout-minutes: 90
         shell: bash
         env:
           # Nobody debugs there: less to build, to link and to keep.
           CARGO_PROFILE_DEV_DEBUG: 0
         run: scripts/tests-of-system.sh macos
-
-      # What still fails in the crates that wait there: told on the page of the
-      # run, and checked by nobody. The last step, on the only machine of macOS,
-      # and not for long: other jobs wait for it. Tried even when a test just
-      # failed: a machine comes too rarely to learn one thing at a time.
-      - name: The crates that wait are tried
-        if: ${{ !cancelled() && matrix.name == 'macos' && steps.tests.outcome != 'skipped' && !startsWith(github.ref, 'refs/tags/') }}
-        timeout-minutes: 20
-        continue-on-error: true
-        shell: bash
-        env:
-          CARGO_PROFILE_DEV_DEBUG: 0
-        run: scripts/tests-of-system.sh macos waiting
 
   # The installer of Windows is made on Linux by wixl (msitools), from the
   # program built on Windows, then tried on Windows: installed, found in

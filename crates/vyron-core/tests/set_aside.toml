@@ -4,4 +4,4 @@
 # scripts/tests-of-system.sh reads them.
 [waiting]
 windows = []
-macos = ["vyron-ui"]
+macos = []

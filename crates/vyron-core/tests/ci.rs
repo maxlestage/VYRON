@@ -592,20 +592,28 @@ fn what_waits_is_told_and_holds_nothing() {
         let tells = jobs.values().filter(|job| job.text.contains(&line));
         assert_eq!(tells.count(), usize::from(!crates.is_empty()), "{system}");
     }
-    let line = "run: scripts/tests-of-system.sh macos waiting\n";
-    let macos = steps(&jobs["build"]).pop().unwrap();
-    assert!(macos.starts_with(TOLD), "the last step: {macos}");
-    assert!(macos.ends_with(line), "{macos}");
-    assert!(macos.contains("        continue-on-error: true\n"));
-    assert!(macos.contains("        timeout-minutes: 20\n"), "{macos}");
-    // Even when a test of the step before failed, but not when none ran, and
-    // not for a version, which would wait for it.
-    let ran = "!cancelled() && matrix.name == 'macos' && steps.tests.outcome != 'skipped'";
-    let no_tag = "!startsWith(github.ref, 'refs/tags/')";
-    let only = format!("        if: ${{{{ {ran} && {no_tag} }}}}\n");
     let before = "      - name: The tests pass on macOS\n        id: tests\n";
     assert_eq!(jobs["build"].text.matches(before).count(), 1);
-    assert!(macos.contains(&only), "{macos}");
+    if waiting()["macos"].is_empty() {
+        // The last step is then that of all the tests.
+        let last = steps(&jobs["build"]).pop().unwrap();
+        assert!(last.starts_with(before), "the last step: {last}");
+        let line = "run: scripts/tests-of-system.sh macos\n";
+        assert!(last.trim_end().ends_with(line.trim_end()), "{last}");
+    } else {
+        let line = "run: scripts/tests-of-system.sh macos waiting\n";
+        let macos = steps(&jobs["build"]).pop().unwrap();
+        assert!(macos.starts_with(TOLD), "the last step: {macos}");
+        assert!(macos.ends_with(line), "{macos}");
+        assert!(macos.contains("        continue-on-error: true\n"));
+        assert!(macos.contains("        timeout-minutes: 20\n"), "{macos}");
+        // Even when a test of the step before failed, but not when none ran,
+        // and not for a version, which would wait for it.
+        let ran = "!cancelled() && matrix.name == 'macos' && steps.tests.outcome != 'skipped'";
+        let no_tag = "!startsWith(github.ref, 'refs/tags/')";
+        let only = format!("        if: ${{{{ {ran} && {no_tag} }}}}\n");
+        assert!(macos.contains(&only), "{macos}");
+    }
     for (name, job) in &jobs {
         assert!(!silent(job), "{name}");
     }
@@ -647,7 +655,7 @@ fn a_check_nobody_waits_for_is_seen() {
 #[test]
 fn the_crates_that_wait_exist() {
     /// Their tests run on Windows and macOS: they never wait again.
-    const THERE: [&str; 35] = [
+    const THERE: [&str; 36] = [
         "vyron-acp",
         "vyron-agent",
         "vyron-ai",
@@ -681,11 +689,10 @@ fn the_crates_that_wait_exist() {
         "vyron-settings",
         "vyron-terminal",
         "vyron-tools",
+        "vyron-ui",
         "vyron-understand",
         "vyron-update",
     ];
-    /// On Windows, the interface too.
-    const THERE_ON_WINDOWS: &str = "vyron-ui";
     let text = std::fs::read_to_string(root().join(LIST)).unwrap();
     let waiting = waiting();
     let systems: Vec<&str> = waiting.keys().map(String::as_str).collect();
@@ -699,9 +706,10 @@ fn the_crates_that_wait_exist() {
             // `cargo` says nothing of a name it does not know.
             let here = root().join("crates").join(name).join("Cargo.toml");
             assert!(here.is_file(), "{system}: {name} is no crate");
-            let there =
-                THERE.contains(&name.as_str()) || (system == "windows" && name == THERE_ON_WINDOWS);
-            assert!(!there, "{system}: {name} passed there");
+            assert!(
+                !THERE.contains(&name.as_str()),
+                "{system}: {name} passed there"
+            );
         }
     }
 }
