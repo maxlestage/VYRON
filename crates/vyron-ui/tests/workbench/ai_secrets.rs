@@ -889,6 +889,19 @@ fn a_tool_sends_no_secret_even_encoded() {
     let all = asked(&mut h, &seen, 1, &secret);
     assert!(!all.contains(&inside), "{all}");
     assert!(!all.contains(&engine.encode(&inside)), "{all}");
+    // What left is under the answer, folded, as the model received it.
+    wait(&mut h, "nothing told", |h| shows(h, t().sent_text));
+    let sent = h.state().security.decoder.ai.as_ref();
+    let sent = sent.and_then(|job| job.sent.clone()).unwrap();
+    for line in sent.lines() {
+        let written = serde_json::to_string(line).unwrap();
+        assert!(all.contains(written.trim_matches('"')), "{line}: {all}");
+    }
+    assert!(sent.contains("••••") && !holds(&sent, &secret), "{sent}");
+    let line = sent.lines().find(|l| l.contains("••••")).unwrap();
+    assert!(!shows(&h, line));
+    h.get_by_label(t().sent_text).click();
+    wait(&mut h, "still folded", |h| shows(h, line));
     // And the door itself, as the other tools use it.
     let mut job = Host::ask_ai(
         h.state_mut(),

@@ -179,6 +179,14 @@ impl Question {
         self
     }
 
+    /// What leaves for the model, for the person who asks: all of it, each
+    /// secret shown as dots.
+    pub fn told(&self) -> String {
+        let (out, ..) = self.hidden(false);
+        let turns = out.messages().iter().map(|m| m.content.trim());
+        turns.collect::<Vec<_>>().join("\n\n")
+    }
+
     /// Its length, in characters.
     pub fn chars(&self) -> usize {
         let parts = self.messages.iter().flat_map(|(_, parts)| parts);

@@ -452,6 +452,7 @@ impl Workbench {
 pub(crate) fn answer(ui: &mut Ui, job: &AiJob, t: &'static Strings, colors: &Palette) {
     if let Some(e) = &job.error {
         ui.label(RichText::new(e).color(colors.error));
+        sent(ui, job, t, colors);
         return;
     }
     if job.answer.is_empty() {
@@ -459,6 +460,7 @@ pub(crate) fn answer(ui: &mut Ui, job: &AiJob, t: &'static Strings, colors: &Pal
             crate::spinner::spinner(ui);
             ui.label(RichText::new(t.sc_thinking).color(colors.text_muted));
         });
+        sent(ui, job, t, colors);
         return;
     }
     Frame::new()
@@ -470,9 +472,10 @@ pub(crate) fn answer(ui: &mut Ui, job: &AiJob, t: &'static Strings, colors: &Pal
             let blocks = crate::markdown::parse(&job.answer);
             crate::markdown::inline(ui, &blocks, colors, t, &mut |_, _, _| {});
         });
+    sent(ui, job, t, colors);
 }
 
-pub(crate) use vyron_panel::ai_job::writing;
+pub(crate) use vyron_panel::ai_job::{sent, writing};
 
 pub(crate) use vyron_panel::chrome::primary;
 
@@ -659,7 +662,7 @@ fn shell_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
                                 .strong()
                                 .color(colors.text),
                         );
-                        answer(ui, job, t, colors);
+                        ui.push_id("explain", |ui| answer(ui, job, t, colors));
                     }
                 });
         },

@@ -31,6 +31,7 @@ Les mots de passe, clés et jetons que VYRON reconnaît sont masqués dans tout 
 - Le ✦ devant un problème de *Problèmes* le corrige avec l'IA.
 - Un clic droit : expliquer, documenter, écrire des tests, rendre plus rapide ou plus simple, traduire dans un autre langage.
 - *AI Review* relit vos changements, et le ✦ du panneau Git écrit le message du commit. S'il y en a trop pour un seul envoi, les fichiers que vous écrivez passent avant ceux d'un outil (`Cargo.lock`). *Fichiers envoyés en entier à l'IA* dit, fichier par fichier, ce qui est parti et ce que l'IA n'a pas lu. D'un fichier privé, seul le nom part.
+- Dans les outils (Decoder, Security Scanner, studios, terminal, traduction…), *Voir le texte envoyé à l'IA*, sous la réponse, montre ce qui est parti, les secrets reconnus remplacés par des points.
 - *Activer ou couper les suggestions de l'IA* propose la suite, en gris ; `Tab` la prend. L'IA reçoit le texte autour du curseur, et les fonctions du projet que ces lignes utilisent. Survolez la marque *Tab* après la suggestion pour voir ce qui est parti.
 
 ## Laisser travailler l'agent

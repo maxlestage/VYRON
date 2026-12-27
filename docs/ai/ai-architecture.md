@@ -1,0 +1,45 @@
+# VYRON — comment VYRON parle à un modèle
+
+*P2-02 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 27/12/2026. Le code : `crates/vyron-ai` (les fournisseurs), `crates/vyron-agent` (la porte, le contexte, l'agent), `crates/vyron-ui` (les demandes). Le choix de ce qui part : [le contexte](context-engine.md).*
+
+## Le chemin d'une demande
+1. **Vous demandez.** Rien ne part sans cela ; la complétion est une option, que vous allumez.
+2. **Le contexte se choisit**, dans la place que prend le modèle.
+3. **Un fichier privé demande votre accord** avant d'aller chez un fournisseur en ligne.
+4. **La porte masque les secrets** (`vyron-agent/src/door.rs`), puis envoie. Il n'y en a pas d'autre.
+5. **La réponse arrive**, morceau par morceau. Vous pouvez l'arrêter.
+6. **Rien ne s'applique seul** : une modification se relit avant d'être écrite.
+
+## La porte
+`vyron-ai` n'envoie que des messages passés par un masque, et seule la porte en donne un.
+
+- **Un secret se cherche dans le texte entier**, pas dans le morceau envoyé : une clé coupée en deux est masquée aussi. Un secret vu dans un texte est masqué dans les autres.
+- **La réponse se lit** (`Back::Text`) : les secrets sont des points, et aucun ne revient.
+- **La réponse devient du code** (`Back::Code`) : chaque secret a une marque, et sa vraie valeur reprend sa place. Si une marque manque ou est abîmée, rien n'est proposé, et VYRON dit pourquoi.
+
+Un secret que VYRON ne reconnaît pas partirait tel quel : c'est écrit dans le guide, et c'est pour cela que ce qui part se montre.
+
+## Qui demande, et ce que vous voyez
+| Qui | Ce qui accompagne la demande | Où c'est dit |
+|---|---|---|
+| L'assistant, la modification du code | vos lignes, ce qu'elles utilisent, les problèmes, les notes de l'équipe, les règles | une liste sous la réponse |
+| L'agent, un agent externe | la même chose, puis ce qu'il demande à lire | une liste sous son travail, et ses étapes |
+| La complétion | le code autour du curseur et ce qu'il utilise | au survol de sa marque |
+| La relecture, le message d'un commit | vos changements, fichier par fichier | une liste, et ce qui n'est pas parti |
+| Les outils (Decoder, scanners, studios, terminal, traduction) | ce que montre l'outil | *Voir le texte envoyé à l'IA*, sous la réponse |
+
+Un outil passe par `Host::ask_ai` ou `Host::ask_ai_about`, et reçoit un `AiJob`. Celui-ci garde le texte envoyé, chaque secret en points.
+
+## Les fournisseurs
+Le catalogue (`vyron-ai/src/catalog.rs`) dit, pour chacun, son adresse, s'il demande une clé et la longueur qu'il accepte. Un modèle peut tourner sur votre ordinateur ; une adresse à vous convient aussi. Les clés sont dans le trousseau du système. Aucun fournisseur n'est nécessaire à VYRON : sans IA, tout le reste marche.
+
+## Ce qui empêche un retour en arrière
+- `the_door_is_the_only_way_to_a_model` lit le code, et refuse une demande qui contourne la porte.
+- `a_tool_that_asks_shows_what_it_sent` lit le code, et refuse un outil qui demande sans montrer.
+- `a_tool_sends_no_secret_even_encoded` compare ce qui est montré à ce qu'un faux modèle a reçu.
+- `the_changes_are_read_as_git_writes_them` : un programme réglé dans Git ne change pas ce qui part.
+
+## Ce qui n'y est pas encore
+- **Les niveaux d'autonomie** de l'agent : P2-07 et P2-08.
+- **Plusieurs agents ensemble** : P2-18.
+- **Un journal de ce qui est parti**, gardé d'un jour à l'autre : P1-08. Aujourd'hui, la liste vit avec la réponse.

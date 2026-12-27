@@ -5577,6 +5577,8 @@ pub struct Strings {
     pub sent_files: &'static str,
     /// Over what went for a suggestion as one types: how many pieces.
     pub sent_inline: &'static str,
+    /// Over the text a tool sent to the model, folded.
+    pub sent_text: &'static str,
     /// A file, and what is said of it.
     pub sent_row: &'static str,
     /// The lines sent of a file, and how many it has.

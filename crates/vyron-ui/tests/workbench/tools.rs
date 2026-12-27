@@ -3312,7 +3312,7 @@ fn decoder_takes_off_layers_and_reads_tokens_and_hashes() {
     h.run();
     assert_eq!(h.state().security.decoder.input, "aGVsbG8=");
     h.get_by_label("1. Base64");
-    h.get_by_label("1 layers taken off");
+    h.get_by_label("Layers taken off: 1");
     // The hashes of the input.
     h.get_by_label("333d6b3a3c1f5db6c9bdda5939b136986d170f4649172a68368d54ecb44c2ff2");
     // A hash, and a date.

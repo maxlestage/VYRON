@@ -1339,6 +1339,7 @@ fn designer_tab(
     let Some((ask, job)) = &state.ai else {
         return;
     };
+    vyron_panel::ai_job::sent(ui, job, t, colors);
     if let Some(e) = &job.error {
         ui.label(RichText::new(e).color(colors.error));
         return;

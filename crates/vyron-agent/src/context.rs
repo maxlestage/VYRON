@@ -303,7 +303,10 @@ fn build(pieces: &[Piece], shares: &[usize], names: usize) -> Chosen {
 }
 
 /// The most definitions that go with a question.
-const DEFINED: usize = 8;
+const DEFINED: usize = 16;
+/// Those of a name defined more than once only make up for so many: one of
+/// them, at least, is not the one meant.
+const DOUBTFUL: usize = 8;
 /// The most lines of one.
 const DEFINED_LINES: usize = 40;
 /// A name defined in more places says nothing of the one meant.
@@ -322,8 +325,8 @@ pub struct Project<'a> {
     pub quick: bool,
 }
 
-/// The definitions of what `code` uses, in the order it names them, from the
-/// files of its language. `file` is the one it is from, `around` its text and
+/// The definitions of what `code` uses, in the order it names them, those
+/// there is no doubt about first, from the files of its language. `file` is the one it is from, `around` its text and
 /// the piece of it the model has already. A private file gives nothing.
 pub fn used(
     project: &Project,
@@ -385,14 +388,18 @@ pub fn used(
             look(&rel, &text.into(), 0..0);
         }
     }
-    let mut out = Vec::new();
+    let (mut out, mut doubtful) = (Vec::new(), Vec::new());
     for name in &names {
         let places = found.remove(name).unwrap_or_default();
-        if places.len() <= PLACES {
-            out.extend(places.into_iter().flatten());
+        match places.len() {
+            1 => out.extend(places.into_iter().flatten()),
+            2..=PLACES => doubtful.extend(places.into_iter().flatten()),
+            _ => {}
         }
     }
     out.truncate(DEFINED);
+    doubtful.truncate(DOUBTFUL.saturating_sub(out.len()));
+    out.append(&mut doubtful);
     out
 }
 
@@ -711,6 +718,67 @@ mod tests {
         let got = found("open", &files, &open, "pay()", 0..main.len());
         assert_eq!(got[0].1, "pub fn pay() -> u8 {\n    9\n}");
         assert_eq!(got.len(), 1);
+    }
+
+    #[test]
+    fn what_there_is_no_doubt_about_goes_first() {
+        // Each `twice` is defined in two places, each `once` in one.
+        let list = |name: &str, n: usize| {
+            let one = |i| format!("fn {name}_{i}() {{}}\n");
+            (0..n).map(one).collect::<String>()
+        };
+        let (twice, once) = (list("twice", 6), list("once", 12));
+        let calls = |name: &str, n: usize| {
+            let one = |i| format!("    {name}_{i}();\n");
+            (0..n).map(one).collect::<String>()
+        };
+        let code = calls("twice", 6) + &calls("once", 12);
+        let files = [
+            ("main.rs", code.as_str()),
+            ("a.rs", &twice),
+            ("b.rs", &twice),
+            ("c.rs", &once),
+        ];
+        let got = found("doubt", &files, &[], &code, 0..code.len());
+        // All of those, and none that may be the wrong one.
+        assert_eq!(got.len(), 12, "{got:?}");
+        assert!(got.iter().all(|(p, _)| p.starts_with("c.rs:")), "{got:?}");
+        // With room left, those too.
+        let code = calls("twice", 2) + &calls("once", 1);
+        let files = [("main.rs", code.as_str()), files[1], files[2], files[3]];
+        let got = found("room-left", &files, &[], &code, 0..code.len());
+        let paths: Vec<&str> = got.iter().map(|(p, _)| p.as_str()).collect();
+        assert_eq!(paths, ["c.rs:1", "a.rs:1", "b.rs:1", "a.rs:2", "b.rs:2"]);
+    }
+
+    #[test]
+    fn the_same_question_gives_the_same_context() {
+        let code = "    pay(Cart::new());\n    tell(Cart::new());\n";
+        let files = [
+            ("main.rs", code),
+            ("a.rs", "struct Cart {\n    n: u8,\n}\nfn new() {}\n"),
+            ("b.rs", "struct Cart;\nfn pay() {}\n"),
+            ("c.rs", "fn new() {}\nfn tell() {}\n"),
+        ];
+        // The files are on the disk in another order, the index is new, and
+        // the maps of the program never list twice in the same order.
+        let mut all = Vec::new();
+        for n in 0..12 {
+            let mut files = files;
+            files[1..].rotate_left(n % 3);
+            all.push(found(
+                &format!("same-{n}"),
+                &files,
+                &[],
+                code,
+                0..code.len(),
+            ));
+        }
+        assert_eq!(all[0].len(), 6, "{:?}", all[0]);
+        assert!(all.iter().all(|one| *one == all[0]), "{all:?}");
+        // Some of them open and not saved, the same.
+        let open = found("same-open", &files, &files[1..], code, 0..code.len());
+        assert_eq!(open, all[0]);
     }
 
     #[test]

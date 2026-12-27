@@ -3,11 +3,16 @@
 //! without the assistant's conversation. What speaks to the model is the
 //! window: here come only the pieces of its answer.
 
+use crate::look::Palette;
 use crate::task::{Ended, Task};
+use egui::{RichText, Ui};
+use vyron_core::Strings;
 
 /// What comes of an answer as it is written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Piece {
+    /// What leaves for the model, its secrets hidden.
+    Sent(String),
     /// Its next words.
     Text(String),
     /// It is complete.
@@ -68,6 +73,8 @@ pub fn hides_secret(answer: &str, asked: &str) -> bool {
 
 /// A question being answered, or answered.
 pub struct AiJob {
+    /// What left for the model, its secrets hidden, once it did.
+    pub sent: Option<String>,
     /// The answer so far.
     pub answer: String,
     /// What went wrong, if anything.
@@ -84,6 +91,7 @@ impl AiJob {
     /// A job that failed before it started.
     pub fn failed(error: String) -> AiJob {
         AiJob {
+            sent: None,
             answer: String::new(),
             error: Some(error),
             done: true,
@@ -96,6 +104,7 @@ impl AiJob {
     /// if the work stops before the end of the answer.
     pub fn running(work: Task<(), Piece>, lost: String) -> AiJob {
         AiJob {
+            sent: None,
             answer: String::new(),
             error: None,
             done: false,
@@ -107,6 +116,7 @@ impl AiJob {
     /// A job already answered, with this text (tests, replays).
     pub fn answered(text: &str) -> AiJob {
         AiJob {
+            sent: None,
             answer: text.to_owned(),
             error: None,
             done: true,
@@ -129,6 +139,10 @@ impl AiJob {
         let mut changed = false;
         for piece in pieces {
             match piece {
+                Piece::Sent(text) => {
+                    self.sent = Some(text);
+                    changed = true;
+                }
                 Piece::Text(text) => {
                     self.answer.push_str(&text);
                     changed = true;
@@ -171,6 +185,26 @@ impl AiJob {
     pub fn code(&self) -> String {
         first_code(&self.answer)
     }
+}
+
+/// What left for the model with a question, folded: all of it, each secret
+/// shown as dots. Every tool that asks shows it.
+pub fn sent(ui: &mut Ui, job: &AiJob, t: &Strings, colors: &Palette) {
+    let Some(text) = &job.sent else {
+        return;
+    };
+    let small = |text: &str| RichText::new(text).size(12.0).color(colors.text_muted);
+    egui::CollapsingHeader::new(small(t.sent_text))
+        .id_salt("vyron-ai-job-sent")
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("vyron-ai-job-sent-text")
+                .max_height(200.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.add(egui::Label::new(small(text).monospace()).wrap());
+                });
+        });
 }
 
 /// Whether the model is still writing its answer.

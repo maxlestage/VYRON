@@ -542,7 +542,7 @@ mod tests {
         let inner = "name=Nora%20Petit";
         stage.write(HINT, &decoder::encode(Step::Base64, inner));
         stage.assert_shows(&[
-            "2 layers taken off",
+            "Layers taken off: 2",
             "1. Base64",
             inner,
             "2. URL",
@@ -551,7 +551,7 @@ mod tests {
         // The first layer as the input: the second is alone.
         stage.click("Use as input");
         assert_eq!(stage.view().input, inner);
-        stage.assert_shows(&["1 layers taken off", "1. URL"]);
+        stage.assert_shows(&["Layers taken off: 1", "1. URL"]);
         stage.assert_hides(&["Base64 ", "2. URL"]);
 
         stage.write(inner, "abc");

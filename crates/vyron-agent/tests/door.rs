@@ -85,6 +85,30 @@ fn the_changes_are_read_as_git_writes_them() {
     }
 }
 
+/// Who asks a model through the window also shows what left for it: with its
+/// answer (`answer_view`), or by `ai_job::sent`.
+#[test]
+fn a_tool_that_asks_shows_what_it_sent() {
+    let mut asks = 0;
+    for (name, text) in sources() {
+        let code = text.split("#[cfg(test)]\nmod tests {").next().unwrap();
+        let window = ["vyron-ui/", "vyron-panel/"];
+        let by_host = ["host.ask_ai", "app.ask_ai"]
+            .iter()
+            .any(|c| code.contains(c));
+        if window.iter().any(|w| name.starts_with(w)) || !by_host {
+            continue;
+        }
+        asks += 1;
+        let shown = ["answer_view()", "ai_job::sent("];
+        assert!(
+            shown.iter().any(|s| code.contains(s)),
+            "{name} says nothing"
+        );
+    }
+    assert!(asks >= 10, "{asks}");
+}
+
 /// A model that answers each request with these pieces, and gives back what
 /// it read.
 fn model(answers: Vec<Vec<String>>) -> (Provider, std::thread::JoinHandle<Vec<String>>) {

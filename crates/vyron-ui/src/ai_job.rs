@@ -73,6 +73,7 @@ impl Workbench {
                 send(Event::Error(why));
                 return;
             }
+            w.send(Piece::Sent(question.told()));
             door::ask(&provider, &question, &back, w.stop_flag(), send);
             send(Event::Done);
         });

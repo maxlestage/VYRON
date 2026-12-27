@@ -1018,6 +1018,7 @@ fn detail(
                 return;
             };
             ui.add_space(6.0);
+            vyron_panel::ai_job::sent(ui, &task.job, t, colors);
             if let Some(e) = &task.job.error {
                 ui.label(RichText::new(e).color(colors.error));
                 return;

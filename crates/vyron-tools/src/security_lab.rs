@@ -743,6 +743,7 @@ fn issues_tab(
                 }
             });
             if let Some(job) = &s.ai {
+                vyron_panel::ai_job::sent(ui, job, t, colors);
                 if let Some(e) = &job.error {
                     ui.label(RichText::new(e).color(colors.error));
                 } else if job.answer.is_empty() {

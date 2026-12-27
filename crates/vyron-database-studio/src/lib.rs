@@ -1845,6 +1845,9 @@ fn sql_tab(
             });
     }
     // The answer of the model.
+    if let Some((_, job)) = &state.ai {
+        vyron_panel::ai_job::sent(ui, job, t, colors);
+    }
     if let Some((purpose, job)) = &state.ai
         && (*purpose != Purpose::Write || job.error.is_some() || !job.done)
     {

@@ -239,7 +239,7 @@ pub fn knows(path: &str) -> bool {
 
 /// Whether two files are in languages that use the definitions of one
 /// another.
-pub(crate) fn alike(one: &str, other: &str) -> bool {
+pub fn alike(one: &str, other: &str) -> bool {
     match (patterns(one), patterns(other)) {
         (Some(one), Some(other)) => std::ptr::eq(one, other),
         _ => false,
