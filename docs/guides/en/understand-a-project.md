@@ -31,12 +31,12 @@ The agent uses the same model when it searches the project; it does not make it 
 | Code Timeline | `Ctrl+Alt+T` | every version of a file, from Git and your saves |
 | Hotspots | | the files both big and often changed |
 | Knowledge Map | `Ctrl+Alt+H` | who knows which code, and the bus factor |
-| Project Graph | `Ctrl+Alt+P` | the files and their imports, with the cycles; for a function, what uses it and its tests |
+| Project Graph | `Ctrl+Alt+P` | the files and their imports, with the cycles; the card of a file or a function: its code, its history, its tests, its links |
 | What May Break? | `Alt+Shift+F12` | before you change the function at the caret: the code that depends on it and the tests that go through it |
 | Code Radar | `Ctrl+Alt+R` | the `TODO`s and `FIXME`s with their age, and forgotten secrets |
 | Repo Weight | | what makes the repository heavy, and what to do |
 
-In *Project Graph*, pick a file then one of its functions, or look for it by its name. VYRON says what uses it, which tests try it, even through other functions, and what it uses. It is read in your code, without AI and without running anything. A “?” marks a link that is not certain: it may be another function of the same name. “No test found” means that VYRON sees none.
+In *Project Graph*, pick a file then one of its functions, or look for it by its name. Its card shows its code and the commits that changed it. It also says what uses it, which tests try it, even through other functions, and what it uses. It is read in your code, without AI and without running anything. A “?” marks a link that is not certain: it may be another function of the same name. “No test found” means that VYRON sees none.
 
 Before you change a function, put the caret in it and press `Alt+Shift+F12`: its card says how many tests go through it, the code that depends on it, and the tests that were already failing. If there is none, write one first.
 

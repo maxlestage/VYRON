@@ -900,6 +900,8 @@ fn a_tool_sends_no_secret_even_encoded() {
     assert!(sent.contains("••••") && !holds(&sent, &secret), "{sent}");
     let line = sent.lines().find(|l| l.contains("••••")).unwrap();
     assert!(!shows(&h, line));
+    // The answer has found its place: what is clicked does not move.
+    settle(&mut h);
     h.get_by_label(t().sent_text).click();
     wait(&mut h, "still folded", |h| shows(h, line));
     // And the door itself, as the other tools use it.

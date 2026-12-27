@@ -31,12 +31,12 @@ L'agent se sert du même modèle quand il cherche dans le projet ; il ne lui fai
 | Code Timeline | `Ctrl+Alt+T` | chaque version d'un fichier, depuis Git et vos enregistrements |
 | Hotspots | | les fichiers à la fois gros et souvent modifiés |
 | Knowledge Map | `Ctrl+Alt+H` | qui connaît quel code, et le bus factor |
-| Project Graph | `Ctrl+Alt+P` | les fichiers et leurs imports, avec les cycles ; pour une fonction, ce qui l'utilise et ses tests |
+| Project Graph | `Ctrl+Alt+P` | les fichiers et leurs imports, avec les cycles ; la fiche d'un fichier ou d'une fonction : son code, son histoire, ses tests, ses liens |
 | Qu'est-ce qui peut casser ? | `Alt+Maj+F12` | avant de modifier la fonction du curseur : le code qui en dépend et les tests qui passent par elle |
 | Code Radar | `Ctrl+Alt+R` | les `TODO` et `FIXME` avec leur âge, et les secrets oubliés |
 | Repo Weight | | ce qui alourdit le dépôt, et quoi faire |
 
-Dans *Project Graph*, choisissez un fichier puis une de ses fonctions, ou cherchez-la par son nom. VYRON dit ce qui l'utilise, les tests qui l'essaient, même à travers d'autres fonctions, et ce qu'elle utilise. C'est lu dans votre code, sans IA et sans rien lancer. Un « ? » marque un lien incertain : c'est peut-être une autre fonction du même nom. « Aucun test trouvé » veut dire que VYRON n'en voit pas.
+Dans *Project Graph*, choisissez un fichier puis une de ses fonctions, ou cherchez-la par son nom. Sa fiche montre son code et les commits qui l'ont changée. Elle dit aussi ce qui l'utilise, les tests qui l'essaient, même à travers d'autres fonctions, et ce qu'elle utilise. C'est lu dans votre code, sans IA et sans rien lancer. Un « ? » marque un lien incertain : c'est peut-être une autre fonction du même nom. « Aucun test trouvé » veut dire que VYRON n'en voit pas.
 
 Avant de modifier une fonction, placez-y le curseur et appuyez sur `Alt+Maj+F12` : sa fiche dit combien de tests passent par elle, le code qui en dépend, et les tests qui échouaient déjà. S'il n'y en a aucun, écrivez-en un d'abord.
 

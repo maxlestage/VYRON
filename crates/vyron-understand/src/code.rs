@@ -25,7 +25,7 @@ pub use breaks::{Breaks, Watch};
 pub use told::told;
 
 /// The largest file read, in bytes: a longer one is made by a tool.
-const LARGEST: u64 = 1024 * 1024;
+pub const LARGEST: u64 = 1024 * 1024;
 
 /// A function, a type, a constant, a test, or a file as a whole for what is
 /// written outside of them.
@@ -154,11 +154,16 @@ impl Code {
     /// All that uses a definition, by one link or by several, the nearest
     /// first: through sure links alone when there is such a way.
     pub fn reach(&self, item: usize) -> Vec<Reached> {
+        self.reach_from(item..item + 1)
+    }
+
+    /// All that uses one of several definitions, those left out.
+    fn reach_from(&self, items: std::ops::Range<usize>) -> Vec<Reached> {
         let mut found: BTreeMap<usize, Reached> = BTreeMap::new();
         for only_sure in [true, false] {
-            let mut next = VecDeque::from([(item, 0)]);
+            let mut next: VecDeque<(usize, usize)> = items.clone().map(|i| (i, 0)).collect();
             let mut seen = vec![false; self.items.len()];
-            seen[item] = true;
+            seen[items.clone()].fill(true);
             while let Some((at, steps)) = next.pop_front() {
                 for link in self.users(at).filter(|l| l.sure || !only_sure) {
                     if std::mem::replace(&mut seen[link.from], true) {
@@ -183,6 +188,25 @@ impl Code {
     /// nearest first.
     pub fn tests_of(&self, item: usize) -> Vec<Reached> {
         let mut found = self.reach(item);
+        found.retain(|r| self.items[r.item].test);
+        found
+    }
+
+    /// The tests that try something of a file, its own included, the nearest
+    /// first.
+    pub fn tests_of_file(&self, file: &Path) -> Vec<Reached> {
+        let Some(file) = self.files.iter().position(|f| f == file) else {
+            return Vec::new();
+        };
+        let start = self.items.partition_point(|i| i.file < file);
+        let end = self.items.partition_point(|i| i.file <= file);
+        // Those written in it first: nothing uses them.
+        let own = (start..end).map(|item| Reached {
+            item,
+            steps: 1,
+            sure: true,
+        });
+        let mut found: Vec<Reached> = own.chain(self.reach_from(start..end)).collect();
         found.retain(|r| self.items[r.item].test);
         found
     }

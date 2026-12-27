@@ -28,6 +28,13 @@
     "objectif": 100
   },
   {
+    "nom": "fiche",
+    "fois": 40,
+    "p50": 54.0,
+    "p95": 61.6,
+    "objectif": 100
+  },
+  {
     "nom": "projet",
     "fois": 20,
     "p50": 361.9,

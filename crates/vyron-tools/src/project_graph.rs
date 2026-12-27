@@ -2,6 +2,7 @@
 //! they use, laid out by forces (`vyron-understand`); on the side, the
 //! functions of a file, what uses them and the tests that try them.
 
+mod element;
 mod functions;
 
 use crate::test_radar::known_tests;
@@ -21,6 +22,7 @@ use vyron_understand::code::Code;
 use vyron_understand::graph::Graph;
 use vyron_understand::test_radar::Stats;
 
+use element::Shown;
 use functions::Asked;
 pub use functions::Functions;
 
@@ -199,6 +201,8 @@ pub struct GraphState {
     known: Vec<Stats>,
     /// The function asked for, shown once the project is read.
     wanted: Option<Wanted>,
+    /// The code and the past of what is chosen.
+    pub shown: Shown,
     /// What the last reading of the project left out.
     unread: Unread,
 }
@@ -222,6 +226,7 @@ impl Default for GraphState {
             code_job: None,
             known: Vec::new(),
             wanted: None,
+            shown: Shown::default(),
             unread: Unread::default(),
         }
     }
@@ -277,6 +282,8 @@ impl GraphState {
         // The work before is told to stop.
         self.job = None;
         self.code_job = None;
+        // What is shown may have changed too.
+        self.shown = Shown::default();
         let Some(root) = root else {
             return;
         };
@@ -339,6 +346,7 @@ impl GraphState {
         self.functions = Functions::default();
         self.known.clear();
         self.wanted = None;
+        self.shown = Shown::default();
         self.root = None;
         self.files = None;
         self.layout = None;
@@ -368,6 +376,9 @@ impl Tool for GraphState {
 
     fn poll(&mut self, host: &mut dyn Host) {
         self.project_graph_poll(host);
+        if self.open {
+            self.follow_choice(host);
+        }
     }
 
     fn window(
@@ -497,7 +508,11 @@ fn window(
         me.job = None;
         me.code_job = None;
         me.wanted = None;
+        me.shown = Shown::default();
         closed = true;
+    } else {
+        // Read while this frame is painted: the next one has it.
+        me.follow_choice(host);
     }
     if me.open && me.layout.as_ref().is_some_and(Layout::moving) {
         ctx.request_repaint();
@@ -737,7 +752,7 @@ fn side_panel(
             }
             match g.selected {
                 _ if g.functions.chosen.is_some() => {
-                    asked = functions::card(ui, &g.functions, t, colors);
+                    asked = functions::card(ui, &g.functions, &mut g.shown, t, colors);
                 }
                 Some(s) => {
                     ui.label(RichText::new(name(s)).strong());
@@ -751,6 +766,7 @@ fn side_panel(
                             *open = Some((layout.graph.nodes[s].file.clone(), None));
                         }
                     });
+                    element::show(ui, &mut g.shown, t, colors);
                     let uses: Vec<usize> = layout
                         .graph
                         .edges
@@ -783,8 +799,18 @@ fn side_panel(
                     {
                         asked = Some(a);
                     }
+                    if let (Some(code), Some(tests)) = (&g.functions.code, &g.shown.tests)
+                        && let Some(a) = functions::tests_of_file(ui, code, tests, t, colors)
+                    {
+                        asked = Some(a);
+                    }
                 }
                 None => {
+                    if !g.search.is_empty() && g.functions.none_found() {
+                        let said = fill(t.pg_none_found, &[&g.search]);
+                        ui.label(RichText::new(said).color(colors.warning));
+                        ui.add_space(4.0);
+                    }
                     ui.label(RichText::new(t.pg_pick).size(12.0).color(colors.text_muted));
                 }
             }
@@ -1000,6 +1026,20 @@ mod tests {
         stage.view().find();
         stage.draw();
         stage.assert_shows(&["Functions found (1)"]);
+        // As the cards write it too, and what is nowhere is said.
+        for (search, said) in [
+            ("Bill.settle", "Functions found (1)"),
+            ("bill::settle_up", "Functions found (1)"),
+            ("Bag.settle_up", "Nothing named “Bag.settle_up”."),
+        ] {
+            stage.view().search = search.to_owned();
+            stage.view().find();
+            stage.draw();
+            stage.assert_shows(&[said]);
+        }
+        stage.view().search = "settle".to_owned();
+        stage.view().find();
+        stage.draw();
         stage.click("Bill.settle_up · bill.py");
         stage.assert_shows(&[
             "weigh · bag.py ?",

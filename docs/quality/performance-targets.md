@@ -10,6 +10,7 @@
 | Ouvrir la palette de commandes | un projet de 50 modules | 40 | 100 ms | 63,9 ms |
 | Chercher un fichier par son nom | un projet de 5 000 modules | 40 | 250 ms | 79,7 ms |
 | Zoomer dans Project Graph | un projet de 500 modules | 60 | 100 ms | 50,8 ms |
+| Ouvrir la fiche d'une fonction dans Project Graph | un projet de 500 modules et 30 commits | 40 | 100 ms | pas encore mesuré ; 61,6 ms sur la machine de développement |
 | Lancer VYRON sur un projet déjà ouvert une fois | un projet de 50 modules | 20 | 2 000 ms | 368 ms |
 | Lancer VYRON et reprendre une session | 10 fichiers ouverts | 20 | 3 000 ms | 216 ms |
 

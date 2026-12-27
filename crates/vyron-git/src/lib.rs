@@ -393,11 +393,17 @@ pub fn has_commit(dir: &Path, id: &str) -> bool {
         return false;
     }
     let mut c = git(dir);
-    c.args(["cat-file", "-e", &format!("{id}^{{commit}}")])
+    c.args(["cat-file", "-e", &format!("{id}^{{commit}}")]);
+    run(nothing_downloaded(c)).is_ok_and(|out| out.status.success())
+}
+
+/// A command that fails rather than download what the project lacks.
+fn nothing_downloaded(mut command: Command) -> Command {
+    command
         .env("GIT_NO_LAZY_FETCH", "1")
         // For a git that does not know the line above.
         .env("GIT_ALLOW_PROTOCOL", "none");
-    run(c).is_ok_and(|out| out.status.success())
+    command
 }
 
 /// Whether a text is the whole id of an object, and nothing git would read
@@ -964,6 +970,66 @@ impl Repo {
         }
     }
 
+    /// The commits that changed some lines of a file, from 1, the newest
+    /// first: at most `limit`. The lines are those of the file on the disk:
+    /// what is not in a commit yet has no past. Nothing is downloaded: an
+    /// error when the project does not have what it takes.
+    pub fn lines_log(
+        &self,
+        path: &Path,
+        lines: std::ops::RangeInclusive<usize>,
+        limit: usize,
+    ) -> Result<Vec<Commit>, GitError> {
+        let missing = || GitError::Failed(format!("{} cannot be read", path.display()));
+        let rel = slash(&self.relative(path).ok_or_else(missing)?);
+        let mut c = self.command();
+        c.args(["ls-tree", "--name-only", "HEAD", "--", &rel]);
+        if run(c)?.stdout.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut c = self.command();
+        c.args(["show", &format!("HEAD:{rel}")]);
+        let committed = run(nothing_downloaded(c))?.stdout;
+        let committed = String::from_utf8_lossy(&committed);
+        let now = std::fs::read(path).map_err(|_| missing())?;
+        let now = String::from_utf8_lossy(&now);
+        let (old, new): (Vec<&str>, Vec<&str>) =
+            (committed.lines().collect(), now.lines().collect());
+        let hunks = diff_lines(&old, &new);
+        let was = |line: &usize| blame::old_line(&hunks, line.checked_sub(1)?);
+        let mut kept = lines.clone().filter_map(|line| was(&line));
+        let Some(first) = kept.next() else {
+            return Ok(Vec::new());
+        };
+        let last = kept.next_back().unwrap_or(first);
+        let mut c = self.command();
+        c.args([
+            "log",
+            "--no-color",
+            "--no-patch",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--date=format:%z",
+            "--format=%x1e%H%x1f%an%x1f%ae%x1f%at%x1f%ad%x1f%s",
+            &format!("-n{limit}"),
+            &format!("-L{},{}:{rel}", first + 1, last + 1),
+        ]);
+        let out = run(nothing_downloaded(c))?;
+        let said = String::from_utf8_lossy(&out.stdout);
+        Ok(said
+            .split('\x1e')
+            .filter_map(|record| parse_commit(record.lines().next()?))
+            .collect())
+    }
+
+    /// Whether only the last commits are here, as in a project taken without
+    /// its history.
+    pub fn is_shallow(&self) -> bool {
+        let mut c = self.command();
+        c.args(["rev-parse", "--is-shallow-repository"]);
+        run(c).is_ok_and(|out| out.stdout.starts_with(b"true"))
+    }
+
     /// The commits of every branch made by `email` since `since` (seconds
     /// since 1970), the newest first; merges left out.
     pub fn commits_by(&self, email: &str, since: i64) -> Vec<MyCommit> {
@@ -1106,25 +1172,27 @@ fn parse_file_log(text: &str) -> Vec<FileCommit> {
     text.split('\x1e')
         .filter_map(|record| {
             let mut lines = record.lines();
-            let head = lines.next()?;
-            let f: Vec<&str> = head.split('\x1f').collect();
-            if f.len() < 6 {
-                return None;
-            }
+            let commit = parse_commit(lines.next()?)?;
             let path = lines.map(str::trim).find(|l| !l.is_empty())?.to_owned();
-            Some(FileCommit {
-                commit: Commit {
-                    hash: f[0].to_owned(),
-                    author: f[1].to_owned(),
-                    email: f[2].to_owned(),
-                    time: f[3].parse().unwrap_or(0),
-                    zone: f[4].to_owned(),
-                    summary: f[5..].join("\x1f"),
-                },
-                path,
-            })
+            Some(FileCommit { commit, path })
         })
         .collect()
+}
+
+/// Reads a commit written `hash, author, address, time, zone, summary`.
+fn parse_commit(line: &str) -> Option<Commit> {
+    let f: Vec<&str> = line.split('\x1f').collect();
+    if f.len() < 6 {
+        return None;
+    }
+    Some(Commit {
+        hash: f[0].to_owned(),
+        author: f[1].to_owned(),
+        email: f[2].to_owned(),
+        time: f[3].parse().unwrap_or(0),
+        zone: f[4].to_owned(),
+        summary: f[5..].join("\x1f"),
+    })
 }
 
 /// A branch, here or on a remote.
@@ -1893,6 +1961,21 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
         );
         assert_eq!(repo.file_log(&moved, 1).len(), 1);
         assert!(repo.file_log(&repo.root().join("nowhere"), 9).is_empty());
+        // Its lines alone, and those not in a commit yet have no past.
+        std::fs::write(&moved, "new\none\ntwo\nthree\nmore\n").unwrap();
+        let past = |lines| -> Vec<String> {
+            let log = repo.lines_log(&moved, lines, 9).unwrap();
+            log.into_iter().map(|c| c.summary).collect()
+        };
+        assert_eq!(past(4..=4), ["second"]);
+        assert_eq!(past(2..=3), ["first"]);
+        assert_eq!(past(1..=5), ["second", "first"]);
+        assert!(past(1..=1).is_empty());
+        assert!(past(5..=5).is_empty());
+        std::fs::write(repo.root().join("c.txt"), "one\n").unwrap();
+        let new = repo.lines_log(&repo.root().join("c.txt"), 1..=1, 9);
+        assert!(new.unwrap().is_empty());
+        assert!(!repo.is_shallow());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

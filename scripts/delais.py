@@ -5,7 +5,7 @@
     scripts/delais.py --against KEPT.json path/to/vyron OUT.json
 
 For each thing done (a key typed, the palette, going to a file, the graph
-of a project, opening a small project, taking a session back), the time
+of a project, the card of a function in it, opening a small project, taking a session back), the time
 from the key or the launch to the picture on the screen, many times: half
 of them took less than `p50`, 95 in 100 less than `p95`. The projects are
 made here, the same at each run: docs/quality/performance-targets.md says
@@ -46,6 +46,7 @@ DONE = {
     "palette": (40, 100),
     "fichier": (40, 250),
     "graphe": (60, 100),
+    "fiche": (40, 100),
     "projet": (20, 2000),
     "reprise": (20, 3000),
 }
@@ -91,6 +92,14 @@ class Keys:
             self.test.XTestFakeButtonEvent(self.at, button, down, ctypes.c_ulong(0))
         self.x.XFlush(self.at)
         return start
+
+
+    def click(self, x, y):
+        """A click there on the screen; when it was made."""
+        self.test.XTestFakeMotionEvent(self.at, -1, x, y, ctypes.c_ulong(0))
+        self.x.XFlush(self.at)
+        time.sleep(0.05)
+        return self.wheel(1)
 
 
 def pictures(screen, start, longest, still=STILL):
@@ -174,6 +183,26 @@ def project(folder, modules):
     (source / "main.rs").write_text("".join(f"mod part{g};\n" for g in range(groups)) + "\nfn main() {}\n")
     (folder / "README.md").write_text("# A project to measure\n")
     (folder / "Cargo.toml").write_text('[package]\nname = "measured"\nversion = "0.1.0"\nedition = "2024"\n')
+    return folder
+
+
+def history(folder):
+    """The project, in a Git of thirty commits."""
+    if (folder / ".git").exists():
+        return folder
+
+    def git(*words):
+        who = ["-c", "user.name=Nora Petit", "-c", "user.email=nora@example.com", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", "-C", str(folder), *who, *words], check=True, stdout=subprocess.DEVNULL)
+
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-qm", "Start the project")
+    source = folder / "src"
+    for i in range(29):
+        for path in sorted(source.glob(f"part{i % 20}/module*.rs")):
+            path.write_text(path.read_text().replace("    x + ", f"    {i} + x + ", 1 + i % 5))
+        git("commit", "-qam", f"Count otherwise, {i}")
     return folder
 
 
@@ -263,6 +292,15 @@ def to_file(vyron, keys, times, folder):
 
 
 def graph(vyron, keys, times, folder):
+    to_graph(vyron, keys, folder)
+    found = []
+    for i in range(times):
+        found.append(first(pictures(vyron.screen, turned(keys, i), 3.0, 0.3)))
+        settled(vyron.screen, still=0.2)
+    return found
+
+
+def to_graph(vyron, keys, folder):
     vyron.ready(folder)
     keys.press("Control_L", "Shift_L", "p")
     settled(vyron.screen, still=0.3)
@@ -270,10 +308,21 @@ def graph(vyron, keys, times, folder):
     settled(vyron.screen, still=0.5)
     keys.press("Return")
     settled(vyron.screen, longest=60.0, still=2.0)
+
+
+def card(vyron, keys, times, folder):
+    """A function found, clicked: its code, its past, its tests, its links."""
+    to_graph(vyron, keys, folder)
+    keys.click(1080, 145)
+    settled(vyron.screen, still=0.3)
+    subprocess.run(["xdotool", "type", "--delay", "40", "value49"], env=vyron.env, check=True)
+    settled(vyron.screen, still=0.5)
     found = []
     for i in range(times):
-        found.append(first(pictures(vyron.screen, turned(keys, i), 3.0, 0.3)))
-        settled(vyron.screen, still=0.2)
+        found.append(whole(pictures(vyron.screen, keys.click(960, 204 + 21 * (i % 7)), 3.0)))
+        # Back to what was found.
+        keys.click(1060, 223)
+        settled(vyron.screen, still=0.3)
     return found
 
 
@@ -297,6 +346,7 @@ def launched(vyron, times, *paths):
 def measured(program, folder, names):
     small, middle, wide = (project(folder / f"projet-{n}", n) for n in (50, 500, 5000))
     long = project(folder / "projet-long", 50)
+    kept = history(project(folder / "projet-commits", 500)) if "fiche" in names else None
     screens.write_file(long / "src/long.rs", 10_000)
     measures = []
     for name in names:
@@ -305,7 +355,7 @@ def measured(program, folder, names):
             screen = screens.Screen(frame)
             try:
                 keys = Keys(screen.display)
-                on = {"fichier": wide, "graphe": middle, "frappe": long}.get(name, small)
+                on = {"fichier": wide, "graphe": middle, "fiche": kept, "frappe": long}.get(name, small)
                 files = [small / f"src/part{n % 2}/module{n}.rs" for n in range(10)] if name == "reprise" else []
                 vyron = Vyron(program, screen, home, on, files)
                 if name == "projet":
@@ -313,7 +363,7 @@ def measured(program, folder, names):
                 elif name == "reprise":
                     found = launched(vyron, times)
                 else:
-                    found = {"frappe": typed, "palette": palette, "fichier": to_file, "graphe": graph}[name](
+                    found = {"frappe": typed, "palette": palette, "fichier": to_file, "graphe": graph, "fiche": card}[name](
                         vyron, keys, times, on
                     )
                     if where := os.environ.get("DELAIS_IMAGES"):

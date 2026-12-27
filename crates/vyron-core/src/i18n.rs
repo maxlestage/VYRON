@@ -3282,6 +3282,22 @@ pub struct Strings {
     pub pg_not_saved: &'static str,
     /// Project Graph: the caret is in no function.
     pub pg_no_function: &'static str,
+    /// Project Graph: the title of the commits that changed an element.
+    pub pg_past: &'static str,
+    /// Project Graph: no file and no function has the name looked for.
+    pub pg_none_found: &'static str,
+    /// Project Graph: nothing of the element is in a commit yet.
+    pub pg_past_new: &'static str,
+    /// Project Graph: Git could not say what changed an element: why.
+    pub pg_past_unread: &'static str,
+    /// Project Graph: only the last commits are on this computer.
+    pub pg_past_short: &'static str,
+    /// Project Graph: shows all the commits read.
+    pub pg_all_commits: &'static str,
+    /// Project Graph: shows all the lines of an element.
+    pub pg_all_lines: &'static str,
+    /// Project Graph: shows less of an element.
+    pub pg_less: &'static str,
     /// The guide: Project Graph.
     pub gi_graph: &'static str,
     /// Project Memory: its title.

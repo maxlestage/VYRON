@@ -10,6 +10,14 @@ Le curseur dans une fonction, `Alt+Maj+F12` ouvre sa fiche avant toute modificat
 
 La réponse est vérifiée en cassant pour de bon : un petit projet est compilé, chacune de ses fonctions est cassée à son tour, et les tests qui échouent sont exactement ceux annoncés (`crates/vyron-understand/tests/what_breaks.rs`). C'est la règle quand tous les liens sont sûrs. Une fonction peut aussi être appelée sans qu'un test vérifie ce qu'elle rend : VYRON voit l'appel, pas la qualité du test.
 
+## La fiche d'un élément
+Choisir un fichier ou une fonction ouvre sa fiche (P2-06, `project_graph/element.rs`) : ses premières lignes, les commits qui l'ont changé, les tests qui l'essaient, ce qui l'utilise et ce qu'il utilise.
+
+- **L'histoire d'une fonction** est celle de ses lignes (`git log -L`) : un commit qui n'a changé que le reste du fichier n'y est pas. Des lignes pas encore dans un commit n'empêchent pas de retrouver les autres.
+- **Vingt commits au plus** sont lus, et 400 lignes de code gardées. Rien n'est téléchargé : pour un projet en ligne ou cloné en partie, la fiche dit que l'histoire peut être incomplète.
+- **Sans votre accord**, Git n'est pas lancé dans un projet : la fiche le dit, et montre le reste.
+- **Le délai** : le code et l'histoire sont lus à part, sans arrêter la fenêtre. Le script des mesures ouvre quarante fiches d'un projet de 500 modules ; l'objectif est de 100 ms ([les objectifs de vitesse](../quality/performance-targets.md)).
+
 ## Comment un lien est décidé
 Chaque nom écrit dans une fonction est rapproché d'une définition, comme son langage le ferait :
 

@@ -3,12 +3,13 @@
 //! the tests that try it and what it uses (`vyron_understand::code`).
 
 use super::GraphState;
+use super::element::{self, Shown};
 use egui::{RichText, Ui};
 use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::look::Palette;
-use vyron_understand::code::{Breaks, Code, Watch};
+use vyron_understand::code::{Breaks, Code, Reached, Watch};
 use vyron_understand::symbols;
 
 /// How many functions found are listed: a search goes on to say more.
@@ -48,18 +49,27 @@ pub enum Asked {
 }
 
 impl Functions {
-    /// Looks for the definitions whose name answers.
+    /// Whether the search has nothing to show.
+    pub fn none_found(&self) -> bool {
+        self.code.is_some() && self.found.is_empty()
+    }
+
+    /// Looks for the definitions whose name answers, alone or after that of
+    /// its type, as the cards write it: `Cart.total`, or `Cart::total`.
     pub fn find(&mut self, name: &str) {
         self.chosen = None;
         self.found.clear();
         let Some(code) = self.code.as_ref().filter(|_| !name.is_empty()) else {
             return;
         };
+        let name = name.trim().replace("::", ".");
+        let (owner, name) = name.rsplit_once('.').unwrap_or(("", &name));
+        let owner = owner.to_lowercase();
         let mut found: Vec<(u8, usize)> = code
             .items
             .iter()
             .enumerate()
-            .filter(|(_, i)| i.kind != "file")
+            .filter(|(_, i)| i.kind != "file" && i.owner.to_lowercase().ends_with(&owner))
             .filter_map(|(n, i)| Some((symbols::rank(&i.name, name)?, n)))
             .collect();
         found.sort_by_key(|(rank, n)| (*rank, code.items[*n].test, *n));
@@ -144,8 +154,44 @@ pub fn of_file(
     asked
 }
 
+/// The tests that try something of a file.
+pub fn tests_of_file(
+    ui: &mut Ui,
+    code: &Code,
+    tests: &[Reached],
+    t: &Strings,
+    colors: &Palette,
+) -> Option<Asked> {
+    ui.add_space(6.0);
+    let sure = tests.iter().filter(|r| r.sure).count();
+    let said = fill(t.pg_tests, &[&count(sure, tests.len() - sure)]);
+    ui.label(RichText::new(said).color(colors.success).strong());
+    if tests.is_empty() {
+        ui.label(
+            RichText::new(t.pg_no_tests)
+                .size(12.0)
+                .color(colors.text_muted),
+        );
+    }
+    let mut asked = None;
+    for r in tests.iter().take(ROWS) {
+        let line = code.items[r.item].line;
+        if row(ui, code, r.item, line, r.sure, Some(r.steps), t) {
+            asked = Some(Asked::Choose(r.item));
+        }
+    }
+    more(ui, tests.len(), ROWS, t, colors);
+    asked
+}
+
 /// The definition chosen: what uses it, the tests that try it, what it uses.
-pub fn card(ui: &mut Ui, f: &Functions, t: &Strings, colors: &Palette) -> Option<Asked> {
+pub fn card(
+    ui: &mut Ui,
+    f: &Functions,
+    shown: &mut Shown,
+    t: &'static Strings,
+    colors: &Palette,
+) -> Option<Asked> {
     let (code, chosen) = (f.code.as_ref()?, f.chosen.as_ref()?);
     let item = &code.items[chosen.item];
     let file = &code.files[item.file];
@@ -168,6 +214,7 @@ pub fn card(ui: &mut Ui, f: &Functions, t: &Strings, colors: &Palette) -> Option
     if !item.test {
         if_changed(ui, code, &chosen.breaks, t, colors);
     }
+    element::show(ui, shown, t, colors);
     // Each: which, the line that says so, whether it is sure, how far.
     type Rows = Vec<(usize, usize, bool, Option<usize>)>;
     let mut users: Rows = code
@@ -201,11 +248,9 @@ pub fn card(ui: &mut Ui, f: &Functions, t: &Strings, colors: &Palette) -> Option
     ];
     for (said, list, color) in lists {
         ui.add_space(6.0);
-        ui.label(
-            RichText::new(fill(said, &[&list.len()]))
-                .color(color)
-                .strong(),
-        );
+        let sure = list.iter().filter(|r| r.2).count();
+        let title = fill(said, &[&count(sure, list.len() - sure)]);
+        ui.label(RichText::new(title).color(color).strong());
         if list.is_empty() && said == t.pg_tests && !item.test {
             ui.label(
                 RichText::new(t.pg_no_tests)
@@ -291,6 +336,15 @@ fn row(
     ui.link(RichText::new(said).size(12.0))
         .on_hover_text(format!("{}:{line}", file.display()))
         .clicked()
+}
+
+/// How many are sure, then how many may be others of the same name.
+fn count(sure: usize, perhaps: usize) -> String {
+    match (sure, perhaps) {
+        (_, 0) => sure.to_string(),
+        (0, _) => format!("{perhaps} ?"),
+        _ => format!("{sure} + {perhaps} ?"),
+    }
 }
 
 /// The title of a list.

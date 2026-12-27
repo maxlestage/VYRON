@@ -31,12 +31,12 @@ El agente usa el mismo modelo cuando busca en el proyecto; no le hace leer más 
 | Code Timeline | `Ctrl+Alt+T` | cada versión de un archivo, desde Git y tus guardados |
 | Hotspots | | los archivos a la vez grandes y cambiados a menudo |
 | Knowledge Map | `Ctrl+Alt+H` | quién conoce qué código, y el bus factor |
-| Project Graph | `Ctrl+Alt+P` | los archivos y sus imports, con los ciclos; para una función, qué la usa y sus pruebas |
+| Project Graph | `Ctrl+Alt+P` | los archivos y sus imports, con los ciclos; la ficha de un archivo o de una función: su código, su historia, sus pruebas, sus enlaces |
 | ¿Qué puede romperse? | `Alt+Mayús+F12` | antes de cambiar la función del cursor: el código que depende de ella y las pruebas que pasan por ella |
 | Code Radar | `Ctrl+Alt+R` | los `TODO` y `FIXME` con su edad, y los secretos olvidados |
 | Repo Weight | | lo que hace pesado el repositorio, y qué hacer |
 
-En *Project Graph*, elige un archivo y luego una de sus funciones, o búscala por su nombre. VYRON dice qué la usa, qué pruebas la prueban, incluso a través de otras funciones, y lo que ella usa. Se lee en tu código, sin IA y sin ejecutar nada. Un «?» marca un enlace incierto: puede ser otra función del mismo nombre. «No se encontró ninguna prueba» significa que VYRON no ve ninguna.
+En *Project Graph*, elige un archivo y luego una de sus funciones, o búscala por su nombre. Su ficha muestra su código y los commits que la cambiaron. También dice qué la usa, qué pruebas la prueban, incluso a través de otras funciones, y lo que ella usa. Se lee en tu código, sin IA y sin ejecutar nada. Un «?» marca un enlace incierto: puede ser otra función del mismo nombre. «No se encontró ninguna prueba» significa que VYRON no ve ninguna.
 
 Antes de cambiar una función, pon el cursor en ella y pulsa `Alt+Mayús+F12`: su ficha dice cuántas pruebas pasan por ella, el código que depende de ella y las pruebas que ya fallaban. Si no hay ninguna, escribe una primero.
 

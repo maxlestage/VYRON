@@ -49,7 +49,7 @@ SCENARIOS = ["vide", "petit", "f5", "f50", "minifie", "ligne50", "depot"]
 COLUMNS = {3: "memoire", 4: "repos", 5: "touche", 7: "p50", 8: "p95"}
 TYPED = {"petit", "f5", "f50", "minifie", "ligne50"}
 # What scripts/delais.py times.
-DELAYS = ["frappe", "palette", "fichier", "graphe", "projet", "reprise"]
+DELAYS = ["frappe", "palette", "fichier", "graphe", "fiche", "projet", "reprise"]
 
 
 class Screen:
