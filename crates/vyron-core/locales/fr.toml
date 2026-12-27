@@ -213,6 +213,8 @@ commands = [
     "Basculer la disposition de l'éditeur divisé",
     "Choisir le côté gauche",
     "Choisir le côté droit",
+    "Zone suivante de la fenêtre",
+    "Zone précédente de la fenêtre",
     "Barre latérale gauche",
     "Barre latérale droite",
     "Panneau inférieur",

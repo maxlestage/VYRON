@@ -436,6 +436,10 @@ pub enum CommandId {
     FocusLeftSide,
     /// Choose the right side of the split editor.
     FocusRightSide,
+    /// Put the keyboard on the next area of the window.
+    NextArea,
+    /// Put the keyboard on the previous area of the window.
+    PreviousArea,
     /// Show or hide the left sidebar.
     ToggleLeftSidebar,
     /// Show or hide the right sidebar.
@@ -865,7 +869,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 392] = [
+    pub const ALL: [CommandId; 394] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1069,6 +1073,8 @@ impl CommandId {
         CommandId::ToggleSplitOrientation,
         CommandId::FocusLeftSide,
         CommandId::FocusRightSide,
+        CommandId::NextArea,
+        CommandId::PreviousArea,
         CommandId::ToggleLeftSidebar,
         CommandId::ToggleRightSidebar,
         CommandId::ToggleBottomPanel,
@@ -1481,6 +1487,8 @@ impl CommandId {
             CommandId::ToggleSplitOrientation => "view.toggle_split_orientation",
             CommandId::FocusLeftSide => "view.focus_left_side",
             CommandId::FocusRightSide => "view.focus_right_side",
+            CommandId::NextArea => "view.next_area",
+            CommandId::PreviousArea => "view.previous_area",
             CommandId::ToggleLeftSidebar => "view.toggle_left_sidebar",
             CommandId::ToggleRightSidebar => "view.toggle_right_sidebar",
             CommandId::ToggleBottomPanel => "view.toggle_bottom_panel",
@@ -1799,6 +1807,8 @@ impl CommandId {
             CommandId::ToggleBreakpoint => "F9",
             CommandId::FocusLeftSide => "Mod+1",
             CommandId::FocusRightSide => "Mod+2",
+            CommandId::NextArea => "Mod+F6",
+            CommandId::PreviousArea => "Mod+Shift+F6",
             CommandId::Fold if cfg!(target_os = "macos") => "Mod+Alt+OpenBracket",
             CommandId::Fold => "Mod+Shift+OpenBracket",
             CommandId::Unfold if cfg!(target_os = "macos") => "Mod+Alt+CloseBracket",

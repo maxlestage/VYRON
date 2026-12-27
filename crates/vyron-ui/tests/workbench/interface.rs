@@ -1278,6 +1278,68 @@ fn one_sees_where_the_keyboard_is() {
 }
 
 #[test]
+fn one_key_goes_from_one_area_to_the_next() {
+    let dir = project();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().change_settings(|s| {
+        s.layout.right_sidebar = true;
+        s.layout.bottom_panel = true;
+    });
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::NewFile);
+    settle(&mut h);
+    let editor = h.get_by_role(Role::MultilineTextInput);
+    editor.focus();
+    h.run();
+    let on = |h: &Harness<'static, Workbench>| h.ctx.memory(|m| m.focused());
+    let text = on(&h).expect("the editor");
+    let around = |h: &mut Harness<'static, Workbench>, back: bool| {
+        let shift = if back {
+            Modifiers::SHIFT
+        } else {
+            Modifiers::NONE
+        };
+        let mut stops = Vec::new();
+        loop {
+            h.key_press_modifiers(Modifiers::COMMAND | shift, Key::F6);
+            h.run_steps(4);
+            let stop = on(h).expect("an area");
+            stops.push(stop);
+            if stop == text || stops.len() > 10 {
+                return stops;
+            }
+        }
+    };
+    // The bottom, the right, the status, the title, the activity bar, the
+    // explorer, and the text again.
+    let mut stops = around(&mut h, false);
+    assert_eq!(stops.len(), 7, "{stops:?}");
+    let tab = "\t";
+    assert!(
+        !h.state()
+            .active_document()
+            .unwrap()
+            .buffer
+            .text()
+            .contains(tab)
+    );
+    // The same, the other way.
+    let mut back = around(&mut h, true);
+    assert_eq!((stops.pop(), back.pop()), (Some(text), Some(text)));
+    back.reverse();
+    assert_eq!(back, stops);
+    // What is hidden is not gone to.
+    h.state_mut().change_settings(|s| {
+        s.layout.right_sidebar = false;
+        s.layout.left_sidebar = false;
+    });
+    settle(&mut h);
+    assert_eq!(around(&mut h, false).len(), 5);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_text_has_a_caret_and_no_ring() {
     let mut h = harness(Options::default(), vec![]);
     h.get_by_label("New File").click();

@@ -213,6 +213,8 @@ commands = [
     "Alternar la disposición del editor dividido",
     "Elegir el lado izquierdo",
     "Elegir el lado derecho",
+    "Zona siguiente de la ventana",
+    "Zona anterior de la ventana",
     "Barra lateral izquierda",
     "Barra lateral derecha",
     "Panel inferior",

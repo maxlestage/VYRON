@@ -213,6 +213,8 @@ commands = [
     "Toggle Split Editor Layout",
     "Focus Left Side",
     "Focus Right Side",
+    "Next Area of the Window",
+    "Previous Area of the Window",
     "Left Sidebar",
     "Right Sidebar",
     "Bottom Panel",

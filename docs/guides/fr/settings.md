@@ -25,7 +25,7 @@ La police de l'éditeur (`appearance.editor_font`), la hauteur des lignes, les r
 - VYRON propose une pause toutes les 50 minutes, et toutes les 20 minutes de regarder au loin 20 secondes (*Préférences › Confort*).
 - `Ctrl+Alt+Z` ne laisse que le code.
 - **Contraste** est le thème au contraste le plus fort ; **Prisme** garde les couleurs distinctes pour les yeux daltoniens.
-- `Tab` passe d'un bouton à l'autre : un contour montre où est le clavier, et la page défile jusqu'à lui. `Entrée` appuie dessus.
+- `Tab` passe d'un bouton à l'autre : un contour montre où est le clavier, et la page défile jusqu'à lui. `Entrée` appuie dessus. Dans l'éditeur et le terminal, `Tab` écrit : `Ctrl+F6` en sort, et passe d'une zone de la fenêtre à la suivante ; `Ctrl+Maj+F6` revient.
 - Un lecteur d'écran lit le texte de l'éditeur, la ligne du curseur et ce qui est sélectionné, et peut déplacer le curseur. Dans un long fichier, il reçoit les lignes autour du curseur.
 
 ## Les raccourcis

@@ -113,7 +113,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 392],
+    pub commands: [&'static str; 394],
 
     // The places of the window.
     pub explorer: &'static str,

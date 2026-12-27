@@ -326,6 +326,8 @@ impl Domain {
             | CommandId::ToggleBottomPanel
             | CommandId::ShowOutline
             | CommandId::ToggleFocus
+            | CommandId::NextArea
+            | CommandId::PreviousArea
             | CommandId::TakeBreak => Domain::Layout,
             CommandId::Undo
             | CommandId::Redo

@@ -2735,6 +2735,8 @@ fn window_command(command: CommandId) -> bool {
             | CommandId::NextTab
             | CommandId::PreviousTab
             | CommandId::ToggleFocus
+            | CommandId::NextArea
+            | CommandId::PreviousArea
             | CommandId::SaveAll
             | CommandId::Quit
     )

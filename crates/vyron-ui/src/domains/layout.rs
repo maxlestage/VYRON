@@ -15,6 +15,9 @@ pub struct Layout {
     pub(crate) bottom: BottomView,
     /// Only the code is shown.
     pub focus: bool,
+    /// To the next area of the window, or the previous one, once the page is
+    /// drawn.
+    pub(crate) step: Option<bool>,
     /// Whether the "Open Editors" part of the explorer is unfolded.
     pub(crate) open_editors: bool,
     /// Breaks and rest for the eyes.
@@ -28,6 +31,7 @@ impl Default for Layout {
             right: RightView::Outline,
             bottom: BottomView::Output,
             focus: false,
+            step: None,
             open_editors: true,
             comfort: Comfort::default(),
         }
@@ -50,6 +54,8 @@ impl Workbench {
                 }
             }
             CommandId::ToggleFocus => self.layout.focus = !self.layout.focus,
+            CommandId::NextArea => self.layout.step = Some(true),
+            CommandId::PreviousArea => self.layout.step = Some(false),
             CommandId::TakeBreak => self.start_break(),
             _ => return false,
         }

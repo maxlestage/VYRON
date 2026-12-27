@@ -1,6 +1,7 @@
 //! Drawing the workbench: title bar, activity bar, sidebars, tabs, editor,
 //! panels, the command palette, the settings, dialogs.
 
+mod areas;
 mod comfort;
 mod command_palette;
 mod dialogs;
@@ -45,6 +46,7 @@ use vyron_filesystem::tasks::Task;
 use vyron_filesystem::{Entry, FileTree, Folder};
 use vyron_settings::Settings;
 
+use self::areas::{Area, Places};
 use self::comfort::*;
 use self::command_palette::*;
 use self::dialogs::*;
@@ -83,7 +85,8 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     // costs as much as a frame of text where there is no graphics card.
     let ctx = ui.ctx().clone();
     chrome::follow_keyboard(&ctx);
-    modal::page(&ctx, || page(wb, ui, t, &colors));
+    let places = modal::page(&ctx, || page(wb, ui, t, &colors));
+    areas::step(wb, &ctx, ui.layer_id(), &places);
     comfort(wb, &ctx, t, &colors);
     palette(wb, &ctx, t, &colors);
     crate::tab_switcher::show(wb, &ctx, &colors);
@@ -146,34 +149,42 @@ fn keyboard_after_windows(wb: &mut Workbench, ctx: &egui::Context) {
     }
 }
 
-/// What the windows open over.
-fn page(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+/// What the windows open over. Where its areas are.
+fn page(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) -> Places {
+    let mut places = Places::new();
     if wb.layout.focus {
         focus_view(wb, ui, t, colors);
-    } else {
-        title_bar(wb, ui, t, colors);
-        notices(wb, ui, t, colors);
-        status_bar(wb, ui, t, colors);
-        activity_bar(wb, ui, t, colors);
-        // The panels slide in and out; dragging one closed hides it.
-        let layout = wb.config.settings.layout.clone();
-        let mut open = layout.left_sidebar;
-        left_sidebar(wb, ui, t, colors, &mut open);
-        if open != layout.left_sidebar {
-            wb.queue.push(CommandId::ToggleLeftSidebar);
-        }
-        let mut open = layout.right_sidebar;
-        right_sidebar(wb, ui, t, colors, &mut open);
-        if open != layout.right_sidebar {
-            wb.queue.push(CommandId::ToggleRightSidebar);
-        }
-        let mut open = layout.bottom_panel;
-        bottom_panel(wb, ui, t, colors, &mut open);
-        if open != layout.bottom_panel {
-            wb.queue.push(CommandId::ToggleBottomPanel);
-        }
-        central(wb, ui, t, colors);
+        return places;
     }
+    places.note(ui, Area::Title, |ui| title_bar(wb, ui, t, colors));
+    notices(wb, ui, t, colors);
+    places.note(ui, Area::Status, |ui| status_bar(wb, ui, t, colors));
+    places.note(ui, Area::Activity, |ui| activity_bar(wb, ui, t, colors));
+    // The panels slide in and out; dragging one closed hides it.
+    let layout = wb.config.settings.layout.clone();
+    let mut open = layout.left_sidebar;
+    places.note(ui, Area::Left, |ui| {
+        left_sidebar(wb, ui, t, colors, &mut open)
+    });
+    if open != layout.left_sidebar {
+        wb.queue.push(CommandId::ToggleLeftSidebar);
+    }
+    let mut open = layout.right_sidebar;
+    places.note(ui, Area::Right, |ui| {
+        right_sidebar(wb, ui, t, colors, &mut open)
+    });
+    if open != layout.right_sidebar {
+        wb.queue.push(CommandId::ToggleRightSidebar);
+    }
+    let mut open = layout.bottom_panel;
+    places.note(ui, Area::Bottom, |ui| {
+        bottom_panel(wb, ui, t, colors, &mut open)
+    });
+    if open != layout.bottom_panel {
+        wb.queue.push(CommandId::ToggleBottomPanel);
+    }
+    central(wb, ui, t, colors);
+    places
 }
 
 /// The space between two islands.

@@ -371,6 +371,8 @@ fn view_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
     }
     ui.separator();
     for c in [
+        CommandId::NextArea,
+        CommandId::PreviousArea,
         CommandId::ToggleFocus,
         CommandId::MarkdownPreview,
         CommandId::LivePreview,

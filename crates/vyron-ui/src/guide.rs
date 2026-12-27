@@ -571,6 +571,8 @@ const TOPICS: &[Topic] = &[
         intro: |t| t.gi_comfort,
         commands: &[
             C::ToggleFocus,
+            C::NextArea,
+            C::PreviousArea,
             C::ToggleWordWrap,
             C::ToggleReadOnly,
             C::SplitEditor,
