@@ -4,7 +4,8 @@
 //! before it writes. So it is not started in the project: it works in a
 //! copy, set aside in a folder of VYRON, and what it changed there is
 //! compared at the end, to become [changes](Change) the person reviews.
-//! The project itself is never written here.
+//! The project itself is never written here. The agent of VYRON works in one
+//! too, when the person asks for it before a mission.
 //!
 //! The copy keeps an agent that does its work from changing or reading by
 //! accident what is not for it. It is not a wall: a program that wants to
@@ -68,6 +69,8 @@ pub enum Why {
     /// The agent moved it where nothing comes back from: the project keeps
     /// it.
     Moved,
+    /// A tool made it, and makes it again: installed packages, a cache.
+    Built,
 }
 
 /// A file, or a folder with all it holds, that stayed on its side.
@@ -115,6 +118,40 @@ pub struct Compared {
     pub left: Vec<Left>,
     /// There were too many new files: some were not looked at.
     pub cut: bool,
+}
+
+/// Where the copy of a mission goes.
+#[derive(Debug, Clone)]
+pub struct Store {
+    /// A folder of VYRON, out of the project.
+    pub folder: PathBuf,
+    /// The files of the project that are only online.
+    pub away: Option<Arc<Away>>,
+}
+
+/// What the person is told at the end of the work in a copy, besides the
+/// changes to review.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Back {
+    /// The files that also changed in the project: it keeps its own.
+    pub clashes: Vec<String>,
+    /// Those of them that are only online: the agent could not see them.
+    pub online: Vec<String>,
+    /// The files changed out of the folders of the mission, by a command:
+    /// they are not proposed.
+    pub outside: Vec<String>,
+    /// What the agent left in the copy that does not come back.
+    pub left: Vec<Left>,
+    /// There were too many new files: some were not looked at.
+    pub cut: bool,
+    /// The files of the project that changed meanwhile, without review: by
+    /// the person, another program, or the agent.
+    pub meanwhile: Vec<String>,
+    /// There were too many files in the project: some new ones were not
+    /// looked at.
+    pub meanwhile_cut: bool,
+    /// Why the copy, or the project, could not be compared.
+    pub problem: Option<Problem>,
 }
 
 /// What changed in the project itself: see [`Aside::meanwhile`].
@@ -196,6 +233,51 @@ impl Aside {
         cancel: &AtomicBool,
     ) -> Result<Aside, Problem> {
         Aside::make_within(project, place, exclude, cancel, LIMITS)
+    }
+
+    /// The same, in the folder of `store`, where the copies nobody uses any
+    /// more are removed first.
+    pub(crate) fn prepare(
+        project: &Path,
+        store: &Store,
+        exclude: &[String],
+        cancel: &AtomicBool,
+        limits: Limits,
+    ) -> Result<Aside, Problem> {
+        let folder = std::path::absolute(&store.folder)?;
+        sweep(&folder);
+        let mut copy = Aside::make_within(project, &folder, exclude, cancel, limits)?;
+        if let Some(away) = &store.away {
+            copy.keep_away(away.clone());
+        }
+        Ok(copy)
+    }
+
+    /// What the agent did, once it has stopped: the changes to review, and
+    /// what the person is told besides. Whatever the end of the work was,
+    /// what was done is shown.
+    pub fn bring_back(&self) -> (Vec<Change>, Back) {
+        let go = AtomicBool::new(false);
+        let mut back = Back::default();
+        let mut changes = Vec::new();
+        match self.compare(&go) {
+            Ok(done) => {
+                changes = done.changes;
+                back.clashes = done.clashes;
+                back.online = done.online;
+                back.left = done.left;
+                back.cut = done.cut;
+            }
+            Err(problem) => back.problem = Some(problem),
+        }
+        match self.meanwhile(&go) {
+            Ok(seen) => {
+                back.meanwhile = seen.files;
+                back.meanwhile_cut = seen.cut;
+            }
+            Err(problem) => drop(back.problem.get_or_insert(problem)),
+        }
+        (changes, back)
     }
 
     pub(crate) fn make_within(
@@ -1352,6 +1434,15 @@ fn walk(
             });
             continue;
         }
+        // The marks a tool leaves in what it can make again: a virtual
+        // environment of Python, and `https://bford.info/cachedir/`.
+        if !folder.is_empty() && (has("pyvenv.cfg") || has("CACHEDIR.TAG")) {
+            out.left.push(Left {
+                path: folder,
+                why: Why::Built,
+            });
+            continue;
+        }
         if learn && (folder.is_empty() || has(".git")) {
             rules.learn(root, &folder);
         }
@@ -1625,6 +1716,30 @@ mod tests {
                 ("out", Why::Ignored),
                 ("sub/.GIT", Why::Git),
             ]
+        );
+    }
+
+    #[test]
+    fn what_a_tool_can_make_again_is_not_given_nor_taken() {
+        let b = Bench::new("built");
+        b.put("a.txt", "a");
+        b.put("env/pyvenv.cfg", "home = /usr/bin");
+        b.put("env/bin/activate", "demo");
+        let copy = b.copy();
+        assert_eq!(left(copy.left()), [("env", Why::Built)]);
+        assert!(!copy.root().join("env").exists());
+        // What is installed there to run the tests is not proposed.
+        put(copy.root(), "env/pyvenv.cfg", "home = /usr/bin");
+        put(copy.root(), "env/lib/x.py", "x");
+        put(copy.root(), ".ruff_cache/CACHEDIR.TAG", "Signature");
+        put(copy.root(), ".ruff_cache/0/a", "a");
+        put(copy.root(), "b.txt", "b");
+        let done = copy.compare(&GO).unwrap();
+        assert_eq!(paths(&done), ["b.txt"]);
+        assert_eq!(done.clashes, [""; 0]);
+        assert_eq!(
+            left(&done.left),
+            [(".ruff_cache", Why::Built), ("env", Why::Built)]
         );
     }
 

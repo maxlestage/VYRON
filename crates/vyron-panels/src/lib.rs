@@ -13,6 +13,7 @@ pub mod agent;
 pub mod ai;
 pub mod ai_context;
 pub mod assist;
+pub mod brought;
 pub mod bug_report;
 pub mod changes;
 mod copying;

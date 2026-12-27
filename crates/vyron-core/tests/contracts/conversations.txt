@@ -1,4 +1,4 @@
-version 1.0
+version 2.0
 Did.text: String
 Did.well: bool
 End::Done 
@@ -12,6 +12,7 @@ Kept.tokens: u64
 Mission.did: Vec<Did>
 Mission.end: End
 Mission.files: Vec<String>
+Mission.in_copy: bool
 Mission.spent: Kept
 Said.agent: String
 Said.mission: Option<Mission>

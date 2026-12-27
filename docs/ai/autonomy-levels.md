@@ -1,6 +1,6 @@
 # VYRON — les niveaux d'autonomie de l'agent
 
-*P2-08 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 27/12/2026. Le code : `crates/vyron-platform-core/src/permission.rs` (la règle), `crates/vyron-agent/src/rule.rs` et `tools.rs` (où elle arrête), `crates/vyron-panels/src/mission.rs` (où vous choisissez).*
+*P2-08 et P2-09 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 27/12/2026. Le code : `crates/vyron-platform-core/src/permission.rs` (la règle), `crates/vyron-agent/src/rule.rs` et `tools.rs` (où elle arrête), `crates/vyron-panels/src/mission.rs` (où vous choisissez), `crates/vyron-agent/src/aside.rs` (la copie).*
 
 ## La règle
 **Un niveau retire des droits ; il n'en donne jamais.** Ce que l'agent peut faire est décidé par une seule règle, la même pour tous les outils. Le niveau passe après elle : il répond comme elle, ou il refuse. Monter de niveau ne peut donc pas ouvrir un fichier que la règle ferme, ni supprimer une question qu'elle pose.
@@ -11,7 +11,7 @@
 | 1. Elle conseille | lire, chercher, expliquer | changer un fichier, lancer un programme |
 | 2. Elle propose | la même chose, et préparer des changements | écrire sur le disque, lancer un programme |
 | 3. Elle agit | changer les fichiers des dossiers que vous lui donnez | changer un fichier ailleurs |
-| 4. Elle travaille seule | — | pas encore ouvert : il lui faut une copie et un vrai mur (P2-09 à P2-12) |
+| 4. Elle travaille seule | — | pas encore ouvert : il lui faut un vrai mur autour de sa copie (P2-10 à P2-12) |
 | 5. Plusieurs agents | — | pas encore ouvert : P2-18 |
 
 Au niveau 3, une commande, un fichier privé et un fichier qui exécute du code demandent encore votre accord, un par un.
@@ -21,6 +21,15 @@ Sans choix de votre part, une mission a tout le projet. Vous pouvez la limiter �
 
 Le chemin comparé est le vrai : un lien dans un dossier donné ne mène pas dehors, et un dossier qui sort du projet ne donne rien.
 
+## Dans le projet, ou dans une copie
+Au niveau 3, vous choisissez où l'agent travaille. **Dans le projet**, chaque changement est écrit tout de suite, et s'annule. **Dans une copie**, il change les fichiers et lance les tests à côté ; à la fin, VYRON compare, et vous relisez : rien n'est écrit avant votre accord.
+
+- **Ce que la copie n'a pas** : les fichiers privés, `.git`, ce que Git ignore, et ce qu'un outil peut refaire (un environnement Python, un cache marqué comme tel). La liste est montrée au début. Si les tests ont besoin de paquets, l'agent demande de les y installer.
+- **Ce qui ne revient pas** : ces mêmes fichiers, et ce qu'une commande change hors des dossiers donnés. Chacun est nommé.
+- **Un fichier que vous changez pendant ce temps** garde votre version, et VYRON le dit.
+- **La copie est effacée à la fin.** Si VYRON se ferme avant, le travail de la mission est perdu, et VYRON le dit au retour ; la copie oubliée est effacée à la prochaine mission.
+- **Si la copie est impossible** (projet trop grand, plus de place), la mission ne commence pas : elle ne passe jamais dans le projet à votre insu.
+
 ## Où c'est tenu
 1. **Avant de demander.** Un changement refusé par le niveau ne vous est pas présenté.
 2. **Au moment d'agir**, dans ce qui écrit et dans ce qui lance : un outil ajouté demain ne peut pas l'oublier.
@@ -28,7 +37,7 @@ Le chemin comparé est le vrai : un lien dans un dossier donné ne mène pas deh
 Le modèle est aussi prévenu, et ne reçoit pas les outils qui ne lui serviraient à rien. Ce n'est qu'une politesse : ce n'est pas ce qui l'arrête.
 
 ## Ce que cela ne fait pas
-- **Une commande que vous autorisez** peut changer n'importe quel fichier, même hors des dossiers donnés. La copie (P2-09) puis le mur (P2-10 à P2-12) sont là pour cela.
+- **Une commande que vous autorisez** peut changer n'importe quel fichier, même hors des dossiers donnés, et même hors de la copie si elle nomme un autre endroit. Le mur (P2-10 à P2-12) est là pour cela.
 - **Un agent externe** n'a pas ces niveaux : il travaille dans une copie, et vous relisez tout.
 - **Le niveau ne change pas en route** : il vaut pour la mission entière. Arrêtez-la pour en choisir un autre.
 
@@ -37,4 +46,6 @@ Le modèle est aussi prévenu, et ne reçoit pas les outils qui ne lui serviraie
 - `each_level_keeps_its_promise` : aucun accord ne fait dépasser un niveau.
 - `a_mission_that_advises_changes_nothing`, `a_mission_that_proposes_leaves_the_disk_alone`, `a_mission_that_acts_stays_in_its_folders` : un faux modèle essaie tout, et l'accord est toujours donné.
 - `a_link_does_not_widen_the_folders_given` : un lien n'ouvre rien.
+- `a_mission_in_a_copy_leaves_the_project_as_it_is` : plusieurs fichiers changés, un paquet installé, les tests lancés, et pas un octet du projet ne bouge avant l'accord.
+- `without_a_copy_nothing_starts`, `a_file_changed_meanwhile_stays_as_the_person_left_it`, `what_is_out_of_the_folders_stays_in_the_copy`, `what_a_tool_can_make_again_is_not_given_nor_taken` : ce que la copie laisse de côté.
 - `the_folders_given_to_the_agent_are_not_widened` : une autre fenêtre, ou un VYRON plus ancien, ne rend pas tout le projet.

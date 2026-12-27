@@ -1,10 +1,11 @@
 //! The end of a turn of an external agent: how it ended, what the person can
 //! do about it, and what the review of its changes does not show.
 
-use super::{Asked, Ending, Finished, LINES, TALL, left_out, small, whole};
+use super::{Asked, Ending, Finished, small, whole};
 use crate::agent::fold;
+use crate::brought;
 use crate::changes::{How, May, Want};
-use egui::{Color32, Label, RichText, ScrollArea, Ui};
+use egui::{Label, RichText, Ui};
 use vyron_agent::aside::Problem;
 use vyron_agent::external::{Broken, Outcome, Stop};
 use vyron_core::Strings;
@@ -74,14 +75,7 @@ impl End<'_> {
     /// What comes before the changes.
     pub fn top(&self, ui: &mut Ui, end: &mut Finished) -> Option<Asked> {
         let (t, colors) = (self.t, self.colors);
-        // First of all: what is not shown under it is lost.
-        if let Some(problem) = &end.problem {
-            let why = match problem {
-                Problem::Disk(why) => t.plain(why),
-                _ => t.xa_copy_gone.to_owned(),
-            };
-            self.warn(ui, fill(t.xa_not_compared, &[&why]));
-        }
+        brought::lost(ui, &end.back, t, colors);
         if end.more_tools > 0 {
             let text = fill(t.xa_more_steps, &[&end.more_tools]);
             small(ui, text, colors.text_muted);
@@ -95,37 +89,14 @@ impl End<'_> {
         if answered && end.is_empty() {
             small(ui, t.xa_no_change, colors.text_muted);
         }
-        if !end.clashes.is_empty() {
-            self.named(ui, "clashes", t.xa_clashes, &end.clashes, colors.text);
-        }
-        if !end.online.is_empty() {
-            self.named(ui, "online", t.xa_online, &end.online, colors.warning);
-        }
-        if !end.meanwhile.is_empty() {
-            let files = &end.meanwhile;
-            self.named(ui, "meanwhile", t.xa_meanwhile, files, colors.warning);
-        }
-        if end.meanwhile_cut {
-            small(ui, t.xa_meanwhile_cut, colors.text_muted);
-        }
-        if end.cut {
-            self.warn(ui, t.xa_cut.to_owned());
-        }
+        brought::told(ui, &end.back, self.index, t, colors);
         asked
     }
 
     /// What comes after the changes: the files that stayed in the copy.
     pub fn bottom(&self, ui: &mut Ui, end: &mut Finished) {
-        if end.left.is_empty() {
-            return;
-        }
-        let muted = self.colors.text_muted;
-        let title = fill(self.t.xa_stayed, &[&end.left.len()]);
-        fold(ui, &mut end.stayed_open, &title, muted, false);
-        if end.stayed_open {
-            let salt = ("vyron-xa-stayed", self.index);
-            left_out(ui, salt, &end.left, self.t, muted);
-        }
+        let (open, muted) = (&mut end.stayed_open, self.colors.text_muted);
+        brought::stayed(ui, &end.back.left, open, self.index, self.t, muted);
     }
 
     fn warn(&self, ui: &mut Ui, text: String) {
@@ -134,30 +105,6 @@ impl End<'_> {
             format!("{}  {text}", icons::WARNING),
             self.colors.warning,
         );
-    }
-
-    /// A text that names files: there may be thousands.
-    fn named(&self, ui: &mut Ui, part: &str, text: &str, files: &[String], color: Color32) {
-        let names = if files.len() > LINES {
-            // Too many for one text: a line each, and only those on screen.
-            files.len().to_string()
-        } else {
-            files.join(", ")
-        };
-        small(ui, fill(text, &[&names]), color);
-        if files.len() > LINES {
-            ScrollArea::vertical()
-                .id_salt(("vyron-xa-named", self.index, part))
-                .max_height(TALL)
-                .auto_shrink([false, true])
-                .show_rows(ui, 14.0, files.len(), |ui, rows| {
-                    for file in &files[rows] {
-                        let label = RichText::new(file.as_str()).size(11.5).color(color);
-                        ui.add(Label::new(label).truncate())
-                            .on_hover_text(file.as_str());
-                    }
-                });
-        }
     }
 
     /// How it ended, and the buttons for it.
@@ -237,15 +184,7 @@ impl End<'_> {
                 ways: AGAIN,
                 ..Told::calm(t.xa_not_here)
             },
-            Outcome::NoCopy(problem) => {
-                let text = match problem {
-                    Problem::TooManyFiles => t.xa_no_copy[0].to_owned(),
-                    Problem::TooLarge => t.xa_no_copy[1].to_owned(),
-                    Problem::Gone | Problem::Cancelled => t.xa_no_copy[2].to_owned(),
-                    Problem::Disk(why) => fill(t.xa_no_copy[3], &[&t.plain(why)]),
-                };
-                Told::trouble(text, AGAIN)
-            }
+            Outcome::NoCopy(problem) => Told::trouble(brought::no_copy(problem, t), AGAIN),
             Outcome::NotStarted(why) => {
                 Told::trouble(fill(t.xa_not_started, &[&name, &t.plain(why)]), BOTH)
             }

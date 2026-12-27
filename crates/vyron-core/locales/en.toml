@@ -3535,6 +3535,7 @@ agent_run = "Runs {}"
 agent_step = "Step {} of {}"
 agent_waits = "Waits for {}"
 agent_approve = "The agent wants to run this command in the project:"
+agent_approve_copy = "The agent wants to run this command in the copy of the project:"
 agent_approve_file = "The agent wants to change a file that runs code (when building, testing or in CI):"
 agent_approve_read = "The agent wants to read a private file (keys, passwords); what it reads is sent to the model:"
 agent_allow_file_all = "Always for this file"
@@ -3728,6 +3729,13 @@ mission_level_1_hint = "The agent reads, explains and recommends. It changes no 
 mission_level_2 = "level 2, it proposes"
 mission_level_3 = "level 3, it acts"
 mission_level_3_hint = "The agent changes the files of the project: every change can be undone. It asks before it runs a command, reads or changes a private file, or touches what runs code."
+mission_in_project = "In the project"
+mission_in_copy = "In a copy"
+mission_in_copy_hint = "The agent works in a copy of the project: it changes the files and runs the tests there. Your project changes only with what you accept at the end. The copy has no private files, and nothing that Git ignores: if the tests need packages, the agent asks you to install them there. A command you allow can still act outside the copy."
+mission_folders_copy_hint = "Elsewhere it reads and changes nothing. What a command changes there in the copy is not taken."
+mission_reads_copy = "Read and search the copy. Private files are not in it."
+mission_writes_copy = "Change, create and delete files of the copy. You review everything at the end."
+mission_outside = "Changed by a command outside the folders of the mission, and not taken: {}"
 mission_objective = "Objective"
 mission_no_objective = "Write it above: what the agent has to do, and how you will know it is done."
 mission_level = "Level of autonomy"
@@ -3763,6 +3771,7 @@ talk_withheld = "It followed a private file you let the AI read: its text was no
 talk_did = "What it did: {}"
 talk_files = "Files changed: {}"
 talk_interrupted = "This mission was interrupted: VYRON was closed while the agent worked. Resumed, it starts from what is done; a change it had only proposed is lost."
+talk_interrupted_copy = "This mission was interrupted: VYRON closed while the agent worked. It worked in a copy, that is gone: your project did not change. Resumed, it starts again from the beginning."
 talk_resume = "Resume"
 talk_give_up = "Give up"
 talk_waits = "A mission of the agent was interrupted: resume it or give it up in the assistant."
@@ -3861,6 +3870,7 @@ xa_whys = [
     "neither a file nor a folder",
     "unreadable",
     "moved by the agent; the project keeps its own",
+    "made by a tool, that can make it again",
 ]
 xa_stop = [
     "Its answer became too long. Ask it to continue.",

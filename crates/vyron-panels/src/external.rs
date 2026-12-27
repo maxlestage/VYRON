@@ -19,14 +19,14 @@ pub use launch::{Blocked, Launch, Stage, blocked, launch};
 
 use crate::agent::fold;
 use crate::ai::{self, Context};
+use crate::brought;
 use crate::changes::{self, Fate, FileChange, How, Kept, May, PAGE, Rules, Want};
 use crate::writing::{self, Writing};
 use egui::{Color32, Frame, Label, Margin, RichText, ScrollArea, Ui};
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
-use vyron_agent::aside::{Left, Problem, Why};
+use vyron_agent::aside::{Back, Left};
 use vyron_agent::external::{self as engine, About, Kind, Once, Status};
 use vyron_agent::{Approval, Permit};
 use vyron_ai::Role;
@@ -170,22 +170,10 @@ pub struct Finished {
     pub outcome: Ending,
     /// The changes to review.
     pub files: Vec<FileChange>,
-    /// The files that also changed in the project, which keeps its own.
-    pub clashes: Vec<String>,
-    /// The files made where the project has one that is only online.
-    pub online: Vec<String>,
-    /// What stayed in the copy, and why.
-    pub left: Vec<Left>,
-    /// Some new files were not looked at.
-    pub cut: bool,
-    /// The files of the project that changed meanwhile, without review.
-    pub meanwhile: Vec<String>,
-    /// Some new files of the project were not looked at.
-    pub meanwhile_cut: bool,
+    /// What else is told of the copy.
+    pub back: Back,
     /// How many tools it used past those shown.
     pub more_tools: usize,
-    /// Why the copy could not be compared.
-    pub problem: Option<Problem>,
     /// The last lines of its program are shown.
     last_open: bool,
     /// The files that stayed in the copy are shown.
@@ -195,21 +183,12 @@ pub struct Finished {
 impl Finished {
     /// The end the engine tells, for the project at `root`. `kept` is
     /// what keeps the files it replaces.
-    pub fn of(mut ended: engine::Ended, root: &Path, kept: Kept) -> Finished {
-        // Told apart: the project did not change there.
-        let online: HashSet<&String> = ended.online.iter().collect();
-        ended.clashes.retain(|path| !online.contains(path));
+    pub fn of(ended: engine::Ended, root: &Path, kept: Kept) -> Finished {
         Finished {
             outcome: Ending::Told(ended.outcome),
             files: changes::proposals(root, ended.changes, kept),
-            clashes: ended.clashes,
-            online: ended.online,
-            left: ended.left,
-            cut: ended.cut,
-            meanwhile: ended.meanwhile,
-            meanwhile_cut: ended.meanwhile_cut,
+            back: ended.back,
             more_tools: ended.more_tools,
-            problem: ended.problem,
             last_open: false,
             stayed_open: false,
         }
@@ -220,14 +199,8 @@ impl Finished {
         Finished {
             outcome: Ending::Lost,
             files: Vec::new(),
-            clashes: Vec::new(),
-            online: Vec::new(),
-            left: Vec::new(),
-            cut: false,
-            meanwhile: Vec::new(),
-            meanwhile_cut: false,
+            back: Back::default(),
             more_tools: 0,
-            problem: None,
             last_open: false,
             stayed_open: false,
         }
@@ -235,14 +208,7 @@ impl Finished {
 
     /// Nothing came of the work, and nothing stayed behind.
     fn is_empty(&self) -> bool {
-        self.files.is_empty()
-            && self.clashes.is_empty()
-            && self.online.is_empty()
-            && self.left.is_empty()
-            && !self.cut
-            && self.meanwhile.is_empty()
-            && !self.meanwhile_cut
-            && self.problem.is_none()
+        self.files.is_empty() && brought::is_silent(&self.back)
     }
 }
 
@@ -860,40 +826,6 @@ pub fn kind_text(kind: Kind, t: &Strings) -> &'static str {
     t.xa_kinds[place]
 }
 
-/// Why a file is not in the copy, or does not come back from it.
-pub fn why_text(why: Why, t: &Strings) -> &'static str {
-    let place = match why {
-        Why::Private => 0,
-        Why::Ignored => 1,
-        Why::Excluded => 2,
-        Why::Link => 3,
-        Why::TooLarge => 4,
-        Why::Name => 5,
-        Why::Git => 6,
-        Why::NotAFile => 7,
-        Why::Unreadable => 8,
-        Why::Moved => 9,
-    };
-    t.xa_whys[place]
-}
-
-/// The files that stayed on their side, one a line, each with why. There may
-/// be thousands: only those on screen are laid out.
-fn left_out(ui: &mut Ui, salt: impl egui::AsIdSalt, left: &[Left], t: &Strings, muted: Color32) {
-    ScrollArea::vertical()
-        .id_salt(salt)
-        .max_height(TALL)
-        .min_scrolled_height(TALL)
-        .auto_shrink([false, true])
-        .show_rows(ui, 14.0, left.len(), |ui, rows| {
-            for item in &left[rows] {
-                let text = format!("{} · {}", item.path, why_text(item.why, t));
-                let label = RichText::new(text.as_str()).size(11.5).color(muted);
-                ui.add(Label::new(label).truncate()).on_hover_text(text);
-            }
-        });
-}
-
 /// The turn so far, from its top: how the agent works, the copy, what it
 /// said and did.
 pub fn steps(
@@ -924,14 +856,7 @@ pub fn steps(
         }
     }
     if let Some((files, left)) = &run.copied {
-        small(ui, fill(t.xa_copied, &[files]), muted);
-        if !left.is_empty() {
-            let title = fill(t.xa_not_copied, &[&left.len()]);
-            fold(ui, &mut run.left_open, &title, muted, false);
-            if run.left_open {
-                left_out(ui, ("vyron-xa-left", index), left, t, muted);
-            }
-        }
+        brought::made(ui, *files, left, &mut run.left_open, index, t, muted);
         if !run.unsaved_new.is_empty() {
             let names = run.unsaved_new.join(", ");
             small(ui, fill(t.xa_not_saved_new, &[&names]), colors.warning);
@@ -1318,6 +1243,7 @@ mod tests {
     use super::*;
     use crate::ai::{Action, Turn, assistant_turn};
     use crate::stage::Stage;
+    use vyron_agent::aside::{Problem, Why};
     use vyron_core::Locale;
     use vyron_panel::fake::Fake;
     use vyron_panel::task::Repaint;
@@ -1488,14 +1414,8 @@ mod tests {
         engine::Update::End(Box::new(engine::Ended {
             outcome,
             changes: Vec::new(),
-            clashes: Vec::new(),
-            online: Vec::new(),
-            left: Vec::new(),
-            cut: false,
-            meanwhile: Vec::new(),
-            meanwhile_cut: false,
+            back: Back::default(),
             more_tools: 3,
-            problem: None,
         }))
     }
 
@@ -2230,30 +2150,30 @@ mod tests {
         let cases: [(Change, &str); 7] = [
             (
                 |end| {
-                    end.clashes = vec!["docs/a.md".into()];
-                    end.online = end.clashes.clone();
+                    end.back.clashes = vec!["docs/a.md".into()];
+                    end.back.online = end.back.clashes.clone();
                 },
                 "They exist online, not on this computer: docs/a.md",
             ),
             (
-                |end| end.clashes = vec!["a.txt".into()],
+                |end| end.back.clashes = vec!["a.txt".into()],
                 "your version is kept: a.txt",
             ),
             (
-                |end| end.left = vec![stayed("out/a.bin", Why::Ignored)],
+                |end| end.back.left = vec![stayed("out/a.bin", Why::Ignored)],
                 "Not taken from the copy: 1",
             ),
-            (|end| end.cut = true, "The agent made too many files"),
+            (|end| end.back.cut = true, "The agent made too many files"),
             (
-                |end| end.meanwhile = vec!["b.txt".into(), "c.txt".into()],
+                |end| end.back.meanwhile = vec!["b.txt".into(), "c.txt".into()],
                 "in the meantime, without review: b.txt, c.txt",
             ),
             (
-                |end| end.meanwhile_cut = true,
+                |end| end.back.meanwhile_cut = true,
                 "VYRON could not check all the new ones",
             ),
             (
-                |end| end.problem = Some(Problem::Disk("no room".into())),
+                |end| end.back.problem = Some(Problem::Disk("no room".into())),
                 "the copy and your project: no room. What is not shown here is lost",
             ),
         ];
@@ -2265,7 +2185,7 @@ mod tests {
 
         // What stayed, with why, once opened.
         let mut stage = over(done(), |end| {
-            end.left = vec![
+            end.back.left = vec![
                 stayed("out/a.bin", Why::Ignored),
                 stayed(".env", Why::Private),
             ];
@@ -2280,7 +2200,7 @@ mod tests {
 
         // Many files: a line each, and not one endless text.
         let stage = over(done(), |end| {
-            end.meanwhile = (0..3_000).map(|i| format!("file-{i:04}.txt")).collect();
+            end.back.meanwhile = (0..3_000).map(|i| format!("file-{i:04}.txt")).collect();
         })
         .stage();
         stage.assert_shows(&["without review: 3000", "file-0000.txt"]);
@@ -2290,7 +2210,7 @@ mod tests {
         let stage = over(Outcome::Stopped, |end| {
             end.changes = vec![change("a.txt")];
             end.more_tools = 4;
-            end.problem = Some(Problem::Gone);
+            end.back.problem = Some(Problem::Gone);
         })
         .stage();
         stage.assert_shows(&[
@@ -2328,12 +2248,12 @@ mod tests {
             };
             let long = "a-folder/with-a-name-that-is-long/and-another-one/file.txt".to_owned();
             end.changes = vec![change(&long)];
-            end.clashes = vec![long.clone(), long.clone()];
-            end.meanwhile = vec![long.clone()];
-            end.meanwhile_cut = true;
-            end.cut = true;
-            end.left = vec![stayed(&long, Why::Name)];
-            end.problem = Some(Problem::Gone);
+            end.back.clashes = vec![long.clone(), long.clone()];
+            end.back.meanwhile = vec![long.clone()];
+            end.back.meanwhile_cut = true;
+            end.back.cut = true;
+            end.back.left = vec![stayed(&long, Why::Name)];
+            end.back.problem = Some(Problem::Gone);
             let news = News::of(engine::Update::End(end), Path::new("/nowhere"), Kept::Text);
             show.run().take(news);
             show.run().how.may = May::Yes;

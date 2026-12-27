@@ -3535,6 +3535,7 @@ agent_run = "Ejecuta {}"
 agent_step = "Paso {} de {}"
 agent_waits = "Espera a {}"
 agent_approve = "El agente quiere ejecutar este comando en el proyecto:"
+agent_approve_copy = "El agente quiere ejecutar este comando en la copia del proyecto:"
 agent_approve_file = "El agente quiere modificar un archivo que ejecuta código (al compilar, en las pruebas o en la CI):"
 agent_approve_read = "El agente quiere leer un archivo privado (claves, contraseñas); lo que lee se envía al modelo:"
 agent_allow_file_all = "Siempre para este archivo"
@@ -3728,6 +3729,13 @@ mission_level_1_hint = "El agente lee, explica y recomienda. No cambia ningún a
 mission_level_2 = "nivel 2, propone"
 mission_level_3 = "nivel 3, actúa"
 mission_level_3_hint = "El agente modifica los archivos del proyecto: cada cambio se puede deshacer. Pregunta antes de ejecutar un comando, de leer o cambiar un archivo privado y de tocar lo que ejecuta código."
+mission_in_project = "En el proyecto"
+mission_in_copy = "En una copia"
+mission_in_copy_hint = "El agente trabaja en una copia del proyecto: allí modifica los archivos y ejecuta las pruebas. Tu proyecto solo cambia con lo que aceptas al final. La copia no tiene archivos privados ni lo que Git ignora: si las pruebas necesitan paquetes, el agente te pide instalarlos allí. Un comando que permites puede actuar fuera de la copia de todos modos."
+mission_folders_copy_hint = "En lo demás, lee sin cambiar nada. Lo que un comando cambie allí en la copia no se recupera."
+mission_reads_copy = "Leer y buscar en la copia. Los archivos privados no están en ella."
+mission_writes_copy = "Modificar, crear y eliminar archivos de la copia. Revisas todo al final."
+mission_outside = "Cambiados por un comando fuera de las carpetas de la misión, y no recuperados: {}"
 mission_objective = "Objetivo"
 mission_no_objective = "Escríbelo arriba: qué debe hacer el agente y cómo sabrás que está hecho."
 mission_level = "Nivel de autonomía"
@@ -3763,6 +3771,7 @@ talk_withheld = "Seguía a un archivo privado que dejaste leer a la IA: su texto
 talk_did = "Lo que ha hecho: {}"
 talk_files = "Archivos modificados: {}"
 talk_interrupted = "Esta misión se interrumpió: VYRON se cerró mientras el agente trabajaba. Si la reanudas, parte de lo que ya está hecho; un cambio solo propuesto se ha perdido."
+talk_interrupted_copy = "Esta misión se interrumpió: VYRON se cerró mientras el agente trabajaba. Trabajaba en una copia que ya no existe: tu proyecto no cambió. Si la reanudas, empieza de nuevo."
 talk_resume = "Reanudar"
 talk_give_up = "Abandonar"
 talk_waits = "Una misión del agente se interrumpió: reanúdala o abandónala en el asistente."
@@ -3861,6 +3870,7 @@ xa_whys = [
     "ni un archivo ni una carpeta",
     "ilegible",
     "movido por el agente; el proyecto conserva el suyo",
+    "hecho por una herramienta, que puede rehacerlo",
 ]
 xa_stop = [
     "Su respuesta se hizo demasiado larga. Pídele que continúe.",

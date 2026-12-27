@@ -477,6 +477,10 @@ pub struct AiSettings {
     /// nothing. It comes before `agent_review`, that is then true as well: a
     /// VYRON that does not know this one still writes nothing.
     pub agent_advice: bool,
+    /// A mission that acts works in a copy of the project, and the person
+    /// accepts or refuses its changes at the end. Off by default: a copy has
+    /// neither what Git ignores nor the packages installed.
+    pub agent_copy: bool,
     /// The agent of the panel: empty, that of VYRON; otherwise the name of
     /// one of `external`.
     pub agent: String,
@@ -596,6 +600,7 @@ impl Default for AiSettings {
             keep_conversations: true,
             agent_review: false,
             agent_advice: false,
+            agent_copy: false,
             agent: String::new(),
             mission: MissionSettings::default(),
             external: Vec::new(),

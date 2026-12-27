@@ -3535,6 +3535,7 @@ agent_run = "Lance {}"
 agent_step = "Étape {} sur {}"
 agent_waits = "Attend {}"
 agent_approve = "L'agent veut lancer cette commande dans le projet :"
+agent_approve_copy = "L'agent veut lancer cette commande dans la copie du projet :"
 agent_approve_file = "L'agent veut modifier un fichier qui exécute du code (à la compilation, aux tests ou dans la CI) :"
 agent_approve_read = "L'agent veut lire un fichier privé (clés, mots de passe) ; ce qu'il lit est envoyé au modèle :"
 agent_allow_file_all = "Toujours pour ce fichier"
@@ -3728,6 +3729,13 @@ mission_level_1_hint = "L'agent lit, explique et recommande. Il ne change aucun 
 mission_level_2 = "niveau 2, elle propose"
 mission_level_3 = "niveau 3, elle agit"
 mission_level_3_hint = "L'agent modifie les fichiers du projet : chaque changement s'annule. Il demande avant de lancer une commande, de lire ou de changer un fichier privé, et de toucher à ce qui exécute du code."
+mission_in_project = "Dans le projet"
+mission_in_copy = "Dans une copie"
+mission_in_copy_hint = "L'agent travaille dans une copie du projet : il y modifie les fichiers et y lance les tests. Votre projet ne change qu'avec ce que vous acceptez à la fin. La copie n'a ni fichiers privés, ni ce que Git ignore : si les tests ont besoin de paquets, l'agent vous demande de les y installer. Une commande que vous autorisez peut quand même agir hors de la copie."
+mission_folders_copy_hint = "Ailleurs, elle lit sans rien changer. Ce qu'une commande y change dans la copie n'est pas repris."
+mission_reads_copy = "Lire et chercher dans la copie. Les fichiers privés n'y sont pas."
+mission_writes_copy = "Modifier, créer et supprimer des fichiers de la copie. Vous relisez tout à la fin."
+mission_outside = "Changés par une commande hors des dossiers de la mission, et non repris : {}"
 mission_objective = "Objectif"
 mission_no_objective = "Écrivez-le ci-dessus : ce que l'agent doit faire, et à quoi vous verrez que c'est fait."
 mission_level = "Niveau d'autonomie"
@@ -3763,6 +3771,7 @@ talk_withheld = "Elle suivait un fichier privé que vous avez laissé lire à l'
 talk_did = "Ce qu'il a fait : {}"
 talk_files = "Fichiers modifiés : {}"
 talk_interrupted = "Cette mission a été interrompue : VYRON s'est fermé pendant le travail de l'agent. Reprise, elle repart de ce qui est fait ; un changement seulement proposé est perdu."
+talk_interrupted_copy = "Cette mission a été interrompue : VYRON s'est fermé pendant le travail de l'agent. Elle travaillait dans une copie, qui n'existe plus : votre projet n'a pas changé. Reprise, elle recommence depuis le début."
 talk_resume = "Reprendre"
 talk_give_up = "Abandonner"
 talk_waits = "Une mission de l'agent a été interrompue : reprenez-la ou abandonnez-la dans l'assistant."
@@ -3861,6 +3870,7 @@ xa_whys = [
     "ni un fichier, ni un dossier",
     "illisible",
     "déplacé par l'agent ; le projet garde le sien",
+    "fait par un outil, qui peut le refaire",
 ]
 xa_stop = [
     "Sa réponse est devenue trop longue. Demandez-lui de continuer.",

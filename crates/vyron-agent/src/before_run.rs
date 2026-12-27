@@ -36,10 +36,15 @@ pub enum Copying {
     },
     /// No copy can be kept.
     Unknown,
+    /// It runs in a copy of the project: there is nothing to keep.
+    Aside,
 }
 
 impl Copying {
     fn of(found: &ToLose) -> Copying {
+        if found.in_copy {
+            return Copying::Aside;
+        }
         if found.unknown {
             return Copying::Unknown;
         }
@@ -51,7 +56,11 @@ impl Copying {
 
     /// Whether everything is copied.
     pub fn is_whole(&self) -> bool {
-        matches!(self, Copying::First { not_kept, beyond: 0 } if not_kept.is_empty())
+        match self {
+            Copying::First { not_kept, beyond } => not_kept.is_empty() && *beyond == 0,
+            Copying::Aside => true,
+            Copying::Failed { .. } | Copying::Unknown => false,
+        }
     }
 }
 
@@ -119,7 +128,7 @@ pub(crate) fn allowed(
                         continue;
                     }
                 }
-                let missed = if found.unknown {
+                let missed = if found.unknown || found.in_copy {
                     Missed::default()
                 } else {
                     ws.copies().before_command(&found.keep, cancel)

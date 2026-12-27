@@ -42,6 +42,8 @@ Antes de empezar, *Misión* debajo de la pregunta dice hasta dónde llega: el ob
 
 El nivel dice lo que el agente puede hacer, y VYRON lo detiene si intenta más. En el nivel 1, aconseja: no cambia ningún archivo y no ejecuta nada. En el nivel 2, propone, y aceptas cada cambio. En el nivel 3, actúa, y aún te pregunta antes de un comando, un archivo privado o un archivo que ejecuta código.
 
+*En el proyecto* o *En una copia*, en el nivel 3: en una copia, el agente cambia los archivos y ejecuta las pruebas aparte, y tu proyecto solo cambia con lo que aceptas al final. La copia no tiene archivos privados ni lo que Git ignora: si las pruebas necesitan paquetes, el agente te pide instalarlos allí. Lo que no se recupera se nombra. Un comando que permites puede actuar fuera de la copia de todos modos. VYRON guarda esta elección.
+
 *Dónde puede cambiar archivos* limita la misión a algunas carpetas del proyecto: en lo demás, el agente lee sin cambiar nada. VYRON guarda esta elección para cada proyecto. Un comando que permites puede cambiar otros archivos de todos modos.
 
 El tiempo y los tokens se comprueban entre dos pasos: un comando largo puede pasarse un poco. Cuando el proveedor no dice cuántos tokens ha contado, VYRON los estima. Un archivo cambiado por un comando no entra en la cuenta de archivos. Detener la misión también detiene el comando en curso y lo que ha lanzado. Un agente externo tiene sus propios límites.

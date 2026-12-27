@@ -16,11 +16,9 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
-use vyron_filesystem::Away;
 
 use vyron_acp::lines::short;
 use vyron_acp::session::{self, Agent, Permission, Session, Tool, method};
@@ -32,7 +30,7 @@ use vyron_security::secrets::mask_text;
 use vyron_security::unicode;
 use vyron_security::veil::{self, Hidden};
 
-use crate::aside::{self, Aside, LIMITS, Left, Limits, Problem};
+use crate::aside::{Aside, Back, LIMITS, Left, Limits, Problem, Store};
 use crate::{Approval, Change, Permit};
 
 mod check;
@@ -153,12 +151,10 @@ pub struct ExternalTask {
     pub agent: External,
     /// The project.
     pub folder: TrustedFolder,
-    /// Where the copy goes: a folder of VYRON, out of the project.
-    pub place: PathBuf,
+    /// Where the copy goes.
+    pub place: Store,
     /// The names never looked into.
     pub exclude: Vec<String>,
-    /// The files of the project that are only online.
-    pub away: Option<Arc<Away>>,
     /// What to do, as the person wrote it.
     pub request: String,
     /// What was said before, the oldest first.
@@ -314,24 +310,10 @@ pub struct Ended {
     /// What the agent changed in its copy, to [review](crate::review):
     /// nothing is written, whatever the outcome.
     pub changes: Vec<Change>,
-    /// The files that also changed in the project: it keeps its own.
-    pub clashes: Vec<String>,
-    /// Those of them that are only online: the agent could not see them.
-    pub online: Vec<String>,
-    /// What the agent left in the copy that does not come back.
-    pub left: Vec<Left>,
-    /// There were too many new files: some were not looked at.
-    pub cut: bool,
-    /// The files of the project that changed during the turn, without
-    /// review: by the person, another program, or the agent.
-    pub meanwhile: Vec<String>,
-    /// There were too many files in the project: some new ones were not
-    /// looked at.
-    pub meanwhile_cut: bool,
+    /// What else the person is told of the copy.
+    pub back: Back,
     /// How many tools it used past those shown.
     pub more_tools: usize,
-    /// Why the copy, or the project, could not be compared.
-    pub problem: Option<Problem>,
 }
 
 /// How a turn ended.
@@ -402,14 +384,8 @@ fn run_within(
     let mut ended = Ended {
         outcome: Outcome::Stopped,
         changes: Vec::new(),
-        clashes: Vec::new(),
-        online: Vec::new(),
-        left: Vec::new(),
-        cut: false,
-        meanwhile: Vec::new(),
-        meanwhile_cut: false,
+        back: Back::default(),
         more_tools: 0,
-        problem: None,
     };
     match prepare(task, limits, cancel) {
         Err(outcome) => ended.outcome = outcome,
@@ -419,25 +395,7 @@ fn run_within(
             // the copy.
             (ended.outcome, ended.more_tools) =
                 talk(task, &copy, cancel, leash, answers, &mut send);
-            // Stopped or not, what was done is shown.
-            let go = AtomicBool::new(false);
-            match copy.compare(&go) {
-                Ok(done) => {
-                    ended.changes = done.changes;
-                    ended.clashes = done.clashes;
-                    ended.online = done.online;
-                    ended.left = done.left;
-                    ended.cut = done.cut;
-                }
-                Err(problem) => ended.problem = Some(problem),
-            }
-            match copy.meanwhile(&go) {
-                Ok(seen) => {
-                    ended.meanwhile = seen.files;
-                    ended.meanwhile_cut = seen.cut;
-                }
-                Err(problem) => drop(ended.problem.get_or_insert(problem)),
-            }
+            (ended.changes, ended.back) = copy.bring_back();
             // The copy goes away before the end is told.
         }
     }
@@ -454,19 +412,11 @@ fn prepare(task: &ExternalTask, limits: Limits, cancel: &AtomicBool) -> Result<A
         let why = format!("{} is not the full path of a program", program.display());
         return Err(Outcome::NotStarted(why));
     }
-    let place = std::path::absolute(&task.place)
-        .map_err(|e| Outcome::NoCopy(Problem::Disk(e.to_string())))?;
-    aside::sweep(&place);
     let project = task.folder.path();
-    let copy = Aside::make_within(project, &place, &task.exclude, cancel, limits);
-    let mut copy = copy.map_err(|why| match why {
+    Aside::prepare(project, &task.place, &task.exclude, cancel, limits).map_err(|why| match why {
         Problem::Cancelled => Outcome::Stopped,
         why => Outcome::NoCopy(why),
-    })?;
-    if let Some(away) = &task.away {
-        copy.keep_away(away.clone());
-    }
-    Ok(copy)
+    })
 }
 
 /// Starts the agent, does the turn with it, and stops it: how it ended, and
@@ -1657,7 +1607,8 @@ fn brief(task: &ExternalTask) -> String {
         "You work in a copy of the project of the person, made for this request: the folder you were started in. Stay in it, with paths in this folder only. The person reviews what you changed in it, and only what they accept is then written to the project.\n\nThe copy has no Git history, and not all the files of the project: those Git ignores (what was built, the dependencies installed), private ones (keys, passwords) and links were left out. Do not look for them elsewhere, and do not make them again unless the request is about them.\n\nAnswer in {}.\n\n",
         task.language
     );
-    let missing = (task.away.as_ref()).map_or(0, |away| away.missing_from(task.folder.path()));
+    let missing =
+        (task.place.away.as_ref()).map_or(0, |away| away.missing_from(task.folder.path()));
     if missing > 0 {
         let files = match missing {
             1 => "1 file of the project is".to_owned(),
@@ -1728,9 +1679,11 @@ mod tests {
                 ..External::default()
             },
             folder: TrustedFolder::new(dir.join("shop"), Permit::new(true)).unwrap(),
-            place: dir.join("copies"),
+            place: Store {
+                folder: dir.join("copies"),
+                away: None,
+            },
             exclude: Vec::new(),
-            away: None,
             request: "Fix the cart".into(),
             before: Vec::new(),
             context: None,
@@ -1758,8 +1711,9 @@ mod tests {
             (&[], None),
         ] {
             let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
-            let away = Away::new(&dir.join("shop"), &files, false, |name| name.into());
-            task.away = Some(Arc::new(away));
+            let away =
+                vyron_filesystem::Away::new(&dir.join("shop"), &files, false, |name| name.into());
+            task.place.away = Some(std::sync::Arc::new(away));
             let text = brief(&task);
             assert_eq!(text.contains(lacks), told.is_some(), "{text}");
             assert!(told.is_none_or(|told| text.contains(told)), "{text}");

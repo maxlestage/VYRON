@@ -119,14 +119,16 @@ fn all(mission: &Mission, t: &Strings) -> String {
                 &[&t.mission_folders, &mission.folders.join(", ")],
             )
         });
+    let copy = mission.is_copied().then(|| t.mission_in_copy.to_owned());
     // What its level never does has no limit to tell.
     let limits = LIMITS.iter().filter(|limit| match limit {
         Limit::Files => mission.autonomy != Autonomy::Advise,
         Limit::Commands => mission.autonomy == Autonomy::Act,
         _ => true,
     });
-    let each = folders
+    let each = copy
         .into_iter()
+        .chain(folders)
         .chain(limits.filter_map(|l| told(*l, &budget, t)));
     // A line never starts with the dot between two of them.
     each.collect::<Vec<_>>().join("\u{a0}· ")
@@ -151,6 +153,8 @@ pub struct Mission<'a> {
     pub objective: &'a str,
     /// How far it goes by itself.
     pub autonomy: Autonomy,
+    /// It works in a copy of the project, when it acts.
+    pub in_copy: bool,
     /// The folders it was given, relative to the root; none: the project.
     pub folders: &'a [String],
     /// Those the person can give it.
@@ -163,11 +167,20 @@ pub struct Mission<'a> {
     pub chosen: &'a MissionSettings,
 }
 
+impl Mission<'_> {
+    /// Whether a copy is made: only what acts needs one.
+    fn is_copied(&self) -> bool {
+        self.in_copy && self.autonomy == Autonomy::Act
+    }
+}
+
 /// What the person changes of the mission.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
     /// How far it goes by itself.
     Level(Autonomy),
+    /// Whether it works in a copy.
+    InCopy(bool),
     /// The folders it is given; none: the project.
     Folders(Vec<String>),
     /// Its limits.
@@ -236,14 +249,32 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
             }
         }
     });
-    let (_, detail) = level(mission.autonomy, t);
+    if mission.autonomy == Autonomy::Act {
+        ui.horizontal_wrapped(|ui| {
+            for (copy, text) in [(false, t.mission_in_project), (true, t.mission_in_copy)] {
+                let text = RichText::new(text).size(11.5);
+                let button = egui::Button::selectable(mission.in_copy == copy, text);
+                if ui.add(button.corner_radius(10.0)).clicked() && mission.in_copy != copy {
+                    change = Some(Change::InCopy(copy));
+                }
+            }
+        });
+    }
+    let detail = match mission.is_copied() {
+        true => t.mission_in_copy_hint,
+        false => level(mission.autonomy, t).1,
+    };
     ui.add(Label::new(small(detail.to_owned())).wrap());
     if mission.autonomy != Autonomy::Advise {
         title(ui, t.mission_where);
         if let Some(folders) = folders(ui, mission, t) {
             change = Some(Change::Folders(folders));
         }
-        ui.add(Label::new(small(t.mission_folders_hint.to_owned())).wrap());
+        let hint = match mission.is_copied() {
+            true => t.mission_folders_copy_hint,
+            false => t.mission_folders_hint,
+        };
+        ui.add(Label::new(small(hint.to_owned())).wrap());
     }
     title(ui, t.mission_tools);
     let runs = match (mission.autonomy, mission.held) {
@@ -254,9 +285,14 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
     let writes = match mission.autonomy {
         Autonomy::Advise => t.mission_writes_not,
         Autonomy::Propose => t.mission_proposes,
+        Autonomy::Act if mission.in_copy => t.mission_writes_copy,
         Autonomy::Act => t.mission_writes,
     };
-    for text in [t.mission_reads, writes, runs] {
+    let reads = match mission.is_copied() {
+        true => t.mission_reads_copy,
+        false => t.mission_reads,
+    };
+    for text in [reads, writes, runs] {
         ui.add(Label::new(small(format!("• {text}"))).wrap());
     }
     title(ui, t.mission_limits);
@@ -378,6 +414,7 @@ mod tests {
     struct About {
         objective: String,
         autonomy: Autonomy,
+        in_copy: bool,
         folders: Vec<String>,
         held: bool,
         chosen: MissionSettings,
@@ -390,6 +427,7 @@ mod tests {
             About {
                 objective: String::new(),
                 autonomy: Autonomy::Act,
+                in_copy: false,
                 folders: Vec::new(),
                 held: false,
                 chosen: MissionSettings::default(),
@@ -405,6 +443,7 @@ mod tests {
             let mission = Mission {
                 objective: &about.objective,
                 autonomy: about.autonomy,
+                in_copy: about.in_copy,
                 folders: &about.folders,
                 offered: &["docs".into(), "src".into()],
                 held: about.held,
@@ -482,6 +521,37 @@ mod tests {
         stage.draw();
         stage.click("gone");
         assert_eq!(stage.view().changed, [Change::Folders(vec!["src".into()])]);
+    }
+
+    /// The copy is told before the mission starts, with what it lacks; only
+    /// a mission that acts is offered one.
+    #[test]
+    fn the_person_says_whether_it_works_in_a_copy() {
+        let mut stage = on_stage(About {
+            open: true,
+            ..About::default()
+        });
+        stage.tall(4000.0);
+        stage.click("In a copy");
+        assert_eq!(stage.view().changed, [Change::InCopy(true)]);
+        stage.view().in_copy = true;
+        stage.draw();
+        stage.assert_shows(&[
+            "In a copy\u{a0}· Steps: 40",
+            "Your project changes only with what you accept at the end",
+            "What a command changes there in the copy is not taken.",
+            "Private files are not in it.",
+            "You review everything at the end.",
+        ]);
+        stage.assert_hides(&["every change can be undone"]);
+        stage.click("In the project");
+        assert_eq!(stage.view().changed[1..], [Change::InCopy(false)]);
+        // Chosen before, it says nothing where nothing is written.
+        for level in [Autonomy::Advise, Autonomy::Propose] {
+            stage.view().autonomy = level;
+            stage.draw();
+            stage.assert_hides(&["copy"]);
+        }
     }
 
     /// What is kept in the settings is found again, and an older VYRON that

@@ -42,6 +42,8 @@ Avant de commencer, *Mission* sous la question dit jusqu'où il va : l'objectif,
 
 Le niveau dit ce que l'agent peut faire, et VYRON l'arrête s'il essaie davantage. Au niveau 1, il conseille : il ne change aucun fichier et ne lance rien. Au niveau 2, il propose, et vous acceptez chaque changement. Au niveau 3, il agit, et demande encore votre accord pour une commande, un fichier privé ou un fichier qui exécute du code.
 
+*Dans le projet* ou *Dans une copie*, au niveau 3 : dans une copie, l'agent modifie les fichiers et lance les tests à côté, et votre projet ne change qu'avec ce que vous acceptez à la fin. La copie n'a ni fichiers privés, ni ce que Git ignore : si les tests ont besoin de paquets, l'agent vous demande de les y installer. Ce qui n'est pas repris est nommé. Une commande que vous autorisez peut quand même agir hors de la copie. VYRON garde ce choix.
+
 *Où elle peut changer des fichiers* limite la mission à certains dossiers du projet : ailleurs, l'agent lit sans rien changer. VYRON garde ce choix pour chaque projet. Une commande que vous autorisez peut tout de même changer d'autres fichiers.
 
 Le temps et les jetons sont vérifiés entre deux étapes : une longue commande peut donc dépasser un peu. Quand le fournisseur ne dit pas combien de jetons il a comptés, VYRON les estime. Un fichier changé par une commande n'entre pas dans le compte des fichiers. Arrêter la mission arrête aussi la commande en cours et ce qu'elle a lancé. Un agent externe a ses propres limites.

@@ -1,7 +1,7 @@
 //! The agent, in the panel of the assistant: what it does, step by step;
 //! the commands it asks to run; the files it changed, to keep or undo.
 
-use crate::changes::{self, How, May, Rules, Want};
+use crate::changes::{self, How, Kept, May, Rules, Want};
 use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -18,6 +18,7 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::task::Task;
 use vyron_understand::test_radar::{Outcome as TestOutcome, Run as TestRun};
 
+use crate::brought::{self, InCopy};
 pub use crate::changes::{Asked, Fate, FileChange, file_change};
 use crate::copying;
 use crate::mission;
@@ -92,7 +93,7 @@ pub struct Run {
     pub answers: mpsc::Sender<Approval>,
     /// The work: what the agent says as it works. Forgetting it stops the
     /// task.
-    pub updates: Task<(), Update>,
+    pub updates: Task<(), News>,
     /// How it ended.
     pub outcome: Option<Outcome>,
     /// The files changed, once it ended.
@@ -117,6 +118,34 @@ pub struct Run {
     pub turn_after: Option<Who>,
     /// The files being written or put back, in the background.
     pub writing: Option<Writing>,
+    /// The copy of the project it works in, when it does.
+    pub copy: Option<InCopy>,
+}
+
+/// What comes from the work.
+pub enum News {
+    /// As the agent tells it.
+    Told(Update),
+    /// The end, with the files it changed, ready to be read: the lines of
+    /// large ones take a while, that the window does not spend.
+    Over(Outcome, Vec<FileChange>),
+}
+
+impl News {
+    /// The news of a mission in `root`. In a copy, `kept` is what keeps the
+    /// files that its changes replace.
+    pub fn of(update: Update, root: &Path, in_copy: Option<Kept>) -> News {
+        match update {
+            Update::End(outcome, changes) => {
+                let files = match in_copy {
+                    Some(kept) => changes::proposals(root, changes, kept),
+                    None => changes.into_iter().map(|c| file_change(root, c)).collect(),
+                };
+                News::Over(outcome, files)
+            }
+            update => News::Told(update),
+        }
+    }
 }
 
 /// The most characters of Project Memory told to the model.
@@ -246,6 +275,9 @@ pub fn fold(ui: &mut Ui, open: &mut bool, text: &str, color: egui::Color32, stri
 pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Palette) {
     // Its last action, cut short, has no result: nothing turns any more.
     let over = run.outcome.is_some();
+    if let Some(copy) = &mut run.copy {
+        copy.top(ui, index, t, colors);
+    }
     for (i, step) in run.steps.iter_mut().enumerate() {
         match step {
             Step::Said(text) => {
@@ -335,7 +367,14 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
         let (intro, shown, always) = match &ask {
             // What failed once is not allowed for good.
             Ask::Command(command, Copying::Failed { .. }) => ("", command, None),
-            Ask::Command(command, _) => (t.agent_approve, command, Some(t.agent_allow_all)),
+            Ask::Command(command, _) => {
+                let intro = if run.copy.is_some() {
+                    t.agent_approve_copy
+                } else {
+                    t.agent_approve
+                };
+                (intro, command, Some(t.agent_allow_all))
+            }
             Ask::File(path) => (t.agent_approve_file, path, Some(t.agent_allow_file_all)),
             Ask::Read(path) => (t.agent_approve_read, path, Some(t.agent_allow_file_all)),
             Ask::Touch { path, .. } => ("", path, None),
@@ -353,7 +392,7 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
             Ask::Command(_, copies) => matches!(copies, Copying::Failed { .. }),
             _ => false,
         };
-        let touched: Vec<String> = run
+        let mut touched: Vec<String> = run
             .touched
             .iter()
             .map(|p| {
@@ -363,6 +402,7 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
                     .replace('\\', "/")
             })
             .collect();
+        touched.extend(run.copy.iter().flat_map(|c| c.changed.clone()));
         Frame::new()
             .fill(mix(colors.surface, colors.warning, 0.12))
             .corner_radius(8.0)
@@ -418,8 +458,13 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
     } else if run.running() {
         ui.horizontal(|ui| {
             vyron_panel::spinner::spinner(ui);
-            let mut text = fill(t.agent_step, &[&run.step.max(1), &run.budget.steps]);
-            text = format!("{text} · {}", mission::so_far(&run.spent, t));
+            let mut text = match &run.copy {
+                Some(InCopy { made: None, .. }) => t.xa_copying.to_owned(),
+                _ => {
+                    let step = fill(t.agent_step, &[&run.step.max(1), &run.budget.steps]);
+                    format!("{step} · {}", mission::so_far(&run.spent, t))
+                }
+            };
             if !run.thinking.is_empty() {
                 text = format!("{text} · {}", t.ai_thinking);
             }
@@ -617,6 +662,10 @@ pub fn review(
             let text = RichText::new(fill(t.mission_ended, &[&limit])).color(colors.text_muted);
             ui.add(egui::Label::new(text).wrap());
         }
+        Outcome::NoCopy(problem) => {
+            let text = format!("{}  {}", icons::ERROR, brought::no_copy(problem, t));
+            ui.add(egui::Label::new(RichText::new(text).color(colors.error)).wrap());
+        }
         Outcome::Failed(e) => {
             ui.label(
                 RichText::new(format!(
@@ -629,6 +678,22 @@ pub fn review(
         }
     }
     proof(ui, &run.tests, t, colors);
+    if let Some(copy) = &run.copy {
+        if !matches!(outcome, Outcome::Done(_)) && !run.files.is_empty() {
+            let text = format!("{}  {}", icons::WARNING, t.xa_unfinished);
+            ui.add(egui::Label::new(RichText::new(text).size(12.0).color(colors.warning)).wrap());
+        }
+        copy.above(ui, index, t, colors);
+    }
+    let asked = files(ui, run, index, t, colors);
+    if let Some(copy) = &mut run.copy {
+        copy.below(ui, index, t, colors);
+    }
+    asked
+}
+
+/// The files it changed, or proposes to.
+fn files(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Palette) -> Option<Asked> {
     if run.files.is_empty() {
         return None;
     }
@@ -686,6 +751,7 @@ mod tests {
             history: None,
             turn_after: None,
             writing: None,
+            copy: None,
         };
         (run, answered)
     }
@@ -925,6 +991,68 @@ mod tests {
         assert_eq!(undone, 2);
         stage.assert_hides(&["Undo all"]);
         stage.assert_shows(&["Files changed: 0"]);
+    }
+
+    /// A mission in a copy, from the copy being made to its end: what was
+    /// changed there, and what does not come back.
+    #[test]
+    fn a_mission_in_a_copy_says_what_does_not_come_back() {
+        use vyron_agent::aside::{Back, Left, Problem, Why};
+        let left = |path: &str, why| Left {
+            path: path.into(),
+            why,
+        };
+        let (mut run, _answered) = task(&std::env::temp_dir());
+        run.copy = Some(InCopy::default());
+        let mut stage = on_stage(run);
+        stage.assert_shows(&["Copying the project…"]);
+        stage.assert_hides(&["Step 2 of 20"]);
+        let copy = stage.view().copy.as_mut().unwrap();
+        copy.made = Some((12, vec![left("node_modules", Why::Ignored)]));
+        copy.changed = vec!["src/a.txt".into()];
+        stage.view().pending = Some(Ask::Command("npm test".into(), Copying::Aside));
+        stage.draw();
+        stage.assert_shows(&[
+            "Files copied: 12",
+            "Left out of the copy: 1",
+            "run this command in the copy of the project",
+            "src/a.txt",
+        ]);
+        // Nothing is lost there: nothing is said of what has no copy.
+        stage.assert_hides(&["Git cannot give back", "Without a copy"]);
+
+        let run = stage.view();
+        run.pending = None;
+        run.outcome = Some(Outcome::Stopped);
+        let change = Change {
+            path: "src/a.txt".into(),
+            proposed: Some(Proposed::Bytes("mine\n".into())),
+            ..Change::default()
+        };
+        run.files = vec![file_change(&std::env::temp_dir(), change)];
+        run.copy.as_mut().unwrap().back = Back {
+            outside: vec!["notes.txt".into()],
+            clashes: vec!["docs/a.md".into()],
+            left: vec![left("node_modules/b", Why::Ignored)],
+            ..Back::default()
+        };
+        stage.draw();
+        stage.assert_shows(&[
+            "The work is not finished",
+            "outside the folders of the mission, and not taken: notes.txt",
+            "your version is kept: docs/a.md",
+            "Changes proposed: 1. Nothing is written before you accept.",
+        ]);
+        stage.click("Not taken from the copy: 1");
+        stage.assert_shows(&["node_modules/b · ignored by Git"]);
+
+        let run = stage.view();
+        run.files.clear();
+        run.copy = Some(InCopy::default());
+        run.outcome = Some(Outcome::NoCopy(Problem::TooLarge));
+        stage.draw();
+        stage.assert_shows(&["This project is too large to be copied"]);
+        stage.assert_hides(&["Copying the project", "The work is not finished"]);
     }
 
     #[test]

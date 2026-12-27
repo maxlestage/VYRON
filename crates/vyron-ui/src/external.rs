@@ -13,6 +13,7 @@ use crate::workbench::{Confirm, Leaving, RightView, Workbench};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+use vyron_agent::aside::Store;
 use vyron_agent::context::Sent;
 use vyron_agent::external::{self as engine, About, ExternalTask, Leash, Outcome, TrustedFolder};
 use vyron_agent::{Approval, Permit};
@@ -165,12 +166,24 @@ impl Workbench {
         self.ai.sweeping = Some(work);
     }
 
+    /// What keeps the files that accepted changes replace.
+    pub(crate) fn keeps_what_is_replaced(&self, copies: &Keeper) -> Kept {
+        match self.history_place() {
+            _ if copies.has_place() => Kept::Copied,
+            Some(_) => Kept::Text,
+            None => Kept::Nothing,
+        }
+    }
+
     /// Where the folders the agents work in go.
-    fn agent_copies(&self) -> PathBuf {
-        match &self.paths {
-            Some(paths) => paths.agent_copies.clone(),
-            // Not the name of the store of what the agents touched.
-            None => std::env::temp_dir().join("vyron-agent-work"),
+    pub(crate) fn agent_copies(&self) -> Store {
+        Store {
+            folder: match &self.paths {
+                Some(paths) => paths.agent_copies.clone(),
+                // Not the name of the store of what the agents touched.
+                None => std::env::temp_dir().join("vyron-agent-work"),
+            },
+            away: self.away().cloned(),
         }
     }
 
@@ -521,7 +534,6 @@ impl Workbench {
             folder,
             place: self.agent_copies(),
             exclude: self.config.settings.files.exclude.clone(),
-            away: self.away().cloned(),
             request: words,
             before,
             context,
@@ -529,11 +541,7 @@ impl Workbench {
             patience: engine::PATIENCE,
         };
         let neovim = self.nvim_unsaved(&request.root, true);
-        let kept = match self.history_place() {
-            _ if copies.has_place() => Kept::Copied,
-            Some(_) => Kept::Text,
-            None => Kept::Nothing,
-        };
+        let kept = self.keeps_what_is_replaced(&copies);
         let root = request.root.clone();
         let leash = Leash::default();
         let (answers, given) = mpsc::channel();
@@ -1359,6 +1367,7 @@ mod tests {
             history: None,
             turn_after: None,
             writing: None,
+            copy: None,
         };
         run.write_accepted(&Default::default());
         let mut turn = Turn::new(Role::Assistant, String::new(), None);

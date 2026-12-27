@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
-use vyron_agent::aside::{Problem, Why};
+use vyron_agent::aside::{Problem, Store, Why};
 use vyron_agent::external::{
     About, Answer, Broken, Ended, External, ExternalTask, Kind, Leash, Mode, NotTrusted, Once,
     Outcome, PATIENCE, Question, Request, Status, Step, Stop, TrustedFolder, Turn, Update, run,
@@ -172,9 +172,11 @@ impl Bench {
                 asks: vec!["ask".into(), "plan".into()],
             },
             folder: TrustedFolder::new(self.project.clone(), Permit::new(true)).unwrap(),
-            place: self.place.clone(),
+            place: Store {
+                folder: self.place.clone(),
+                away: None,
+            },
             exclude: Vec::new(),
-            away: None,
             request: "Fix the cart\nof Nora".into(),
             before: Vec::new(),
             context: None,
@@ -340,7 +342,7 @@ fn what_it_writes_without_asking_stays_in_the_copy() {
     let seen = turn(&bench, steps, Approval::Refused);
     assert_eq!(seen.ended.outcome, DONE);
     assert_eq!(bench.bytes(), before, "the project is as it was");
-    assert_eq!(seen.ended.meanwhile, [""; 0]);
+    assert_eq!(seen.ended.back.meanwhile, [""; 0]);
     assert_eq!(seen.requests().len(), 0);
     // It ran in the copy, and was told what is not in it.
     let Update::Copied(files, left) = &seen.updates[0] else {
@@ -1190,9 +1192,9 @@ fn a_write_in_the_project_is_told() {
     let seen = turn(&bench, steps, Approval::Refused);
     assert_eq!(seen.ended.outcome, DONE);
     let expected = [".env", "old.txt", "src/cart.rs", "src/new.rs"];
-    assert_eq!(seen.ended.meanwhile, expected);
+    assert_eq!(seen.ended.back.meanwhile, expected);
     // Changed on both sides: the project keeps its own.
-    assert_eq!(seen.ended.clashes, ["src/cart.rs"]);
+    assert_eq!(seen.ended.back.clashes, ["src/cart.rs"]);
     assert!(seen.ended.changes.is_empty());
 }
 
@@ -1221,9 +1223,9 @@ fn a_write_in_what_was_not_copied_is_told() {
     }
     let seen = turn(&bench, json!(steps), Approval::Refused);
     assert_eq!(seen.ended.outcome, DONE);
-    assert_eq!(seen.ended.meanwhile, expected);
-    assert!(!seen.ended.meanwhile_cut);
-    assert_eq!(seen.ended.problem, None);
+    assert_eq!(seen.ended.back.meanwhile, expected);
+    assert!(!seen.ended.back.meanwhile_cut);
+    assert_eq!(seen.ended.back.problem, None);
 }
 
 fn a_change_of_the_person_after_the_end_is_not_overwritten() {
@@ -1314,7 +1316,7 @@ fn without_a_program_or_a_copy_nothing_starts() {
     // The copy would be in the project.
     let before = bench.bytes();
     let mut task = bench.task(&json!({ "turn": [] }));
-    task.place = bench.project.join("copies");
+    task.place.folder = bench.project.join("copies");
     let seen = turn_of(&bench, &task, |_, _, _| None);
     let refused = matches!(seen.ended.outcome, Outcome::NoCopy(Problem::Disk(_)));
     assert!(refused, "{:?}", seen.ended);

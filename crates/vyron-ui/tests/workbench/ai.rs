@@ -1215,6 +1215,99 @@ fn in_review_the_agent_proposes_and_only_the_pieces_accepted_are_written() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A mission in a copy: packages installed and tests run beside the project,
+/// that does not change by a byte before the person accepts.
+#[test]
+fn a_mission_in_a_copy_changes_the_project_only_once_accepted() {
+    let dir = temp("agent-copy");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let before = "pub fn add(a: i32, b: i32) -> i32 {\n    a - b\n}\n";
+    std::fs::write(dir.join("src/lib.rs"), before).unwrap();
+    std::fs::write(dir.join(".gitignore"), "vendor/\n").unwrap();
+    // What Git ignores is not proposed.
+    let git = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&dir)
+        .status();
+    if !git.is_ok_and(|status| status.success()) {
+        return;
+    }
+    let endpoint = script_server(vec![
+        "Fix.\n```json\n{\"tool\":\"edit_file\",\"path\":\"src/lib.rs\",\"old\":\"a - b\",\"new\":\"a + b\"}\n```",
+        "A note.\n```json\n{\"tool\":\"write_file\",\"path\":\"NOTES.md\",\"content\":\"Fixed.\\n\"}\n```",
+        "Install.\n```json\n{\"tool\":\"run\",\"command\":\"mkdir vendor && echo one > vendor/one.txt\"}\n```",
+        "Test.\n```json\n{\"tool\":\"run_tests\",\"command\":\"cd vendor && echo test adds ... ok\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Fixed in the copy.\"}\n```",
+    ]);
+    let mut h = harness(with_a_place(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+        s.ai.agent_copy = true;
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("src/lib.rs"));
+    settle(&mut h);
+    let same = |h: &egui_kittest::Harness<'static, vyron_ui::Workbench>| {
+        assert_eq!(
+            std::fs::read_to_string(dir.join("src/lib.rs")).unwrap(),
+            before
+        );
+        assert!(!dir.join("NOTES.md").exists() && !dir.join("vendor").exists());
+        assert_eq!(h.state().active_document().unwrap().buffer.text(), before);
+    };
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.run();
+    h.event(Event::Text("Fix add, and test it".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    for asked in [
+        "mkdir vendor && echo one > vendor/one.txt",
+        "cd vendor && echo test adds ... ok",
+    ] {
+        // Told twice: in what it does, and in what it asks.
+        let start = std::time::Instant::now();
+        let told = |h: &egui_kittest::Harness<'static, vyron_ui::Workbench>| {
+            h.query_all_by_label_contains(asked).count()
+        };
+        while told(&h) < 2 {
+            assert!(start.elapsed().as_secs() < 20, "{}", drawn(&h));
+            h.run_steps(2);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        settle(&mut h);
+        // What it changed in the copy, that the command may run.
+        h.get_by_label_contains("src/lib.rs, NOTES.md");
+        same(&h);
+        h.get_by_label(&format!("{}  Allow", vyron_ui::icons::CHECK))
+            .click();
+        h.step();
+    }
+    wait_for(&mut h, "Nothing is written before you accept");
+    settle(&mut h);
+    same(&h);
+    h.get_by_label_contains("Changes proposed: 2");
+    h.get_by_label_contains("Not taken from the copy: 1");
+    h.get_by_label(&format!(
+        "{}  Write what is accepted",
+        vyron_ui::icons::CHECK
+    ))
+    .click_accesskit();
+    h.step();
+    settle(&mut h);
+    let fixed = before.replace("a - b", "a + b");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("src/lib.rs")).unwrap(),
+        fixed
+    );
+    assert_eq!(h.state().active_document().unwrap().buffer.text(), fixed);
+    assert!(dir.join("NOTES.md").exists() && !dir.join("vendor").exists());
+    drop(h);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn models_are_compared_side_by_side_with_their_time_and_cost() {
     let a = script_server(vec!["**A** says: use a `HashMap`."]);

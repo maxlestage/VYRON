@@ -2,6 +2,8 @@
 
 #[path = "agent/commands.rs"]
 mod commands;
+#[path = "agent/copy.rs"]
+mod copy;
 #[path = "agent/folder.rs"]
 mod folder;
 #[path = "agent/kept.rs"]
@@ -153,6 +155,7 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         copies: Keeper::new(store(root), root, request),
         history: None,
         runs: Default::default(),
+        copy: None,
     }
 }
 

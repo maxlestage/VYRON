@@ -18,7 +18,7 @@ use vyron_panel::look::{Palette, mix};
 use vyron_security::veil::Known;
 
 /// The version of the file, raised when an older VYRON would misread it.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// The most messages kept: the oldest go first.
 const MOST_SAID: usize = 200;
@@ -71,6 +71,8 @@ pub struct Mission {
     pub end: End,
     /// What it spent.
     pub spent: Kept,
+    /// It worked in a copy of the project.
+    pub in_copy: bool,
 }
 
 /// An action, as the person read it.
@@ -192,12 +194,21 @@ impl Mission {
                 Some(_) => End::Stopped,
             },
             spent: run.spent.into(),
+            in_copy: run.copy.is_some(),
         }
     }
 
     /// What the model is told of a mission it takes up again: what was done,
     /// not what was read.
     pub fn brief(&self) -> String {
+        if self.in_copy {
+            // What it did went away with the copy: telling it would have it
+            // believed done.
+            return "You had started this task in a copy of the project, and the editor was \
+                    closed: the copy is gone, and nothing you did is in the project. Do the \
+                    task again from its start.\n"
+                .to_owned();
+        }
         let mut out = String::from(
             "This task was interrupted before its end: the editor was closed. \
              What you had done, in order:\n",
@@ -385,7 +396,11 @@ pub fn past(ui: &mut Ui, past: &mut Past, t: &Strings, colors: &Palette) -> Opti
         .inner_margin(Margin::same(10))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            let text = RichText::new(t.talk_interrupted).color(colors.text);
+            let text = match mission.in_copy {
+                true => t.talk_interrupted_copy,
+                false => t.talk_interrupted,
+            };
+            let text = RichText::new(text).color(colors.text);
             ui.add(Label::new(text).wrap());
             if !past.last {
                 return;
@@ -438,6 +453,7 @@ mod tests {
                 seconds: 65,
                 ..Kept::default()
             },
+            in_copy: false,
         }
     }
 
@@ -514,8 +530,15 @@ mod tests {
 
     #[test]
     fn what_a_newer_vyron_wrote_or_a_cut_left_is_not_read() {
-        assert_eq!(Talk::read(br#"{"version":2,"said":[]}"#), Parsed::Newer);
-        assert_eq!(Talk::read(br#"{"version":1,"said":[{"te"#), Parsed::Bad);
+        assert_eq!(Talk::read(br#"{"version":3,"said":[]}"#), Parsed::Newer);
+        assert_eq!(Talk::read(br#"{"version":2,"said":[{"te"#), Parsed::Bad);
+        // The first format did not know the missions in a copy.
+        let first = br#"{"version":1,"said":[{"mission":{"end":"done"}}]}"#;
+        let Parsed::Good(talk) = Talk::read(first) else {
+            panic!("not read");
+        };
+        let mission = talk.said[0].mission.as_ref().unwrap();
+        assert!(mission.end == End::Done && !mission.in_copy);
     }
 
     #[test]
@@ -548,5 +571,16 @@ mod tests {
         for part in ["Reads shop.py (done)", "Runs pytest (not done)", "shop.py."] {
             assert!(brief.contains(part), "{brief}");
         }
+        // In a copy, nothing of it is left: neither the person nor the model
+        // is told that something is done.
+        let mission = Mission {
+            in_copy: true,
+            ..mission(End::Interrupted)
+        };
+        let brief = mission.brief();
+        assert!(brief.contains("the copy is gone") && !brief.contains("shop.py"));
+        stage.view().0.mission = Some(mission);
+        stage.draw();
+        stage.assert_shows(&["your project did not change"]);
     }
 }

@@ -27,6 +27,7 @@ mod rule;
 pub mod semantic;
 pub mod tools;
 
+use aside::Aside;
 pub use before_run::Copying;
 pub use mission::{Budget, Limit, Spent};
 pub use permit::Permit;
@@ -115,6 +116,10 @@ pub struct Task {
     pub history: Option<PathBuf>,
     /// What the window runs: its commands wait there for their turn.
     pub runs: Runs,
+    /// It works in a copy of the project, made there: the project changes
+    /// only with what the person accepts at the end. Only for a mission that
+    /// [acts](Autonomy::Act): the others change nothing anyway.
+    pub copy: Option<aside::Store>,
 }
 
 /// An action, for the person.
@@ -181,6 +186,8 @@ pub enum Outcome {
     Stopped,
     /// A limit was reached, and the person ended it there.
     Reached(Limit),
+    /// The project could not be copied: nothing was started.
+    NoCopy(aside::Problem),
 }
 
 /// Why the agent runs nothing.
@@ -210,6 +217,13 @@ impl Held {
 /// What the agent says while it works.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Update {
+    /// The project was copied: how many files, and what the copy lacks.
+    Copied(usize, Vec<aside::Left>),
+    /// This file was changed in the copy: its path in the project, that did
+    /// not change.
+    InCopy(String),
+    /// What is told of the copy, just before the end.
+    Back(Box<aside::Back>),
     /// What went with the request, of [`Task::beside`].
     Sent(Vec<context::Sent>),
     /// A new step starts.
@@ -273,7 +287,7 @@ pub enum Update {
 }
 
 /// What the model is told of its work.
-fn system(task: &Task, semantic: bool) -> String {
+fn system(task: &Task, semantic: bool, in_copy: bool) -> String {
     let level = task.reach.level;
     let acts = level == Autonomy::Act;
     let os = std::env::consts::OS;
@@ -302,7 +316,7 @@ Rules:
 - Paths are relative to the root of the project.
 - •••• stands for a secret hidden from you: never write it back.
 - Small changes, in the style of the code around them. Do only what was asked.
-{after}- When the request is a question, look in the project, then answer with finish.
+{copied}{after}- When the request is a question, look in the project, then answer with finish.
 - Write your sentences and the summary in {language}."#,
         semantic = if semantic {
             "- {\"tool\":\"semantic_search\",\"query\":\"where the price of an order is computed\",\"path\":\"src\"}: the pieces of code nearest a question by their meaning, even without its words. For a question about what the code does, when you do not know the names.\n"
@@ -332,6 +346,7 @@ Rules:
         } else {
             "- To fix a bug or a failing test, prove it: run_tests before you change anything, to see what fails, then again after, to see it pass; say both in the summary. A test Test Radar calls unstable may fail by chance: run it again before you believe it.\n- After changes, build or test when the project has a way to, and fix what fails.\n"
         },
+        copied = if in_copy { IN_COPY } else { "" },
     )
 }
 
@@ -340,6 +355,9 @@ const CHANGE: &str = r#"- {"tool":"edit_file","path":"src/main.rs","old":"the ex
 - {"tool":"write_file","path":"src/new.rs","content":"..."}: writes a whole file, new or not. For long content, leave content out and put the whole file in a fenced block right after the JSON block.
 - {"tool":"delete_file","path":"old.txt"}: deletes a file. VYRON keeps a copy first. Delete a file only when the task needs it.
 "#;
+
+/// What the model is told of a copy.
+const IN_COPY: &str = "- You work in a copy of the project: the person reviews your changes at the end, and only what they accept goes in the project. The copy has no Git history, no private file, and nothing Git ignores: when the tests need installed packages, install them there first, as the project does. Never leave the copy: no path outside of it, no program installed for the whole computer.\n";
 
 /// What the model is told to do: the project, the request.
 fn brief(task: &Task, ws: &Workspace, beside: &str) -> String {
@@ -443,14 +461,60 @@ fn ask(
 /// Does the task: asks the model, does its actions, until it is done, it
 /// fails, or the person stops it. At a limit of its budget, it asks them.
 pub fn run(
-    task: Task,
+    mut task: Task,
     cancel: &AtomicBool,
     answers: &Receiver<Approval>,
     mut send: impl FnMut(Update),
 ) {
-    let mut ws = Workspace::new(&task.root, &task.exclude);
-    ws.set_copies(task.copies.clone());
-    ws.set_history(task.history.clone());
+    let acts = task.reach.level == Autonomy::Act;
+    let Some(store) = task.copy.take().filter(|_| acts) else {
+        let mut ws = Workspace::new(&task.root, &task.exclude);
+        ws.set_copies(task.copies.clone());
+        ws.set_history(task.history.clone());
+        let outcome = work(task, &mut ws, cancel, answers, &mut send);
+        return send(Update::End(outcome, ws.changes()));
+    };
+    let copy = Aside::prepare(&task.root, &store, &task.exclude, cancel, aside::LIMITS);
+    let copy = match copy {
+        Ok(copy) => copy,
+        Err(why) => {
+            let outcome = match why {
+                aside::Problem::Cancelled => Outcome::Stopped,
+                why => Outcome::NoCopy(why),
+            };
+            return send(Update::End(outcome, Vec::new()));
+        }
+    };
+    send(Update::Copied(copy.files(), copy.left().to_vec()));
+    let mut ws = Workspace::new(copy.root(), &task.exclude);
+    ws.set_copy_of(&task.root, copy.left());
+    // The servers of the editor know the project, not what changes here.
+    task.lookup = None;
+    let outcome = work(task, &mut ws, cancel, answers, &mut send);
+    let (mut changes, mut back) = copy.bring_back();
+    // A command may write anywhere in the copy; the project, only where the
+    // person said.
+    changes.retain(|change| {
+        let given = ws.is_given(&change.path);
+        if !given {
+            back.outside.push(change.path.clone());
+        }
+        given
+    });
+    // It goes away before the end is told.
+    drop(copy);
+    send(Update::Back(Box::new(back)));
+    send(Update::End(outcome, changes));
+}
+
+/// Does the task in `ws`: how it ended.
+fn work(
+    task: Task,
+    ws: &mut Workspace,
+    cancel: &AtomicBool,
+    answers: &Receiver<Approval>,
+    send: &mut impl FnMut(Update),
+) -> Outcome {
     ws.set_runs(task.runs.clone());
     ws.set_reach(task.reach.clone());
     if let Some(m) = task.memory.clone() {
@@ -466,12 +530,12 @@ pub fn run(
     if let Some(s) = semantic {
         ws.set_semantic(s);
     }
-    let system = system(&task, searches);
+    let system = system(&task, searches, ws.is_copy());
     // At most half of what the model takes: the rest is for its work.
-    let others = (system.len() + brief(&task, &ws, "").len()).min(task.room / 2);
+    let others = (system.len() + brief(&task, ws, "").len()).min(task.room / 2);
     let room = context::room(task.room / 2, others, context::BESIDE);
     let beside = context::beside(std::mem::take(&mut task.beside), room);
-    let brief = brief(&task, &ws, &ws.hide_parts(&beside.parts));
+    let brief = brief(&task, ws, &ws.hide_parts(&beside.parts));
     if !beside.sent.is_empty() {
         send(Update::Sent(beside.sent));
     }
@@ -500,7 +564,7 @@ pub fn run(
     // Said at once: the model is not offered the commands, and may never try
     // one. Below this level none runs anyway, and the person asked for that.
     if !trusted && task.reach.level == Autonomy::Act {
-        always.hold(&mut send);
+        always.hold(send);
     }
     let mut idle = 0;
     let mut last: Option<Call> = None;
@@ -510,9 +574,9 @@ pub fn run(
                 break 'work Outcome::Stopped;
             }
             let meter = &mut always.meter;
-            meter.tell(&person, &mut send);
+            meter.tell(&person, send);
             for limit in [Limit::Steps, Limit::Tokens, Limit::Time] {
-                if !meter.has_room(limit, &person, cancel, &mut send) {
+                if !meter.has_room(limit, &person, cancel, send) {
                     break;
                 }
             }
@@ -524,7 +588,7 @@ pub fn run(
             }
             send(Update::Step(meter.step()));
             let question = fit(&history, task.room);
-            let reply = match ask(&task.provider, &question, ws.known(), cancel, &mut send) {
+            let reply = match ask(&task.provider, &question, ws.known(), cancel, send) {
                 Ok((reply, tokens)) => {
                     meter.tokens(tokens);
                     reply
@@ -567,7 +631,7 @@ pub fn run(
                 break 'work Outcome::Done(summary);
             }
             let again = last.as_ref() == Some(&call);
-            let (ok, result) = match act(&call, &mut ws, cancel, &person, &mut always, &mut send) {
+            let (ok, result) = match act(&call, ws, cancel, &person, &mut always, send) {
                 Ok(r) => (true, r),
                 Err(e) => (false, e),
             };
@@ -601,9 +665,9 @@ pub fn run(
             last = Some(call);
         }
     };
-    always.meter.tell(&person, &mut send);
+    always.meter.tell(&person, send);
     ws.copies().rest();
-    send(Update::End(outcome, ws.changes()));
+    outcome
 }
 
 /// Makes a change that was planned: its copy first, then the question when
@@ -616,10 +680,15 @@ fn touch(
     send: &mut impl FnMut(Update),
 ) -> Result<String, String> {
     let copied = may_touch(ws, &planned, person, cancel, send)?;
+    let path = planned.path().to_owned();
     let done = ws.apply(planned, copied);
     // Nothing when it is only proposed.
     let written = ws.written();
-    if !written.is_empty() {
+    if ws.is_copy() {
+        if done.is_ok() {
+            send(Update::InCopy(path));
+        }
+    } else if !written.is_empty() {
         send(Update::Changed(written));
     }
     done
@@ -804,7 +873,7 @@ fn act(
             let told = tell_named(ws, &command, send);
             let ran = ws.run(&command, &always.permit, COMMAND_LIMIT, cancel);
             let around = around(turn, ran.is_ok());
-            send(Update::Changed(by_command(ws)));
+            by_command(ws, send);
             let (Ok(out) | Err(out)) = &ran;
             tell_shown(ws, &command, out, &told, send);
             ws.copies().after_command();
@@ -827,7 +896,7 @@ fn act(
             let ran = ws.run_tests(&command, &always.permit, cancel);
             let passed = ran.as_ref().is_ok_and(|(run, _)| proof::passed(run));
             let around = around(turn, passed);
-            send(Update::Changed(by_command(ws)));
+            by_command(ws, send);
             ws.copies().after_command();
             let (run, mut text) = ran?;
             if let Some(why) = untested {
@@ -865,10 +934,12 @@ fn around(turn: Turn, went_well: bool) -> String {
     out
 }
 
-/// What a command did, whether it failed or not: nobody knows, and it may be
-/// anything.
-fn by_command(ws: &Workspace) -> Changes {
-    Changes::anything_in(By::Agent, ws.root())
+/// Tells what a command did, whether it failed or not: nobody knows, and it
+/// may be anything. In a copy, the project is as it was.
+fn by_command(ws: &Workspace, send: &mut impl FnMut(Update)) {
+    if !ws.is_copy() {
+        send(Update::Changed(Changes::anything_in(By::Agent, ws.root())));
+    }
 }
 
 /// Tells the private files a command names, before it runs: it may take
@@ -1095,6 +1166,8 @@ fn allowed_read(
     always: &mut Allowed,
     send: &mut impl FnMut(Update),
 ) -> Result<(), String> {
+    // Nobody is asked for a file that is not there.
+    ws.may_be_here(path)?;
     let relative = told_apart(ws, path, is_private)?;
     if rule::may_read(is_private(&relative)) || always.reads.contains(&relative) {
         return Ok(());
@@ -1130,13 +1203,14 @@ fn allowed_file(
         path,
         matches!(wish(rule::here(), Backup::Later), Wish::Delete(..)),
     )?;
-    let copy = match ws.reviewing() {
+    let copy = match ws.is_reviewed() {
         true => Backup::Reviewed,
         false => Backup::Later,
     };
     // What the workflows say they run in the project is theirs too.
     let leads = vyron_understand::ci::leads(ws.root());
     let runs = |p: &str| runs_code(p) || vyron_understand::ci::is_led_to(p, &leads);
+    ws.may_be_here(path)?;
     let relative = told_apart(ws, path, runs)?;
     let target = Target {
         runs_code: runs(&relative),

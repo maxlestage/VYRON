@@ -144,7 +144,7 @@ impl Workbench {
     fn try_agent(&mut self, to_check: ToCheck) {
         let check = Check {
             agent: to_check.agent.clone(),
-            place: self.agent_copies(),
+            place: self.agent_copies().folder,
             project: self.open_root(),
             sign_in: to_check.sign_in.clone(),
         };

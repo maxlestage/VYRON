@@ -7,7 +7,7 @@ Une exigence tenue l'est par un test. Une exigence qui attend dit quel point de 
 | Domaine | L'exigence | Aujourd'hui | Ce qui manque |
 |---|---|---|---|
 | Isolation | Une extension ne fait que ce qui lui est permis | Tenue : M-19, M-20 | |
-| Isolation | Un agent travaille à l'écart du projet | En partie : une copie pour un agent externe (M-16) | Un vrai bac à sable : P2-10 |
+| Isolation | Un agent travaille à l'écart du projet | En partie : une copie pour un agent externe (M-16), et pour une mission si vous le choisissez (M-34) | Un vrai bac à sable : P2-10 |
 | Secrets | Masqués avant de partir, et gardés par le trousseau du système | Tenue : M-08, M-10, M-13 | |
 | Secrets | Un fichier privé ne part pas sans vous | Tenue : M-09 | |
 | Autorisation | Rien ne s'exécute dans un dossier que vous n'avez pas approuvé | Tenue : M-01, M-02, M-15 | |

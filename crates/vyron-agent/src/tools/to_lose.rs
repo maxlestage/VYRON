@@ -52,6 +52,8 @@ pub(crate) struct ToLose {
     pub beyond: usize,
     /// Nothing can be copied, or nobody knows what is there.
     pub unknown: bool,
+    /// The command runs in a copy of the project.
+    pub in_copy: bool,
 }
 
 impl ToLose {
@@ -72,7 +74,13 @@ impl Workspace {
     }
 
     fn to_lose_within(&self, cancel: &AtomicBool, most: usize, bytes: u64) -> ToLose {
-        let mut found = ToLose::default();
+        let mut found = ToLose {
+            in_copy: self.is_copy(),
+            ..ToLose::default()
+        };
+        if found.in_copy {
+            return found;
+        }
         // A folder that cannot be read is not an empty one.
         if !self.copies.has_place() || std::fs::read_dir(&self.root).is_err() {
             found.unknown = true;

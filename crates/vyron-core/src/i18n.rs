@@ -6141,6 +6141,8 @@ pub struct Strings {
     pub agent_waits: &'static str,
     /// A command waits for the person.
     pub agent_approve: &'static str,
+    /// Agent: the same, when it works in a copy of the project.
+    pub agent_approve_copy: &'static str,
     /// Agent: it wants to change a file that runs code.
     pub agent_approve_file: &'static str,
     /// Agent: it wants to read a private file and send it to the model.
@@ -6528,6 +6530,20 @@ pub struct Strings {
     /// Third level: it works in the project, what is risky is asked.
     pub mission_level_3: &'static str,
     pub mission_level_3_hint: &'static str,
+    /// Where a mission that acts works.
+    pub mission_in_project: &'static str,
+    /// The same, beside the project.
+    pub mission_in_copy: &'static str,
+    /// What working in a copy means.
+    pub mission_in_copy_hint: &'static str,
+    /// `mission_folders_hint`, in a copy.
+    pub mission_folders_copy_hint: &'static str,
+    /// `mission_reads`, in a copy.
+    pub mission_reads_copy: &'static str,
+    /// `mission_writes`, in a copy.
+    pub mission_writes_copy: &'static str,
+    /// End of a mission in a copy: files not taken back.
+    pub mission_outside: &'static str,
     pub mission_objective: &'static str,
     pub mission_no_objective: &'static str,
     pub mission_level: &'static str,
@@ -6574,6 +6590,8 @@ pub struct Strings {
     pub talk_files: &'static str,
     /// Conversations kept: `talk_interrupted`.
     pub talk_interrupted: &'static str,
+    /// Conversations kept: `talk_interrupted_copy`.
+    pub talk_interrupted_copy: &'static str,
     /// Conversations kept: `talk_resume`.
     pub talk_resume: &'static str,
     /// Conversations kept: `talk_give_up`.
@@ -6709,7 +6727,7 @@ pub struct Strings {
     pub xa_never_late: &'static str,
     /// External agent: why a file is not in the copy, or does not come back
     /// from it.
-    pub xa_whys: [&'static str; 10],
+    pub xa_whys: [&'static str; 11],
     /// External agent: why it ended before the end: an answer too long, too
     /// many steps, a request refused, another reason, in its words.
     pub xa_stop: [&'static str; 4],

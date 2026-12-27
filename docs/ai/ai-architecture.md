@@ -54,6 +54,6 @@ Le fichier porte le nom de l'identité du projet, dans les données de VYRON. La
 - `the_changes_are_read_as_git_writes_them` : un programme réglé dans Git ne change pas ce qui part.
 
 ## Ce qui n'y est pas encore
-- **Un agent qui travaille seul**, dans une copie et derrière un mur : P2-09 à P2-12.
+- **Un agent qui travaille seul**, derrière un mur : P2-10 à P2-12. La copie est faite : [dans le projet, ou dans une copie](autonomy-levels.md#dans-le-projet-ou-dans-une-copie).
 - **Plusieurs agents ensemble** : P2-18.
 - **Un journal de ce qui est parti**, gardé d'un jour à l'autre : P1-08. Aujourd'hui, la liste vit avec la réponse.

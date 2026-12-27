@@ -1495,6 +1495,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                     let about = Mission {
                         objective: &wb.ai.assistant.input,
                         autonomy: mission::autonomy(ai),
+                        in_copy: ai.agent_copy,
                         folders: wb.state.agent_folders(&root),
                         offered: &offered,
                         held,
@@ -1511,6 +1512,9 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     match changed {
         Some(mission::Change::Level(level)) => {
             wb.change_settings(|s| mission::choose(&mut s.ai, level));
+        }
+        Some(mission::Change::InCopy(copy)) => {
+            wb.change_settings(|s| s.ai.agent_copy = copy);
         }
         Some(mission::Change::Folders(folders)) => wb.agent_give(&folders),
         Some(mission::Change::Limits(limits)) => {

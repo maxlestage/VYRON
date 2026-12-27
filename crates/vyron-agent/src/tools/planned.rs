@@ -285,9 +285,9 @@ impl Workspace {
     }
 
     /// Copies on the disk what the change is about to replace. Nothing in
-    /// review: the disk does not change.
+    /// review, nor in a copy: the project does not change.
     pub fn keep(&self, planned: &Planned) -> Result<Option<Copied>, NotKept> {
-        if self.reviewing() || planned.same {
+        if self.is_reviewed() || planned.same {
             return Ok(None);
         }
         let doing = if planned.deletes() {
@@ -354,7 +354,7 @@ impl Workspace {
         self.originals
             .entry(rel.clone())
             .or_insert((order, original));
-        if !self.reviewing() {
+        if !self.is_reviewed() {
             self.copies.did(copied, &rel, bytes.as_deref());
         }
         self.reindex(&rel);

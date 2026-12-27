@@ -6,13 +6,14 @@ use crate::workbench::Workbench;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use vyron_agent::context::Sent;
-use vyron_agent::{Outcome, Permit, Reach, Task, Update, lookup};
+use vyron_agent::{Autonomy, Outcome, Permit, Reach, Task, Update, lookup};
 use vyron_ai::Role;
 use vyron_core::i18n::fill;
 use vyron_filesystem::Changes;
 use vyron_filesystem::copies::Keeper;
 use vyron_panel::task::{Ended, Task as Work};
 pub use vyron_panels::agent::*;
+use vyron_panels::brought::InCopy;
 use vyron_panels::writing::Writing;
 
 /// How long the agent waits for a language server.
@@ -197,11 +198,16 @@ impl Workbench {
             Keeper::new(p.copies.clone(), &root, &shown)
         });
         let kept = copies.clone();
+        let aside = reach.level == Autonomy::Act && self.config.settings.ai.agent_copy;
+        let copy = aside.then(|| self.agent_copies());
         let history = self.history_place();
         let versions = history.clone();
         let runs = self.runs.clone();
+        let keeps = self.keeps_what_is_replaced(&copies);
+        let in_copy = copy.is_some().then_some(keeps);
         let updates = Work::spawn("vyron-agent", &self.repaint, move |w| {
-            let send = |u: Update| w.send(u);
+            let project = task_root.clone();
+            let send = |u: Update| w.send(News::of(u, &project, in_copy));
             if !vyron_ai::choose_model(&mut provider) {
                 send(Update::End(Outcome::Failed(no_model), Vec::new()));
                 return;
@@ -227,6 +233,7 @@ impl Workbench {
                 copies: kept,
                 history: versions,
                 runs,
+                copy,
             };
             vyron_agent::run(task, w.stop_flag(), &answers, send);
         });
@@ -255,6 +262,7 @@ impl Workbench {
             history,
             turn_after: None,
             writing: None,
+            copy: aside.then(InCopy::default),
         }));
         self.add_turn(turn);
     }
@@ -422,10 +430,25 @@ impl Workbench {
         }
         // A task whose work stopped before its end ends, saying so: it
         // does not stay at work for ever.
-        if ended == Some(Ended::Lost) && !updates.iter().any(|u| matches!(u, Update::End(..))) {
-            updates.push(Update::End(Outcome::Failed(lost), Vec::new()));
+        if ended == Some(Ended::Lost) && !updates.iter().any(|u| matches!(u, News::Over(..))) {
+            updates.push(News::Over(Outcome::Failed(lost), Vec::new()));
         }
-        for update in updates {
+        for news in updates {
+            let update = match news {
+                News::Told(update) => update,
+                News::Over(outcome, files) => {
+                    run.pending = None;
+                    run.thinking.clear();
+                    // Lost, it did not say so itself.
+                    run.copies.rest();
+                    if let Outcome::Done(summary) = &outcome {
+                        turn.text = summary.clone();
+                    }
+                    run.files = files;
+                    run.outcome = Some(outcome);
+                    break;
+                }
+            };
             match update {
                 Update::Step(n) => {
                     run.step = n;
@@ -475,27 +498,31 @@ impl Workbench {
                     }
                     changed.push(written);
                 }
+                Update::Copied(files, left) => {
+                    if let Some(copy) = &mut run.copy {
+                        copy.made = Some((files, left));
+                    }
+                }
+                Update::InCopy(path) => {
+                    if let Some(copy) = &mut run.copy
+                        && !copy.changed.contains(&path)
+                    {
+                        copy.changed.push(path);
+                    }
+                }
+                Update::Back(back) => {
+                    if let Some(copy) = &mut run.copy {
+                        copy.back = *back;
+                    }
+                }
                 Update::Tested(tests) => run.tests.push(*tests),
                 Update::Sent(more) => turn.sent.extend(more),
                 Update::Usage(i, o) => {
                     let (a, b, _) = turn.usage.unwrap_or_default();
                     turn.usage = Some((a + i, b + o, false));
                 }
-                Update::End(outcome, changes) => {
-                    run.pending = None;
-                    run.thinking.clear();
-                    // Lost, it did not say so itself.
-                    run.copies.rest();
-                    if let Outcome::Done(summary) = &outcome {
-                        turn.text = summary.clone();
-                    }
-                    run.files = changes
-                        .into_iter()
-                        .map(|c| file_change(&run.root, c))
-                        .collect();
-                    run.outcome = Some(outcome);
-                    break;
-                }
+                // It comes as `News::Over`.
+                Update::End(..) => {}
             }
         }
         asks
@@ -541,7 +568,7 @@ mod tests {
             touched: Vec::new(),
             answers,
             updates: Work::spawn("vyron-test-lost-agent", &Default::default(), |w| {
-                w.send(Update::Step(1));
+                w.send(News::Told(Update::Step(1)));
                 panic!("a bug in the task")
             }),
             outcome: None,
@@ -555,6 +582,7 @@ mod tests {
             history: None,
             turn_after: None,
             writing: None,
+            copy: None,
         }));
         wb.ai.assistant.turns.push(turn);
         let start = std::time::Instant::now();

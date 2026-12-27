@@ -206,6 +206,10 @@ pub struct Workspace {
     runs: Runs,
     /// What was written and not told yet.
     written: Changes,
+    /// The project, when this is a copy of it: nothing done here changes it.
+    copy_of: Option<PathBuf>,
+    /// What this copy came without.
+    apart: std::collections::HashSet<String>,
     /// The definitions of the project, read at the first question about
     /// them, then kept up to date with the changes of the agent.
     symbols: Option<Vec<Symbol>>,
@@ -258,6 +262,8 @@ impl Workspace {
             history: None,
             runs: Runs::default(),
             written: Changes::new(By::Agent),
+            copy_of: None,
+            apart: Default::default(),
             symbols: None,
             code: None,
             lookup: None,
@@ -275,6 +281,31 @@ impl Workspace {
             known: crate::private_values(root).into(),
             tested: BTreeMap::new(),
         }
+    }
+
+    /// This is a copy of the project at `project`, that came without what is
+    /// `left`: what is done here is reviewed at the end, and nothing of it is
+    /// copied before.
+    pub(crate) fn set_copy_of(&mut self, project: &Path, left: &[crate::aside::Left]) {
+        self.apart = left.iter().map(|l| l.path.clone()).collect();
+        // What the project holds is as secret here.
+        self.known
+            .borrow_mut()
+            .merge(&crate::private_values(project));
+        // The model may have read a whole path of it.
+        self.opened = project.to_path_buf();
+        self.copy_of = Some(project.to_path_buf());
+    }
+
+    /// Whether this is a copy of the project.
+    pub(crate) fn is_copy(&self) -> bool {
+        self.copy_of.is_some()
+    }
+
+    /// Whether the project stays as it is until the person agrees: the
+    /// changes are proposed, or made in a copy.
+    pub(crate) fn is_reviewed(&self) -> bool {
+        self.reviewing() || self.is_copy()
     }
 
     /// Where the files are copied before they are changed or deleted.
@@ -411,7 +442,8 @@ impl Workspace {
         if !run.results.is_empty() && !cancel.load(Ordering::Relaxed) {
             // The checks of a script are no tests to follow from day to day.
             if let Some(tests) = crate::proof::shell::tests_of(&run) {
-                if let Some(h) = &self.sources.history {
+                // Those of a copy say nothing of the project.
+                if let Some(h) = self.sources.history.as_ref().filter(|_| !self.is_copy()) {
                     // Test Radar loses one run: the work goes on without it.
                     let _ = h.add(&tests);
                 }
@@ -442,7 +474,7 @@ impl Workspace {
 
     /// Whether the person gave the mission the folder of a file: where it is,
     /// and where what a link leads to is.
-    fn is_given(&self, rel: &str) -> bool {
+    pub(crate) fn is_given(&self, rel: &str) -> bool {
         let Some(given) = &self.given else {
             return true;
         };
@@ -467,7 +499,7 @@ impl Workspace {
     /// model is told.
     pub(crate) fn may_change(&self, path: &str, delete: bool) -> Result<(), String> {
         let (_, rel) = self.resolve(path)?;
-        let copy = match self.reviewing() {
+        let copy = match self.is_reviewed() {
             true => Backup::Reviewed,
             false => Backup::Later,
         };
@@ -481,6 +513,20 @@ impl Workspace {
     /// Whether the mission lets a program start. Else, what the model is told.
     pub(crate) fn may_run(&self) -> Result<(), String> {
         crate::rule::kept_from(&self.reach, true, &crate::rule::a_run())
+    }
+
+    /// Refuses a file the copy came without, saying so: the model would take
+    /// it for one that does not exist.
+    pub(crate) fn may_be_here(&self, path: &str) -> Result<(), String> {
+        let (full, rel) = self.resolve(path)?;
+        let apart = self.apart.contains(&rel);
+        if !apart || full.symlink_metadata().is_ok() {
+            return Ok(());
+        }
+        Err(format!(
+            "{} is in the project, but not in this copy: private files, links, and what Git ignores stay out of it. Do not make another one: go on without it.",
+            show(&rel)
+        ))
     }
 
     /// Whether the changes wait for the person.
@@ -533,8 +579,9 @@ impl Workspace {
     pub fn set_sources(&mut self, sources: vyron_understand::brief::Sources) {
         self.away = sources.away.as_ref().map(|away| {
             // The person opened the project, or a folder of it.
-            let root = away.folder(&self.root);
-            (away.clone(), root.unwrap_or_else(|| self.root.clone()))
+            let project = self.copy_of.as_ref().unwrap_or(&self.root);
+            let root = away.folder(project);
+            (away.clone(), root.unwrap_or_else(|| project.clone()))
         });
         self.sources = sources;
     }
@@ -548,6 +595,7 @@ impl Workspace {
         path: &str,
         cancel: &AtomicBool,
     ) -> Result<String, String> {
+        use vyron_understand::brief::Fact;
         let focus = if path.trim().is_empty() || path.trim() == "." {
             None
         } else {
@@ -560,9 +608,14 @@ impl Workspace {
             }
             Some(PathBuf::from(rel))
         };
+        // A copy comes without the history, nor what is only online: of
+        // these, the project knows more.
+        let of_git = matches!(fact, Fact::Hotspots | Fact::Experts | Fact::History);
+        let project = self.copy_of.as_ref();
+        let root = project.filter(|_| of_git || self.away.is_some());
         Ok(vyron_understand::brief::gather(
             fact,
-            &self.root,
+            root.unwrap_or(&self.root),
             &self.exclude,
             focus.as_deref(),
             &self.sources,
