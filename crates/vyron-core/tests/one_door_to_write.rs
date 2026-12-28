@@ -338,6 +338,18 @@ const KNOWN: &[Known] = &[
         why: "a copy that goes away, and its lock; nothing of the project there",
     },
     Known {
+        file: "vyron-understand/src/covered.rs",
+        functions: &["write", "clear"],
+        settled: true,
+        why: "the lines the tests ran, kept in the folder of VYRON",
+    },
+    Known {
+        file: "vyron-understand/src/test_radar/shots.rs",
+        functions: &["keep", "make_room", "clear"],
+        settled: true,
+        why: "the pictures of the tests that failed, kept in the folder of VYRON",
+    },
+    Known {
         file: "vyron-understand/src/journal.rs",
         functions: &["append", "forget"],
         settled: true,

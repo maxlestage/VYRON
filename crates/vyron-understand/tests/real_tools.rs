@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use vyron_understand::covered::Mark;
 use vyron_understand::test_radar::{self, Outcome, Run, TestResult};
 
 fn run(root: &Path, command: &str) -> Run {
@@ -131,11 +132,13 @@ fn try_written(root: &Path, all: &Run) {
             let again = again.unwrap_or_else(|| panic!("no command for {test:?}"));
             println!("  > {again}");
             let is = |r: &&TestResult| {
-                (r.suite.ends_with(&suite) || r.suite.is_empty())
+                // Playwright says a file from the folder of its tests.
+                (r.suite.ends_with(&suite) || suite.ends_with(&r.suite))
                     && r.name.starts_with(test.name.trim_end_matches("()"))
             };
             let before = all.results.iter().find(is);
             let part = run(root, &again);
+            assert!(!part.results.is_empty(), "nothing ran:\n{}", part.tail);
             let same = part.results.iter().find(is);
             let skipped = |r: Option<&TestResult>| r.is_none_or(|r| r.outcome == Outcome::Skipped);
             assert!(
@@ -379,6 +382,110 @@ fn minitest() {
     assert_eq!(names(&all, Outcome::Passed), ["test_adds"]);
     assert_eq!(names(&all, Outcome::Failed), ["test_breaks"]);
     assert_eq!(names(&all, Outcome::Skipped), ["test_later"]);
+}
+
+/// Runs the tests of a project, asking for their lines: those that say
+/// `tried` ran, and those that say `never` did not.
+fn try_lines(root: &Path, command: &str) {
+    println!("{}\n  $ {command}", root.display());
+    let stop = AtomicBool::new(false);
+    let asked = test_radar::run_measured(root, command, &[], &|| true, &stop, &mut |_| {});
+    let (run, covered) = asked;
+    let run = run.unwrap_or_else(|| panic!("they did not run: {covered:?}"));
+    println!("{}\n{}", shown(&run.results), run.tail);
+    assert!(!run.results.is_empty(), "no test read: {}", run.tail);
+    let covered = covered.unwrap_or_else(|lack| panic!("no lines: {lack:?}"));
+    let (mut tried, mut never) = (0, 0);
+    for (file, lines) in &covered.files {
+        let text = std::fs::read_to_string(root.join(file)).unwrap();
+        println!("  > {file} {:?}", lines.count());
+        for (line, mark) in text.lines().zip(lines.now(&text)) {
+            println!("  > {:8} {line}", format!("{mark:?}").replace("None", ""));
+            if line.contains("tried") {
+                assert_eq!(mark, Some(Mark::Tried), "{file}: {line}");
+                tried += 1;
+            }
+            if line.contains("never") {
+                assert_eq!(mark, Some(Mark::Never), "{file}: {line}");
+                never += 1;
+            }
+        }
+    }
+    assert!(tried > 0 && never > 0, "{tried} and {never} lines");
+}
+
+#[test]
+#[ignore = "needs Go"]
+fn lines_of_go() {
+    if !here(&["go"]) {
+        return;
+    }
+    let project = Project::with(
+        "lines go",
+        &[
+            ("server/go.mod", "module example.com/shop\n\ngo 1.24\n"),
+            (
+                "server/cart/cart.go",
+                "package cart\n\nfunc Total(price, count int) int {\n\tif count > 100 {\n\t\tnever := 0\n\t\treturn never\n\t}\n\ttried := price * count\n\treturn tried\n}\n",
+            ),
+            (
+                "server/cart/cart_test.go",
+                "package cart\n\nimport \"testing\"\n\nfunc TestTotal(t *testing.T) {\n\tif Total(2, 3) != 6 {\n\t\tt.Error(\"no\")\n\t}\n}\nfunc TestBreaks(t *testing.T) { t.Error(\"no\") }\n",
+            ),
+        ],
+    );
+    try_lines(&project.0, "cd server && go test -v ./...");
+}
+
+#[test]
+#[ignore = "needs Node"]
+fn lines_of_node() {
+    if !here(&["node"]) {
+        return;
+    }
+    let project = Project::with(
+        "lines node",
+        &[
+            (
+                "package.json",
+                r#"{"name": "shop", "scripts": {"test": "node --test"}}"#,
+            ),
+            (
+                "cart.js",
+                "exports.total = (price, count) => {\n  if (count > 100) {\n    const never = 0;\n    return never;\n  }\n  const tried = price * count;\n  return tried;\n};\n",
+            ),
+            (
+                "test/cart.test.js",
+                "const { test } = require('node:test');\nconst assert = require('node:assert');\nconst { total } = require('../cart.js');\ntest('totals', () => assert.equal(total(2, 3), 6));\ntest('breaks', () => assert.equal(total(2, 3), 7));\n",
+            ),
+        ],
+    );
+    let found = test_radar::suggest(&project.0);
+    try_lines(&project.0, &found.first().expect("a command").command);
+}
+
+#[test]
+#[ignore = "needs the projects of VYRON_TEST_PROJECTS"]
+fn lines_of_the_projects_given() {
+    let given = std::env::var_os("VYRON_TEST_PROJECTS").unwrap_or_default();
+    for folder in std::env::split_paths(&given) {
+        let found = test_radar::suggest(&folder);
+        try_lines(&folder, &found.first().expect("a command").command);
+    }
+}
+
+#[test]
+#[ignore = "needs a project with Playwright"]
+fn playwright() {
+    // It needs its package and a browser: the project says where they are.
+    let Some(folder) = std::env::var_os("VYRON_TEST_PLAYWRIGHT") else {
+        return;
+    };
+    let all = try_all(Path::new(&folder));
+    let failed = all.results.iter().filter(|r| r.outcome == Outcome::Failed);
+    let shots: Vec<_> = failed.flat_map(|r| &r.shots).collect();
+    assert!(!shots.is_empty(), "no picture");
+    assert!(shots.iter().all(|shot| Path::new(shot).is_file()));
 }
 
 #[test]

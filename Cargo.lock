@@ -6133,6 +6133,7 @@ dependencies = [
  "vyron-filesystem",
  "vyron-git",
  "vyron-journal",
+ "vyron-markdown",
  "vyron-panel",
  "vyron-security",
  "vyron-settings",

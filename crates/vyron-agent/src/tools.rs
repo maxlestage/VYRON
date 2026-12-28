@@ -3068,6 +3068,7 @@ mod tests {
             outcome: vyron_understand::test_radar::Outcome::Failed,
             ms: None,
             message: "boom".into(),
+            shots: Vec::new(),
         });
         ws.set_sources(vyron_understand::brief::Sources {
             away: None,

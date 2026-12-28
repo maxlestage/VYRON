@@ -595,6 +595,8 @@ pub enum CommandId {
     ShowTestRadar,
     /// Runs the test at the caret in Test Radar.
     RunTestAtCaret,
+    /// Runs the tests in Test Radar, and measures the lines they run.
+    MeasureTriedLines,
     /// Opens Color Studio: the colours of the code in one palette, their\ncontrast and their near duplicates.
     ShowColorStudio,
     /// Opens Changelog Writer: the changelog of the next release, from the\ncommits since the last tag.
@@ -886,7 +888,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 402] = [
+    pub const ALL: [CommandId; 403] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1160,6 +1162,7 @@ impl CommandId {
         CommandId::ShowUnicodeGuard,
         CommandId::ShowTestRadar,
         CommandId::RunTestAtCaret,
+        CommandId::MeasureTriedLines,
         CommandId::ShowColorStudio,
         CommandId::ShowChangelogWriter,
         CommandId::ShowRepoWeight,
@@ -1582,6 +1585,7 @@ impl CommandId {
             CommandId::ShowUnicodeGuard => "tools.unicode_guard",
             CommandId::ShowTestRadar => "tools.test_radar",
             CommandId::RunTestAtCaret => "tests.run_at_caret",
+            CommandId::MeasureTriedLines => "tests.measure_lines",
             CommandId::ShowColorStudio => "tools.color_studio",
             CommandId::ShowChangelogWriter => "tools.changelog_writer",
             CommandId::ShowRepoWeight => "tools.repo_weight",

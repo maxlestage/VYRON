@@ -41,6 +41,7 @@ Una guía corta por tarea.
 
 - [Lenguajes y servidores de lenguaje](docs/guides/es/languages.md)
 - [Ejecutar, probar y depurar](docs/guides/es/run-and-debug.md)
+- [Los tests](docs/guides/es/tests.md)
 - [Trabajar con Git](docs/guides/es/git.md)
 - [Trabajar en otro ordenador](docs/guides/es/another-computer.md) (prueba)
 - [Trabajar con la IA](docs/guides/es/ai.md)

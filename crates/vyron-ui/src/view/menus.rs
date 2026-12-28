@@ -416,6 +416,7 @@ fn understand_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
         CommandId::ShowRadar,
         CommandId::ShowTestRadar,
         CommandId::RunTestAtCaret,
+        CommandId::MeasureTriedLines,
         CommandId::ShowDependencies,
         CommandId::ShowTimeline,
         CommandId::ShowRepoWeight,

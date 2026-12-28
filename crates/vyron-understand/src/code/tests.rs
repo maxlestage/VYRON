@@ -564,6 +564,7 @@ pub fn lonely() {}
         runs: 1,
         median_ms: None,
         message: String::new(),
+        shots: Vec::new(),
     };
     let seen = [
         known("cart::tests::adds", Outcome::Failed, false),

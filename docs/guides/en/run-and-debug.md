@@ -111,15 +111,7 @@ The other Python programs that yours starts run normally, without stopping at th
 
 ## Tests
 
-*Understand › Test Radar* (`Ctrl+Alt+Q`) runs the tests and keeps their history: the test that just broke, the flaky ones, the slowest. It uses the tool of your project, and reads what it writes or its report: `cargo test`, `rythme test`, `facile test`, `go test`, pytest or `unittest`, Jest, Vitest, Mocha, Node, Bun, bats, Maven, Gradle, .NET, PHPUnit, RSpec, Minitest, Swift, Dart, Mix, Zig and CTest.
-
-*Run this test alone* runs only the test chosen; *Run the failed ones again*, only those that failed. The figures at the top stay those of all the tests. A button that is not there means that the tool cannot name this test: so it is with Zig. A test with several values runs again with all of them.
-
-The tests you run there receive your variables, keys included; those the agent runs do not receive your keys.
-
-In the editor, click *Run the test* at the end of its line: it runs in the terminal. From the palette, *Test Radar: Run the Test at This Line* runs the one the caret is in and shows its result in Test Radar. A test whose name is made while it runs has no such button.
-
-Shell scripts are tested with bats, when the project has `.bats` files. To check a script, the agent reads it with `bash -n`, and with ShellCheck when it is installed: it never runs the script itself for that. Windows has no shell of this kind: Git for Windows brings one, and VYRON uses it.
+*Understand › Test Radar* runs the tests, one alone or only those that failed, shows the lines they never run and keeps their history: [the page of the tests](tests.md).
 
 ## Try, preview, measure
 

@@ -8,6 +8,7 @@
 //! with the same rules. The dependencies and the results of the tests are
 //! those of now on both sides.
 
+use crate::covered::{Covered, Lines, Mark};
 use crate::graph::Graph;
 use crate::health::{self, DAYS, Found, HOT_COMMITS, Health, Kind, Step};
 use crate::hotspots::{self, FileHeat, Hotspots};
@@ -99,6 +100,17 @@ pub struct Touched {
     pub known: Known,
     /// Its tests.
     pub tests: Tests,
+    /// What they run of the lines added, when it was measured.
+    pub ran: Option<Ran>,
+}
+
+/// What the tests run of the lines a change adds to a file.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Ran {
+    /// Those none of them runs, from 1.
+    pub never: Vec<usize>,
+    /// How many of the others one of them does.
+    pub tried: usize,
 }
 
 impl Touched {
@@ -106,7 +118,8 @@ impl Touched {
     fn weight(&self) -> u32 {
         let lost = matches!(self.known, Known::Lost(_));
         let alone = matches!(self.known, Known::Alone(_));
-        let bare = self.tests == Tests::Nothing;
+        let bare = self.tests == Tests::Nothing
+            || self.ran.as_ref().is_some_and(|ran| !ran.never.is_empty());
         u32::from(lost) * 8 + u32::from(self.hot) * 4 + u32::from(bare) * 2 + u32::from(alone)
     }
 
@@ -235,6 +248,8 @@ pub struct Around {
     pub last: Option<LastCheck>,
     /// The runs of the tests, oldest first.
     pub runs: Vec<Run>,
+    /// The lines they ran, when they were last measured.
+    pub covered: Option<Arc<Covered>>,
 }
 
 /// What a reading gives.
@@ -263,14 +278,20 @@ struct Texts {
     tested: HashSet<PathBuf>,
     /// The files of code, and their lines.
     code: Vec<(PathBuf, usize)>,
+    /// The texts of the files whose lines were measured.
+    whole: HashMap<PathBuf, String>,
 }
 
 impl Texts {
-    fn add(&mut self, rel: &Path, content: Content<'_>) {
+    fn add(&mut self, rel: &Path, content: Content<'_>, measured: bool) {
         self.there.insert(rel.to_path_buf());
         let Content::Text(bytes) = content else {
             return;
         };
+        if measured {
+            let text = String::from_utf8_lossy(bytes).into_owned();
+            self.whole.insert(rel.to_path_buf(), text);
+        }
         self.lines.insert(rel.to_path_buf(), lines_of(bytes));
         if has_own_tests(rel, bytes) {
             self.tested.insert(rel.to_path_buf());
@@ -287,6 +308,24 @@ impl Texts {
     fn lines_of_code(&self, rel: &Path) -> Option<usize> {
         self.code.iter().find(|(p, _)| p == rel).map(|(_, n)| *n)
     }
+}
+
+/// What the tests run of the lines that `new` adds to `old`. None when the
+/// measure says nothing of them: they were written since.
+fn ran(lines: &Lines, old: &str, new: &str) -> Option<Ran> {
+    let marks = lines.now(new);
+    let of = |text| -> Vec<&str> { str::lines(text).collect() };
+    let mut ran = Ran::default();
+    for hunk in vyron_git::diff_lines(&of(old), &of(new)) {
+        for line in hunk.new {
+            match marks.get(line).copied().flatten() {
+                Some(Mark::Tried) => ran.tried += 1,
+                Some(Mark::Never) => ran.never.push(line + 1),
+                None => {}
+            }
+        }
+    }
+    (ran != Ran::default()).then_some(ran)
 }
 
 /// Whether a file of code holds its own tests, as Rust and Rythme do.
@@ -402,6 +441,12 @@ pub fn read(
     let mut removed: usize = changed.iter().map(|f| f.removed).sum();
     let cut = count > MOST_FILES;
     changed.truncate(MOST_FILES);
+    let covered = around.covered.clone().unwrap_or_default();
+    let measured: HashSet<PathBuf> = changed
+        .iter()
+        .filter(|f| here(&f.path).is_some_and(|rel| covered.of(&rel).is_some()))
+        .flat_map(|f| f.from.iter().chain([&f.path]).filter_map(|p| here(p)))
+        .collect();
     let side = |in_repo: &[PathBuf], at: &Side| -> Result<Texts, GitError> {
         let (asked, names): (Vec<PathBuf>, Vec<PathBuf>) = in_repo
             .iter()
@@ -409,7 +454,7 @@ pub fn read(
             .unzip();
         let mut out = Texts::default();
         repo.read_contents(at, &asked, &largest, &mut |i, content| {
-            out.add(&names[i], content);
+            out.add(&names[i], content, measured.contains(&names[i]));
         })?;
         Ok(out)
     };
@@ -594,7 +639,13 @@ pub fn read(
             .chain([&f.path])
             .filter_map(|p| churn.get(p))
             .sum();
+        let empty = String::new();
+        let old_text = old.whole.get(old_rel).unwrap_or(&empty);
+        let lines = covered.of(&rel).zip(new.whole.get(&rel));
         files.push(Touched {
+            ran: lines
+                .filter(|_| !is_test(&rel))
+                .and_then(|(lines, text)| ran(lines, old_text, text)),
             added: f.added,
             removed: f.removed,
             gone,
@@ -1335,6 +1386,55 @@ mod tests {
             found(false, &["tests/test_all.py"])
         );
         assert_eq!(get(&c, "src/shop.rs").tests, found(true, &[]));
+    }
+
+    #[test]
+    fn a_line_added_that_no_test_runs_is_told() {
+        let p = Project::new("change-lines");
+        p.write("shop.py", "def adds():\n    return 1\n");
+        p.commit(NORA, 3);
+        let text = "import os\n\ndef adds():\n    return 1\n\ndef takes():\n    return 2\n";
+        p.write("shop.py", text);
+        p.write("tests/test_shop.py", "import shop\nshop.adds()\n");
+        // The second one is never called.
+        let shop = [(1, true), (3, true), (4, true), (6, true), (7, false)];
+        let tests = [(1, true), (2, false)];
+        let measured = |last: &[(usize, bool)]| {
+            let shop = Lines::new(text, &last.iter().copied().collect());
+            let tests = Lines::new("import shop\nshop.adds()\n", &tests.into());
+            let files = [("shop.py", shop), ("tests/test_shop.py", tests)];
+            let files = files.map(|(file, lines)| (file.to_owned(), lines));
+            Some(Arc::new(Covered {
+                files: files.into(),
+                ..Covered::default()
+            }))
+        };
+        let change = |covered| {
+            let around = Around {
+                covered,
+                ..Around::default()
+            };
+            let (none, no) = (Exclude::default(), AtomicBool::new(false));
+            let read = read(&p.0, &none, ALL, around, None, &no).unwrap();
+            read.unwrap().change.unwrap()
+        };
+        let told = |never: &[usize], tried| {
+            Some(Ran {
+                never: never.to_vec(),
+                tried,
+            })
+        };
+        assert_eq!(get(&change(None), "shop.py").ran, None);
+        let c = change(measured(&shop));
+        assert_eq!(get(&c, "shop.py").ran, told(&[7], 2), "not the old ones");
+        assert_eq!(get(&c, "tests/test_shop.py").ran, None);
+        assert_eq!(get(&c, "shop.py").weight(), 2);
+        let c = change(measured(&shop[..4]));
+        assert_eq!(get(&c, "shop.py").ran, told(&[], 2));
+        // Written again since the measure: nothing is known of it.
+        p.write("shop.py", &text.replace("return 2", "return 3"));
+        let c = change(measured(&shop));
+        assert_eq!(get(&c, "shop.py").ran, told(&[], 2));
     }
 
     #[test]

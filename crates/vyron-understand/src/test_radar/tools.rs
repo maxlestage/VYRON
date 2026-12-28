@@ -155,6 +155,16 @@ fn is_tested_dotnet(folder: &Path) -> bool {
     found.get()
 }
 
+/// The command of the tests that drive a browser, beside those of the code.
+pub(super) fn of_pages(folder: &Path) -> Option<String> {
+    let package = std::fs::read_to_string(folder.join("package.json")).ok()?;
+    let package: serde_json::Value = serde_json::from_str(&package).ok()?;
+    // Its other package only drives a browser.
+    let needs = package["devDependencies"].get("@playwright/test");
+    needs.or(package["dependencies"].get("@playwright/test"))?;
+    Some("npx playwright test --reporter=list,junit".to_owned())
+}
+
 /// The tests of JavaScript that neither Jest nor Vitest runs.
 fn node(package: &str) -> Option<String> {
     let package: serde_json::Value = serde_json::from_str(package).ok()?;

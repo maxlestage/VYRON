@@ -4,6 +4,7 @@
 use super::{Frame, gutter_number};
 use crate::document::Document;
 use crate::fold;
+use crate::tried::Mark;
 use crate::wrap::Rows;
 use egui::{Align2, FontId, Painter, Rect, Response, Stroke, Ui, pos2, vec2};
 use std::ops::Range;
@@ -261,5 +262,62 @@ pub(super) fn changes(
                 ));
             }
         }
+    }
+}
+
+/// What the tests run of the lines, at the edge of the text: a thin green
+/// line where one goes, a thick red one where none ever does.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn tried(
+    ui: &Ui,
+    painter: &Painter,
+    f: &Frame<'_>,
+    doc: &Document,
+    folds: &Rows,
+    shown: Range<usize>,
+    response: &Response,
+    row_at: impl Fn(f32) -> usize,
+) {
+    let marks = &doc.lines.marks;
+    if marks.is_empty() {
+        return;
+    }
+    let Frame {
+        options,
+        colors,
+        id,
+        row,
+        char_w,
+        gutter,
+        origin,
+        visible_left,
+        ..
+    } = *f;
+    let of = |line: usize| marks.get(line).copied().flatten();
+    let edge = visible_left + gutter - char_w * 0.5;
+    for r in shown {
+        let Some(mark) = of(folds.line_of(r)) else {
+            continue;
+        };
+        let (width, color) = match mark {
+            Mark::Tried => (1.0, colors.success.gamma_multiply(0.7)),
+            Mark::Never => (3.0, colors.error),
+        };
+        let top = origin.y + r as f32 * row;
+        let bar = Rect::from_min_size(pos2(edge, top), vec2(width, row));
+        painter.rect_filled(bar, 0.0, color);
+    }
+    let on_edge = |pos: &egui::Pos2| pos.x >= edge - 1.0 && pos.x < edge + 5.0;
+    let hovered = response.hover_pos().filter(on_edge);
+    if let Some(mark) = hovered.and_then(|pos| of(folds.line_of(row_at(pos.y))))
+        && !ui.input(|i| i.pointer.any_down())
+    {
+        let help = match mark {
+            Mark::Tried => options.tried_help,
+            Mark::Never => options.never_help,
+        };
+        let (ctx, layer) = (ui.ctx().clone(), ui.layer_id());
+        let at = egui::PopupAnchor::Pointer;
+        egui::Tooltip::always_open(ctx, layer, id.with("tried-tip"), at).show(|ui| ui.label(help));
     }
 }

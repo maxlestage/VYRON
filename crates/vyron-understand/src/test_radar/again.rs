@@ -91,6 +91,7 @@ static TOOLS: LazyLock<Vec<(Regex, Narrow)>> = LazyLock::new(|| {
         (tool(r"vitest"), vitest),
         (tool(r"jest"), jest),
         (tool(r"mocha"), mocha),
+        (tool(r"playwright test"), playwright),
         (tool(r"node(?:\.exe)? (?:.* )?--test"), node),
         (tool(r"bun(?:\.exe)? test"), bun),
         (tool(r"mvnw?(?:\.cmd)?(?: .*)? test"), maven),
@@ -109,7 +110,7 @@ static TOOLS: LazyLock<Vec<(Regex, Narrow)>> = LazyLock::new(|| {
 
 /// A tool, as the program of a command: `npx jest`, `./vendor/bin/phpunit`,
 /// `bundle exec rspec`, `python -m pytest`.
-fn tool(words: &str) -> Regex {
+pub(crate) fn tool(words: &str) -> Regex {
     crate::pattern::fixed(&format!(
         r#"^(?:\w+=\S* )*(?:(?:npx|pnpm|yarn|bunx|bundle|exec|sh|php|ruby|poetry|uv|run|\S*python[\d.]*(?:\.exe)?["']?|\S*py(?:\.exe)?|-3|-m) )*(?:["']?\S*[/\\])?{words}["']?(?: |$)"#
     ))
@@ -322,6 +323,40 @@ fn jest(a: &Asked) -> Option<String> {
 
 fn mocha(a: &Asked) -> Option<String> {
     a.and(&["--grep".to_owned(), quote(&a.pattern())])
+}
+
+fn playwright(a: &Asked) -> Option<String> {
+    // It looks at the browser, the file and the names, then at the tags, with
+    // a space between them. It says a file from the folder of its tests: the
+    // first folders of one said from the project may not be there.
+    let names = a.tests.iter().map(|(file, name)| {
+        let mut parts = file.rsplit('/');
+        let own = exact(parts.next().unwrap_or_default());
+        let folders = parts.rev().fold(String::new(), |before, folder| {
+            let before = if before.is_empty() {
+                before
+            } else {
+                format!("({before})?")
+            };
+            format!("{before}{}/", exact(folder))
+        });
+        let folders = match folders.as_str() {
+            "" => folders,
+            _ => format!("({folders})?"),
+        };
+        format!("{folders}{own} {}", ranked(name))
+    });
+    let names: BTreeSet<String> = names.collect();
+    let names = names.into_iter().collect::<Vec<_>>().join("|");
+    let pattern = format!("(^| )({names})( @.*)?$");
+    let mut words = vec!["--grep".to_owned(), quote(&pattern)];
+    // Another file can end with the same name; it takes them for patterns.
+    let there = |file: &&String| a.folder.join(file).is_file();
+    let files: BTreeSet<&String> = a.tests.iter().map(|(file, _)| file).collect();
+    if files.iter().all(there) {
+        words.splice(0..0, files.into_iter().map(|file| quote(&exact(file))));
+    }
+    a.and(&words)
 }
 
 fn node(a: &Asked) -> Option<String> {

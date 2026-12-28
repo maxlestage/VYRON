@@ -478,6 +478,7 @@ mod tests {
             } else {
                 String::new()
             },
+            shots: Vec::new(),
         }
     }
 

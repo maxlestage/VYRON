@@ -543,6 +543,7 @@ mod tests {
                     outcome: *outcome,
                     ms: None,
                     message: String::new(),
+                    shots: Vec::new(),
                 })
                 .collect(),
             ..Default::default()

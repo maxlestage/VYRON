@@ -314,6 +314,7 @@ fn runs() -> Vec<Run> {
         outcome,
         ms,
         message: message.into(),
+        shots: Vec::new(),
     };
     vec![
         Run {

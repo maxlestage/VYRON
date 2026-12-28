@@ -1097,6 +1097,7 @@ fn a_change_is_read_again_when_the_tests_have_run() {
             outcome: Outcome::Passed,
             ms: None,
             message: String::new(),
+            shots: Vec::new(),
         }],
         ..Run::default()
     });

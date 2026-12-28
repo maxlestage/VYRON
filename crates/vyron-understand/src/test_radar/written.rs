@@ -49,6 +49,9 @@ pub fn kinds_of(file: &Path) -> &'static [Kind] {
     }
 }
 
+/// What a test of a page takes its words from.
+const PAGES: &str = "@playwright/test";
+
 /// How the project `root` tests the language of `file`, a path from it: from
 /// the nearest of its projects that has the file, of those that `may` run.
 /// Never with the tool of another language.
@@ -72,7 +75,12 @@ pub fn for_file(root: &Path, file: &Path, may: &dyn Fn(&Path) -> bool) -> Option
     // The first one of the nearest folder.
     let nearest = near.iter().map(|(deep, _)| *deep).max()?;
     near.retain(|(deep, _)| *deep == nearest);
-    near.into_iter().next().map(|(_, s)| s)
+    let mut near = near.into_iter().map(|(_, s)| s);
+    let first = near.next()?;
+    // A test of a page says so: the other tools leave it.
+    let pages = near.find(|s| super::reports::names_its_own(&s.command));
+    let of_pages = || std::fs::read_to_string(&whole).is_ok_and(|text| text.contains(PAGES));
+    Some(pages.filter(|_| of_pages()).unwrap_or(first))
 }
 
 /// The tests of a file, in their order.
@@ -390,12 +398,12 @@ struct Said {
 static JS: Said = Said {
     group: LazyLock::new(|| {
         crate::pattern::fixed(
-            r"^\s*(?:describe|suite|context)(?:\.(?:only|skip|concurrent|sequential|each|for))*\s*\(",
+            r"^\s*(?:test\.)?(?:describe|suite|context)(?:\.(?:only|skip|concurrent|sequential|each|for|parallel|serial|fixme))*\s*\(",
         )
     }),
     test: LazyLock::new(|| {
         crate::pattern::fixed(
-            r"^\s*(?:it|test|specify)(?:\.(?:only|skip|todo|concurrent|sequential|failing|fails))*\s*\(",
+            r"^\s*(?:it|test|specify)(?:\.(?:only|skip|todo|concurrent|sequential|failing|fails|fail|fixme|slow))*\s*\(",
         )
     }),
     before: "",

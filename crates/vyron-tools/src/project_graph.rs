@@ -1193,6 +1193,7 @@ mod tests {
                 outcome,
                 ms: None,
                 message: String::new(),
+                shots: Vec::new(),
             }],
             ..Default::default()
         };

@@ -58,6 +58,7 @@ fn ran(failed: &[&str]) -> Run {
         } else {
             String::new()
         },
+        shots: Vec::new(),
     });
     Run {
         exit: Some(i32::from(!failed.is_empty())),

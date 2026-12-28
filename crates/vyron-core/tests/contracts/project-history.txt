@@ -1,9 +1,12 @@
-version 1.3
+version 1.5
 Advisory.aliases: Vec<String>
 Advisory.fixed: Vec<String>
 Advisory.id: String
 Advisory.severity: Option<String>
 Advisory.summary: String
+Covered.at: i64
+Covered.command: String
+Covered.files: BTreeMap<String,Lines>
 Day.day: Date #[serde(with="iso")]
 Day.score: u8
 Day.spots: Vec<Spot>
@@ -43,6 +46,8 @@ Kind::Task
 Kind::Unchecked 
 Kind::Untested 
 Kind::Vulnerable 
+Lines.marks: String
+Lines.was: Vec<u32>
 Outcome::Failed 
 Outcome::Passed 
 Outcome::Skipped 
@@ -64,6 +69,7 @@ TestResult.message: String #[serde(default,skip_serializing_if="String::is_empty
 TestResult.ms: Option<u64> #[serde(default,skip_serializing_if="Option::is_none")]
 TestResult.name: String
 TestResult.outcome: Outcome
+TestResult.shots: Vec<String> #[serde(default,skip_serializing_if="Vec::is_empty")]
 TestResult.suite: String
 Written.advisories: Vec<(Used,Vec<Advisory>)>
 Written.asked: Vec<Used>
@@ -75,9 +81,11 @@ enum Kind
 enum Kind #[serde(rename_all="lowercase")]
 enum Outcome
 struct Advisory
+struct Covered
 struct Day
 struct End
 struct Event
+struct Lines
 struct Run
 struct Spot
 struct TestResult

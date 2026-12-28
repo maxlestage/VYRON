@@ -3,13 +3,16 @@
 //! CTest, PHPUnit, Swift, Mocha, Node, Bun…), the TRX of .NET, and the JSON of
 //! RSpec and of Dart.
 
-use super::{ANSI, MOST_MESSAGE, Outcome, TestResult};
+use super::again;
+use super::{ANSI, MOST_MESSAGE, Outcome, TestResult, shots};
+use crate::covered::ask::Plan;
 use quick_xml::Reader;
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
 use regex::Regex;
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::SystemTime;
@@ -17,7 +20,7 @@ use vyron_core::script::quote;
 use vyron_filesystem::exclude::Exclude;
 
 /// What stands, in a command, for the folder where its reports go.
-pub(super) const HERE: &str = "{reports}";
+pub(crate) const HERE: &str = "{reports}";
 /// The most bytes read in all.
 const MOST_BYTES: u64 = 64 * 1024 * 1024;
 /// The most files of reports read.
@@ -27,19 +30,38 @@ const DEPTH: usize = 9;
 /// The most files and folders looked at to find them, the nearest first.
 const MOST_ENTRIES: usize = 30_000;
 
+/// The report of Playwright.
+const OF_PLAYWRIGHT: &str = "playwright.xml";
+
+static PLAYWRIGHT: LazyLock<Regex> = LazyLock::new(|| again::tool("playwright test"));
+
+/// Whether the tool of a command is told in a variable where its report goes.
+pub(super) fn names_its_own(command: &str) -> bool {
+    let last = command.rsplit("&& ").next().unwrap_or(command);
+    PLAYWRIGHT.is_match(last)
+}
+
 /// The folder where a command writes its reports. It goes with the run that
 /// made it, however that one ends.
 pub(super) struct Folder(PathBuf);
 
 impl Folder {
     /// A new one, when the command asks for it.
-    pub fn of(command: &str, place: PathBuf) -> std::io::Result<Option<Folder>> {
-        if !command.contains(HERE) {
+    pub fn of(
+        command: &str,
+        place: PathBuf,
+        plan: Option<&Plan>,
+    ) -> std::io::Result<Option<Folder>> {
+        if !command.contains(HERE) && !names_its_own(command) && plan.is_none() {
             return Ok(None);
         }
         // Not one that somebody else would have prepared.
         std::fs::create_dir(&place)?;
-        Ok(Some(Folder(place)))
+        let folder = Folder(place);
+        for (name, text) in plan.into_iter().flat_map(|plan| &plan.files) {
+            std::fs::write(folder.0.join(name), text)?;
+        }
+        Ok(Some(folder))
     }
 
     /// The command, with the name of the folder.
@@ -48,6 +70,29 @@ impl Folder {
             Some(folder) => command.replace(HERE, &quote(&folder.0.to_string_lossy())),
             None => command.to_owned(),
         }
+    }
+
+    /// A variable, with the name of the folder.
+    pub fn put_in(&self, value: &str) -> OsString {
+        value.replace(HERE, &self.0.to_string_lossy()).into()
+    }
+
+    /// What tells Playwright, which has no word for it, to write here; the
+    /// second one was that of its older versions.
+    pub fn of_playwright(&self) -> [(OsString, Option<OsString>); 2] {
+        let file = self.0.join(OF_PLAYWRIGHT).into_os_string();
+        [
+            "PLAYWRIGHT_JUNIT_OUTPUT_FILE",
+            "PLAYWRIGHT_JUNIT_OUTPUT_NAME",
+        ]
+        .map(|name| (name.into(), Some(file.clone())))
+    }
+
+    /// All that was written there.
+    pub fn files(&self) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        walk(&self.0, 6, &mut |path| files.push(path.to_path_buf()));
+        files
     }
 
     /// The tests told there.
@@ -88,7 +133,7 @@ impl Before {
 
 /// Every file of a folder, in `deep` levels, and not through a link: it may
 /// lead anywhere.
-fn walk(folder: &Path, deep: usize, found: &mut dyn FnMut(&Path)) {
+pub(crate) fn walk(folder: &Path, deep: usize, found: &mut dyn FnMut(&Path)) {
     let mut left = MOST_ENTRIES;
     let mut folders = VecDeque::from([(folder.to_path_buf(), deep)]);
     while let Some((folder, deep)) = folders.pop_front() {
@@ -157,7 +202,18 @@ fn read_all(mut files: Vec<PathBuf>, root: &Path) -> Vec<TestResult> {
         if let Ok(bytes) = std::fs::read(&file) {
             left -= meta.len().min(left);
             // What a test printed there may be no text.
-            out.extend(read(&String::from_utf8_lossy(&bytes), root));
+            let mut read = read(&String::from_utf8_lossy(&bytes), root);
+            // Its groups are then said as those of the others.
+            let pages = file.ends_with(OF_PLAYWRIGHT);
+            for r in &mut read {
+                if pages {
+                    r.name = r.name.replace(" › ", " ");
+                }
+                let said = std::mem::take(&mut r.shots).concat();
+                let named = shots::named(&said, &file, root).into_iter();
+                r.shots = named.map(|p| p.to_string_lossy().into_owned()).collect();
+            }
+            out.extend(read);
         }
     }
     tell_apart(&mut out);
@@ -221,7 +277,7 @@ fn ms(seconds: &str) -> Option<u64> {
 }
 
 /// A path as the project names it: from its root when it is inside.
-fn placed(path: &str, root: &Path) -> String {
+pub(crate) fn placed(path: &str, root: &Path) -> String {
     let slashed = path.trim_start_matches("./").replace('\\', "/");
     let from = |root: &Path| {
         let root = root.to_string_lossy().replace('\\', "/");
@@ -247,6 +303,8 @@ struct Case {
     long: String,
     /// What it printed.
     printed: String,
+    /// The part of it that names pictures.
+    shots: Vec<String>,
 }
 
 impl Case {
@@ -271,6 +329,10 @@ impl Case {
             outcome,
             ms: self.ms,
             message,
+            shots: match outcome {
+                Outcome::Failed => self.shots,
+                _ => Vec::new(),
+            },
         }
     }
 }
@@ -490,7 +552,13 @@ fn add(open: &mut [Case], into: To, text: &str) {
         To::Nowhere => return,
         To::Short => &mut case.short,
         To::Long => &mut case.long,
-        To::Printed => &mut case.printed,
+        To::Printed => {
+            // It may have printed much before.
+            if let Some(at) = text.find("[[ATTACHMENT|") {
+                case.shots.push(text[at..].to_owned());
+            }
+            &mut case.printed
+        }
     };
     if to.len() < MOST_MESSAGE {
         to.push_str(text);
@@ -528,6 +596,7 @@ fn rspec(text: &str) -> Vec<TestResult> {
             },
             ms: e["run_time"].as_f64().map(|s| (s * 1000.0).round() as u64),
             message,
+            shots: Vec::new(),
         }
     };
     examples.map(read).collect()
@@ -559,6 +628,7 @@ fn dart(text: &str, root: &Path) -> Vec<TestResult> {
                     outcome: Outcome::Passed,
                     ms: None,
                     message: String::new(),
+                    shots: Vec::new(),
                 };
                 tests.insert(t["id"].as_u64().unwrap_or(0), (result, at));
             }

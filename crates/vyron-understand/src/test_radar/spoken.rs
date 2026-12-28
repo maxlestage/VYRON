@@ -96,6 +96,7 @@ fn result(suite: &str, name: &str, outcome: Outcome, ms: Option<u64>) -> TestRes
         outcome,
         ms,
         message: String::new(),
+        shots: Vec::new(),
     }
 }
 

@@ -34,5 +34,6 @@ pub mod spell;
 pub mod spelling;
 pub mod swatch;
 pub mod symbol_marks;
+pub mod tried;
 pub mod words;
 pub mod wrap;

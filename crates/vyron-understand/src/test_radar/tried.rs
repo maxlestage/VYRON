@@ -570,11 +570,34 @@ fn suggests_the_tests_of_every_language() {
             &[("package.json", &bun)],
             "bun test --reporter=junit --reporter-outfile={reports}/bun.xml",
         ),
+        (
+            &[(
+                "package.json",
+                r#"{"devDependencies": {"@playwright/test": "1"}}"#,
+            )],
+            "npx playwright test --reporter=list,junit",
+        ),
     ];
     for (files, command) in cases {
         let shop = Shop::with(files);
         let found = suggest(&shop.0).into_iter().next().map(|s| s.command);
         assert_eq!(found.unwrap_or_default(), *command, "{files:?}");
+    }
+    // The tests of the pages come after those of the code.
+    let both = r#"{"devDependencies": {"jest": "1", "@playwright/test": "1"}}"#;
+    let shop = Shop::with(&[("package.json", both)]);
+    let found: Vec<String> = suggest(&shop.0).into_iter().map(|s| s.command).collect();
+    let pages = "npx playwright test --reporter=list,junit";
+    let jest = "npx jest --json --outputFile={json}";
+    assert_eq!(found, [jest, pages]);
+    for (file, text, command) in [
+        ("test/a.js", "test('a')", jest),
+        ("test/b.js", "from '@playwright/test'", pages),
+    ] {
+        std::fs::create_dir_all(shop.0.join("test")).unwrap();
+        std::fs::write(shop.0.join(file), text).unwrap();
+        let found = for_file(&shop.0, Path::new(file), &|_| true).unwrap();
+        assert_eq!(found.command, command, "{file}");
     }
 }
 
@@ -729,6 +752,26 @@ fn runs_some_tests_again_with_every_tool() {
             "npx mocha --reporter xunit",
             vec![(js, "it's \"a\"")],
             format!("npx mocha --reporter xunit --grep {}", q("^(it.s .a.)$")),
+        ),
+        (
+            "npx playwright test --reporter=list,junit",
+            vec![
+                ("cart.spec.js", "cart it's a (b)"),
+                ("cart.spec.js", "c (2)"),
+            ],
+            format!(
+                "npx playwright test --reporter=list,junit --grep {}",
+                q(r"(^| )(cart\.spec\.js c( \(2\))?|cart\.spec\.js cart it.s a \(b\))( @.*)?$")
+            ),
+        ),
+        (
+            "npx playwright test",
+            vec![(js, "cart adds")],
+            format!(
+                "npx playwright test {} --grep {}",
+                q(r"test.cart\.test\.js"),
+                q(r"(^| )((test/)?cart\.test\.js cart adds)( @.*)?$")
+            ),
         ),
         (
             "node --test",
@@ -939,6 +982,7 @@ fn a_run(part_of: Option<&str>, results: &[(&str, Outcome)]) -> Run {
         outcome: *outcome,
         ms: None,
         message: String::new(),
+        shots: Vec::new(),
     };
     Run {
         command: "cargo test".into(),
@@ -1104,6 +1148,9 @@ fn finds_the_tests_named_with_a_sentence() {
     assert_eq!(wrote("src/cart.test.ts", js), found);
     assert_eq!(wrote("test/cart.js", js), found);
     assert_eq!(wrote("src/cart.js", js), [""; 0], "no file of tests");
+    let pages = "test.describe('cart', () => {\n  test.describe.serial('empty', () => {\n    test('is 0', { tag: '@fast' }, async ({ page }) => {});\n  });\n  test.fixme('later', async () => {});\n});\ntest.skip(isMobile, 'too small');\n";
+    let found = ["2  | cart empty is 0", "4  | cart later"];
+    assert_eq!(wrote("tests/cart.spec.js", pages), found);
     let rspec = "RSpec.describe Shop::Cart do\n  it \"adds\" do\n  end\n\n  describe \"#total\" do\n    context 'when empty' do\n      it('is 0') { expect(0).to eq 0 }\n    end\n    it { is_expected.to be }\n  end\nend\n\ndescribe Till, \"open\" do\n  specify \"rings\" do\n  end\nend\n";
     assert_eq!(
         wrote("spec/cart_spec.rb", rspec),

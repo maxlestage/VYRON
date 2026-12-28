@@ -129,7 +129,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 402],
+    pub commands: [&'static str; 403],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -418,6 +418,8 @@ pub struct Strings {
     pub l_inline_problems: &'static str,
     /// The setting of the author of the line at its end.
     pub l_inline_blame: &'static str,
+    /// The setting of the lines the tests run, in the margin.
+    pub l_tried_lines: &'static str,
     pub l_sticky_scroll: &'static str,
     /// Setting: open again the folder and the files of last time.
     pub l_restore_session: &'static str,
@@ -444,6 +446,8 @@ pub struct Strings {
     pub d_word_suggestions: &'static str,
     /// What the author of the line at its end does.
     pub d_inline_blame: &'static str,
+    /// What showing the lines the tests run does.
+    pub d_tried_lines: &'static str,
     pub d_sticky_scroll: &'static str,
     /// A line not committed yet, at its end.
     pub blame_uncommitted: &'static str,
@@ -4460,6 +4464,10 @@ pub struct Strings {
     pub tr_median: &'static str,
     /// Test Radar: heading of the last failure.
     pub tr_last_failure: &'static str,
+    /// Test Radar: what was on the screen when a test failed.
+    pub tr_shot: &'static str,
+    /// Test Radar: a click opens this picture.
+    pub tr_shot_open: &'static str,
     /// Test Radar: a test that never failed.
     pub tr_never_failed: &'static str,
     /// Test Radar: why a test is called flaky.
@@ -4481,6 +4489,38 @@ pub struct Strings {
     /// Test Radar: the command itself ended in error, though no test failed;
     /// its exit code, passed, failed.
     pub tr_ended_badly: &'static str,
+    /// The lines the tests run: the button that measures them.
+    pub tl_measure: &'static str,
+    /// The lines the tests run: what it does.
+    pub tl_measure_help: &'static str,
+    /// The lines the tests run: the tool of the tests does not say them.
+    pub tl_cannot: &'static str,
+    /// The lines the tests run: never measured.
+    pub tl_none: &'static str,
+    /// The lines the tests run: how many percent, how many, of how many.
+    pub tl_tried: &'static str,
+    /// The lines the tests run: when they were measured.
+    pub tl_when: &'static str,
+    /// The lines the tests run: the tool said nothing of them.
+    pub tl_nothing: &'static str,
+    /// The lines the tests run: what the tool needs to say them.
+    pub tl_needs: &'static str,
+    /// The lines the tests run: installs it.
+    pub tl_get: &'static str,
+    /// The lines the tests run: where the command runs.
+    pub tl_get_help: &'static str,
+    /// The lines the tests run: the list of those never run.
+    pub tl_filter: &'static str,
+    /// The lines the tests run: how many in a file, and which.
+    pub tl_never: &'static str,
+    /// The lines the tests run: none is left out.
+    pub tl_all: &'static str,
+    /// The lines the tests run: the tests did not run.
+    pub tl_not_run: &'static str,
+    /// The lines the tests run: the tip of one never run, in the margin.
+    pub tl_margin_never: &'static str,
+    /// The lines the tests run: the tip of one run, in the margin.
+    pub tl_margin_tried: &'static str,
     /// Color Studio: title.
     pub co_title: &'static str,
     /// Color Studio: colours, uses, files read.
@@ -6478,6 +6518,12 @@ pub struct Strings {
     pub gc_own_tests: &'static str,
     /// The change understood: how the tests are found.
     pub gc_tests_help: &'static str,
+    /// The change understood: the lines added that no test runs (how many, which).
+    pub gc_never: &'static str,
+    /// The change understood: the tests run every line added.
+    pub gc_tried: &'static str,
+    /// The change understood: where these lines come from.
+    pub gc_lines_help: &'static str,
     /// The change understood: the files with nothing to say.
     pub gc_quiet: &'static str,
     /// The change understood: its files that are not code.

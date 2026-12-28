@@ -80,6 +80,10 @@ pub struct Options {
     pub indent_on_paste: bool,
     /// The tip of the marks of Git in the margin.
     pub gutter_help: &'static str,
+    /// The tip of a line that no test ran.
+    pub never_help: &'static str,
+    /// The tip of a line that a test ran.
+    pub tried_help: &'static str,
     /// Write the problems at the end of their line.
     pub inline_problems: bool,
     /// The first lines of the blocks the top of the view is in stay there.
@@ -1069,6 +1073,16 @@ pub fn show(
             row_at,
         );
         margin::changes(&painter, &geometry, doc, &folds, first..last);
+        margin::tried(
+            ui,
+            &painter,
+            &geometry,
+            doc,
+            &folds,
+            first_row..last_row,
+            &response,
+            row_at,
+        );
 
         caret::show(
             ui,

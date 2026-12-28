@@ -392,6 +392,14 @@ pub(super) fn text_rows(
     rows.row(
         ui,
         C::Editor,
+        t.l_tried_lines,
+        t.d_tried_lines,
+        "editor.tried_lines",
+        |ui| toggle(ui, &mut d.editor.tried_lines, colors, t.l_tried_lines),
+    );
+    rows.row(
+        ui,
+        C::Editor,
         t.l_spell_check,
         t.d_spell_check,
         "editor.spell_check",

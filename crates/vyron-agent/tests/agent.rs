@@ -509,6 +509,7 @@ fn the_agent_proves_its_fix_with_the_tests_before_and_after() {
             outcome,
             ms: Some(3),
             message: String::new(),
+            shots: Vec::new(),
         }],
         ..TestRun::default()
     };

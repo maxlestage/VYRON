@@ -1383,6 +1383,7 @@ pub(crate) mod tests {
                     outcome: *outcome,
                     ms: None,
                     message: String::new(),
+                    shots: Vec::new(),
                 })
                 .collect(),
             took_ms: 10,
@@ -1441,6 +1442,7 @@ pub(crate) mod tests {
                     outcome: TestOutcome::Passed,
                     ms: None,
                     message: String::new(),
+                    shots: Vec::new(),
                 }],
                 exit,
                 stopped,

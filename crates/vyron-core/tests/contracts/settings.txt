@@ -1,4 +1,4 @@
-version 1.5
+version 1.6
 AiSettings.addresses: BTreeMap<String,String>
 AiSettings.agent: String
 AiSettings.agent_advice: bool
@@ -67,6 +67,7 @@ EditorSettings.spell_check: bool
 EditorSettings.spell_languages: Vec<String>
 EditorSettings.sticky_scroll: bool
 EditorSettings.tab_size: usize
+EditorSettings.tried_lines: bool
 EditorSettings.word_count: bool
 EditorSettings.word_suggestions: bool
 EditorSettings.word_wrap: bool

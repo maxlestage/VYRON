@@ -18,6 +18,7 @@ vyron-editor-view.workspace = true
 vyron-understand.workspace = true
 vyron-security.workspace = true
 vyron-panel.workspace = true
+vyron-markdown.workspace = true
 vyron-journal.workspace = true
 vyron-deps.workspace = true
 vyron-workflow.workspace = true

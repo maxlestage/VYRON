@@ -212,6 +212,9 @@ pub struct EditorSettings {
     /// Who last changed the line of the caret, and when, is written at its
     /// end (from Git).
     pub inline_blame: bool,
+    /// The margin tells the lines that the tests run and those they never
+    /// do, once Test Radar measured them.
+    pub tried_lines: bool,
     /// The first lines of the blocks the top of the view is in stay at the
     /// top, over the text.
     pub sticky_scroll: bool,
@@ -264,6 +267,7 @@ impl Default for EditorSettings {
             inline_problems: true,
             word_suggestions: true,
             inline_blame: true,
+            tried_lines: true,
             sticky_scroll: true,
             format_on_save: false,
             spell_check: true,

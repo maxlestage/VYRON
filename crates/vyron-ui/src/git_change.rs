@@ -22,6 +22,7 @@ use vyron_tools::guardian::LAST_CHECKS;
 use vyron_understand::change::{
     self, Around, History, Known, MOST_FILES, Reading, Scope, Tests, Touched, Understood,
 };
+use vyron_understand::covered;
 use vyron_understand::health::{Kind, Step, grade};
 use vyron_understand::last_check::LastCheck;
 
@@ -38,8 +39,9 @@ struct Asked {
     /// The names left out of the project.
     exclude: Arc<Exclude>,
     /// What the tools shown knew: how many runs of the tests and when the
-    /// last one was, how many dependencies and advisories.
-    around: (usize, i64, usize, usize),
+    /// last one was, when their lines were measured, how many dependencies
+    /// and advisories.
+    around: (usize, i64, i64, usize, usize),
 }
 
 /// What a reading ends with: nothing when it was told to stop.
@@ -120,6 +122,7 @@ impl Workbench {
             }
         };
         let tests = &self.understand.test_radar.runs;
+        let covered = self.understand.test_radar.covered().cloned();
         let guardian = &self.understand.guardian;
         let found = guardian
             .findings
@@ -133,6 +136,7 @@ impl Workbench {
             around: (
                 tests.len(),
                 tests.last().map_or(0, |r| r.at),
+                covered.as_ref().map_or(0, |covered| covered.at),
                 found.map_or(0, |f| f.latest.len()),
                 found.map_or(0, |f| f.advisories.len()),
             ),
@@ -174,6 +178,7 @@ impl Workbench {
                 findings,
                 last,
                 runs: runs.unwrap_or_default(),
+                covered,
             };
             change::read(&root, &exclude, scope, around, history, w.stop_flag())
         });
@@ -578,9 +583,9 @@ fn touched(ui: &mut Ui, f: &Touched, t: &'static Strings, colors: &Palette, want
             fact(ui, icons::PEOPLE, colors.error, &text, colors);
         }
     }
-    let (colour, text) = match &f.tests {
-        Tests::NotAsked => return,
-        Tests::Nothing => (colors.warning, t.gc_no_test.to_owned()),
+    let found = match &f.tests {
+        Tests::NotAsked => None,
+        Tests::Nothing => Some((colors.warning, t.gc_no_test.to_owned())),
         Tests::Found { own, files } => {
             let mut names: Vec<String> = Vec::new();
             if *own {
@@ -590,15 +595,27 @@ fn touched(ui: &mut Ui, f: &Touched, t: &'static Strings, colors: &Palette, want
             if files.len() > 2 {
                 names.push(format!("+{}", files.len() - 2));
             }
-            (colors.success, fill(t.gc_tests, &[&names.join(", ")]))
+            Some((colors.success, fill(t.gc_tests, &[&names.join(", ")])))
         }
     };
-    let r = fact(ui, icons::BEAKER, colour, &text, colors);
-    let mut help = t.gc_tests_help.to_owned();
-    if let Tests::Found { files, .. } = &f.tests {
-        for file in files.iter().take(12) {
-            help.push_str(&format!("\n{}", slash(file)));
+    if let Some((colour, text)) = found {
+        let r = fact(ui, icons::BEAKER, colour, &text, colors);
+        let mut help = t.gc_tests_help.to_owned();
+        if let Tests::Found { files, .. } = &f.tests {
+            for file in files.iter().take(12) {
+                help.push_str(&format!("\n{}", slash(file)));
+            }
         }
+        r.on_hover_text(help);
     }
-    r.on_hover_text(help);
+    if let Some(ran) = &f.ran {
+        let (colour, text) = if ran.never.is_empty() {
+            (colors.success, t.gc_tried.to_owned())
+        } else {
+            let lines = covered::ranges(&ran.never, 6);
+            let text = fill(t.gc_never, &[&ran.never.len(), &lines]);
+            (colors.warning, text)
+        };
+        fact(ui, icons::BEAKER, colour, &text, colors).on_hover_text(t.gc_lines_help);
+    }
 }

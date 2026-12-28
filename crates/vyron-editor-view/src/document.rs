@@ -203,6 +203,8 @@ pub struct Document {
     pub pinned: bool,
     /// The lines of its requests, when it is a file of HTTP requests.
     pub http: crate::http::DocHttp,
+    /// What the tests run of its lines.
+    pub lines: crate::tried::DocLines,
 }
 
 impl Document {
@@ -229,6 +231,7 @@ impl Document {
             pins: Default::default(),
             pinned: false,
             http: Default::default(),
+            lines: Default::default(),
         }
     }
 
@@ -258,6 +261,7 @@ impl Document {
             pins: Default::default(),
             pinned: false,
             http: Default::default(),
+            lines: Default::default(),
         }
     }
 

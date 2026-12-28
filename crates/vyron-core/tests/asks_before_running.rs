@@ -48,6 +48,7 @@ const STARTS: &[&str] = &[
     "vyron_lsp::starts",
     "test_radar::run",
     "test_radar::run_within",
+    "test_radar::run_measured",
     "observatory::observe",
     "toolchain::look(",
     // What looks at the versions, from the window.
@@ -241,7 +242,7 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-understand/src/test_radar.rs",
-        functions: &["run_within"],
+        functions: &["run_asked"],
         settled: false,
         why: "runs the tests: the tools and the agent that call it ask",
     },

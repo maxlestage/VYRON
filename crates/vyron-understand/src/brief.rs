@@ -785,6 +785,7 @@ mod tests {
                     } else {
                         String::new()
                     },
+                    shots: Vec::new(),
                 })
                 .collect(),
             ..Run::default()

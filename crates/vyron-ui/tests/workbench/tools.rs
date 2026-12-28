@@ -2478,6 +2478,134 @@ fn unicode_guard_finds_and_fixes_odd_characters() {
     h.get_by_label("No odd character: the code is what it looks like.");
 }
 
+/// The lines the tests run, asked of the tool of a project in Java, which is
+/// here a script that writes the same report.
+#[test]
+fn a_line_that_no_test_runs_is_shown_in_the_margin() {
+    use vyron_understand::covered::Mark::{Never, Tried};
+    let dir = temp("tried-lines");
+    let app = dir.join("app");
+    let write = |name: &str, text: &str| {
+        let file = app.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, text).unwrap();
+        file
+    };
+    write("build.gradle", "");
+    write(
+        "tests.xml",
+        "<testsuite><testcase name=\"adds()\" classname=\"shop.CartTest\"/></testsuite>\n",
+    );
+    write(
+        "lines.xml",
+        "<report name=\"app\"><package name=\"shop\"><sourcefile name=\"Cart.java\">\
+         <line nr=\"5\" mi=\"0\" ci=\"2\"/><line nr=\"9\" mi=\"2\" ci=\"0\"/>\
+         </sourcefile></package></report>\n",
+    );
+    write(
+        "gradlew",
+        "echo \"$@\" > asked\nmkdir -p build/test-results/test build/reports/jacoco\n\
+         cat tests.xml > build/test-results/test/a.xml\n\
+         cat lines.xml > build/reports/jacoco/jacocoTestReport.xml\n",
+    );
+    write(
+        "gradlew.bat",
+        "@echo %*> asked\r\n@mkdir build\\test-results\\test\r\n@mkdir build\\reports\\jacoco\r\n\
+         @type tests.xml > build\\test-results\\test\\a.xml\r\n\
+         @type lines.xml > build\\reports\\jacoco\\jacocoTestReport.xml\r\n",
+    );
+    write(
+        "src/test/java/shop/CartTest.java",
+        "package shop;\n\nclass CartTest {\n    @Test\n    void adds() {\n    }\n}\n",
+    );
+    let file = write(
+        "src/main/java/shop/Cart.java",
+        "package shop;\n\nclass Cart {\n    int adds() {\n        return 1;\n    }\n\n    \
+         int takes() {\n        return 2;\n    }\n}\n",
+    );
+    let config = dir.join("config");
+    let paths = Paths::under(&config, &config);
+    let opened = || {
+        let options = Options {
+            paths: Some(paths.clone()),
+            ..Options::default()
+        };
+        let mut h = harness(options, vec![Some(app.clone())]);
+        h.state_mut().run(CommandId::OpenFolder);
+        settle(&mut h);
+        h.state_mut().open_path(file.clone());
+        settle(&mut h);
+        h
+    };
+    let marks = |h: &Harness<'static, Workbench>| {
+        let doc = h.state().active_document().unwrap();
+        let marks = doc.lines.marks.iter().enumerate();
+        marks
+            .filter_map(|(line, mark)| mark.map(|mark| (line + 1, mark)))
+            .collect::<Vec<_>>()
+    };
+    let mut h = opened();
+    assert_eq!(marks(&h), []);
+    h.state_mut().run(CommandId::MeasureTriedLines);
+    let start = std::time::Instant::now();
+    while h.state().understand.test_radar.covered().is_none() {
+        assert!(start.elapsed().as_secs() < 60, "nothing measured");
+        wait(&mut h, 20);
+    }
+    settle(&mut h);
+    let asked = std::fs::read_to_string(app.join("asked")).unwrap();
+    assert!(asked.contains("--init-script"), "{asked}");
+    h.get_by_label("50 % of the lines are tried (1 of 2)");
+    h.get_by_label("Lines never tried").click();
+    settle(&mut h);
+    h.get_by_label("Never tried: 1 (lines 9)");
+    h.get_by_label("src/main/java/shop/Cart.java").click();
+    settle(&mut h);
+    assert!(!h.state().understand.test_radar.open);
+    assert_eq!(marks(&h), [(5, Tried), (9, Never)]);
+    let doc = h.state_mut().active_document_mut().unwrap();
+    assert_eq!(doc.buffer.caret_position().0, 8, "on the line itself");
+    // A line written again says nothing any more; the others follow.
+    doc.buffer.set_caret(0, false);
+    h.event(Event::Text("// a\n".into()));
+    settle(&mut h);
+    let moved = marks(&h);
+    assert_eq!(
+        moved.last().map(|(_, mark)| *mark),
+        Some(Never),
+        "{moved:?}"
+    );
+    drop(h);
+    // Kept from one time to the next, without Test Radar.
+    let mut h = opened();
+    let start = std::time::Instant::now();
+    while marks(&h).is_empty() {
+        assert!(start.elapsed().as_secs() < 20, "not kept");
+        wait(&mut h, 20);
+    }
+    assert_eq!(marks(&h), [(5, Tried), (9, Never)]);
+    // Hidden by a setting, forgotten with the history.
+    let hide = |s: &mut vyron_settings::Settings| s.editor.tried_lines = false;
+    h.state_mut().change_settings(hide);
+    settle(&mut h);
+    assert_eq!(marks(&h), []);
+    h.state_mut()
+        .change_settings(|s| s.editor.tried_lines = true);
+    h.state_mut().run(CommandId::ShowTestRadar);
+    settle(&mut h);
+    assert_eq!(marks(&h).len(), 2);
+    h.get_by_label("Forget the history").click();
+    settle(&mut h);
+    h.get_by_label("Sure? Click again").click();
+    settle(&mut h);
+    h.get_by_label("Lines tried: not measured yet.");
+    assert_eq!(marks(&h), []);
+    drop(h);
+    let kept = std::fs::read_dir(paths.state.with_file_name("tried-lines")).unwrap();
+    assert_eq!(kept.count(), 0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn test_radar_runs_the_tests_and_keeps_their_history() {
     if cfg!(windows) {

@@ -471,6 +471,7 @@ impl Domain {
             | CommandId::ShowKnowledgeMap
             | CommandId::ShowTestRadar
             | CommandId::RunTestAtCaret
+            | CommandId::MeasureTriedLines
             | CommandId::ShowChangelogWriter
             | CommandId::ShowRepoWeight
             | CommandId::ShowHotspots

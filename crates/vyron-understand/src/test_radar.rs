@@ -3,8 +3,9 @@
 //! ([`reports`]), and kept run after run, to see which
 //! ones broke, which are slow, and which pass or fail by chance (flaky).
 
-mod again;
-mod reports;
+pub(crate) mod again;
+pub(crate) mod reports;
+mod shots;
 mod spoken;
 mod tools;
 #[cfg(test)]
@@ -12,9 +13,12 @@ mod tried;
 mod written;
 
 pub use again::{Named, again};
+pub use shots::Shots;
 pub use written::{Written, around, for_file, kinds_of, written};
 
 use crate::bats;
+use crate::covered::ask::{Plan, plan};
+use crate::covered::{self, Covered, Lack};
 use crate::lines::{self, Line};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -61,6 +65,10 @@ pub struct TestResult {
     /// What it said when it failed.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub message: String,
+    /// The pictures of when it failed: where they are, then the names VYRON
+    /// has for them once it kept them ([`Shots`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shots: Vec<String>,
 }
 
 impl TestResult {
@@ -217,19 +225,18 @@ fn with_tools(folder: &Path, top: &Path, tools: &[Source]) -> Vec<Suggestion> {
             Source::Npm(_) => {
                 let package = text("package.json");
                 let command = if package.contains("\"vitest\"") {
-                    "npx vitest run --reporter=json --outputFile={json}"
+                    Some("npx vitest run --reporter=json --outputFile={json}".to_owned())
                 } else if package.contains("\"jest\"") {
-                    "npx jest --json --outputFile={json}"
-                } else if let Some(command) = tools::command(*tool, folder) {
-                    out.push(Suggestion {
-                        kind: Kind::Js,
-                        command,
-                    });
-                    continue;
+                    Some("npx jest --json --outputFile={json}".to_owned())
                 } else {
-                    continue;
+                    tools::command(*tool, folder)
                 };
-                (Kind::Js, command.into())
+                let both = command.into_iter().chain(tools::of_pages(folder));
+                out.extend(both.map(|command| Suggestion {
+                    kind: Kind::Js,
+                    command,
+                }));
+                continue;
             }
             // An application of Facile is tested by it, not by Rythme alone.
             Source::Rythme if tools.contains(&Source::Facile) => continue,
@@ -540,6 +547,7 @@ impl Reader {
     /// lines, as far as is known, nor in a file it is given.
     fn needs_reports(command: &str) -> bool {
         !spoken::is_read_elsewhere(command)
+            && !reports::names_its_own(command)
             && spoken::Reader::of(command, Path::new("")).is_none()
             && !["{json}", reports::HERE]
                 .iter()
@@ -859,6 +867,7 @@ impl Reader {
                 outcome: Outcome::Failed,
                 ms: None,
                 message: String::new(),
+                shots: Vec::new(),
             });
             return Some(self.results.len() - 1);
         }
@@ -1014,6 +1023,7 @@ impl Reader {
             outcome,
             ms,
             message: String::new(),
+            shots: Vec::new(),
         });
     }
 
@@ -1212,6 +1222,7 @@ pub fn read_js(json: &str, root: &Path) -> Vec<TestResult> {
                     .chars()
                     .take(MOST_MESSAGE)
                     .collect(),
+                shots: Vec::new(),
             });
         }
     }
@@ -1374,11 +1385,54 @@ pub fn run(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(Progress),
 ) -> Run {
-    let within = Within {
-        env: without.iter().map(|name| (name.clone(), None)).collect(),
-        ..Within::default()
-    };
+    let within = Within::without(without);
     run_within(within, root, command, may, cancel, progress).0
+}
+
+/// The same, asking the tool of the tests which lines they run through. The
+/// run is there when they ran, whether the lines could be told or not.
+pub fn run_measured(
+    root: &Path,
+    command: &str,
+    without: &[OsString],
+    may: &dyn Fn() -> bool,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(Progress),
+) -> (Option<Run>, Result<Covered, Lack>) {
+    let Some(plan) = plan(command, root) else {
+        return (None, Err(Lack::Never));
+    };
+    let lack = || {
+        let needs = plan.needs.as_ref();
+        needs.map_or(Lack::Nothing, |needs| needs.lack())
+    };
+    if plan.command.is_empty() {
+        return (None, Err(lack()));
+    }
+    let within = Within::without(without);
+    let mut covered = Covered::default();
+    let asked = Some((&plan, &mut covered));
+    let (mut run, _) = run_asked(within, root, command, asked, may, cancel, progress);
+    if run.results.is_empty()
+        && let Some(needs) = &plan.needs
+        && needs.said_by(&run.tail)
+    {
+        return (None, Err(lack()));
+    }
+    run.part_of = plan.some.then(|| command.to_owned());
+    // Some are told that a failure is none, or they would measure nothing.
+    if run.exit == Some(0) && run.count(Outcome::Failed) > 0 {
+        run.exit = Some(1);
+    }
+    let covered = match covered.files.is_empty() {
+        false => Ok(Covered {
+            at: run.at,
+            command: command.to_owned(),
+            ..covered
+        }),
+        true => Err(lack()),
+    };
+    (Some(run), covered)
 }
 
 /// What the tests are held in.
@@ -1395,11 +1449,35 @@ pub struct Within {
     pub temp: Option<PathBuf>,
 }
 
+impl Within {
+    /// No limit, and the variables of VYRON but these.
+    fn without(names: &[OsString]) -> Within {
+        Within {
+            env: names.iter().map(|name| (name.clone(), None)).collect(),
+            ..Within::default()
+        }
+    }
+}
+
 /// The same, held `within` limits: and whether the time is what stopped them.
 pub fn run_within(
     within: Within,
     root: &Path,
     command: &str,
+    may: &dyn Fn() -> bool,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(Progress),
+) -> (Run, bool) {
+    run_asked(within, root, command, None, may, cancel, progress)
+}
+
+/// Runs the tests of `command`: with another one that also measures their
+/// lines, when it is `asked`, whose reports it reads before they go.
+fn run_asked(
+    within: Within,
+    root: &Path,
+    command: &str,
+    mut asked: Option<(&Plan, &mut Covered)>,
     may: &dyn Fn() -> bool,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(Progress),
@@ -1419,7 +1497,9 @@ pub fn run_within(
     // Named after the run: another one of the same folder has its own.
     let temp = within.temp.unwrap_or_else(std::env::temp_dir);
     let json = Results(temp.join(format!("vyron-tests-{id}.json")));
-    let folder = match reports::Folder::of(command, temp.join(format!("vyron-tests-{id}"))) {
+    let plan = asked.as_ref().map(|(plan, _)| *plan);
+    let place = temp.join(format!("vyron-tests-{id}"));
+    let folder = match reports::Folder::of(command, place, plan) {
         Ok(folder) => folder,
         Err(e) => {
             run.tail = e.to_string();
@@ -1438,14 +1518,27 @@ pub fn run_within(
     ] {
         env.push((name.into(), Some(value.into())));
     }
+    if let (Some(plan), Some(folder)) = (plan, &folder) {
+        let own = plan.env.iter();
+        env.extend(own.map(|(name, value)| ((*name).into(), Some(folder.put_in(value)))));
+    }
+    if let (true, Some(folder)) = (reports::names_its_own(command), &folder) {
+        env.extend(folder.of_playwright());
+    }
+    let lines_left = plan
+        .and_then(|plan| plan.left)
+        .map(|left| covered::Before::of(folder_of(command, root).join(left)));
+    let whole = |command: &str| {
+        reports::Folder::put(folder.as_ref(), command)
+            .replace("{json}", &quote(&json.0.to_string_lossy()))
+    };
     let order = Order {
         id,
-        command: reports::Folder::put(folder.as_ref(), command)
-            .replace("{json}", &quote(&json.0.to_string_lossy())),
-        through: within.through,
+        command: whole(plan.map_or(command, |plan| &plan.command)),
+        through: within.through.clone(),
         folder: root.to_path_buf(),
         limit: within.limit,
-        env,
+        env: env.clone(),
         // Rythme writes the marks of the tests on one output and why they
         // failed on the other, and Go does the like: only one pipe for both
         // keeps their order.
@@ -1494,6 +1587,28 @@ pub fn run_within(
     }
     // Code that changed meanwhile: nobody knows which one the tests saw.
     run.state = before.filter(|before| state().as_ref() == Some(before));
+    if let (Some((plan, covered)), Some(folder)) = (&mut asked, &folder)
+        && !run.stopped
+    {
+        if let (Some(then), Ok(id)) = (&plan.then, TaskId::random()) {
+            // It writes the report of what the tests left.
+            let order = Order {
+                id,
+                command: whole(then),
+                through: within.through,
+                folder: root.to_path_buf(),
+                limit: Some(Duration::from_secs(120)),
+                env,
+                outputs: Outputs::Together,
+                may,
+            };
+            // What it could not say is not there to be read.
+            let _ = process::run(order, cancel, &mut |_| {});
+        }
+        let mut files = folder.files();
+        files.extend(lines_left.iter().flat_map(covered::Before::written));
+        **covered = covered::read(files, &folder_of(command, root), root);
+    }
     let mut told = folder.map(|folder| folder.read(root)).unwrap_or_default();
     if let Some(left) = left {
         told.extend(left.read_new(root));
@@ -1658,6 +1773,8 @@ pub struct Stats {
     pub median_ms: Option<u64>,
     /// What it said when it failed last.
     pub message: String,
+    /// The pictures kept of then.
+    pub shots: Vec<String>,
 }
 
 impl Stats {
@@ -1691,6 +1808,7 @@ pub fn analyse(runs: &[Run]) -> Vec<Stats> {
                     runs: 0,
                     median_ms: None,
                     message: String::new(),
+                    shots: Vec::new(),
                 }
             });
             s.outcomes[i] = Some(r.outcome);
@@ -1698,6 +1816,7 @@ pub fn analyse(runs: &[Run]) -> Vec<Stats> {
             s.runs += 1;
             if r.outcome == Outcome::Failed {
                 s.failures += 1;
+                s.shots.clone_from(&r.shots);
                 if !r.message.is_empty() {
                     s.message = r.message.clone();
                 }
@@ -2318,6 +2437,7 @@ Ran 7 tests in 0.001s
             } else {
                 String::new()
             },
+            shots: Vec::new(),
         }
     }
 
@@ -3096,6 +3216,7 @@ Ran 7 tests in 0.001s
             outcome: Outcome::Failed,
             ms: None,
             message,
+            shots: Vec::new(),
         };
         let run = Run {
             command: format!("API_TOKEN={key} cargo test"),

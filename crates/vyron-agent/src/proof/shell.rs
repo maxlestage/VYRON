@@ -224,6 +224,7 @@ pub(super) fn read(run: &mut Run) {
             } else {
                 String::new()
             },
+            shots: Vec::new(),
         });
         if failed {
             break;
@@ -244,6 +245,7 @@ pub(super) fn read(run: &mut Run) {
             outcome: Outcome::Failed,
             ms: None,
             message,
+            shots: Vec::new(),
         });
     }
     if !found.is_empty() {

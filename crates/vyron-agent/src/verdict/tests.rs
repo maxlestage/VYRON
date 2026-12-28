@@ -10,6 +10,7 @@ fn run(command: &str, results: &[(&str, Outcome)], exit: i32) -> Run {
         outcome: *outcome,
         ms: None,
         message: String::new(),
+        shots: Vec::new(),
     });
     Run {
         command: command.into(),

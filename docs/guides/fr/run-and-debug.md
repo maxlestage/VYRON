@@ -111,15 +111,7 @@ Les autres programmes Python que le vôtre démarre tournent normalement, sans s
 
 ## Les tests
 
-*Comprendre › Test Radar* (`Ctrl+Alt+Q`) lance les tests et garde leur histoire : le test qui vient de casser, les instables, les plus lents. Il se sert de l'outil de votre projet, et lit ce qu'il écrit ou son rapport : `cargo test`, `rythme test`, `facile test`, `go test`, pytest ou `unittest`, Jest, Vitest, Mocha, Node, Bun, bats, Maven, Gradle, .NET, PHPUnit, RSpec, Minitest, Swift, Dart, Mix, Zig et CTest.
-
-*Lancer ce test seul* n'exécute que le test choisi ; *Relancer les échecs*, seulement ceux qui ont échoué. Les chiffres du haut restent ceux de tous les tests. Un bouton absent veut dire que l'outil ne sait pas désigner ce test : c'est le cas de Zig. Un test à plusieurs valeurs repart avec toutes ses valeurs.
-
-Les tests que vous y lancez reçoivent vos variables, clés comprises ; ceux que lance l'agent ne reçoivent pas vos clés.
-
-Dans l'éditeur, cliquez sur *Lancer le test* au bout de sa ligne : il s'exécute dans le terminal. Avec la palette, *Test Radar : lancer le test à cette ligne* lance celui où est le curseur et montre son résultat dans Test Radar. Un test dont le nom est fabriqué pendant l'exécution n'a pas ce bouton.
-
-Les scripts Shell se testent avec bats, quand le projet a des fichiers `.bats`. Pour vérifier un script, l'agent le lit avec `bash -n`, et avec ShellCheck s'il est installé : il ne lance jamais le script lui-même pour cela. Windows n'a pas de shell de ce genre : Git pour Windows en apporte un, et VYRON s'en sert.
+*Comprendre › Test Radar* lance les tests, un seul ou seulement les échecs, montre les lignes qu'ils n'essaient pas et garde leur histoire : [la page des tests](tests.md).
 
 ## Essayer, prévisualiser, mesurer
 

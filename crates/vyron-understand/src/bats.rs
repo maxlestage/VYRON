@@ -262,6 +262,7 @@ impl Reader {
                 outcome,
                 ms,
                 message: String::new(),
+                shots: Vec::new(),
             });
         } else if let Some(said) = line.strip_prefix('#')
             && let Some(result) = self.failed.and_then(|at| results.get_mut(at))

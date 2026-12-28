@@ -27,6 +27,8 @@ pub(super) fn editor_options(wb: &Workbench) -> editor::Options {
         indent_on_paste: settings.editor.indent_on_paste,
         smooth_caret: settings.editor.smooth_caret,
         gutter_help: wb.strings().gutter_help,
+        never_help: wb.strings().tl_margin_never,
+        tried_help: wb.strings().tl_margin_tried,
         breakpoint_help: wb.strings().breakpoint_help,
         debug_line: None,
         suggestion_hint: wb.strings().inline_take,
@@ -62,6 +64,15 @@ pub(super) fn rulers(columns: &[usize]) -> [u16; 4] {
         *slot = u16::try_from(*col).unwrap_or(u16::MAX);
     }
     out
+}
+
+/// Tells a document what the tests run of its lines.
+fn tried_lines(wb: &mut Workbench, index: usize) {
+    let shown = wb.config.settings.editor.tried_lines;
+    let radar = &wb.understand.test_radar;
+    let covered = radar.covered().filter(|_| shown);
+    let root = wb.explorer.tree.as_ref().map(|tree| tree.root());
+    vyron_editor_view::tried::update(&mut wb.docs[index], root, covered);
 }
 
 /// The editor of the active document, in the space left.
@@ -103,6 +114,7 @@ pub(super) fn active_editor(
     };
     let mut left = ui.new_child(egui::UiBuilder::new().max_rect(editor_rect));
     let blame = wb.config.settings.editor.inline_blame;
+    tried_lines(wb, index);
     let doc = &mut wb.docs[index];
     crate::git::update_hunks(doc);
     crate::git::update_blame(doc, blame, t);
@@ -273,6 +285,7 @@ pub(super) fn split_editors(
         split.follow(&wb.docs[other]);
         split.trade(&mut wb.docs[other]);
     }
+    tried_lines(wb, other);
     crate::git::update_hunks(&mut wb.docs[other]);
     crate::lsp::before_editor(wb, &mut side, other);
     crate::snippets::before_editor(wb, &mut side, other, options.pane);

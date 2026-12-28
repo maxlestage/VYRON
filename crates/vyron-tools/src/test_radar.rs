@@ -2,9 +2,13 @@
 //! and kept run after run: what broke, what is slow, what is flaky
 //! (`vyron-understand`).
 
+mod lines;
+mod pictures;
+
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -18,6 +22,7 @@ use vyron_panel::task::{Ended, Task};
 use vyron_panel::took;
 use vyron_panel::tool::Tool;
 use vyron_panel::unread::Unread;
+use vyron_understand::covered::{Covered, Lack};
 use vyron_understand::test_radar::{self as radar, History, Outcome, Progress, Run, Stats};
 
 /// Which tests the list shows.
@@ -32,6 +37,8 @@ pub enum Filter {
     Flaky,
     /// The slowest first.
     Slow,
+    /// Not the tests: the lines that none of them runs.
+    Never,
 }
 
 /// A run going.
@@ -40,10 +47,19 @@ struct Going {
     root: PathBuf,
     /// Which project it is: another one may be in this folder then.
     project: Known,
-    /// The run, and it as it is kept.
-    task: Task<(Run, Run), Progress>,
+    task: Task<Over, Progress>,
     /// How far it is.
     progress: Progress,
+}
+
+/// What a run gives.
+struct Over {
+    /// The run, and it as it is kept: none when the tests did not run.
+    run: Option<(Run, Run)>,
+    /// The lines it ran, when they were asked for.
+    lines: Option<Result<Covered, Lack>>,
+    /// Why something of it could not be kept.
+    unkept: Option<String>,
 }
 
 /// Some tests to run again: their command, and that of all of them.
@@ -95,6 +111,10 @@ pub struct TestRadarState {
     forgetting: Option<Known>,
     /// What the last reading of the project left out.
     unread: Unread,
+    /// The lines the tests ran, when they were last measured.
+    measured: lines::Measured,
+    /// What was on the screen when the test chosen failed.
+    pictures: pictures::Pictures,
 }
 
 impl TestRadarState {
@@ -107,6 +127,13 @@ impl TestRadarState {
     /// joined to another one.
     pub fn read_again(&mut self) {
         self.read = false;
+        self.measured.read_again();
+    }
+
+    /// The lines that the tests of the project of the window run, when they
+    /// were measured.
+    pub fn covered(&self) -> Option<&Arc<Covered>> {
+        self.measured.covered.as_ref()
     }
 
     fn set_runs(&mut self, runs: Vec<Run>) {
@@ -155,7 +182,7 @@ impl TestRadarState {
             .iter()
             .filter(|s| find.is_empty() || s.name.to_lowercase().contains(&find))
             .filter(|s| match self.filter {
-                Filter::All | Filter::Slow => true,
+                Filter::All | Filter::Slow | Filter::Never => true,
                 Filter::Failed => s.last == Outcome::Failed,
                 Filter::Flaky => s.flaky,
             })
@@ -178,6 +205,12 @@ struct Asked {
     run: bool,
     /// Some of them alone.
     part: Option<Part>,
+    /// All of them, and the lines they run.
+    lines: bool,
+    /// What installs a tool, in the terminal.
+    get: Option<String>,
+    /// A picture to look at.
+    picture: Option<PathBuf>,
     stop: bool,
     clear: bool,
     goto: Option<(PathBuf, usize)>,
@@ -237,11 +270,14 @@ impl TestRadarState {
         let Some(history) = project.and_then(|project| history_of(host, project)) else {
             return;
         };
+        let project = history.is_some().then(|| project?.now()?).flatten();
         self.forgetting = None;
-        if let Some(history) = history
-            && let Err(e) = history.clear()
-        {
-            host.say(Level::Error, e.to_string());
+        if let Some(history) = history {
+            let gone = history.clear();
+            let shots = project.map(|project| pictures::forget(host, &project));
+            if let Err(e) = gone.and(shots.unwrap_or(Ok(()))) {
+                host.say(Level::Error, e.to_string());
+            }
         }
     }
 
@@ -303,15 +339,28 @@ impl TestRadarState {
         match part {
             Some(part) => {
                 self.choose = true;
-                self.run_tests(host, Some(part));
+                self.run_tests(host, Some(part), false);
             }
             None => host.say(Level::Warn, host.strings().tr_not_alone.to_owned()),
         }
     }
 
+    /// Opens Test Radar and measures the lines that all the tests run.
+    pub fn measure(&mut self, host: &mut dyn Host) {
+        self.show_test_radar(host);
+        self.measured.follow(host);
+        let root = self.root.clone().unwrap_or_default();
+        // Without a command, the window says so.
+        if self.measured.can(self.command.trim(), &root) {
+            self.run_tests(host, None, true);
+        } else if !self.command.trim().is_empty() {
+            host.say(Level::Warn, host.strings().tl_cannot.to_owned());
+        }
+    }
+
     /// Runs the tests with the command chosen, or these ones alone, if the
-    /// project may run.
-    fn run_tests(&mut self, host: &mut dyn Host, part: Option<Part>) {
+    /// project may run; and measures the `lines` they run.
+    fn run_tests(&mut self, host: &mut dyn Host, part: Option<Part>, lines: bool) {
         let Some(root) = self.root.clone() else {
             return;
         };
@@ -333,6 +382,8 @@ impl TestRadarState {
         // The tests are those of the folder there now.
         let project = host.project_now(&root);
         let folder = root.clone();
+        let (known, dir) = (project.clone(), host.kept_file("tried-lines"));
+        let shots = pictures::folder(host);
         let place = host.runs().enter(Who::TestRadar, &root);
         let task = Task::spawn("vyron-tests", &host.repaint(), move |w| {
             // Kept until they are over, even when they are stopped.
@@ -342,11 +393,30 @@ impl TestRadarState {
             // from their tests. They were asked just above, and leaving the
             // folder stops this.
             let (may, stop) = (|| true, w.stop_flag());
-            let mut run = radar::run(&folder, &command, &[], &may, stop, &mut said);
-            run.part_of = part_of;
             // What is kept of it is made here, off the window.
-            let kept = run.masked();
-            (run, kept)
+            let both = |run: Run| {
+                let kept = run.masked();
+                (run, kept)
+            };
+            if !lines {
+                let mut run = radar::run(&folder, &command, &[], &may, stop, &mut said);
+                run.part_of = part_of;
+                return Over {
+                    unkept: pictures::keep(shots, &known, &mut run),
+                    run: Some(both(run)),
+                    lines: None,
+                };
+            }
+            let found = radar::run_measured(&folder, &command, &[], &may, stop, &mut said);
+            let (run, lines) = found;
+            let stopped = run.as_ref().is_some_and(|run| run.stopped);
+            let covered = lines.as_ref().ok();
+            Over {
+                unkept: covered.and_then(|covered| lines::keep(dir, &known, covered)),
+                // One stopped was never to say all of them.
+                lines: (!stopped).then_some(lines),
+                run: run.map(both),
+            }
         });
         self.going = Some(Going {
             root,
@@ -382,13 +452,24 @@ impl TestRadarState {
         let project = going.project.clone();
         self.going = None;
         let t = host.strings();
-        let (run, kept) = match ended {
-            Ended::Done(both) => both,
+        let over = match ended {
+            Ended::Done(over) => over,
             Ended::Lost => {
                 let lost = fill(t.task_lost, &[&t.tr_title]);
                 host.run_over(&root, Some((Level::Error, lost)));
                 return;
             }
+        };
+        if let Some(why) = over.unkept {
+            host.say(Level::Error, why);
+        }
+        if let Some(lines) = over.lines {
+            self.measured.take(&root, lines);
+        }
+        let Some((run, kept)) = over.run else {
+            // Why, the window says.
+            host.run_over(&root, Some((Level::Warn, t.tl_not_run.to_owned())));
+            return;
         };
         host.run_over(&root, said(&run, t));
         // Some tests alone, stopped before one ended, say nothing.
@@ -414,14 +495,23 @@ impl TestRadarState {
         if asked.stop {
             self.stop_tests();
         }
-        if asked.run || asked.part.is_some() {
-            self.run_tests(host, asked.part);
+        if asked.run || asked.lines || asked.part.is_some() {
+            self.run_tests(host, asked.part, asked.lines);
+        }
+        if let Some(command) = asked.get {
+            self.open = false;
+            host.run_in_terminal(host.strings().tr_title.to_owned(), command);
         }
         if asked.clear {
             self.forgetting = self.root.as_deref().map(|root| host.project_now(root));
             self.forget_runs(host);
             self.selected = None;
             self.set_runs(Vec::new());
+            self.measured.forget(host);
+        }
+        if let Some(picture) = asked.picture {
+            self.open = false;
+            host.open_path(picture);
         }
         if let Some((rel, line)) = asked.goto
             && let Some(root) = self.root.clone()
@@ -479,7 +569,16 @@ impl Tool for TestRadarState {
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
+        self.measured.follow(host);
         self.test_radar_poll(host);
+        if self.open
+            && let Some(root) = &self.root
+        {
+            let chosen = self.selected.as_ref();
+            let chosen = chosen.and_then(|key| self.stats.iter().find(|s| s.key() == *key));
+            let project = host.project(root);
+            self.pictures.follow(host, chosen, &project);
+        }
     }
 
     fn window(
@@ -582,6 +681,8 @@ fn window(
                 );
             }
             ui.add_space(6.0);
+            lines::row(ui, state, t, colors, &mut asked);
+            ui.add_space(6.0);
             if let Some(g) = &state.going {
                 ui.horizontal(|ui| {
                     vyron_panel::spinner::spinner(ui);
@@ -661,6 +762,10 @@ fn window(
             }
             filters(ui, state, t, colors, &mut asked);
             ui.add_space(4.0);
+            if state.filter == Filter::Never {
+                lines::list(ui, state, t, colors, &mut asked);
+                return;
+            }
             let avail = ui.available_size();
             let side = 420.0_f32.min(avail.x * 0.42);
             let mut pick = None;
@@ -683,6 +788,7 @@ fn window(
                         chosen,
                         alone,
                         state.root.as_deref(),
+                        &mut state.pictures,
                         t,
                         colors,
                         &mut asked,
@@ -694,7 +800,7 @@ fn window(
             }
         },
     );
-    if header.close && asked.goto.is_none() {
+    if header.close && asked.goto.is_none() && asked.picture.is_none() {
         me.open = false;
         closed = true;
     }
@@ -893,6 +999,7 @@ fn filters(
             (Filter::Failed, t.tr_failed),
             (Filter::Flaky, t.tr_flaky),
             (Filter::Slow, t.tr_slow),
+            (Filter::Never, t.tl_filter),
         ] {
             if ui.selectable_label(state.filter == value, label).clicked() {
                 state.filter = value;
@@ -1032,11 +1139,13 @@ fn list(
 }
 
 /// The test chosen: its history, how long it takes, its last failure.
+#[allow(clippy::too_many_arguments)]
 fn detail(
     ui: &mut Ui,
     chosen: Option<&Stats>,
     alone: Option<&Part>,
     root: Option<&std::path::Path>,
+    pictures: &mut pictures::Pictures,
     t: &Strings,
     colors: &Palette,
     asked: &mut Asked,
@@ -1089,6 +1198,7 @@ fn detail(
                 );
             }
             ui.add_space(8.0);
+            pictures.show(ui, t, colors, asked);
             if s.message.is_empty() {
                 // Some tools do not say why one failed.
                 if s.failures == 0 {
@@ -1158,6 +1268,7 @@ mod tests {
                     outcome: *outcome,
                     ms: Some(*ms),
                     message: String::new(),
+                    shots: Vec::new(),
                 })
                 .collect(),
             ..Run::default()
@@ -1271,6 +1382,57 @@ mod tests {
     }
 
     #[test]
+    fn a_test_of_a_page_shows_what_was_on_the_screen() {
+        // One pixel.
+        const PNG: [u8; 69] = [
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
+            8, 2, 0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 120, 156, 99, 248, 207,
+            192, 0, 0, 3, 1, 1, 0, 201, 254, 146, 239, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96,
+            130,
+        ];
+        let (folder, private) = (Folder::with(&[]), Folder::with(&[]));
+        let shot = folder.0.join("test-failed-1.png");
+        std::fs::write(&shot, PNG).unwrap();
+        let mut run = kept(
+            "npx playwright test",
+            &[
+                ("the cart empties", Outcome::Failed, 40),
+                ("the cart adds", Outcome::Passed, 40),
+            ],
+        );
+        run.results[0].message = "Expected: 0".into();
+        run.results[0].shots = vec![shot.display().to_string()];
+        let shop = project_in(&private.0, &folder.0);
+        let shots = radar::Shots::of(&private.0.join("test-shots"), &shop);
+        shots.keep(&mut run).unwrap();
+        let file = shots.file(&run.results[0].shots[0]).unwrap();
+        // The tool makes its own again.
+        std::fs::remove_file(&shot).unwrap();
+        History::of_project(&private.0.join("test-radar"), &shop)
+            .add(&run)
+            .unwrap();
+        let mut host = Fake::on(&folder.0);
+        host.kept = Some(private.0.clone());
+        let mut stage = Stage::<TestRadarState>::open(host);
+        let there = |stage: &Stage<TestRadarState>| {
+            let texts = stage.texts();
+            texts.contains(&"On the screen when it failed".to_owned())
+        };
+        stage.click("the cart adds");
+        stage.wait(|p| p.view.selected.is_some());
+        assert!(!there(&stage), "it passed");
+        stage.click("the cart empties");
+        stage.wait(|p| p.view.pictures.are_shown());
+        assert!(there(&stage));
+        stage.assert_shows(&["Expected: 0"]);
+        assert!(file.exists());
+        stage.click("Forget the history");
+        stage.click("Sure? Click again");
+        stage.wait(|p| p.view.runs.is_empty());
+        assert!(!file.exists(), "the pictures go with the history");
+    }
+
+    #[test]
     fn the_tests_of_a_folder_not_trusted_do_not_run() {
         let (folder, other) = (Folder::with(&[]), Folder::with(&[]));
         let mut host = Fake::on(&folder.0);
@@ -1317,7 +1479,7 @@ mod tests {
         // Started without an image drawn: its end is not taken yet when the
         // project changes.
         stage.view().command = "echo tests/test_a.py::test_of_a PASSED".to_owned();
-        stage.view().run_tests(&mut on_first(), None);
+        stage.view().run_tests(&mut on_first(), None, false);
         go_to(&mut stage, &second);
         stage.wait(|p| !p.view.running());
         assert_eq!(of(&second).read().unwrap(), []);
@@ -1351,7 +1513,7 @@ mod tests {
         stage.draw();
         // Started without an image drawn: its end, soon there, is not taken
         // yet when the project changes.
-        stage.view().run_tests(&mut host(), None);
+        stage.view().run_tests(&mut host(), None, false);
         assert!(stage.view().running());
         // It is looked for, then found to be another one.
         let (known, teller) = Known::later();

@@ -214,6 +214,8 @@ const CONTRACTS: &[Contract] = &[
             ("vyron-understand/src/health_days.rs", Look::Kept),
             ("vyron-understand/src/health.rs", Look::Kept),
             ("vyron-understand/src/test_radar.rs", Look::Kept),
+            ("vyron-understand/src/covered.rs", Look::Kept),
+            ("vyron-understand/src/test_radar/shots.rs", Look::Kept),
             ("vyron-understand/src/last_check.rs", Look::Kept),
             ("vyron-deps/src/lib.rs", Look::Kept),
         ],
