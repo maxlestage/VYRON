@@ -34,6 +34,11 @@ rfd.workspace = true
 serde_json = { workspace = true, optional = true }
 vyron-update = { workspace = true, optional = true }
 
+# Whether the desktop is dark or light: those the keychain already brings.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus.workspace = true
+zruntime.workspace = true
+
 [dev-dependencies]
 png.workspace = true
 

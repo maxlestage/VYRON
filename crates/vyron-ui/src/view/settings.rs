@@ -83,8 +83,11 @@ impl Category {
 }
 
 /// The keys of the settings shown in "Commonly Used".
-pub(super) const COMMON: [&str; 10] = [
+pub(super) const COMMON: [&str; 13] = [
     "appearance.theme",
+    "appearance.follow_system",
+    "appearance.dark_theme",
+    "appearance.light_theme",
     "appearance.locale",
     "appearance.editor_font_size",
     "appearance.ui_scale",
@@ -313,13 +316,7 @@ pub(super) fn preferences(
     }
     let mut open = true;
     let mut open_file = false;
-    let themes: Vec<String> = wb
-        .config
-        .themes
-        .all()
-        .iter()
-        .map(|t| t.name.clone())
-        .collect();
+    let themes = wb.config.themes.all().to_vec();
     let has_paths = wb.paths.is_some();
     let nvim_found = wb.nvim_program().map(|p| p.display().to_string());
     wb.key_entry_before(&prefs.draft.ai);

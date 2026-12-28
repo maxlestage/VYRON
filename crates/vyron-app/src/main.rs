@@ -9,6 +9,8 @@ mod icon;
 mod logging;
 #[cfg(feature = "rehearsal")]
 mod rehearsal;
+#[cfg(target_os = "linux")]
+mod system_look;
 
 use eframe::egui;
 use std::process::ExitCode;
@@ -68,6 +70,15 @@ impl eframe::App for App {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         self.workbench.clear_color()
     }
+}
+
+/// What asks whether the desktop is dark or light. On Linux only: the other
+/// systems tell it to the window.
+fn desktop() -> Option<vyron_ui::AskDesktop> {
+    #[cfg(target_os = "linux")]
+    return Some(std::sync::Arc::new(system_look::of_desktop));
+    #[cfg(not(target_os = "linux"))]
+    None
 }
 
 /// This program, which puts up a wall around a command when the system has
@@ -217,6 +228,7 @@ fn main() -> ExitCode {
                 // trusted.
                 trust_folders: true,
                 wall: wall(),
+                desktop: desktop(),
             });
             Ok(Box::new(App {
                 workbench,

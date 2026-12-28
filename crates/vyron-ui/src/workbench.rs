@@ -84,6 +84,9 @@ pub struct Options {
     /// a copy, on a system that has one: the app gives itself; none in the
     /// tests, whose program does not answer to it.
     pub wall: Option<PathBuf>,
+    /// What asks the desktop whether it is dark or light, where the system
+    /// does not tell the window: the app gives it on Linux.
+    pub desktop: Option<crate::AskDesktop>,
 }
 
 impl Default for Options {
@@ -100,6 +103,7 @@ impl Default for Options {
             updates: None,
             trust_folders: false,
             wall: None,
+            desktop: None,
         }
     }
 }
@@ -358,11 +362,13 @@ impl Workbench {
             .or_else(|| std::env::var("VYRON_CATALOG").ok())
             .filter(|url| !url.trim().is_empty())
             .unwrap_or_else(|| vyron_extensions::CATALOG_URL.to_owned());
+        let mut config = crate::domains::config::Config::new(themes, keys);
+        config.system.ask = options.desktop;
         let mut wb = Workbench {
             paths: options.paths,
             dialogs: options.dialogs,
             log: options.log,
-            config: crate::domains::config::Config::new(themes, keys),
+            config,
             app: crate::domains::app::App::new(
                 extensions,
                 crate::updates::UpdatesState::new(options.updates.clone()),
@@ -594,6 +600,7 @@ impl Workbench {
         let parts = [
             ("files", self.files_busy()),
             ("what follows a change", self.heard.is_busy()),
+            ("the look of the system", self.config.system.is_busy()),
             ("online projects", self.online.is_busy()),
             ("Git", self.git.state.is_busy()),
             ("the history of Git", self.git.history.reading()),
@@ -653,9 +660,27 @@ impl Workbench {
 
     /// The theme in effect.
     pub fn theme(&self) -> &Theme {
-        self.config
-            .themes
-            .get_or_default(&self.config.settings.appearance.theme)
+        let appearance = &self.config.settings.appearance;
+        let name = appearance.theme_for(self.config.system.kind);
+        self.config.themes.get_or_default(name)
+    }
+
+    /// Takes a theme chosen in a list. While VYRON follows the system, one of
+    /// the kind shown is for that kind only; another kind ends that.
+    pub(crate) fn choose_theme(&mut self, theme: &Theme) {
+        let now = self.config.system.kind;
+        let (name, kind) = (theme.name.clone(), theme.kind);
+        self.change_settings(|s| {
+            let a = &mut s.appearance;
+            match now.filter(|now| a.follow_system && *now == kind) {
+                Some(ThemeKind::Dark) => a.dark_theme = name,
+                Some(ThemeKind::Light) => a.light_theme = name,
+                None => {
+                    a.follow_system = false;
+                    a.theme = name;
+                }
+            }
+        });
     }
 
     /// The colors of the theme in effect.
@@ -2532,9 +2557,11 @@ impl Workbench {
     fn apply_look(&mut self, ctx: &egui::Context) {
         self.nvim_fonts(&ctx.clone(), !self.config.fonts_set);
         self.config.fonts_set = true;
+        self.system_look_poll(ctx);
         let theme = self.theme().clone();
         let scale = self.config.settings.appearance.ui_scale;
-        let key = (theme.name.clone(), scale);
+        let still = self.config.settings.appearance.reduce_motion;
+        let key = (theme.name.clone(), scale, still);
         if self.config.applied.as_ref() != Some(&key) {
             let which = if theme.kind == ThemeKind::Dark {
                 egui::Theme::Dark
@@ -2544,6 +2571,9 @@ impl Workbench {
             ctx.set_theme(which);
             ctx.set_visuals_of(which, look::visuals(&theme));
             ctx.all_styles_mut(look::style);
+            if still {
+                ctx.all_styles_mut(look::without_motion);
+            }
             ctx.options_mut(|o| o.zoom_with_keyboard = false);
             if (ctx.zoom_factor() - scale).abs() > f32::EPSILON {
                 ctx.set_zoom_factor(scale);

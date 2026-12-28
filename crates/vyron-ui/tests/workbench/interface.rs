@@ -371,6 +371,119 @@ fn breaks_are_suggested_then_taken() {
     h.get_by_label("The break is over. Welcome back!");
 }
 
+/// The theme follows what the system tells the window, once asked to.
+#[test]
+fn the_theme_follows_the_system() {
+    let mut h = harness(Options::default(), Vec::new());
+    let says = |h: &mut Harness<'static, Workbench>, theme| {
+        h.input_mut().system_theme = Some(theme);
+        settle(h);
+        h.state().theme().name.clone()
+    };
+    // Not asked: it stays.
+    assert_eq!(says(&mut h, egui::Theme::Light), "VYRON Dark");
+    h.state_mut().run(CommandId::OpenSettings);
+    settle(&mut h);
+    assert!(h.query_by_label("Light Theme").is_none());
+    h.get_by_role_and_label(Role::Switch, "Follow the System")
+        .click();
+    settle(&mut h);
+    assert_eq!(h.state().theme().name, "VYRON Light");
+    assert!(h.query_all_by_label("Light Theme").next().is_some());
+    h.key_press(Key::Escape);
+    settle(&mut h);
+    assert_eq!(says(&mut h, egui::Theme::Dark), "VYRON Dark");
+    assert_eq!(says(&mut h, egui::Theme::Light), "VYRON Light");
+
+    // One chosen among those of the kind shown is for that kind.
+    let named = |h: &Harness<'static, Workbench>, name: &str| {
+        let all = vyron_settings::ThemeSet::built_in();
+        let found = all.all().iter().find(|t| t.name == name).cloned();
+        assert!(h.state().settings().appearance.follow_system);
+        found.unwrap()
+    };
+    let papier = named(&h, "VYRON Papier");
+    h.get_by_label(&papier.name).scroll_to_me();
+    settle(&mut h);
+    h.get_by_label(&papier.name).click();
+    settle(&mut h);
+    assert_eq!(h.state().theme().name, "VYRON Papier");
+    assert_eq!(says(&mut h, egui::Theme::Dark), "VYRON Dark");
+    assert_eq!(says(&mut h, egui::Theme::Light), "VYRON Papier");
+
+    // Changed by hand: it stays, whatever the system says.
+    h.state_mut().run(CommandId::ToggleTheme);
+    settle(&mut h);
+    assert_eq!(h.state().theme().name, "VYRON Dark");
+    assert!(!h.state().settings().appearance.follow_system);
+    assert_eq!(says(&mut h, egui::Theme::Light), "VYRON Dark");
+}
+
+/// Where the window is not told, the desktop is asked, each time the window
+/// comes back.
+#[test]
+fn the_desktop_is_asked_for_its_look() {
+    use std::sync::Mutex;
+    use vyron_settings::ThemeKind;
+    let says = std::sync::Arc::new(Mutex::new((Some(ThemeKind::Light), 0)));
+    let asked = says.clone();
+    let options = Options {
+        desktop: Some(std::sync::Arc::new(move || {
+            let mut says = asked.lock().unwrap();
+            says.1 += 1;
+            says.0
+        })),
+        ..Options::default()
+    };
+    let mut h = harness(options, Vec::new());
+    settle(&mut h);
+    assert_eq!(says.lock().unwrap().1, 0, "asked before it was wanted");
+    h.state_mut()
+        .change_settings(|s| s.appearance.follow_system = true);
+    h.run();
+    settle(&mut h);
+    assert_eq!(h.state().theme().name, "VYRON Light");
+    assert_eq!(says.lock().unwrap().1, 1);
+
+    // It changed while VYRON was behind: seen when it comes back.
+    let front = |h: &mut Harness<'static, Workbench>, front: bool| {
+        let id = h.input().viewport_id;
+        let window = h.input_mut().viewports.get_mut(&id).unwrap();
+        window.focused = Some(front);
+        h.run();
+        settle(h);
+    };
+    front(&mut h, false);
+    says.lock().unwrap().0 = Some(ThemeKind::Dark);
+    h.run();
+    assert_eq!(h.state().theme().name, "VYRON Light");
+    front(&mut h, true);
+    assert_eq!(h.state().theme().name, "VYRON Dark");
+    // It says nothing any more: the theme chosen.
+    front(&mut h, false);
+    says.lock().unwrap().0 = None;
+    h.state_mut()
+        .change_settings(|s| s.appearance.theme = "VYRON Ember".into());
+    front(&mut h, true);
+    assert_eq!(h.state().theme().name, "VYRON Ember");
+}
+
+#[test]
+fn what_moves_can_go_to_its_place_at_once() {
+    let mut h = harness(Options::default(), Vec::new());
+    assert!(h.ctx.global_style().animation_time > 0.0);
+    h.state_mut()
+        .change_settings(|s| s.appearance.reduce_motion = true);
+    settle(&mut h);
+    let style = h.ctx.global_style();
+    assert_eq!(style.animation_time, 0.0);
+    assert_eq!(style.scroll_animation, egui::style::ScrollAnimation::none());
+    h.state_mut()
+        .change_settings(|s| s.appearance.reduce_motion = false);
+    settle(&mut h);
+    assert!(h.ctx.global_style().animation_time > 0.0);
+}
+
 #[test]
 fn the_welcome_screen_chooses_a_theme() {
     let mut h = harness(Options::default(), vec![]);

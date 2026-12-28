@@ -1,6 +1,7 @@
 //! Every setting, category by category.
 
 use super::*;
+use vyron_settings::{Theme, ThemeKind};
 
 pub(super) fn settings_rows(
     ui: &mut Ui,
@@ -8,7 +9,7 @@ pub(super) fn settings_rows(
     prefs: &mut Preferences,
     assistant: &mut crate::ai::Assistant,
     t: &'static Strings,
-    themes: &[String],
+    themes: &[Theme],
     nvim_found: Option<&str>,
 ) {
     appearance_rows(ui, rows, prefs, t, themes);
@@ -25,14 +26,36 @@ pub(super) fn settings_rows(
     shortcuts_rows(ui, rows, prefs, t);
 }
 
+/// A list of themes, to choose one by its name.
+fn theme_list<'a>(
+    ui: &mut Ui,
+    id: &str,
+    title: &str,
+    chosen: &mut String,
+    themes: impl IntoIterator<Item = &'a Theme>,
+) {
+    named(
+        egui::ComboBox::from_id_salt(id)
+            .selected_text(chosen.clone())
+            .show_ui(ui, |ui| {
+                for theme in themes {
+                    ui.selectable_value(chosen, theme.name.clone(), &theme.name);
+                }
+            })
+            .response,
+        title,
+    );
+}
+
 fn appearance_rows(
     ui: &mut Ui,
     rows: &mut Rows,
     prefs: &mut Preferences,
     t: &'static Strings,
-    themes: &[String],
+    themes: &[Theme],
 ) {
     use Category as C;
+    let colors = rows.colors;
     let d = &mut prefs.draft;
     // Appearance.
     rows.row(
@@ -42,18 +65,48 @@ fn appearance_rows(
         t.d_theme,
         "appearance.theme",
         |ui| {
-            named(
-                egui::ComboBox::from_id_salt("vyron-theme")
-                    .selected_text(d.appearance.theme.clone())
-                    .show_ui(ui, |ui| {
-                        for name in themes {
-                            ui.selectable_value(&mut d.appearance.theme, name.clone(), name);
-                        }
-                    })
-                    .response,
-                t.theme,
-            );
+            theme_list(ui, "vyron-theme", t.theme, &mut d.appearance.theme, themes);
         },
+    );
+    rows.row(
+        ui,
+        C::Appearance,
+        t.lk_follow,
+        t.lk_follow_help,
+        "appearance.follow_system",
+        |ui| toggle(ui, &mut d.appearance.follow_system, colors, t.lk_follow),
+    );
+    if d.appearance.follow_system {
+        let kinds = [
+            (
+                t.lk_dark,
+                t.lk_dark_help,
+                "appearance.dark_theme",
+                ThemeKind::Dark,
+                &mut d.appearance.dark_theme,
+            ),
+            (
+                t.lk_light,
+                t.lk_light_help,
+                "appearance.light_theme",
+                ThemeKind::Light,
+                &mut d.appearance.light_theme,
+            ),
+        ];
+        for (title, help, key, kind, name) in kinds {
+            let of_kind = themes.iter().filter(|t| t.kind == kind);
+            rows.row(ui, C::Appearance, title, help, key, |ui| {
+                theme_list(ui, key, title, name, of_kind);
+            });
+        }
+    }
+    rows.row(
+        ui,
+        C::Appearance,
+        t.lk_still,
+        t.lk_still_help,
+        "appearance.reduce_motion",
+        |ui| toggle(ui, &mut d.appearance.reduce_motion, colors, t.lk_still),
     );
     rows.row(
         ui,

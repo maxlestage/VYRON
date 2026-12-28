@@ -134,6 +134,7 @@ fn nothing_goes_out_of_the_project() {
         assert!(door.folder(&path).is_err(), "{path:?}");
         assert!(door.remove(&path).is_err(), "{path:?}");
         assert!(door.trash(&path).is_err(), "{path:?}");
+        assert!(door.delete_for_good(&path).is_err(), "{path:?}");
         assert!(door.rename(&shop.join("src"), &path).is_err(), "{path:?}");
     }
     assert!(door.remove(&shop.join(".git")).is_err());
@@ -530,4 +531,31 @@ fn a_copy_that_is_stopped_leaves_nothing_to_tell() {
     // A folder is one thing, whatever it holds.
     assert_eq!(door.close(), Changes::one(By::Person, &to, What::Created));
     assert_eq!(read(&to.join("a.txt")), "one");
+}
+
+/// Where there is no trash, the person deletes for good, and nobody else: a
+/// link goes, never what it leads to.
+#[test]
+fn only_the_person_deletes_for_good() {
+    let place = Place::new("for-good");
+    let shop = place.shop();
+    let file = place.file("src/a.txt", "one");
+    for by in [By::Agent, By::Tool] {
+        let mut door = place.door(by);
+        assert!(door.delete_for_good(&file).is_err());
+        assert!(file.exists() && door.close().is_empty());
+    }
+    let mut door = place.of_person();
+    let kept = place.0.join("theirs.txt");
+    let link = shop.join("src/link.txt");
+    if linked(&kept, &link) {
+        door.delete_for_good(&link).unwrap();
+        assert!(kept.exists() && link.symlink_metadata().is_err());
+    }
+    door.delete_for_good(&file).unwrap();
+    door.delete_for_good(&shop.join("src")).unwrap();
+    assert!(!shop.join("src").exists() && shop.exists());
+    assert!(door.delete_for_good(&file).is_err());
+    let told = door.close();
+    assert!(!told.is_empty());
 }

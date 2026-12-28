@@ -32,8 +32,11 @@ pub struct Config {
     pub(crate) keys: vyron_settings::Keys,
     /// The preferences window, while it is open.
     pub(crate) preferences: Option<crate::view::Preferences>,
-    /// The look last given to the window: theme and scale.
-    pub(crate) applied: Option<(String, f32)>,
+    /// The look last given to the window: theme, scale, and whether what
+    /// moves goes to its place at once.
+    pub(crate) applied: Option<(String, f32, bool)>,
+    /// What the system says of its look.
+    pub(crate) system: crate::system_look::SystemLook,
     /// Whether the fonts were given to the window.
     pub(crate) fonts_set: bool,
     /// The font of the editor in use, as the settings name it.
@@ -63,6 +66,7 @@ impl Config {
             keys,
             preferences: None,
             applied: None,
+            system: crate::system_look::SystemLook::default(),
             fonts_set: false,
             editor_font: None,
             state_unsaved: false,
@@ -81,6 +85,8 @@ impl Workbench {
             CommandId::ToggleTheme => {
                 let dark = self.theme().kind == ThemeKind::Dark;
                 self.change_settings(|s| {
+                    // It was asked for by hand: it stays, whatever the system.
+                    s.appearance.follow_system = false;
                     s.appearance.theme = if dark {
                         s.appearance.light_theme.clone()
                     } else {

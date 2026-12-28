@@ -64,6 +64,7 @@ const WRITES: &[&str] = &[
     "inside::remove",
     "copy_all",
     "ops::to_trash",
+    "ops::delete_for_good",
     "ops::create_file",
     "ops::create_folder",
     "ops::rename",
@@ -177,6 +178,7 @@ const KNOWN: &[Known] = &[
             "copy",
             "replace_link",
             "trash",
+            "delete_for_good",
             "keep",
         ],
         settled: true,
@@ -201,6 +203,7 @@ const KNOWN: &[Known] = &[
             "create_folder",
             "rename",
             "to_trash",
+            "delete_for_good",
             "copy_all",
             "copy_one",
         ],
@@ -877,7 +880,7 @@ const WAYS: &[Way] = &[
     },
     Way {
         file: "vyron-ui/src/files.rs",
-        function: "trashed",
+        function: "gone",
         test: (
             "vyron-ui/tests/workbench/door.rs",
             "what_is_done_in_the_explorer_is_told",

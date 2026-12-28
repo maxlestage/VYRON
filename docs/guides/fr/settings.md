@@ -18,6 +18,8 @@ L'interface parle français, anglais et espagnol : un clic sur la langue dans la
 
 35 thèmes, sombres et clairs, choisis depuis l'écran d'accueil ou les préférences : ceux de VYRON, Ayu et Dracula. Chacun peut changer n'importe laquelle de ses 37 couleurs de code dans sa table `[syntax]`. Un test vérifie que chaque couleur se lit sur son fond.
 
+VYRON peut suivre le thème clair ou sombre du système : *Préférences › Apparence › Suivre le système* (`appearance.follow_system`). Vous gardez alors un thème pour chacun. Choisir un thème de l'autre sorte arrête de suivre. Sous Linux, c'est le bureau qui répond ; s'il ne dit rien, le thème choisi reste.
+
 La police de l'éditeur (`appearance.editor_font`), la hauteur des lignes, les règles verticales, les numéros relatifs, la forme du curseur et la minicarte sont aussi dans les préférences. `Ctrl+molette` agrandit le texte de l'éditeur.
 
 ## Le confort
@@ -25,6 +27,7 @@ La police de l'éditeur (`appearance.editor_font`), la hauteur des lignes, les r
 - VYRON propose une pause toutes les 50 minutes, et toutes les 20 minutes de regarder au loin 20 secondes (*Préférences › Confort*).
 - `Ctrl+Alt+Z` ne laisse que le code.
 - **Contraste** est le thème au contraste le plus fort ; **Prisme** garde les couleurs distinctes pour les yeux daltoniens.
+- *Préférences › Apparence › Réduire les animations* (`appearance.reduce_motion`) met tout de suite à sa place ce qui bouge : panneaux, défilement, curseur.
 - `Tab` passe d'un bouton à l'autre : un contour montre où est le clavier, et la page défile jusqu'à lui. `Entrée` appuie dessus. Dans l'éditeur et le terminal, `Tab` écrit : `Ctrl+F6` en sort, et passe d'une zone de la fenêtre à la suivante ; `Ctrl+Maj+F6` revient.
 - Un lecteur d'écran lit le texte de l'éditeur, la ligne du curseur et ce qui est sélectionné, et peut déplacer le curseur. Dans un long fichier, il reçoit les lignes autour du curseur.
 

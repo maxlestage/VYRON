@@ -578,7 +578,7 @@ pub(super) fn themes_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, 
         });
         ui.data_mut(|d| d.insert_temp(id, filter));
         ui.add_space(8.0);
-        let current = wb.config.settings.appearance.theme.clone();
+        let current = wb.theme().name.clone();
         let themes: Vec<_> = wb
             .config
             .themes
@@ -660,7 +660,7 @@ pub(super) fn themes_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, 
                                 p.text,
                             );
                             if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                chosen = Some(theme.name.clone());
+                                chosen = Some(theme.clone());
                             }
                         }
                     });
@@ -671,8 +671,8 @@ pub(super) fn themes_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, 
         if reached {
             ui.scroll_to_rect(list.inner_rect, None);
         }
-        if let Some(name) = chosen {
-            wb.change_settings(|s| s.appearance.theme = name);
+        if let Some(theme) = chosen {
+            wb.choose_theme(&theme);
         }
     });
 }

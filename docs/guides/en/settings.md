@@ -18,6 +18,8 @@ The interface speaks French, English and Spanish: one click on the language in t
 
 35 themes, dark and light, chosen from the welcome screen or the preferences: VYRON's own, Ayu and Dracula. Each one can change any of its 37 colours of code in its `[syntax]` table. A test checks that every colour can be read on its background.
 
+VYRON can follow the light or dark theme of the system: *Preferences › Appearance › Follow the System* (`appearance.follow_system`). You then keep one theme for each. Choosing a theme of the other kind stops following. On Linux, the desktop answers; when it says nothing, the chosen theme stays.
+
 The font of the editor (`appearance.editor_font`), the height of lines, rulers, relative numbers, the caret style and the minimap are in the preferences too. `Ctrl+wheel` zooms the text of the editor.
 
 ## Comfort
@@ -25,6 +27,7 @@ The font of the editor (`appearance.editor_font`), the height of lines, rulers, 
 - VYRON proposes a break every 50 minutes, and every 20 minutes to look away for 20 seconds (*Preferences › Comfort*).
 - `Ctrl+Alt+Z` leaves only the code.
 - **Contraste** is the theme with the strongest contrast; **Prisme** keeps colours apart for colour-blind eyes.
+- *Preferences › Appearance › Reduce Motion* (`appearance.reduce_motion`) puts what moves in its place at once: panels, scrolling, caret.
 - `Tab` goes from one button to the next: an outline shows where the keyboard is, and the page scrolls to it. `Enter` presses it. In the editor and the terminal, `Tab` writes: `Ctrl+F6` leaves them, and goes from one area of the window to the next; `Ctrl+Shift+F6` goes back.
 - A screen reader reads the text of the editor, the line of the caret and what is selected, and can move the caret. In a long file, it is given the lines around the caret.
 

@@ -32,10 +32,32 @@ pub(crate) enum FileWork {
     },
     /// A file or a folder going to the trash.
     Trash(PathBuf),
+    /// One the trash did not take, deleted for good.
+    Delete(PathBuf),
 }
 
 /// How a copy or a trashing went, and what it did, to be told.
-type FileDone = (Result<(), String>, Changes);
+type FileDone = (Result<(), NotDone>, Changes);
+
+/// Why a copy or a trashing was not done.
+pub(crate) struct NotDone {
+    why: String,
+    /// What was to go to the trash is as it was: it can still be deleted.
+    whole: bool,
+}
+
+impl From<String> for NotDone {
+    fn from(why: String) -> NotDone {
+        NotDone { why, whole: false }
+    }
+}
+
+/// What the trash refused, while the person is asked what to do.
+#[derive(Clone)]
+pub(crate) struct Refused {
+    path: PathBuf,
+    why: String,
+}
 
 /// The work of a copy or a trashing, as its thread runs it.
 type FileThread = Box<dyn FnOnce(&task::Worker<()>) -> FileDone + Send>;
@@ -408,12 +430,25 @@ impl Workbench {
                             e.to_string()
                         }
                     });
-                    (copied, door.close())
+                    (copied.map_err(NotDone::from), door.close())
                 })
             }
             FileWork::Trash(path) => {
                 let path = path.clone();
-                Box::new(move |_| (door.trash(&path), door.close()))
+                Box::new(move |_| {
+                    let done = door.trash(&path).map_err(|e| NotDone {
+                        whole: e.copy.is_none() && path.symlink_metadata().is_ok(),
+                        why: e.to_string(),
+                    });
+                    (done, door.close())
+                })
+            }
+            FileWork::Delete(path) => {
+                let path = path.clone();
+                Box::new(move |_| {
+                    let done = door.delete_for_good(&path);
+                    (done.map_err(|e| e.to_string().into()), door.close())
+                })
             }
         };
         self.start_file_job(work, job, done, cancel);
@@ -500,7 +535,8 @@ impl Workbench {
     /// The work stopped without a word: what is in the folder now, nobody
     /// knows.
     fn file_job_lost(&mut self, work: &FileWork) {
-        let (FileWork::Copy { to: path, .. } | FileWork::Trash(path)) = work;
+        let (FileWork::Copy { to: path, .. } | FileWork::Trash(path) | FileWork::Delete(path)) =
+            work;
         let name = shown(path, self.root().as_deref());
         if let Some(folder) = path.parent() {
             self.files_changed(Changes::anything_in(By::Person, real(folder)));
@@ -509,7 +545,7 @@ impl Workbench {
         self.say(Level::Error, fill(t.task_lost, &[&name]));
     }
 
-    fn file_job_over(&mut self, work: FileWork, result: Result<(), String>, told: Changes) {
+    fn file_job_over(&mut self, work: FileWork, result: Result<(), NotDone>, told: Changes) {
         let t = self.strings();
         let root = self.root();
         match (work, result) {
@@ -519,7 +555,7 @@ impl Workbench {
                     self.ask_name(Naming::Rename(to));
                 }
             }
-            (FileWork::Copy { to, .. }, Err(e)) if e.is_empty() => {
+            (FileWork::Copy { to, .. }, Err(e)) if e.why.is_empty() => {
                 self.copied(&to, told);
                 let name = shown(&to, root.as_deref());
                 self.say(Level::Info, fill(t.ex_copy_stopped, &[&name]));
@@ -527,14 +563,19 @@ impl Workbench {
             (FileWork::Copy { to, .. }, Err(e)) => {
                 self.copied(&to, told);
                 let name = shown(&to, root.as_deref());
-                self.say(Level::Error, fill(t.ex_failed, &[&name, &t.plain(&e)]));
+                self.say(Level::Error, fill(t.ex_failed, &[&name, &t.plain(&e.why)]));
             }
-            (FileWork::Trash(path), Ok(())) => self.trashed(&path, told),
-            (FileWork::Trash(path), Err(e)) => {
+            (FileWork::Trash(path), Ok(())) => self.gone(&path, told, t.ex_trashed),
+            (FileWork::Delete(path), Ok(())) => self.gone(&path, told, t.ex_deleted),
+            (FileWork::Trash(path), Err(e)) if e.whole && self.explorer.refused.is_none() => {
+                self.files_changed(told);
+                self.explorer.refused = Some(Refused { path, why: e.why });
+            }
+            (FileWork::Trash(path) | FileWork::Delete(path), Err(e)) => {
                 // Some of it may be gone all the same.
                 self.files_changed(told);
                 let name = shown(&path, root.as_deref());
-                self.say(Level::Error, fill(t.ex_failed, &[&name, &t.plain(&e)]));
+                self.say(Level::Error, fill(t.ex_failed, &[&name, &t.plain(&e.why)]));
             }
         }
     }
@@ -658,8 +699,7 @@ impl Workbench {
 
     /// Whether what is at `path` is on its way to the trash.
     pub(crate) fn is_being_trashed(&self, path: &Path) -> bool {
-        let going =
-            |job: &FileJob| matches!(&job.work, FileWork::Trash(gone) if path.starts_with(gone));
+        let going = |job: &FileJob| matches!(&job.work, FileWork::Trash(gone) | FileWork::Delete(gone) if path.starts_with(gone));
         self.explorer.file_jobs.iter().any(going) || self.ssh_is_moving(path)
     }
 
@@ -755,13 +795,12 @@ impl Workbench {
         self.file_job(FileWork::Trash(path));
     }
 
-    /// What follows once a file or a folder is in the trash.
-    fn trashed(&mut self, path: &Path, told: Changes) {
+    /// What follows once a file or a folder is in the trash, or deleted.
+    fn gone(&mut self, path: &Path, told: Changes, text: &str) {
         self.close_gone(path);
         self.files_changed(told);
-        let t = self.strings();
         let name = shown(path, self.root().as_deref());
-        self.say(Level::Info, fill(t.ex_trashed, &[&name]));
+        self.say(Level::Info, fill(text, &[&name]));
     }
 
     /// The documents and the pages of what is not there any more close; those
@@ -786,12 +825,14 @@ pub(crate) fn windows(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strin
     wb.file_jobs_poll(ctx);
     name_window(wb, ctx, t);
     trash_window(wb, ctx, t);
+    refused_window(wb, ctx, t);
     // Until the windows are closed, what is under them cannot take the
     // keyboard.
     if wb.explorer.keys.back
         && !crate::modal::is_open(ctx)
         && wb.explorer.naming.is_none()
         && wb.explorer.trashing.is_none()
+        && wb.explorer.refused.is_none()
     {
         wb.explorer.keys.back = false;
         wb.focus_explorer(ctx, None);
@@ -904,6 +945,48 @@ fn shown_dir(dir: &Path, root: Option<&Path>) -> String {
     }
 }
 
+/// The trash did not take it: whether it is deleted for good.
+fn refused_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
+    let Some(refused) = wb.explorer.refused.clone() else {
+        return;
+    };
+    let name = shown(&refused.path, wb.root().as_deref());
+    let mut answer = None;
+    let modal = crate::modal::ask(ctx, Id::unique("vyron-refused"), |ui| {
+        ui.set_max_width(420.0);
+        crate::modal::is_title(&ui.heading(fill(t.ex_for_good_question, &[&name])));
+        ui.add_space(6.0);
+        ui.label(fill(t.ex_for_good_why, &[&t.plain(&refused.why)]));
+        ui.add_space(6.0);
+        ui.label(match refused.path.is_dir() && !refused.path.is_symlink() {
+            true => t.ex_for_good_folder,
+            false => t.ex_for_good_file,
+        });
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            if ui.button(RichText::new(t.ex_for_good).strong()).clicked() {
+                answer = Some(true);
+            }
+            let no = ui.button(t.cancel);
+            if ui.memory(|m| m.focused().is_none()) {
+                no.request_focus();
+            }
+            if no.clicked() {
+                answer = Some(false);
+            }
+        });
+    });
+    if modal.should_close() && answer.is_none() {
+        answer = Some(false);
+    }
+    if let Some(yes) = answer {
+        wb.explorer.refused = None;
+        if yes {
+            wb.file_job(FileWork::Delete(refused.path));
+        }
+    }
+}
+
 fn trash_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
     let Some(path) = wb.explorer.trashing.clone() else {
         return;
@@ -1001,6 +1084,7 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui_kittest::kittest::Queryable;
 
     fn wait_over(wb: &mut Workbench, ctx: &egui::Context) {
         let start = std::time::Instant::now();
@@ -1031,7 +1115,7 @@ mod tests {
         let gone = folder.clone();
         let job: FileThread = Box::new(move |_| {
             let _ = over.recv();
-            let done = std::fs::remove_dir_all(gone).map_err(|e| e.to_string());
+            let done = std::fs::remove_dir_all(gone).map_err(|e| e.to_string().into());
             (done, Changes::new(By::Person))
         });
         wb.start_file_job(FileWork::Trash(folder), job, Arc::default(), Arc::default());
@@ -1045,6 +1129,56 @@ mod tests {
         assert!(wb.save(0));
         wb.wait_until_idle();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine, one\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Where there is no trash, nothing goes without a question.
+    #[test]
+    fn what_the_trash_refuses_is_deleted_only_after_a_question() {
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.change_settings(|s| s.appearance.locale = Some(vyron_core::Locale::En));
+        let ctx = egui::Context::default();
+        let dir = std::env::temp_dir().join(format!("vyron-refused-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("notes")).unwrap();
+        let folder = real(&dir).join("notes");
+        std::fs::write(folder.join("a.txt"), "one\n").unwrap();
+        let refuse = |wb: &mut Workbench, whole: bool| {
+            let job: FileThread = Box::new(move |_| {
+                let why = "no trash on this disk".to_owned();
+                (Err(NotDone { why, whole }), Changes::new(By::Person))
+            });
+            let work = FileWork::Trash(folder.clone());
+            wb.start_file_job(work, job, Arc::default(), Arc::default());
+            wait_over(wb, &ctx);
+        };
+        // The trash has some of it: it is told, and nothing is offered.
+        refuse(&mut wb, false);
+        assert!(wb.explorer.refused.is_none());
+        let said = wb.message().map(|m| m.text.clone()).unwrap_or_default();
+        assert!(said.contains("no trash on this disk"), "{said}");
+        refuse(&mut wb, true);
+        assert!(folder.join("a.txt").exists());
+
+        let mut h = egui_kittest::Harness::builder().build_ui_state(
+            |ui, wb: &mut Workbench| windows(wb, ui.ctx(), wb.strings()),
+            wb,
+        );
+        h.run();
+        h.get_by_label_contains("no trash on this disk");
+        // Enter does not delete: Cancel has the keyboard.
+        h.key_press(Key::Enter);
+        h.run();
+        assert!(h.state().explorer.refused.is_none());
+        assert!(folder.join("a.txt").exists());
+        refuse(h.state_mut(), true);
+        h.run();
+        h.get_by_label("Delete for Good").click();
+        h.run();
+        wait_over(h.state_mut(), &ctx);
+        assert!(!folder.exists() && dir.exists());
+        let said = h.state().message().map(|m| m.text.clone());
+        assert!(said.is_some_and(|s| s.contains("is deleted")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1096,7 +1230,7 @@ mod tests {
             while !stop.load(Ordering::Relaxed) {
                 std::thread::sleep(std::time::Duration::from_millis(2));
             }
-            (Err(String::new()), Changes::new(By::Person))
+            (Err(String::new().into()), Changes::new(By::Person))
         });
         wb.start_file_job(work, job, done, cancel);
         // Its thread may take a while to start on a busy computer.

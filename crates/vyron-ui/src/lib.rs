@@ -141,6 +141,7 @@ pub(crate) mod split;
 mod split_items;
 pub use vyron_editor_view::swatch;
 pub mod symbol_marks;
+mod system_look;
 mod tab_switcher;
 pub(crate) mod tasks;
 pub mod terminal;
@@ -164,6 +165,7 @@ pub mod workspaces;
 pub use vyron_editor_view::wrap;
 
 pub use document::Document;
+pub use system_look::AskDesktop;
 pub use workbench::{
     Answer, BottomView, Confirm, Dialogs, Leaving, LeftView, NoDialogs, Options, RightView,
     Workbench,

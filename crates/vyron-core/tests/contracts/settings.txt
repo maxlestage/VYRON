@@ -1,4 +1,4 @@
-version 1.6
+version 1.7
 AiSettings.addresses: BTreeMap<String,String>
 AiSettings.agent: String
 AiSettings.agent_advice: bool
@@ -16,8 +16,10 @@ AiSettings.provider: String
 Appearance.dark_theme: String
 Appearance.editor_font: String
 Appearance.editor_font_size: f32
+Appearance.follow_system: bool
 Appearance.light_theme: String
 Appearance.locale: Option<Locale>
+Appearance.reduce_motion: bool
 Appearance.theme: String
 Appearance.ui_scale: f32
 AutoSave::AfterDelay 

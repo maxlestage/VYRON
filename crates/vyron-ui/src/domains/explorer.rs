@@ -25,6 +25,8 @@ pub struct Explorer {
     pub(crate) keys: crate::explorer_keys::ExplorerKeys,
     /// What is about to go to the trash, once confirmed.
     pub(crate) trashing: Option<PathBuf>,
+    /// What the trash refused, while the person is asked what to do.
+    pub(crate) refused: Option<crate::files::Refused>,
     /// Copies and trashings running on threads of their own.
     pub(crate) file_jobs: Vec<crate::files::FileJob>,
 }

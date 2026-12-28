@@ -904,7 +904,9 @@ impl Workbench {
     /// The person said yes: takes the copy away, unless something changed
     /// since the question.
     pub(crate) fn online_remove(&mut self) {
-        self.online_remove_with(vyron_filesystem::ops::to_trash);
+        self.online_remove_with(|path| {
+            vyron_filesystem::ops::to_trash(path).map_err(|e| e.to_string())
+        });
     }
 
     fn online_remove_with(

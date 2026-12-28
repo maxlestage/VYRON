@@ -161,6 +161,15 @@ pub struct Feel {
 }
 
 impl Feel {
+    /// What moves goes to its place at once, whatever Neovim's own settings:
+    /// VYRON was asked for it.
+    fn stop_moving(&mut self) {
+        (self.scroll, self.position, self.far_lines) = (0.0, 0.0, 0.0);
+        (self.cursor, self.short, self.trail) = (0.0, 0.0, 0.0);
+        self.smooth_blink = false;
+        self.vfx.clear();
+    }
+
     fn read(nvim: &Neovim) -> Feel {
         let f = |name: &str, default: f32, max: f32| {
             nvim.var_f32(name)
@@ -931,7 +940,10 @@ pub fn show(ui: &mut Ui, view: &mut NvimView, size: f32) {
     }
     let window_focused = ui.input(|i| i.viewport().focused).unwrap_or(true);
     view.nvim.set_focus(focused && window_focused);
-    let feel = Feel::read(&view.nvim);
+    let mut feel = Feel::read(&view.nvim);
+    if ui.style().animation_time == 0.0 {
+        feel.stop_moving();
+    }
     let regular = FontId::new(size, FontFamily::Name(FAMILY.into()));
     let (cell_w, font_h) = ui.fonts_mut(|f| (f.glyph_width(&regular, 'M'), f.row_height(&regular)));
     let row_h = (font_h + view.nvim.screen().linespace()).max(1.0);

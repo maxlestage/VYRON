@@ -134,6 +134,10 @@ pub(super) fn file_jobs(wb: &Workbench, ui: &mut Ui, t: &'static Strings, colors
                     let text = fill(t.ex_trashing, &[&name(path)]);
                     ui.label(RichText::new(text).color(colors.text_muted));
                 }
+                crate::files::FileWork::Delete(path) => {
+                    let text = fill(t.ex_deleting, &[&name(path)]);
+                    ui.label(RichText::new(text).color(colors.text_muted));
+                }
             }
         });
     }

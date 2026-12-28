@@ -1,6 +1,7 @@
 //! Every setting of VYRON, and the files they are read from.
 
 use crate::by_hand;
+use crate::theme::ThemeKind;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -92,6 +93,9 @@ impl Paths {
 pub struct Appearance {
     /// The theme in use.
     pub theme: String,
+    /// Whether the interface is dark or light as the system is, with the two
+    /// themes below; where the system does not say, `theme` stays.
+    pub follow_system: bool,
     /// The theme to switch to for a dark interface.
     pub dark_theme: String,
     /// The theme to switch to for a light interface.
@@ -106,18 +110,34 @@ pub struct Appearance {
     /// as installed (`Fira Code`, `Cascadia Code`); empty: JetBrains Mono,
     /// which comes with VYRON.
     pub editor_font: String,
+    /// What moves goes to its place at once: the caret, the panels, the
+    /// scrolling, the cursor of Neovim.
+    pub reduce_motion: bool,
+}
+
+impl Appearance {
+    /// The name of the theme in use, for what the system says of its look.
+    pub fn theme_for(&self, system: Option<ThemeKind>) -> &str {
+        match system.filter(|_| self.follow_system) {
+            Some(ThemeKind::Dark) => &self.dark_theme,
+            Some(ThemeKind::Light) => &self.light_theme,
+            None => &self.theme,
+        }
+    }
 }
 
 impl Default for Appearance {
     fn default() -> Self {
         Appearance {
             theme: "VYRON Dark".into(),
+            follow_system: false,
             dark_theme: "VYRON Dark".into(),
             light_theme: "VYRON Light".into(),
             locale: None,
             ui_scale: 1.0,
             editor_font_size: 14.0,
             editor_font: String::new(),
+            reduce_motion: false,
         }
     }
 }

@@ -220,6 +220,12 @@ pub fn style(style: &mut egui::Style) {
     style.animation_time = 0.14;
 }
 
+/// What moves goes to its place at once.
+pub fn without_motion(style: &mut egui::Style) {
+    style.animation_time = 0.0;
+    style.scroll_animation = egui::style::ScrollAnimation::none();
+}
+
 /// The look of egui for a theme.
 pub fn visuals(theme: &Theme) -> Visuals {
     let p = Palette::of(theme);

@@ -5705,6 +5705,8 @@ dependencies = [
  "vyron-ssh",
  "vyron-ui",
  "vyron-update",
+ "zbus 6.9.0",
+ "zruntime",
 ]
 
 [[package]]

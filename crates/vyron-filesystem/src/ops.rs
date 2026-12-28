@@ -99,9 +99,28 @@ pub(crate) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::rename(from, to)
 }
 
+/// Why the trash did not take a file or a folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotTrashed {
+    /// What the system says.
+    pub why: String,
+    /// A copy, whole or not, that is in the trash all the same.
+    pub copy: Option<PathBuf>,
+}
+
+impl std::fmt::Display for NotTrashed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)?;
+        match &self.copy {
+            Some(copy) => write!(f, " ({})", readable(copy)),
+            None => Ok(()),
+        }
+    }
+}
+
 /// Puts a file or a folder in the trash of the system. When it could not, and
 /// a copy of it is in the trash all the same, the error says where.
-pub fn to_trash(path: &Path) -> Result<(), String> {
+pub fn to_trash(path: &Path) -> Result<(), NotTrashed> {
     let since = std::time::SystemTime::now();
     let mut left = if cfg!(windows) { 20 } else { 0 };
     let said = loop {
@@ -111,10 +130,20 @@ pub fn to_trash(path: &Path) -> Result<(), String> {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     };
-    said.map_err(|e| match hidden_in_trash(path, since) {
-        Some(copy) => format!("{} ({})", reason(&e), readable(&copy)),
-        None => reason(&e),
+    said.map_err(|e| NotTrashed {
+        why: reason(&e),
+        copy: hidden_in_trash(path, since),
     })
+}
+
+/// Deletes a file, a link and never what it leads to, or a folder and all it
+/// holds. Nothing brings it back.
+pub fn delete_for_good(path: &Path) -> std::io::Result<()> {
+    if path.symlink_metadata()?.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        crate::inside::remove(path)
+    }
 }
 
 /// Whether Windows refused because of a program that has something of it open:

@@ -7,6 +7,7 @@
 use crate::away::Away;
 use crate::history::{self, Origin};
 use crate::inside::{self, Outside, inside};
+use crate::ops::NotTrashed;
 use crate::stamp::Stamp;
 use crate::text::{self, Encoding, LineEnding};
 use crate::{PathFilter, io, ops, private};
@@ -192,9 +193,26 @@ impl Door {
     }
 
     /// Puts a file or a folder in the trash of the system.
-    pub fn trash(&mut self, path: &Path) -> std::result::Result<(), String> {
-        let path = self.itself(path).map_err(|e| e.to_string())?;
+    pub fn trash(&mut self, path: &Path) -> std::result::Result<(), NotTrashed> {
+        let path = self.itself(path).map_err(|e| NotTrashed {
+            why: e.to_string(),
+            copy: None,
+        })?;
         let done = ops::to_trash(&path);
+        if done.is_ok() || !is_there(&path) {
+            self.changes.note(path, What::Deleted);
+        }
+        done
+    }
+
+    /// Deletes a file or a folder for good, where there is no trash. For the
+    /// person only, who was asked: an agent or a tool never does it.
+    pub fn delete_for_good(&mut self, path: &Path) -> Result<()> {
+        let path = self.itself(path)?;
+        if self.changes.by != By::Person {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        let done = ops::delete_for_good(&path);
         if done.is_ok() || !is_there(&path) {
             self.changes.note(path, What::Deleted);
         }

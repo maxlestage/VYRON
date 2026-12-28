@@ -251,6 +251,20 @@ pub struct Strings {
     pub ex_copying: &'static str,
     /// A file or a folder going to the trash: its name.
     pub ex_trashing: &'static str,
+    /// Explorer: the trash did not take it: the question, with its name.
+    pub ex_for_good_question: &'static str,
+    /// Explorer: Why the trash did not take it, as the system says.
+    pub ex_for_good_why: &'static str,
+    /// Explorer: What that does, for a file.
+    pub ex_for_good_file: &'static str,
+    /// Explorer: What that does, for a folder.
+    pub ex_for_good_folder: &'static str,
+    /// Explorer: The button that does it.
+    pub ex_for_good: &'static str,
+    /// Explorer: A file or a folder being deleted for good.
+    pub ex_deleting: &'static str,
+    /// Explorer: It was deleted for good.
+    pub ex_deleted: &'static str,
     /// A copy stopped before its end: its name.
     pub ex_copy_stopped: &'static str,
     pub close: &'static str,
@@ -1671,6 +1685,22 @@ pub struct Strings {
     pub layout_section: &'static str,
     pub cursor_blink: &'static str,
     pub d_theme: &'static str,
+    /// Look: The interface is dark or light as the system is.
+    pub lk_follow: &'static str,
+    /// Look: The same, explained.
+    pub lk_follow_help: &'static str,
+    /// Look: The theme for a dark system.
+    pub lk_dark: &'static str,
+    /// Look: The same, explained.
+    pub lk_dark_help: &'static str,
+    /// Look: The theme for a light system.
+    pub lk_light: &'static str,
+    /// Look: The same, explained.
+    pub lk_light_help: &'static str,
+    /// Look: What moves goes to its place at once.
+    pub lk_still: &'static str,
+    /// Look: The same, explained.
+    pub lk_still_help: &'static str,
     pub d_locale: &'static str,
     pub d_ui_scale: &'static str,
     pub d_font_size: &'static str,

@@ -1348,7 +1348,9 @@ impl Workbench {
                         }
                         let dir = copy.dir.clone();
                         let stopped = || w.stopped();
-                        let mut trash = |path: &Path| vyron_filesystem::ops::to_trash(path);
+                        let mut trash = |path: &Path| {
+                            vyron_filesystem::ops::to_trash(path).map_err(|e| e.to_string())
+                        };
                         match copy.take_away(agreed.as_ref(), true, &stopped, &mut trash)? {
                             Removed::Ask(also) => return Ok(Found::Asks(dir, also)),
                             Removed::Deleted | Removed::InTrash(_) => {}

@@ -25,7 +25,7 @@ pub(super) fn editor_options(wb: &Workbench) -> editor::Options {
         sticky_scroll: settings.editor.sticky_scroll,
         auto_close: settings.editor.auto_close,
         indent_on_paste: settings.editor.indent_on_paste,
-        smooth_caret: settings.editor.smooth_caret,
+        smooth_caret: settings.editor.smooth_caret && !settings.appearance.reduce_motion,
         gutter_help: wb.strings().gutter_help,
         never_help: wb.strings().tl_margin_never,
         tried_help: wb.strings().tl_margin_tried,
