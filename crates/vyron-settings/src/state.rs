@@ -124,6 +124,10 @@ pub struct State {
     /// those it holds. Read and written as the Git fields are.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub commands_there: BTreeSet<String>,
+    /// The projects built in Release rather than in Debug, by their root.
+    /// Read and written as the Git fields are.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub release_folders: BTreeSet<String>,
     /// The external agents the person agreed to start, by name, with the
     /// [mark](crate::ExternalAgent::mark) of what they agreed to.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -588,6 +592,7 @@ impl State {
         self.git_to_forget = from.git_to_forget;
         self.agent_folders = from.agent_folders;
         self.commands_there = from.commands_there;
+        self.release_folders = from.release_folders;
     }
 
     /// The folders of a project whose files a mission may change; none when
@@ -595,6 +600,22 @@ impl State {
     pub fn agent_folders(&self, project: &Path) -> &[String] {
         let folders = self.agent_folders.get(&*project.to_string_lossy());
         folders.map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether a project is built in Release.
+    pub fn is_release(&self, project: &Path) -> bool {
+        self.release_folders.contains(&*project.to_string_lossy())
+    }
+
+    /// Builds a project in Release, or in Debug again. For
+    /// [`State::change_git`].
+    pub fn set_release(&mut self, project: &Path, release: bool) {
+        let project = project.to_string_lossy();
+        if release {
+            self.release_folders.insert(project.into_owned());
+        } else {
+            self.release_folders.remove(&*project);
+        }
     }
 
     /// Gives a mission these folders of a project, or all of it when there
@@ -911,6 +932,25 @@ mod tests {
             .git_accounts
             .insert(SITE.into(), GitAccount::default());
         state.git_last = Some(SITE.into());
+    }
+
+    /// The profile is of one project, and known of all the windows.
+    #[test]
+    fn a_project_is_built_in_release_until_it_is_said_otherwise() {
+        let (dir, path) = place("release-folders");
+        let (shop, other) = (Path::new("/srv/shop"), Path::new("/srv/other"));
+        let (mut a, mut b) = (State::default(), State::default());
+        a.change_git(&path, |s| s.set_release(shop, true)).unwrap();
+        b.save_but_git(&path).unwrap();
+        assert!(b.is_release(shop) && !b.is_release(other));
+        assert!(State::load(&path).is_release(shop));
+        b.change_git(&path, |s| s.set_release(shop, false)).unwrap();
+        a.save_but_git(&path).unwrap();
+        assert!(!a.is_release(shop));
+        // Nothing is written for the usual case.
+        let kept = std::fs::read_to_string(&path).unwrap();
+        assert!(!kept.contains("release_folders"), "{kept}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// What may run on another computer is known of all the windows, and a

@@ -110,8 +110,18 @@ impl Workbench {
         }
     }
 
-    /// Runs a task in its own terminal.
+    /// Runs a task in its own terminal, once the versions the project asks
+    /// for were looked at.
     pub(crate) fn run_task(&mut self, task: Task) {
+        let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
+        if root.is_none_or(|root| !self.kits_hold(&root, &task)) {
+            self.start_task(task);
+        }
+    }
+
+    /// Runs it now: nothing is looked at any more, but whether it may.
+    pub(crate) fn start_task(&mut self, chosen: Task) {
+        let task = self.in_profile(&chosen);
         // The tasks of a folder are its programs: not before it is trusted.
         let folder = self.explorer.tree.as_ref().map(|t| t.root());
         let folder = folder.map(|root| match task.folder.as_os_str().is_empty() {
@@ -125,6 +135,6 @@ impl Workbench {
         let tab = self.running.terminal.tabs.get(self.running.terminal.active);
         let run = tab.and_then(|tab| tab.run.clone());
         self.journal_task(&task.title(), run);
-        self.running.tasks.last = Some(task);
+        self.running.tasks.last = Some(chosen);
     }
 }

@@ -475,6 +475,7 @@ impl Workbench {
     pub(crate) fn refuse_folder(&mut self, folder: &Path) {
         vyron_git::trust::distrust(folder);
         self.runs.stop_in(folder);
+        self.running.kits.forget();
         self.change_refused(|list| {
             if !list.iter().any(|f| f == folder) {
                 list.push(folder.to_path_buf());

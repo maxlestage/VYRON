@@ -13,6 +13,9 @@ use std::path::{Path, PathBuf};
 use vyron_core::{Language, script};
 
 mod more;
+mod profile;
+
+pub use profile::has_release;
 
 /// The file of the user's own tasks, from the root of a project.
 pub const USER_FILE: &str = ".vyron/tasks.toml";

@@ -129,7 +129,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 399],
+    pub commands: [&'static str; 401],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -775,6 +775,58 @@ pub struct Strings {
     pub tasks_several: &'static str,
     /// "{} could not be read: {}": the file of the tasks, the problem.
     pub tasks_file_problem: &'static str,
+    /// Title of the question before a task: a version the project asks for is not there.
+    pub kit_title: &'static str,
+    /// "{}: this project asks for {} ({}).": the language, the version, the file.
+    pub kit_asks: &'static str,
+    /// "This computer has {}.": the version found.
+    pub kit_has: &'static str,
+    /// The version chosen is not installed.
+    pub kit_not_here: &'static str,
+    /// Nothing of the language was found.
+    pub kit_absent: &'static str,
+    /// "If the task runs, {} will download it.": the tool that does it by itself.
+    pub kit_alone: &'static str,
+    /// Before the command that installs the version.
+    pub kit_command: &'static str,
+    /// Button: run the task all the same.
+    pub kit_run: &'static str,
+    /// "Download page of {}": the language.
+    pub kit_page: &'static str,
+    /// While the versions are looked at.
+    pub kit_checking: &'static str,
+    /// Title of the list of the tools of the project.
+    pub kit_tools: &'static str,
+    /// What the list says.
+    pub kit_intro: &'static str,
+    /// The project uses none of the languages looked at.
+    pub kit_none: &'static str,
+    /// "asked for: {} ({})": the version, the file.
+    pub kit_asked: &'static str,
+    /// The project asks for no version.
+    pub kit_nothing_asked: &'static str,
+    /// "here: {}": the version found.
+    pub kit_here: &'static str,
+    /// Nothing was found.
+    pub kit_here_none: &'static str,
+    /// The version asked for is not one of those installed.
+    pub kit_here_refused: &'static str,
+    /// The program did not say its version.
+    pub kit_here_unknown: &'static str,
+    /// Title of the choice between Debug and Release.
+    pub kit_profile: &'static str,
+    /// The usual profile.
+    pub kit_debug: &'static str,
+    /// The optimised profile.
+    pub kit_release: &'static str,
+    /// What the choice changes.
+    pub kit_profile_help: &'static str,
+    /// Said when Release is chosen.
+    pub kit_now_release: &'static str,
+    /// Said when Debug is chosen again.
+    pub kit_now_debug: &'static str,
+    /// No tool of the project has the choice.
+    pub kit_no_profile: &'static str,
     /// Run selection without a document.
     pub term_nothing_to_run: &'static str,
     /// A command of several lines was not put in a terminal: it would have

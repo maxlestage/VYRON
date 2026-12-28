@@ -2013,6 +2013,7 @@ impl Workbench {
         self.git_history_poll();
         self.ai_poll();
         self.debug_poll();
+        self.kits_poll();
         self.lens_poll();
         self.lsp_written();
         self.extensions_poll();
@@ -2803,6 +2804,7 @@ fn window_command(command: CommandId) -> bool {
             | CommandId::RunBuildTask
             | CommandId::RunTestTask
             | CommandId::RerunLastTask
+            | CommandId::ShowProjectTools
             | CommandId::ToggleLeftSidebar
             | CommandId::ToggleRightSidebar
             | CommandId::ShowExplorer

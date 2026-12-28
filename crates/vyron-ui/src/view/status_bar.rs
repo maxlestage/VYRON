@@ -270,6 +270,14 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                         crate::lsp::show_problems(wb);
                     }
                 }
+                // Its programs are not those one steps through.
+                if wb.is_release() && room(ui, later) > 60.0 {
+                    let text = small("Release".to_owned(), colors.accent);
+                    let r = ui.add(Button::new(text).frame(false));
+                    if r.on_hover_text(t.kit_release).clicked() {
+                        wb.queue.push(CommandId::ShowProjectTools);
+                    }
+                }
                 // A newer version first: it is what matters most here.
                 if room(ui, later) > 120.0 {
                     crate::updates::status_item(wb, ui, t, colors);

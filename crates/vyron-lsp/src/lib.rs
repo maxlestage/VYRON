@@ -121,13 +121,24 @@ enum Out {
     Build(Box<dyn FnOnce() -> Value + Send>),
 }
 
+/// The command of a server, or of a question about it, in a project: what
+/// looks for a version there never downloads one by itself. rustup would,
+/// as soon as its `rust-analyzer` starts, hundreds of megabytes unannounced.
+fn command(program: &Path, root: &Path) -> Command {
+    let mut command = Command::new(program);
+    command
+        // Often a script of `cmd`, which leaves the folder it does not take.
+        .current_dir(process::plain(root))
+        .env("RUSTUP_AUTO_INSTALL", "0");
+    command
+}
+
 /// Whether the program of a server runs in a project: it says its version
 /// there, rather than that it is missing. Waits for it, ten seconds at most.
 pub fn starts(program: &Path, root: &Path) -> bool {
-    let mut command = Command::new(program);
+    let mut command = command(program, root);
     command
         .arg("--version")
-        .current_dir(process::plain(root))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -189,11 +200,9 @@ impl Client {
         root: &Path,
         wake: impl Fn(Duration) + Send + Sync + 'static,
     ) -> std::io::Result<Client> {
-        let mut command = Command::new(program);
+        let mut command = command(program, root);
         command
             .args(args)
-            // Often a script of `cmd`, which leaves the folder it does not take.
-            .current_dir(process::plain(root))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

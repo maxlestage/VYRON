@@ -346,6 +346,8 @@ commands = [
     "Run Build Task",
     "Run Test Task",
     "Rerun Last Task",
+    "Tools and versions of the project",
+    "Change the profile: Debug or Release",
     "Show Suggestions",
     "Go to Definition",
     "Peek Definition",
@@ -804,6 +806,32 @@ tasks_no_build = "This project has no build task: pick one in the list."
 tasks_no_test = "This project has no test task: pick one in the list."
 tasks_several = "Several projects in the folder have a task for this: choose one in the list."
 tasks_file_problem = "{} could not be read: {}"
+kit_title = "The version asked for is not here"
+kit_asks = "{}: this project asks for {} ({})."
+kit_has = "This computer has version {}."
+kit_not_here = "This version is not installed on this computer."
+kit_absent = "It was not found on this computer."
+kit_alone = "If you run the task, {} will download this version by itself."
+kit_command = "This command installs it; run the task again afterwards:"
+kit_run = "Run anyway"
+kit_page = "Download page of {}"
+kit_checking = "Checking the tools of the project…"
+kit_tools = "Tools of the project"
+kit_intro = "What the project asks for in its files, and what this computer would run. Nothing is installed without your consent."
+kit_none = "This project uses neither Rust, Node.js, Python nor Go."
+kit_asked = "asked for: {} ({})"
+kit_nothing_asked = "no version asked for"
+kit_here = "here: {}"
+kit_here_none = "not on this computer"
+kit_here_refused = "the version asked for is not installed"
+kit_here_unknown = "unknown version"
+kit_profile = "Build, test and run in"
+kit_debug = "Debug: ready sooner, to develop"
+kit_release = "Release: optimised, as for those who will use it"
+kit_profile_help = "This choice is kept for this project. It applies to the tasks of Cargo, CMake, .NET, Swift and Zig; workflows and the debugger do not change."
+kit_now_release = "This project is now built in Release."
+kit_now_debug = "This project is now built in Debug."
+kit_no_profile = "No tool of this project has a Release profile."
 term_nothing_to_run = "Open a file and select lines to run."
 term_runs_each_line = "This terminal runs each line as soon as it receives it, so the command was not put there. Copy it, or run its lines one by one."
 git_status_help = "The Git branch, and how many files changed: click to switch branch (the Git view: Ctrl+Shift+G)."

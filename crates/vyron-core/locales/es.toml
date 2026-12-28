@@ -346,6 +346,8 @@ commands = [
     "Ejecutar la compilación",
     "Ejecutar las pruebas",
     "Repetir la última tarea",
+    "Herramientas y versiones del proyecto",
+    "Cambiar de perfil: Debug o Release",
     "Mostrar las sugerencias",
     "Ir a la definición",
     "Vistazo a la definición",
@@ -804,6 +806,32 @@ tasks_no_build = "Este proyecto no tiene tarea de compilación: elige una en la 
 tasks_no_test = "Este proyecto no tiene tarea de pruebas: elige una en la lista."
 tasks_several = "Varios proyectos de la carpeta tienen una tarea para esto: elige una en la lista."
 tasks_file_problem = "No se pudo leer {}: {}"
+kit_title = "La versión pedida no está"
+kit_asks = "{}: este proyecto pide {} ({})."
+kit_has = "Este ordenador tiene la versión {}."
+kit_not_here = "Esta versión no está instalada en este ordenador."
+kit_absent = "No se ha encontrado en este ordenador."
+kit_alone = "Si ejecutas la tarea, {} descargará esta versión por su cuenta."
+kit_command = "Este comando la instala; vuelve a ejecutar la tarea después:"
+kit_run = "Ejecutar de todos modos"
+kit_page = "Página de descarga de {}"
+kit_checking = "Comprobando las herramientas del proyecto…"
+kit_tools = "Herramientas del proyecto"
+kit_intro = "Lo que el proyecto pide en sus archivos y lo que este ordenador ejecutaría. No se instala nada sin tu permiso."
+kit_none = "Este proyecto no usa Rust, Node.js, Python ni Go."
+kit_asked = "pedido: {} ({})"
+kit_nothing_asked = "ninguna versión pedida"
+kit_here = "aquí: {}"
+kit_here_none = "no está en este ordenador"
+kit_here_refused = "la versión pedida no está instalada"
+kit_here_unknown = "versión desconocida"
+kit_profile = "Compilar, probar y ejecutar en"
+kit_debug = "Debug: listo antes, para desarrollar"
+kit_release = "Release: optimizado, como para quienes lo usarán"
+kit_profile_help = "Esta elección se guarda para este proyecto. Vale para las tareas de Cargo, CMake, .NET, Swift y Zig; los flujos y el depurador no cambian."
+kit_now_release = "Este proyecto se compila ahora en Release."
+kit_now_debug = "Este proyecto se compila ahora en Debug."
+kit_no_profile = "Ninguna herramienta de este proyecto tiene perfil Release."
 term_nothing_to_run = "Abre un archivo y selecciona líneas para ejecutar."
 term_runs_each_line = "Este terminal ejecuta cada línea en cuanto la recibe, así que el comando no se ha puesto en él. Cópialo o ejecuta sus líneas una a una."
 git_status_help = "La rama Git y cuántos archivos cambiaron: haz clic para cambiar de rama (la vista Git: Ctrl+Mayús+G)."

@@ -72,6 +72,7 @@ pub(crate) mod inline;
 mod insert_value;
 mod journal;
 mod json_tools;
+mod kits;
 pub use vyron_editor_view::keys;
 pub use vyron_tools::knowledge;
 pub mod lens;

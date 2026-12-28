@@ -37,6 +37,8 @@ pub mod projects;
 pub mod stamp;
 pub mod tasks;
 pub mod text;
+
+pub mod toolchain;
 pub mod tree;
 pub mod worker;
 

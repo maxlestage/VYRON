@@ -574,6 +574,8 @@ const TOPICS: &[Topic] = &[
             C::RunTask,
             C::RunBuildTask,
             C::RerunLastTask,
+            C::ShowProjectTools,
+            C::ToggleReleaseProfile,
             C::ClearTerminal,
             C::RenameTerminal,
             C::KillTerminal,

@@ -735,6 +735,10 @@ pub enum CommandId {
     RunTestTask,
     /// Runs the last task again.
     RerunLastTask,
+    /// Shows the versions of the languages the project asks for, those of this computer, and the profile of the tasks.
+    ShowProjectTools,
+    /// Builds, tests and runs the project in Release rather than in Debug, or back.
+    ToggleReleaseProfile,
     /// Shows the suggestions of the language server at the caret.
     TriggerSuggest,
     /// Goes to where the name at the caret is defined.
@@ -880,7 +884,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 399] = [
+    pub const ALL: [CommandId; 401] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1216,6 +1220,8 @@ impl CommandId {
         CommandId::RunBuildTask,
         CommandId::RunTestTask,
         CommandId::RerunLastTask,
+        CommandId::ShowProjectTools,
+        CommandId::ToggleReleaseProfile,
         CommandId::TriggerSuggest,
         CommandId::GoToDefinition,
         CommandId::PeekDefinition,
@@ -1635,6 +1641,8 @@ impl CommandId {
             CommandId::RunBuildTask => "tasks.build",
             CommandId::RunTestTask => "tasks.test",
             CommandId::RerunLastTask => "tasks.rerun",
+            CommandId::ShowProjectTools => "tasks.tools",
+            CommandId::ToggleReleaseProfile => "tasks.profile",
             CommandId::TriggerSuggest => "editor.suggest",
             CommandId::GoToDefinition => "editor.definition",
             CommandId::PeekDefinition => "editor.peek_definition",

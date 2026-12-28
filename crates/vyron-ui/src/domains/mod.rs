@@ -414,7 +414,9 @@ impl Domain {
             | CommandId::RunTask
             | CommandId::RunBuildTask
             | CommandId::RunTestTask
-            | CommandId::RerunLastTask => Domain::Running,
+            | CommandId::RerunLastTask
+            | CommandId::ShowProjectTools
+            | CommandId::ToggleReleaseProfile => Domain::Running,
             CommandId::ExportSbom
             | CommandId::ShowSecurityScanner
             | CommandId::ShowDecoder

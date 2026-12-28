@@ -12,6 +12,8 @@ pub struct Running {
     pub(crate) terminal: crate::terminal::TerminalState,
     /// The tasks of the project.
     pub(crate) tasks: crate::tasks::TasksState,
+    /// The versions of the languages of the project.
+    pub(crate) kits: crate::kits::Kits,
     /// The debugger.
     pub(crate) debug: crate::debug::Debugger,
     /// The HTTP client.
@@ -38,6 +40,8 @@ impl Workbench {
             CommandId::RunBuildTask => self.run_task_of(Group::Build),
             CommandId::RunTestTask => self.run_task_of(Group::Test),
             CommandId::RerunLastTask => self.rerun_task(),
+            CommandId::ShowProjectTools => self.show_kits(),
+            CommandId::ToggleReleaseProfile => self.toggle_release(),
             CommandId::StartDebugging
             | CommandId::StopDebugging
             | CommandId::RestartDebugging

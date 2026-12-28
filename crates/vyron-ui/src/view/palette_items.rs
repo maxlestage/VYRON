@@ -110,7 +110,9 @@ fn line_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> Foun
 }
 
 fn task_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> Found {
-    let list = &wb.running.tasks.list;
+    // As they run: in Release when the project is built so.
+    let list = wb.running.tasks.list.iter().map(|t| wb.in_profile(t));
+    let list: Vec<Task> = list.collect();
     let titles: Vec<(usize, String)> = list.iter().map(Task::title).enumerate().collect();
     let items = filter(&state.query, &titles, |(_, title)| title.as_str())
         .into_iter()

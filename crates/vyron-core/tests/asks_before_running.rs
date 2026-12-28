@@ -49,6 +49,9 @@ const STARTS: &[&str] = &[
     "test_radar::run",
     "test_radar::run_within",
     "observatory::observe",
+    "toolchain::look(",
+    // What looks at the versions, from the window.
+    "question.look(",
     "measured::measure(",
     "vyron_workflow::run(",
     "vyron_workflow::go_on(",
@@ -132,6 +135,18 @@ const KNOWN: &[Known] = &[
         why: "chooses the debugger and builds what is debugged: `start_debugging_file` asks",
     },
     Known {
+        file: "vyron-filesystem/src/toolchain/here.rs",
+        functions: &["answer"],
+        settled: false,
+        why: "asks a language its version in the folder of the project: `kits_look` asks",
+    },
+    Known {
+        file: "vyron-ui/src/kits.rs",
+        functions: &["look"],
+        settled: false,
+        why: "the thread of the look: `kits_look`, that starts it, asks",
+    },
+    Known {
         file: "vyron-dap/src/go.rs",
         functions: &["ask_version", "build"],
         settled: false,
@@ -145,7 +160,7 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-lsp/src/lib.rs",
-        functions: &["start", "starts"],
+        functions: &["command", "start", "starts"],
         settled: false,
         why: "starts a language server: `lsp_server_for` and `lsp_install` ask",
     },

@@ -39,6 +39,18 @@ pub fn serve_if_asked() {
         eprintln!("error: Unknown binary 'rust-analyzer' in official toolchain '1.99.0-nora'.");
         std::process::exit(1);
     }
+    // rustup, for a version of Rust that is not there: it brings it at once,
+    // unless it is told not to.
+    if scenario == "no-version" {
+        note_start(&scenario);
+        if std::env::var("RUSTUP_AUTO_INSTALL").is_ok_and(|said| said == "0") {
+            eprintln!("error: toolchain '1.99.0-nora' is not installed");
+            eprintln!("help: run `rustup toolchain install` to install it");
+        } else {
+            eprintln!("info: downloading 3 components");
+        }
+        std::process::exit(1);
+    }
     if args.iter().any(|a| a == "--version") {
         std::process::exit(0);
     }

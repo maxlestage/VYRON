@@ -17,7 +17,7 @@
 | `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
 | `project-workflows` | 1.5 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
 | `project-memory` | 1.0 | `.vyron/memory.json`, les notes d'un projet | vos projets, et votre équipe | [Comprendre un projet](../guides/fr/understand-a-project.md) |
-| `state` | 1.2 | `state.toml` : dossiers récents, session, dossiers approuvés | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
+| `state` | 1.3 | `state.toml` : dossiers récents, session, dossiers approuvés | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `api-keys` | 1.0 | Les clés des fournisseurs, quand le trousseau du système manque | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `refused-folders` | 1.0 | `refused.json`, les dossiers à qui vous avez dit non : une liste de chemins | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `unsaved-texts` | 1.0 | Vos textes non enregistrés, retrouvés après une fermeture | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
@@ -113,3 +113,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `workflow-history` | 1.2 | 28/12/2026 | Les fichiers d'une étape, leur empreinte (`print`) et la fin `unchanged` (P3-06) |
 | `workflow-history` | 1.3 | 28/12/2026 | `writes` et `internet` d'une étape, la fin `no_wall` (P3-07) |
 | `workflows-alone` | 1.0 | 28/12/2026 | Première version : un fichier par projet (P3-05) |
+| `state` | 1.3 | 28/12/2026 | Les projets compilés en Release, `release_folders` (P3-09) |

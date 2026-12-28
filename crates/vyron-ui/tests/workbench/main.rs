@@ -12,6 +12,7 @@ mod files;
 mod git;
 mod interface;
 mod kept;
+mod kits;
 mod markdown;
 mod online;
 mod online_accounts;

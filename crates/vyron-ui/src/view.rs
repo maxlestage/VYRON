@@ -111,6 +111,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::compare::window(wb, &ctx, t, &colors);
     crate::image_view::window(wb, &ctx, t, &colors);
     crate::domains::understand::windows(wb, &ctx, t, &colors);
+    crate::kits::window(wb, &ctx, t);
     crate::domains::everyday::windows(wb, &ctx, t, &colors);
     crate::domains::security::windows(wb, &ctx, t, &colors);
     crate::domains::studios::windows(wb, &ctx, t, &colors);

@@ -168,6 +168,23 @@ fn a_crash_answers_what_was_waiting_and_says_why() {
     assert_eq!(why.as_deref(), Some("error: crashed on a request"));
 }
 
+/// A version of Rust that is not there is told, not downloaded unannounced.
+fn a_version_that_is_not_there_is_not_downloaded() {
+    let mut client = start("no-version");
+    let came = wait(&mut client, Duration::from_secs(10), closed);
+    let why = came.iter().find_map(|m| match m {
+        Incoming::Closed(why) => Some(why.clone()),
+        _ => None,
+    });
+    let why = why.expect("it stopped");
+    let missing = vyron_lsp::servers::missing_component("rust-analyzer", &why);
+    let missing = missing.unwrap_or_else(|| panic!("{why}"));
+    assert_eq!(
+        missing.command,
+        "rustup toolchain install 1.99.0-nora --component rust-analyzer"
+    );
+}
+
 fn a_late_answer_after_its_time_is_dropped() {
     let mut client = start("behind");
     let init = client.request("initialize", json!({}));
@@ -216,6 +233,10 @@ fn main() {
         (
             "a_crash_answers_what_was_waiting_and_says_why",
             a_crash_answers_what_was_waiting_and_says_why,
+        ),
+        (
+            "a_version_that_is_not_there_is_not_downloaded",
+            a_version_that_is_not_there_is_not_downloaded,
         ),
         (
             "a_late_answer_after_its_time_is_dropped",

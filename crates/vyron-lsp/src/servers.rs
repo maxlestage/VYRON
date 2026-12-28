@@ -201,7 +201,8 @@ pub fn language_id(language: Language) -> &'static str {
 pub struct MissingComponent {
     /// The version of Rust, as rustup names it.
     pub toolchain: String,
-    /// The command that adds the server to it.
+    /// The command that adds the server to it, and the version itself when
+    /// it is not there.
     pub command: String,
 }
 
@@ -218,12 +219,23 @@ impl MissingComponent {
 
 /// Reads in what a server said as it stopped that it is not there: rustup
 /// puts a `rust-analyzer` for every version of Rust, that only says so when
-/// the version of the project (`rust-toolchain.toml`) came without it.
+/// the version of the project (`rust-toolchain.toml`) came without it, or is
+/// not there at all.
 pub fn missing_component(program: &str, why: &str) -> Option<MissingComponent> {
     // error: Unknown binary 'rust-analyzer' in official toolchain '1.99.0-…'.
     // error: 'rust-analyzer' is not installed for the toolchain '1.99.0-…'.
-    if !why.contains(&format!("'{program}'"))
-        || !(why.contains("Unknown binary") || why.contains("is not installed for the toolchain"))
+    // error: toolchain '1.99.0-…' is not installed
+    let whole = why
+        .split_once("toolchain '")
+        .and_then(|(_, rest)| rest.split_once('\''))
+        .is_some_and(|(_, rest)| rest.starts_with(" is not installed"));
+    if whole && program != "rust-analyzer" {
+        return None;
+    }
+    if !whole && !why.contains(&format!("'{program}'"))
+        || !(whole
+            || why.contains("Unknown binary")
+            || why.contains("is not installed for the toolchain"))
     {
         return None;
     }
@@ -238,7 +250,11 @@ pub fn missing_component(program: &str, why: &str) -> Option<MissingComponent> {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'));
     safe.then(|| MissingComponent {
         toolchain: toolchain.to_owned(),
-        command: format!("rustup component add {program} --toolchain {toolchain}"),
+        command: if whole {
+            format!("rustup toolchain install {toolchain} --component {program}")
+        } else {
+            format!("rustup component add {program} --toolchain {toolchain}")
+        },
     })
 }
 
@@ -305,7 +321,18 @@ mod tests {
             assert_eq!(m.command, command);
             assert_eq!(m.version(), "1.99.0");
         }
+        // The version itself is not there: it comes with its server.
+        let why = "error: toolchain '1.84.0-x86_64-unknown-linux-gnu' is not installed\n\
+                   help: run `rustup toolchain install` to install it";
+        let m = missing_component("rust-analyzer", why).unwrap();
+        assert_eq!(m.version(), "1.84.0");
+        assert_eq!(
+            m.command,
+            "rustup toolchain install 1.84.0-x86_64-unknown-linux-gnu --component rust-analyzer"
+        );
+        assert_eq!(missing_component("gopls", why), None);
         for why in [
+            "error: toolchain '$(touch x)' is not installed",
             "error: crashed on a change",
             "error: Unknown binary 'cargo-miri' in official toolchain '1.99.0'.",
             // A version Nora built: it has no components to add.

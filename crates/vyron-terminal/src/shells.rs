@@ -53,6 +53,28 @@ pub fn to_run(shell: Option<&Shell>, command: &str) -> Option<Asked> {
     }
 }
 
+/// How this shell, or the usual one, answers a short command as a terminal
+/// would: with what the settings of the person add to it. None for one that
+/// adds nothing, or that is not known.
+pub fn to_ask(shell: Option<&Shell>, command: &str) -> Option<(String, Vec<String>)> {
+    let asked = to_run(shell, command)?;
+    let more: &[&str] = match program_name(&asked.program).to_ascii_lowercase().as_str() {
+        "bash" | "zsh" | "fish" => &["-i", "-c"],
+        "powershell" | "pwsh" => &["-NoLogo", "-Command"],
+        _ => return None,
+    };
+    let mut args = match shell {
+        Some(shell) => shell.args.clone(),
+        None if cfg!(target_os = "macos") => vec!["-l".to_owned()],
+        None => Vec::new(),
+    };
+    let said = |arg: &String| more.iter().any(|m| m.eq_ignore_ascii_case(arg));
+    args.retain(|arg| !said(arg) && arg != "--interactive");
+    args.extend(more.iter().map(|m| (*m).to_owned()));
+    args.push(command.to_owned());
+    Some((asked.program, args))
+}
+
 /// Commands one after the other, each only when the one before succeeded, as
 /// this shell, or the usual one, reads them.
 pub fn in_turn<'a>(shell: Option<&Shell>, commands: impl Iterator<Item = &'a str>) -> String {
@@ -343,6 +365,25 @@ mod tests {
         assert_eq!(shell, ("-NoLogo -Command".into(), false));
         let cmd = r"C:\Windows\System32\cmd.exe";
         assert_eq!(given(cmd, &[]), ("/S /C".into(), true));
+    }
+
+    #[test]
+    fn a_shell_answers_with_the_settings_of_the_person() {
+        let given = |program: &str, args: &[&str]| {
+            let (asked, args) = to_ask(Some(&with(program, args)), "node --version")?;
+            assert_eq!(asked, program);
+            Some(args.join(" "))
+        };
+        let says = |text: &str| Some(text.to_owned());
+        assert_eq!(given("/bin/zsh", &["-l"]), says("-l -i -c node --version"));
+        assert_eq!(given("/bin/bash", &["-i"]), says("-i -c node --version"));
+        let fish = given("/usr/bin/fish", &["--interactive"]);
+        assert_eq!(fish, says("-i -c node --version"));
+        let pwsh = given("pwsh.exe", &["-nologo"]);
+        assert_eq!(pwsh, says("-NoLogo -Command node --version"));
+        // These read no settings for a command: there is nothing more to know.
+        assert_eq!(given("/bin/sh", &[]), None);
+        assert_eq!(given(r"C:\Windows\System32\cmd.exe", &[]), None);
     }
 
     #[test]

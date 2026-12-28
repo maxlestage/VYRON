@@ -607,6 +607,7 @@ fn running(wb: &mut Workbench, event: &PlatformEvent) {
     match event {
         PlatformEvent::ProjectClosed(_) => {
             wb.running.tasks = Default::default();
+            wb.running.kits.forget();
             wb.running.http.leave();
         }
         PlatformEvent::ProjectOpened(_)
