@@ -419,6 +419,28 @@ fn the_theme_follows_the_system() {
     assert_eq!(says(&mut h, egui::Theme::Light), "VYRON Dark");
 }
 
+/// The words of a search need not be the exact ones, nor in their order.
+#[test]
+fn a_setting_is_found_by_its_words() {
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut().run(CommandId::OpenSettings);
+    settle(&mut h);
+    let search = |h: &mut Harness<'static, Workbench>, words: &str| {
+        h.event(egui::Event::Text(words.into()));
+        settle(h);
+    };
+    h.get_by(|n| n.placeholder() == Some("Search settings"))
+        .focus();
+    h.run();
+    search(&mut h, "server");
+    assert!(h.query_by_label("Tool servers (MCP)").is_some());
+    search(&mut h, " TOOL");
+    assert!(h.query_by_label("Tool servers (MCP)").is_some());
+    search(&mut h, " zzz");
+    assert!(h.query_by_label("Tool servers (MCP)").is_none());
+    assert!(h.query_by_label("No setting matches.").is_some());
+}
+
 /// Where the window is not told, the desktop is asked, each time the window
 /// comes back.
 #[test]

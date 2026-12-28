@@ -88,6 +88,16 @@ A command of the agent waits for its turn, five minutes at most: when *Test Rada
 
 VYRON knows these variables by their names: a password under another name, or in an address such as `DATABASE_URL`, is passed to the command. This prevents a leak by accident, not a hostile program: what runs has the same rights as you.
 
+## Give the agent tools (MCP)
+
+A tool server is a program installed on your computer that gives the agent what VYRON does not have: your tickets, your database, your browser… It speaks the MCP protocol, and its instructions say how to start it.
+
+1. In *Preferences*, *Assistant*, *Tool servers (MCP)*, choose *Add a server…*: a name, its program, its arguments, one per line.
+2. If it needs a key, put the key in a variable of your computer and write the name of that variable in *Advanced*, never its value.
+3. *Check* starts it for a moment in an empty folder and shows its tools, without using any.
+
+The server starts with a mission that may act, in a trusted folder, and stops with it. Before each tool, the agent asks for your agreement and shows what it gives it; *Always* is for that tool, during the mission. VYRON does not know what a tool does: it has your rights, may act out of the project, and nothing can then be undone. A project cannot add a server. The external agents only get those you tick for them.
+
 ## Work with an external agent
 
 An external agent is a program already installed on your computer that can work with an editor (ACP protocol). VYRON installs none and chooses none for you.

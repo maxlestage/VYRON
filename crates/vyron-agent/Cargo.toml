@@ -38,3 +38,8 @@ harness = false
 [[test]]
 name = "walled"
 harness = false
+
+# It is also the server of tools it tries.
+[[test]]
+name = "servers"
+harness = false

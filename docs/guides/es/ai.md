@@ -88,6 +88,16 @@ Un comando del agente espera su turno, cinco minutos como mucho: si *Test Radar*
 
 VYRON reconoce estas variables por su nombre: una contraseña con otro nombre, o en una dirección como `DATABASE_URL`, se pasa al comando. Esto evita una fuga por accidente, no un programa malicioso: lo que se ejecuta tiene los mismos permisos que tú.
 
+## Dar herramientas al agente (MCP)
+
+Un servidor de herramientas es un programa instalado en tu ordenador que da al agente lo que VYRON no tiene: tus incidencias, tu base de datos, tu navegador… Habla el protocolo MCP, y sus instrucciones dicen cómo iniciarlo.
+
+1. En *Preferencias*, *Asistente*, *Servidores de herramientas (MCP)*, elige *Añadir un servidor…*: un nombre, su programa y sus argumentos, uno por línea.
+2. Si necesita una clave, ponla en una variable de tu ordenador y escribe el nombre de esa variable en *Avanzado*, nunca su valor.
+3. *Comprobar* lo inicia un momento en una carpeta vacía y muestra sus herramientas, sin usar ninguna.
+
+El servidor se inicia con una misión que puede actuar, en una carpeta de confianza, y se detiene con ella. Antes de cada herramienta, el agente te pide permiso y muestra lo que le da; *Siempre* vale para esa herramienta, durante la misión. VYRON no sabe qué hace una herramienta: tiene tus permisos, puede actuar fuera del proyecto, y entonces nada se puede deshacer. Un proyecto no puede añadir servidores. Los agentes externos solo reciben los que marcas para ellos.
+
 ## Trabajar con un agente externo
 
 Un agente externo es un programa ya instalado en tu ordenador que sabe trabajar con un editor (protocolo ACP). VYRON no instala ninguno ni elige ninguno por ti.

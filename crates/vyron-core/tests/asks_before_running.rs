@@ -37,6 +37,9 @@ const STARTS: &[&str] = &[
     // The leave given to the agent, which runs commands with it.
     "Permit::new(",
     "Client::start",
+    "Tools::open",
+    "Servers::open",
+    "servers::try_it",
     "Session::start",
     "Session::start_for",
     "Neovim::start",
@@ -119,6 +122,26 @@ const KNOWN: &[Known] = &[
         functions: &["start", "command"],
         settled: false,
         why: "starts an external agent: `external::run` asks, `external::check` is below",
+    },
+    Known {
+        file: "vyron-acp/src/tools.rs",
+        functions: &["open"],
+        settled: false,
+        why: "starts a server of tools: `vyron-agent/src/servers.rs` is below",
+    },
+    Known {
+        file: "vyron-agent/src/servers.rs",
+        functions: &["open"],
+        settled: false,
+        why: "starts a server of tools of the person: a mission asks before \
+              `Servers::open`",
+    },
+    Known {
+        file: "vyron-agent/src/servers.rs",
+        functions: &["try_it"],
+        settled: false,
+        why: "starts a server of tools in an empty folder VYRON made, with nothing of \
+              the project: the person clicks for it in the settings",
     },
     Known {
         file: "vyron-agent/src/external/check.rs",
@@ -479,9 +502,10 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-ui/src/external/agents.rs",
-        functions: &["try_agent"],
+        functions: &["try_agent", "try_server"],
         settled: true,
-        why: "the person clicked Check; a file of the project is refused by `check` itself",
+        why: "the person clicked Check; a file of the project is refused by `check` and \
+              `try_it` themselves",
     },
 ];
 

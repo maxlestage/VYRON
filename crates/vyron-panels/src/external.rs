@@ -12,6 +12,7 @@ mod check;
 mod ending;
 mod form;
 mod launch;
+pub mod servers;
 
 pub use check::{Checking, Over, ToCheck};
 pub use form::{Agents, Form, Wants};

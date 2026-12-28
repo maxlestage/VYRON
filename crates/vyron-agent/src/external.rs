@@ -37,6 +37,7 @@ use crate::{Approval, Change, Permit};
 
 mod check;
 
+pub(crate) use check::alone;
 pub use check::{Check, Checked, Found, TO_SIGN_IN, check};
 pub use vyron_acp::session::{Kind, Mode, SignIn, Status, Stop};
 pub use vyron_acp::{End as Broken, Leash};
@@ -171,6 +172,8 @@ pub struct ExternalTask {
     /// What VYRON understands of the project, lent to the agent; none when
     /// the person did not want it.
     pub lends: Option<Lending>,
+    /// The servers of tools of the person that it is given, and starts itself.
+    pub servers: Vec<crate::servers::Server>,
 }
 
 /// The answer of the person to a [`Question`].
@@ -473,7 +476,10 @@ fn talk<S: FnMut(Update)>(
     };
     let mut talk = Talk::new(start, client, send);
     let words = brief(task, lent.is_some());
-    let outcome = match talk.turn(folder, lent.as_slice(), &words) {
+    let own = task.servers.iter();
+    let own = own.filter_map(|server| server.for_agent(task.folder.path()));
+    let servers: Vec<Server> = lent.into_iter().chain(own).collect();
+    let outcome = match talk.turn(folder, &servers, &words) {
         Ok(stop) => Outcome::Answered(stop),
         // Stopped by its leash, it looks like a crash.
         Err(Outcome::Crashed { .. }) if cancel.load(Ordering::Relaxed) => Outcome::Stopped,
@@ -485,7 +491,7 @@ fn talk<S: FnMut(Update)>(
 
 /// How an agent is started in this folder: a program with the variables of
 /// VYRON, but for the secrets it was not left.
-fn launch(agent: &External, folder: &Path) -> Launch {
+pub(crate) fn launch(agent: &External, folder: &Path) -> Launch {
     Launch {
         program: agent.program.clone(),
         args: agent.args.clone(),
@@ -1320,7 +1326,7 @@ fn pretty(value: &Value) -> String {
 
 /// Words of the agent, to be shown as its own: their secrets masked, and what
 /// cannot be seen in them written out.
-fn safe(text: &str) -> String {
+pub(crate) fn safe(text: &str) -> String {
     revealed(&mask_text(text))
 }
 
@@ -1715,6 +1721,7 @@ mod tests {
             language: "French".into(),
             patience: PATIENCE,
             lends: None,
+            servers: Vec::new(),
         }
     }
 

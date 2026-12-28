@@ -117,6 +117,7 @@ impl Bench {
             history: None,
             runs: Default::default(),
             among: None,
+            servers: Vec::new(),
             copy: Some(Store {
                 folder: self.dir.join("work"),
                 away: None,

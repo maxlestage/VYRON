@@ -1,4 +1,4 @@
-version 1.8
+version 1.9
 AiSettings.addresses: BTreeMap<String,String>
 AiSettings.agent: String
 AiSettings.agent_advice: bool
@@ -13,6 +13,7 @@ AiSettings.level: String
 AiSettings.mission: MissionSettings
 AiSettings.models: BTreeMap<String,String>
 AiSettings.provider: String
+AiSettings.servers: Vec<ToolServer>
 Appearance.dark_theme: String
 Appearance.editor_font: String
 Appearance.editor_font_size: f32
@@ -129,6 +130,12 @@ Settings.updates: UpdateSettings
 TerminalSettings.args: Vec<String>
 TerminalSettings.clipboard_write: ClipboardWrite
 TerminalSettings.shell: String
+ToolServer.args: Vec<String>
+ToolServer.external: bool #[serde(skip_serializing_if="is_off")]
+ToolServer.keep: Vec<String>
+ToolServer.name: String
+ToolServer.on: bool #[serde(skip_serializing_if="is_on")]
+ToolServer.program: String
 UpdateChannel::Preview 
 UpdateChannel::Stable 
 UpdateSettings.channel: UpdateChannel
@@ -150,4 +157,5 @@ struct MissionSettings #[serde(default)]
 struct NeovimSettings #[serde(default)]
 struct Settings #[serde(default)]
 struct TerminalSettings #[serde(default)]
+struct ToolServer #[serde(default)]
 struct UpdateSettings #[serde(default)]

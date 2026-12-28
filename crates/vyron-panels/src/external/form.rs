@@ -18,9 +18,9 @@ use vyron_panel::look::Palette;
 use vyron_settings::ExternalAgent;
 
 /// The longest name, in characters: it is on a button of the panel.
-const LONGEST: usize = 40;
+pub(super) const LONGEST: usize = 40;
 /// The widest a field is, in points.
-const WIDE: f32 = 460.0;
+pub(super) const WIDE: f32 = 460.0;
 
 /// The part of the settings about the external agents, while they are open.
 #[derive(Default)]
@@ -58,8 +58,8 @@ pub enum Wants {
 
 /// What is wrong with what is typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Bad {
-    /// No name, or that of another agent.
+pub(super) enum Bad {
+    /// No name, or that of another one.
     Name,
     /// The program is not there.
     Program,
@@ -71,6 +71,72 @@ enum Bad {
     Secret,
     /// A line is not the name of a variable.
     Variable,
+}
+
+impl Bad {
+    /// It, for the person.
+    pub fn text(&self, t: &Strings) -> String {
+        match self {
+            Bad::Name => t.xa_bad_name.to_owned(),
+            Bad::Program => t.xa_bad_program.to_owned(),
+            Bad::Inside => t.xa_bad_inside.to_owned(),
+            Bad::Argument(file) => fill(t.xa_bad_argument, &[file]),
+            Bad::Secret => t.xa_bad_secret.to_owned(),
+            Bad::Variable => t.xa_bad_variable.to_owned(),
+        }
+    }
+}
+
+/// What is wrong with this name, beside those of the others.
+pub(super) fn wrong_name<'a>(name: &str, others: impl IntoIterator<Item = &'a str>) -> Option<Bad> {
+    let name = name.trim();
+    let low = name.to_lowercase();
+    let wrong = name.is_empty()
+        || name.chars().count() > LONGEST
+        || name.chars().any(char::is_control)
+        || others.into_iter().any(|other| other.to_lowercase() == low);
+    wrong.then_some(Bad::Name)
+}
+
+/// All that is wrong with how a program is to be started. `root` is the
+/// project open.
+pub(super) fn wrong_start(
+    found: Option<&Path>,
+    args: &[String],
+    keep: &[String],
+    root: Option<&Path>,
+) -> Vec<Bad> {
+    let mut bad = Vec::new();
+    let mut program = engine::External {
+        program: found.unwrap_or(Path::new("")).to_owned(),
+        ..engine::External::default()
+    };
+    let from = |program: &engine::External| engine::from_project(program, root?);
+    if found.is_none() {
+        bad.push(Bad::Program);
+    } else if from(&program).is_some() {
+        bad.push(Bad::Inside);
+        program.program = PathBuf::new();
+    }
+    program.args = args.to_vec();
+    if let Some(file) = from(&program) {
+        bad.push(Bad::Argument(file));
+    }
+    if !engine::secret_arguments(args).is_empty() {
+        bad.push(Bad::Secret);
+    }
+    if !keep.iter().all(|name| is_variable(name)) {
+        bad.push(Bad::Variable);
+    }
+    bad
+}
+
+/// The program typed, by its full path: `PATH` may name folders by where
+/// VYRON was started.
+pub(super) fn find(program: &str) -> Option<PathBuf> {
+    let program = Some(program.trim()).filter(|p| !p.is_empty())?;
+    let found = vyron_core::process::which(program)?;
+    Some(std::path::absolute(&found).unwrap_or(found))
 }
 
 /// The form of an agent, as typed.
@@ -116,7 +182,7 @@ pub struct Form {
 }
 
 /// The lines typed in a field, without the empty ones.
-fn lines(text: &str) -> Vec<String> {
+pub(super) fn lines(text: &str) -> Vec<String> {
     let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
     lines.map(str::to_owned).collect()
 }
@@ -170,7 +236,7 @@ impl Form {
         root: Option<&Path>,
         sign_in: Option<String>,
     ) -> Option<ToCheck> {
-        self.found = self.find();
+        self.found = find(&self.program);
         self.checked = true;
         self.look_for_wrong(all, root);
         self.refused = self.bad.iter().any(|bad| *bad != Bad::Name);
@@ -235,7 +301,7 @@ impl Form {
     /// project open. Costs nothing while nothing is typed.
     pub fn look(&mut self, all: &[ExternalAgent], root: Option<&Path>) {
         if std::mem::take(&mut self.changed) {
-            self.found = self.find();
+            self.found = find(&self.program);
             if self.tried || self.checked {
                 self.look_for_wrong(all, root);
             }
@@ -258,7 +324,7 @@ impl Form {
         root: Option<&Path>,
     ) -> Option<(Option<String>, ExternalAgent)> {
         // Installed since it was typed, or gone.
-        self.found = self.find();
+        self.found = find(&self.program);
         self.tried = true;
         self.look_for_wrong(all, root);
         // Out of sight, it could not be corrected.
@@ -288,14 +354,6 @@ impl Form {
         }
     }
 
-    /// The program typed, by its full path: `PATH` may name folders by where
-    /// VYRON was started.
-    fn find(&self) -> Option<PathBuf> {
-        let program = Some(self.program.trim()).filter(|p| !p.is_empty())?;
-        let found = vyron_core::process::which(program)?;
-        Some(std::path::absolute(&found).unwrap_or(found))
-    }
-
     /// The place of this agent among those there are, if it is one of them;
     /// two may have the same name in a file written by hand.
     fn own(&self, all: &[ExternalAgent]) -> Option<usize> {
@@ -305,58 +363,21 @@ impl Form {
 
     /// All that is wrong with what is typed.
     fn wrong(&self, all: &[ExternalAgent], root: Option<&Path>) -> Vec<Bad> {
-        let mut bad = Vec::new();
         let typed = self.typed();
         // Itself is not another one.
         let own = self.own(all);
-        let low = typed.name.to_lowercase();
-        let taken =
-            |(i, a): (usize, &ExternalAgent)| Some(i) != own && a.name.to_lowercase() == low;
-        if typed.name.is_empty()
-            || typed.name.chars().count() > LONGEST
-            || typed.name.chars().any(char::is_control)
-            || all.iter().enumerate().any(taken)
-        {
-            bad.push(Bad::Name);
-        }
-        let mut agent = engine::External {
-            name: typed.name,
-            program: self.found.clone().unwrap_or_default(),
-            args: Vec::new(),
-            keep: Vec::new(),
-            asks: Vec::new(),
-        };
-        let from = |agent: &engine::External| engine::from_project(agent, root?);
-        if self.found.is_none() {
-            bad.push(Bad::Program);
-        } else if from(&agent).is_some() {
-            bad.push(Bad::Inside);
-            agent.program = PathBuf::new();
-        }
-        agent.args.clone_from(&typed.args);
-        if let Some(file) = from(&agent) {
-            bad.push(Bad::Argument(file));
-        }
-        if !engine::secret_arguments(&typed.args).is_empty() {
-            bad.push(Bad::Secret);
-        }
-        if !typed.keep.iter().all(|name| is_variable(name)) {
-            bad.push(Bad::Variable);
-        }
+        let others = all.iter().enumerate().filter(|(i, _)| Some(*i) != own);
+        let others = others.map(|(_, agent)| agent.name.as_str());
+        let mut bad = Vec::from_iter(wrong_name(&typed.name, others));
+        let found = self.found.as_deref();
+        bad.extend(wrong_start(found, &typed.args, &typed.keep, root));
         bad
     }
 
     /// Says what is wrong under a field, if it is one of `kinds`.
     fn told(&mut self, ui: &mut Ui, t: &Strings, colors: &Palette, of: impl Fn(&Bad) -> bool) {
         for bad in self.bad.iter().filter(|bad| of(bad)) {
-            let text = match bad {
-                Bad::Name => t.xa_bad_name.to_owned(),
-                Bad::Program => t.xa_bad_program.to_owned(),
-                Bad::Inside => t.xa_bad_inside.to_owned(),
-                Bad::Argument(file) => fill(t.xa_bad_argument, &[file]),
-                Bad::Secret => t.xa_bad_secret.to_owned(),
-                Bad::Variable => t.xa_bad_variable.to_owned(),
-            };
+            let text = bad.text(t);
             small(ui, format!("{}  {text}", icons::ERROR), colors.error);
             if std::mem::take(&mut self.refused) {
                 let said = egui::Rect::from_min_max(ui.min_rect().left_bottom(), ui.cursor().min);
@@ -581,41 +602,16 @@ impl Agents {
             small(ui, t.xa_none, colors.text_muted);
         }
         let mut edit = None;
-        for agent in all {
-            ui.separator();
-            if self.removing.as_ref() == Some(&agent.name) {
-                small(ui, fill(t.xa_remove_sure, &[&agent.name]), colors.text);
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button(t.xa_remove).clicked() {
-                        self.wants = Some(Wants::Remove(agent.name.clone()));
-                        // With what was typed about it.
-                        self.take_back(Some(&agent.name));
-                        self.removing = None;
-                    }
-                    if ui.button(t.cancel).clicked() {
-                        self.removing = None;
-                    }
-                });
-                continue;
+        let shown = all.iter();
+        let shown = shown.map(|a| (a.name.as_str(), a.program.as_str(), None));
+        match listed(ui, shown, &mut self.removing, t, colors) {
+            Some(Click::Edit(name)) => edit = Some(name),
+            Some(Click::Remove(name)) => {
+                // With what was typed about it.
+                self.take_back(Some(&name));
+                self.wants = Some(Wants::Remove(name));
             }
-            ui.horizontal(|ui| {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button(t.xa_remove).clicked() {
-                        self.removing = Some(agent.name.clone());
-                    }
-                    if ui.button(t.xa_edit).clicked() {
-                        edit = Some(agent.name.clone());
-                    }
-                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                        let name = RichText::new(&agent.name).strong().color(colors.text);
-                        ui.add(Label::new(name).truncate());
-                        program(ui, &agent.program, colors);
-                    });
-                });
-            });
-        }
-        if !all.is_empty() {
-            ui.separator();
+            None => {}
         }
         ui.add_space(4.0);
         if ui.button(format!("{}  {}", icons::ADD, t.xa_add)).clicked() {
@@ -625,6 +621,66 @@ impl Agents {
             self.edit(&name, all);
         }
     }
+}
+
+/// What was clicked in a list of programs, by the name of one.
+pub(super) enum Click {
+    Edit(String),
+    /// The person said yes.
+    Remove(String),
+}
+
+/// Draws programs of the settings, each with its name, its path and maybe a
+/// word on it. `removing` is the one about to be taken away.
+pub(super) fn listed<'a>(
+    ui: &mut Ui,
+    all: impl Iterator<Item = (&'a str, &'a str, Option<&'a str>)>,
+    removing: &mut Option<String>,
+    t: &Strings,
+    colors: &Palette,
+) -> Option<Click> {
+    let mut click = None;
+    let mut any = false;
+    for (name, path, word) in all {
+        any = true;
+        ui.separator();
+        if removing.as_deref() == Some(name) {
+            small(ui, fill(t.xa_remove_sure, &[&name]), colors.text);
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(t.xa_remove).clicked() {
+                    click = Some(Click::Remove(name.to_owned()));
+                    *removing = None;
+                }
+                if ui.button(t.cancel).clicked() {
+                    *removing = None;
+                }
+            });
+            continue;
+        }
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.button(t.xa_remove).clicked() {
+                    *removing = Some(name.to_owned());
+                }
+                if ui.button(t.xa_edit).clicked() {
+                    click = Some(Click::Edit(name.to_owned()));
+                }
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    let mut shown = name.to_owned();
+                    if let Some(word) = word {
+                        shown = format!("{shown} · {word}");
+                    }
+                    let shown = RichText::new(shown).strong().color(colors.text);
+                    ui.add(Label::new(shown).truncate());
+                    program(ui, path, colors);
+                });
+            });
+        });
+    }
+    if any {
+        ui.separator();
+    }
+    click
 }
 
 /// The program of an agent, on one line: its end is what tells it, so that a

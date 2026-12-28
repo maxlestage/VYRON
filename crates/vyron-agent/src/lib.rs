@@ -28,6 +28,7 @@ pub mod protocol;
 pub mod review;
 mod rule;
 pub mod semantic;
+pub mod servers;
 pub mod solutions;
 pub mod speed;
 pub mod tools;
@@ -43,11 +44,12 @@ pub use tools::{Change, NotReverted, OnDisk, Planned, Proposed, Workspace, count
 pub use vyron_filesystem::is_private;
 pub use vyron_understand::symbols;
 
-use before_run::{Accepted, allowed};
+use before_run::{Accepted, Asked, allowed};
 use behind::Behind;
 use claims::{Claim, Queue};
 use mission::{Meter, Person};
 use rule::{Backup, Target, Wish};
+use servers::{Server, Servers};
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -137,6 +139,9 @@ pub struct Task {
     /// once: it waits for its turn, and for the files that others have. None
     /// for one that is alone whatever happens.
     pub among: Option<(Claim, usize)>,
+    /// The servers of tools of the person, from their settings: they start
+    /// with a mission that may run commands, and are asked about.
+    pub servers: Vec<Server>,
 }
 
 /// An action, for the person.
@@ -172,6 +177,8 @@ pub enum Act {
     Test(String),
     /// Runs a command several times, to know how long it takes.
     Measure(String),
+    /// Uses a tool of a [server](servers) of the person: the name of each.
+    Server(String, String),
 }
 
 /// Why the person is asked before a file is changed or deleted.
@@ -276,6 +283,22 @@ pub enum Update {
         /// What is said of the copies of the files it may change.
         copies: Copying,
     },
+    /// The servers of tools of the person start: their names.
+    Servers(Vec<String>),
+    /// What came of one: how many tools it gives, or why none. Its last
+    /// words are masked.
+    Served(String, Result<usize, servers::Problem>),
+    /// A tool of one waits for the person: use it?
+    ApproveTool {
+        /// The name of the server.
+        server: String,
+        /// That of the tool.
+        tool: String,
+        /// What it is given, as JSON on several lines.
+        arguments: String,
+        /// What is said of the copies of the files it may change.
+        copies: Copying,
+    },
     /// A command, or the tests, wait for this one to end; none once their turn
     /// came.
     Waits(Option<Who>),
@@ -321,7 +344,7 @@ pub enum Update {
 }
 
 /// What the model is told of its work.
-fn system(task: &Task, semantic: bool, ws: &Workspace) -> String {
+fn system(task: &Task, semantic: bool, ws: &Workspace, servers: &str) -> String {
     let specialty = task.reach.specialty;
     let level = task.reach.level;
     let acts = level == Autonomy::Act;
@@ -343,7 +366,7 @@ Tools:
 - {{"tool":"references","symbol":"Parser","path":"src"}}: the lines where a name is used, as a whole word and with its case.
 - {{"tool":"uses","symbol":"Cart.total","path":"src/cart.rs"}}: the functions that use a function, a type or a constant, the tests that try it, even through others, and what it uses itself; path is optional. Ask it before changing one: what uses it may break, and its tests are the ones to run.
 - {{"tool":"hotspots","path":"src/cart.rs"}}, {{"tool":"experts","path":"src/cart.rs"}}, {{"tool":"graph","path":"src/cart.rs"}}, {{"tool":"tests","path":"src/cart.rs"}}, {{"tool":"history","path":"src/cart.rs"}}, {{"tool":"dependencies"}}: what the tools of the project know of a file, or of the project without path: how often it changes, who knows it, what uses it and what it uses, its failing or unstable tests, its last commits, the dependencies and their known flaws. Ask them before changing a file others rely on, and be careful where they warn.
-{semantic}{changes}{change}{run}- {{"tool":"finish","summary":"What was done, in a few lines."}}: when the work is done, or cannot be done.
+{semantic}{changes}{change}{run}{servers}- {{"tool":"finish","summary":"What was done, in a few lines."}}: when the work is done, or cannot be done.
 
 Rules:
 - Look before you change: read a file before editing it.
@@ -703,7 +726,13 @@ fn work(
     if let Some(s) = semantic {
         ws.set_semantic(s);
     }
-    let system = system(&task, searches, ws);
+    // Only for a mission that runs programs, in a folder that is trusted.
+    let programs = task.reach.level == Autonomy::Act && task.commands.may_run();
+    let mut servers = match programs && ws.may_run().is_ok() {
+        true => open_servers(&task, ws, cancel, send),
+        false => Servers::default(),
+    };
+    let system = system(&task, searches, ws, &servers.told(task.room / 6));
     let start = ws.starts_from(cancel);
     // At most half of what the model takes: the rest is for its work.
     let others = (system.len() + brief(&task, ws, &start, "").len()).min(task.room / 2);
@@ -747,6 +776,11 @@ fn work(
         loop {
             if cancel.load(Ordering::Relaxed) {
                 break 'work Outcome::Stopped;
+            }
+            // Another folder is open, or this one is not trusted any more:
+            // nothing of the mission goes on running.
+            if !always.permit.may_run() {
+                servers.close();
             }
             let meter = &mut always.meter;
             meter.tell(&person, send);
@@ -806,10 +840,11 @@ fn work(
                 break 'work Outcome::Done(summary);
             }
             let again = last.as_ref() == Some(&call);
-            let (ok, result) = match act(&call, ws, cancel, &person, &mut always, send) {
-                Ok(r) => (true, r),
-                Err(e) => (false, e),
-            };
+            let (ok, result) =
+                match act(&call, ws, &mut servers, cancel, &person, &mut always, send) {
+                    Ok(r) => (true, r),
+                    Err(e) => (false, e),
+                };
             if cancel.load(Ordering::Relaxed) {
                 break 'work Outcome::Stopped;
             }
@@ -846,6 +881,27 @@ fn work(
     always.meter.tell(&person, send);
     ws.copies().rest();
     outcome
+}
+
+/// Starts the servers of the person, and tells them what came of each.
+fn open_servers(
+    task: &Task,
+    ws: &mut Workspace,
+    cancel: &AtomicBool,
+    send: &mut impl FnMut(Update),
+) -> Servers {
+    if task.servers.is_empty() {
+        return Servers::default();
+    }
+    let names = task.servers.iter().map(|s| s.name.clone());
+    send(Update::Servers(names.collect()));
+    let permit = task.commands.clone();
+    let stop = || cancel.load(Ordering::Relaxed) || !permit.may_run();
+    let root = ws.root().to_owned();
+    Servers::open(&task.servers, &root, &task.root, stop, |name, came| {
+        let came = came.map_err(|why| servers::hidden(why, |text| ws.hide(text)));
+        send(Update::Served(name.to_owned(), came));
+    })
 }
 
 /// Makes a change that was planned: its copy first, then the question when
@@ -928,12 +984,16 @@ fn may_touch(
 fn act(
     call: &Call,
     ws: &mut Workspace,
+    servers: &mut Servers,
     cancel: &AtomicBool,
     person: &Person,
     always: &mut Allowed,
     send: &mut impl FnMut(Update),
 ) -> Result<String, String> {
-    if matches!(call.tool.as_str(), "run" | "run_tests" | "measure") {
+    if matches!(
+        call.tool.as_str(),
+        "run" | "run_tests" | "measure" | "server_tool"
+    ) {
         always.may_start(send)?;
     }
     let path = call.text("path").unwrap_or("").to_owned();
@@ -1066,7 +1126,7 @@ fn act(
             }));
             ws.may_run()?;
             let online = ws.is_walled() && call.flag("network");
-            let turn = allowed(ws, (&command, online), person, cancel, always, send)?;
+            let turn = allowed_command(ws, (&command, online), person, cancel, always, send)?;
             // The answer took its time: the folder may have changed.
             always.may_start(send)?;
             always.meter.command();
@@ -1094,7 +1154,7 @@ fn act(
             send(Update::Act(Act::Test(command.clone())));
             ws.may_run()?;
             let online = ws.is_walled() && call.flag("network");
-            let turn = allowed(ws, (&command, online), person, cancel, always, send)?;
+            let turn = allowed_command(ws, (&command, online), person, cancel, always, send)?;
             always.may_start(send)?;
             always.meter.command();
             let told = tell_named(ws, &command, send);
@@ -1113,7 +1173,93 @@ fn act(
             send(Update::Tested(Box::new(run)));
             if passed { Ok(text) } else { Err(text) }
         }
+        "server_tool" => {
+            let (server, tool) = (need("server")?, need("name")?);
+            let arguments = given(call)?;
+            // Nobody is asked about a tool that is not there.
+            servers.find(&server, &tool)?;
+            send(Update::Act(Act::Server(server.clone(), tool.clone())));
+            ws.may_run()?;
+            let shown = serde_json::to_string_pretty(&arguments).unwrap_or_default();
+            let asked = Asked {
+                key: format!("\0{server}\0{tool}"),
+                walled: None,
+                question: &|copies| Update::ApproveTool {
+                    server: server.clone(),
+                    tool: tool.clone(),
+                    arguments: shown.clone(),
+                    copies,
+                },
+                refused: "The person refused to use this tool. Do not ask for it again: go on without it, or finish.",
+            };
+            let turn = allowed(ws, &asked, person, cancel, always, send)?;
+            always.may_start(send)?;
+            always.meter.command();
+            for path in private_texts(ws, &arguments) {
+                send(Update::PrivateRead(path));
+            }
+            ws.command_runs();
+            let permit = always.permit.clone();
+            let stop = || cancel.load(Ordering::Relaxed) || !permit.may_run();
+            let said = servers.call(&server, &tool, &arguments, &stop);
+            drop(turn);
+            // It is a program like another: it may have changed anything.
+            by_command(ws, send);
+            ws.copies().after_command();
+            ws.forget_symbols();
+            said
+        }
         other => Err(format!("{other} is not a tool")),
+    }
+}
+
+/// Asks whether a command runs: see [`allowed`].
+fn allowed_command(
+    ws: &Workspace,
+    (command, online): (&str, bool),
+    person: &Person,
+    cancel: &AtomicBool,
+    always: &mut Allowed,
+    send: &mut impl FnMut(Update),
+) -> Result<Turn, String> {
+    let asked = Asked {
+        key: command.trim().to_owned(),
+        walled: ws.is_walled().then_some(online),
+        question: &|copies| Update::Approve {
+            command: command.to_owned(),
+            copies,
+        },
+        refused: "The person refused to run this command. Do not ask for it again: go on without it, or finish.",
+    };
+    allowed(ws, &asked, person, cancel, always, send)
+}
+
+/// What the tool of a server is given: an object, or one written as a text.
+/// A secret hidden from the model is not sent as dots.
+fn given(call: &Call) -> Result<serde_json::Value, String> {
+    use serde_json::Value;
+    let given = match call.args.get("arguments") {
+        None | Some(Value::Null) => Value::Object(Default::default()),
+        Some(Value::String(text)) => serde_json::from_str(text).unwrap_or(Value::Null),
+        Some(given) => given.clone(),
+    };
+    if !given.is_object() {
+        return Err("\"arguments\" is a JSON object, with what the tool takes".into());
+    }
+    if given.to_string().contains("••••") {
+        return Err("•••• stands for a secret hidden from you: it cannot be sent. Go on without it, or finish and say what the person has to do.".into());
+    }
+    Ok(given)
+}
+
+/// The private files that the texts given to a tool name.
+fn private_texts(ws: &Workspace, given: &serde_json::Value) -> BTreeSet<String> {
+    use serde_json::Value;
+    match given {
+        Value::String(text) => private_run::named(ws.root(), text),
+        Value::Array(all) => all.iter().flat_map(|v| private_texts(ws, v)).collect(),
+        Value::Object(all) => all.values().flat_map(|v| private_texts(ws, v)).collect(),
+        _ => BTreeSet::new(),
     }
 }
 

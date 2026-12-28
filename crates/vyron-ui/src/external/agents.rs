@@ -9,9 +9,11 @@ use crate::workbench::Workbench;
 use egui::containers::menu::MenuButton;
 use egui::{Align, Button, Label, Layout, RichText, Ui};
 use vyron_agent::external::{Check, Leash};
+use vyron_agent::servers;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::task::Task;
+use vyron_panels::external::servers::{Trying, Wants as ServerWants};
 use vyron_panels::external::{ToCheck, not_given, undecided};
 
 impl Workbench {
@@ -161,9 +163,67 @@ impl Workbench {
         form.check_started(to_check.started(work, leash));
     }
 
+    /// Starts the server of the form for a moment, as [`Self::try_agent`]
+    /// does for an agent, to see its tools.
+    fn try_server(&mut self) {
+        let root = self.open_root();
+        let place = self.agent_copies().folder;
+        let Some(form) = &mut self.ai.assistant.servers.form else {
+            return;
+        };
+        let all = &self.config.user.ai.servers;
+        let Some((typed, server)) = form.to_try(all, root.as_deref()) else {
+            return;
+        };
+        let leash = Leash::default();
+        let held = leash.clone();
+        let work = Task::spawn("vyron-server-try", &self.repaint, move |w| {
+            servers::try_it(&server, &place, root.as_deref(), w.stop_flag(), &held)
+        });
+        form.trial_started(Trying::new(typed, work, leash));
+    }
+
+    /// After the settings are drawn: does what was asked of the servers of
+    /// tools there.
+    pub(crate) fn servers_after(&mut self) {
+        let root = self.open_root();
+        let servers = &mut self.ai.assistant.servers;
+        let all = &self.config.user.ai.servers;
+        match servers.wants.take() {
+            Some(ServerWants::Choose) => {
+                if let Some(program) = self.dialogs.open_file(home().as_deref())
+                    && let Some(form) = &mut servers.form
+                {
+                    form.choose(&program);
+                }
+            }
+            Some(ServerWants::Try) => self.try_server(),
+            Some(ServerWants::Save) => {
+                let form = servers.form.as_mut();
+                if let Some((old, server)) = form.and_then(|form| form.save(all, root.as_deref())) {
+                    servers.form = None;
+                    self.change_settings(|s| s.ai.put_server(old.as_deref(), server));
+                }
+            }
+            Some(ServerWants::Remove(name)) => {
+                self.change_settings(|s| s.ai.remove_server(&name));
+            }
+            None => {}
+        }
+        if let Some(form) = &mut self.ai.assistant.servers.form {
+            form.look(&self.config.user.ai.servers, root.as_deref());
+        }
+    }
+
     /// Takes what came of an agent tried from the settings. Once they are
     /// closed, nobody waits for it: it is stopped.
     pub(super) fn agents_checked(&mut self) {
+        if let Some(form) = &mut self.ai.assistant.servers.form {
+            match self.config.preferences {
+                Some(_) => form.poll(),
+                None => form.leave(),
+            }
+        }
         let Some(form) = &mut self.ai.assistant.agents.form else {
             return;
         };

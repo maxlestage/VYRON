@@ -9,10 +9,14 @@
 //! An agent is a program with the rights of the person: the protocol lets
 //! it ask before it acts, and nothing makes it ask. What it may touch is
 //! chosen by where it is started, not here.
+//!
+//! The servers of the Model Context Protocol (MCP), that give tools to the
+//! agents, are programs of the same kind: [`tools`] speaks with them.
 
 pub mod lines;
 mod queue;
 pub mod session;
+pub mod tools;
 
 pub use serde_json::{Value, json};
 

@@ -36,6 +36,7 @@ fn act(act: &Act) -> (&'static str, &str) {
         Act::Run(command) => ("run", command),
         Act::Test(command) => ("test", command),
         Act::Measure(command) => ("measure", command),
+        Act::Server(_, tool) => ("tool", tool),
     }
 }
 
@@ -58,6 +59,11 @@ fn limit(limit: Limit) -> &'static str {
     }
 }
 
+/// A tool of a server of the person, in the journal.
+fn tool_of(server: &str, tool: &str) -> String {
+    format!("{tool} ({server})")
+}
+
 /// Writes what the agent of VYRON says it does; `steps` is what it did
 /// before.
 pub fn mission(scribe: &Scribe, update: &Update, steps: &[Step]) {
@@ -67,6 +73,7 @@ pub fn mission(scribe: &Scribe, update: &Update, steps: &[Step]) {
             let on = match done {
                 Act::Project(tool, path) if !path.is_empty() => format!("{tool} · {path}"),
                 Act::Project(tool, _) => tool.clone(),
+                Act::Server(server, tool) => tool_of(server, tool),
                 _ => on.to_owned(),
             };
             scribe.agent(What::Did, on, word);
@@ -78,7 +85,10 @@ pub fn mission(scribe: &Scribe, update: &Update, steps: &[Step]) {
             });
             // What it looked at is not kept, but for what stood in its way;
             // the files changed have a line of their own.
-            let runs = matches!(last, Some(Act::Run(_) | Act::Test(_) | Act::Measure(_)));
+            let runs = matches!(
+                last,
+                Some(Act::Run(_) | Act::Test(_) | Act::Measure(_) | Act::Server(..))
+            );
             // Nor what the person refused: their answer is just above.
             let refused = text.starts_with("The person refused");
             if (!ok && !refused) || runs {
@@ -86,6 +96,11 @@ pub fn mission(scribe: &Scribe, update: &Update, steps: &[Step]) {
             }
         }
         Update::Approve { command, .. } => scribe.agent(What::Question, command, "command"),
+        // Not what it is given: it can be the text of a file.
+        Update::ApproveTool { server, tool, .. } => {
+            scribe.agent(What::Question, tool_of(server, tool), "tool");
+        }
+        Update::Served(server, Ok(_)) => scribe.agent(What::Did, server, "server"),
         Update::ApproveFile(path) => scribe.agent(What::Question, path, "file"),
         Update::ApproveRead(path) => scribe.agent(What::Question, path, "read"),
         Update::ApproveTouch { path, delete, .. } => {
@@ -123,6 +138,8 @@ pub fn mission(scribe: &Scribe, update: &Update, steps: &[Step]) {
         | Update::Usage(..)
         | Update::Verdict(_)
         | Update::Queued(_)
+        | Update::Servers(_)
+        | Update::Served(_, Err(_))
         | Update::End(..) => {}
     }
 }
@@ -179,7 +196,12 @@ fn answer(approval: Approval) -> &'static str {
 
 /// Writes what the person answered to a question of the agent.
 pub fn answered(scribe: &Scribe, ask: &Ask, approval: Approval) {
+    let used;
     let on = match ask {
+        Ask::Tool { server, tool, .. } => {
+            used = tool_of(server, tool);
+            &used
+        }
         Ask::Command(on, _) | Ask::File(on) | Ask::Read(on) | Ask::Touch { path: on, .. } => on,
         Ask::More(reached) => limit(*reached),
     };
@@ -399,6 +421,41 @@ mod tests {
                 line(What::Answered, "cargo test", "always", Some(true)),
                 line(What::Question, "files", "more", None),
                 line(What::Answered, "files", "no", Some(false)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_tool_of_a_server_is_named_and_not_what_it_is_given() {
+        let act = Act::Server("Shop".into(), "refund".into());
+        let found = lines("server", |s| {
+            mission(s, &Update::Servers(vec!["Shop".into()]), &[]);
+            mission(s, &Update::Served("Shop".into(), Ok(3)), &[]);
+            let copies = vyron_agent::Copying::Aside;
+            let asked = Update::ApproveTool {
+                server: "Shop".into(),
+                tool: "refund".into(),
+                arguments: "the text of a file".into(),
+                copies: copies.clone(),
+            };
+            mission(s, &asked, &[]);
+            let ask = Ask::Tool {
+                server: "Shop".into(),
+                tool: "refund".into(),
+                arguments: "the text of a file".into(),
+                copies,
+            };
+            answered(s, &ask, Approval::Once);
+            mission(s, &Update::Act(act.clone()), &[]);
+        });
+        let line = |what, on: &str, said: &str, ok| (what, on.to_owned(), said.to_owned(), ok);
+        assert_eq!(
+            found,
+            [
+                line(What::Did, "Shop", "server", None),
+                line(What::Question, "refund (Shop)", "tool", None),
+                line(What::Answered, "refund (Shop)", "once", Some(true)),
+                line(What::Did, "refund (Shop)", "tool", None),
             ]
         );
     }

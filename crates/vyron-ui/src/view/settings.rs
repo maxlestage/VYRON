@@ -194,9 +194,10 @@ impl Rows<'_> {
             return category == self.category
                 || (self.category == Category::Common && COMMON.contains(&key));
         }
-        words
-            .iter()
-            .any(|w| w.to_lowercase().contains(&self.search))
+        // Each word typed, in any order and any of the texts: « tool server »
+        // finds the servers of tools.
+        let all = words.join("\n").to_lowercase();
+        self.search.split_whitespace().all(|w| all.contains(w))
     }
 
     /// One setting: its title, what it does, its key, and its control on the right.
@@ -478,7 +479,7 @@ pub(super) fn preferences(
                                     );
                                     if rows.shown == 0 {
                                         ui.label(
-                                            RichText::new(t.no_results).color(colors.text_muted),
+                                            RichText::new(t.settings_none).color(colors.text_muted),
                                         );
                                     }
                                     ui.add_space(12.0);
@@ -517,6 +518,7 @@ pub(super) fn preferences(
     // After the rest: what it changes of the settings is read again before
     // the next drawing.
     open &= !wb.agents_after() && !escape;
+    wb.servers_after();
     if open_file {
         // The file opens in the editor, behind: the settings make room.
         open = false;

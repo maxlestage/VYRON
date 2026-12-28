@@ -165,6 +165,7 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         copy: None,
         wall: None,
         among: None,
+        servers: Vec::new(),
     }
 }
 

@@ -92,6 +92,7 @@ enum Held {
 struct Ready {
     from: ExternalAgent,
     agent: engine::External,
+    servers: Vec<vyron_settings::ToolServer>,
     mark: String,
 }
 
@@ -225,7 +226,8 @@ impl Workbench {
         let Some(program) = program.and_then(vyron_core::process::which) else {
             return Err(Held::Because(Blocked::Gone(from.name)));
         };
-        let mark = from.mark(&program);
+        let servers = self.config.settings.ai.given_servers();
+        let mark = from.mark(&program, &servers);
         let agent = engine::External {
             name: from.name.clone(),
             program,
@@ -236,7 +238,12 @@ impl Workbench {
         if let Some(file) = engine::from_project(&agent, root) {
             return Err(Held::Because(Blocked::Inside(from.name, file)));
         }
-        Ok(Ready { from, agent, mark })
+        Ok(Ready {
+            from,
+            agent,
+            servers,
+            mark,
+        })
     }
 
     /// Nothing starts: the request is back in the field, and the person is
@@ -327,6 +334,7 @@ impl Workbench {
             request,
             from: ready.from,
             agent: ready.agent,
+            servers: ready.servers,
             mark: ready.mark,
             trying,
             replaces,
@@ -362,6 +370,7 @@ impl Workbench {
             };
             launch.from = ready.from;
             launch.agent = ready.agent;
+            launch.servers = ready.servers;
             launch.mark = ready.mark;
         }
         self.ai.assistant.launch = Some(launch);
@@ -563,6 +572,11 @@ impl Workbench {
             language: t.agent_language.to_owned(),
             patience: engine::PATIENCE,
             lends: None,
+            servers: launch
+                .servers
+                .iter()
+                .filter_map(servers::of_settings)
+                .collect(),
         };
         // Read on the thread of the agent: its tests, its dependencies.
         let sources = launch.from.lends.then(|| self.fact_sources(&request.root));

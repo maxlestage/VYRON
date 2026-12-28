@@ -1131,12 +1131,15 @@ mod tests {
         let found = Path::new("/opt/nora/agent");
         let (dir, path) = place("agreed");
         let mut s = State::default();
-        assert_eq!(s.agreed(&agent.name, &agent.mark(found)), Agreed::Never);
-        s.agree(&agent.name, agent.mark(found));
+        assert_eq!(
+            s.agreed(&agent.name, &agent.mark(found, &[])),
+            Agreed::Never
+        );
+        s.agree(&agent.name, agent.mark(found, &[]));
         s.save_but_git(&path).unwrap();
         let mut s = State::load(&path);
         let asked = |agent: &ExternalAgent, found: &str| {
-            let mark = agent.mark(Path::new(found));
+            let mark = agent.mark(Path::new(found), &[]);
             s.agreed(&agent.name, &mark) != Agreed::Yes
         };
         assert!(!asked(&agent, "/opt/nora/agent"));
@@ -1159,6 +1162,13 @@ mod tests {
         // another order.
         assert!(!with(&|a| a.asks = list(&["ask"])));
         assert!(!with(&|a| a.lends = false));
+        // One more program that it starts is another agreement.
+        let server = crate::ToolServer {
+            name: "Shop".into(),
+            ..Default::default()
+        };
+        let given = agent.mark(Path::new(found), &[server]);
+        assert_eq!(s.agreed(&agent.name, &given), Agreed::Changed);
         assert!(!with(&|a| a.keep.reverse()));
         assert!(with(&|a| a.name = "Another".into()));
         assert_eq!(s.agreed(&agent.name, "other"), Agreed::Changed);
@@ -1168,18 +1178,24 @@ mod tests {
             ..agent.clone()
         };
         let mut before = State::default();
-        before.agree(&agent.name, alone.mark(found));
-        assert_eq!(before.agreed(&agent.name, &alone.mark(found)), Agreed::Yes);
-        let now = before.agreed(&agent.name, &agent.mark(found));
+        before.agree(&agent.name, alone.mark(found, &[]));
+        assert_eq!(
+            before.agreed(&agent.name, &alone.mark(found, &[])),
+            Agreed::Yes
+        );
+        let now = before.agreed(&agent.name, &agent.mark(found, &[]));
         assert_eq!(now, Agreed::Changed);
         // What is kept says nothing of the arguments.
         assert!(!std::fs::read_to_string(&path).unwrap().contains("stdio"));
         s.agree("Another", "of an older one".into());
         s.rename_agent(&agent.name, "Another");
-        assert_eq!(s.agreed(&agent.name, &agent.mark(found)), Agreed::Never);
-        assert_eq!(s.agreed("Another", &agent.mark(found)), Agreed::Yes);
+        assert_eq!(
+            s.agreed(&agent.name, &agent.mark(found, &[])),
+            Agreed::Never
+        );
+        assert_eq!(s.agreed("Another", &agent.mark(found, &[])), Agreed::Yes);
         s.rename_agent("Another", "Another");
-        assert_eq!(s.agreed("Another", &agent.mark(found)), Agreed::Yes);
+        assert_eq!(s.agreed("Another", &agent.mark(found, &[])), Agreed::Yes);
         s.forget_agent("Another");
         assert_eq!(s, State::default());
         let _ = std::fs::remove_dir_all(dir);

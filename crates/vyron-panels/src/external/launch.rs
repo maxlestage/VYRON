@@ -11,7 +11,7 @@ use vyron_core::{CommandId, Strings};
 use vyron_filesystem::DocumentId;
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
-use vyron_settings::ExternalAgent;
+use vyron_settings::{ExternalAgent, ToolServer};
 
 /// A request that has not started yet: it waits for a yes, or for files to be
 /// saved.
@@ -22,6 +22,8 @@ pub struct Launch {
     pub from: ExternalAgent,
     /// The same, its program found.
     pub agent: engine::External,
+    /// The servers of tools it is given.
+    pub servers: Vec<ToolServer>,
     /// The mark of what the person agrees to.
     pub mark: String,
     /// The mode chosen in the turn before, not in the settings yet.
@@ -129,6 +131,11 @@ pub fn launch(ui: &mut Ui, launch: &mut Launch, t: &Strings, colors: &Palette) -
         small(ui, t.xa_privacy, colors.text);
         if launch.from.lends {
             small(ui, t.xa_agree_lends, colors.text);
+        }
+        if !launch.servers.is_empty() {
+            let names: Vec<&str> = launch.servers.iter().map(|s| s.name.as_str()).collect();
+            let text = fill(t.xa_agree_servers, &[&names.join(", ")]);
+            small(ui, text, colors.text);
         }
         let program = launch.agent.program.display();
         small(ui, fill(t.xa_agree_program, &[&program]), colors.text_muted);
@@ -245,6 +252,7 @@ mod tests {
                     asks: Vec::new(),
                 },
                 from,
+                servers: Vec::new(),
                 mark: "mark".into(),
                 trying: None,
                 replaces: None,
@@ -297,7 +305,13 @@ mod tests {
         // Nothing lent, nothing said of it.
         let mut alone = card_of(Locale::En, false);
         alone.launch.from.lends = false;
-        drawn(alone).assert_hides(&[t.xa_agree_lends]);
+        drawn(alone).assert_hides(&[t.xa_agree_lends, "Tickets"]);
+        let mut given = card_of(Locale::En, false);
+        given.launch.servers = vec![ToolServer {
+            name: "Tickets".into(),
+            ..ToolServer::default()
+        }];
+        drawn(given).assert_shows(&[&fill(t.xa_agree_servers, &[&"Tickets"])]);
     }
 
     #[test]

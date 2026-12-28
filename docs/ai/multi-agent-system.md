@@ -32,6 +32,7 @@ Les conversations de tous les agents d'un projet sont gardées ensemble. Si VYRO
 ## Ce que cela ne fait pas
 - VYRON ne découpe pas une demande entre plusieurs agents, et n'en lance aucun de lui-même.
 - Un agent externe travaille seul : il ne démarre pas pendant qu'un agent de VYRON travaille, et l'inverse attend. Il peut demander à VYRON ce qu'il comprend du projet (`vyron-agent/src/lend.rs`), jamais lui faire faire quelque chose.
+- Un serveur d'outils (MCP) de la personne ne sert qu'à une mission : chaque agent démarre les siens (`vyron-agent/src/servers.rs`) et les arrête en finissant. Deux agents ne s'attendent pas pour un même outil.
 - Vous, vous n'attendez jamais : un fichier que vous changez pendant ce temps est signalé comme un conflit, comme avant.
 - Deux fenêtres de VYRON sur le même projet ne se voient pas.
 - Attendre un autre agent ne compte pas dans le temps de la mission.

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use vyron_acp::session::{self, method};
+use vyron_acp::tools::{Problem, Tools};
 use vyron_acp::{Client, End, Failure, Incoming, Launch, Leash, UNKNOWN_METHOD, Value, json};
 
 /// A folder of its own for a test, removed at its end.
@@ -518,6 +519,93 @@ macro_rules! tests {
     ($($name:ident),* $(,)?) => { vec![$((stringify!($name), $name as fn())),*] };
 }
 
+/// Opens the server of this scenario.
+fn open(scenario: &str) -> (Folder, Result<Tools, Problem>) {
+    let folder = Folder::new();
+    let tools = Tools::open(&launch(scenario, &folder.0), &Leash::default(), &|| false);
+    (folder, tools)
+}
+
+fn a_server_gives_its_tools_whichever_way_it_opens() {
+    for scenario in ["tools", "tools-alone"] {
+        let (folder, server) = open(scenario);
+        let mut server = server.unwrap();
+        let names: Vec<_> = server.tools().iter().map(|t| t.name.as_str()).collect();
+        // The first one of a name, and none that is not a name.
+        assert_eq!(names, ["find_order", "ask", "slow"], "{scenario}");
+        assert_eq!(server.tools()[0].about, "Finds an order of Nora");
+        assert_eq!(server.tools()[0].takes["type"], "object");
+        assert_eq!(server.tools()[2].about, "Waits");
+
+        let mut call = |tool: &str, arguments| server.call(tool, &arguments, LONG, &|| false);
+        let found = call("find_order", json!({ "id": 12 })).unwrap();
+        // What is not a text is only named.
+        assert_eq!(found.text, "Order 12\n[image]\n[resource_link: shop://12]");
+        assert!(!found.failed);
+        assert!(call("find_order", json!({ "id": 0 })).unwrap().failed);
+        assert_eq!(call("numbers", json!({})).unwrap().text, "{\"n\":3}");
+        // It asks for the model of the person, which is not lent; it is there.
+        assert_eq!(call("ask", json!({})).unwrap().text, "{} false");
+        let refused = call("none", json!({})).unwrap_err();
+        assert_eq!(refused, Problem::Refused("Unknown tool".into()));
+        drop(server);
+        let told = folder.read("received.txt");
+        assert_eq!(
+            told.contains("notifications/initialized"),
+            scenario == "tools"
+        );
+    }
+}
+
+fn a_server_that_fails_says_why_and_holds_nobody() {
+    let (_folder, closed) = open("tools-closed");
+    let Err(why) = closed else { panic!("open") };
+    assert_eq!(why, Problem::Refused("no token for Nora".into()));
+    let (_folder, old) = open("tools-old");
+    assert_eq!(old.err(), Some(Problem::OtherVersion));
+    let (_folder, gone) = open("crash");
+    let Some(Problem::Gone(last)) = gone.err() else {
+        panic!("not gone");
+    };
+    assert!(last.contains("Nora was not found"), "{last}");
+    let nothing = Launch {
+        program: std::env::temp_dir().join("no-such-program"),
+        ..launch("tools", &std::env::temp_dir())
+    };
+    let nothing = Tools::open(&nothing, &Leash::default(), &|| false);
+    assert!(matches!(nothing.err(), Some(Problem::NotStarted(_))));
+
+    let (folder, server) = open("tools");
+    let mut server = server.unwrap();
+    let soon = Duration::from_millis(300);
+    let slow = server.call("slow", &json!({}), soon, &|| false);
+    assert_eq!(slow, Err(Problem::TooLong(soon)));
+    // It is told, and still answers.
+    let found = server.call("find_order", &json!({ "id": 1 }), LONG, &|| false);
+    assert!(found.unwrap().text.starts_with("Order 1"));
+    assert!(
+        folder
+            .read("received.txt")
+            .contains("notifications/cancelled")
+    );
+    let gone = server.call("crash", &json!({}), LONG, &|| false);
+    assert!(matches!(gone, Err(Problem::Gone(last)) if last.contains("Nora")));
+    // Once more: it is still gone, and nothing waits.
+    let start = Instant::now();
+    let gone = server.call("find_order", &json!({ "id": 1 }), LONG, &|| false);
+    assert!(matches!(gone, Err(Problem::Gone(_))));
+    assert!(start.elapsed() < LONG / 2);
+}
+
+fn a_server_is_left_at_once_when_the_person_stops() {
+    let folder = Folder::new();
+    let start = Instant::now();
+    let stop = || start.elapsed() > Duration::from_millis(300);
+    let hung = Tools::open(&launch("tools-hang", &folder.0), &Leash::default(), &stop);
+    assert_eq!(hung.err(), Some(Problem::Stopped));
+    assert!(start.elapsed() < LONG / 2);
+}
+
 fn main() {
     fake::serve_if_asked();
     with_variables();
@@ -545,6 +633,9 @@ fn main() {
         a_flood_waits_and_nothing_is_lost,
         a_leash_pulled_before_the_start_starts_nothing,
         an_agent_gets_only_the_variables_meant_for_it,
+        a_server_gives_its_tools_whichever_way_it_opens,
+        a_server_that_fails_says_why_and_holds_nobody,
+        a_server_is_left_at_once_when_the_person_stops,
     ];
     // As the test harness: a name runs only the tests that contain it.
     let (mut filter, mut skip) = (Vec::new(), Vec::new());

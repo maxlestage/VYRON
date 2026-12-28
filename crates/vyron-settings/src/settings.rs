@@ -526,6 +526,9 @@ pub struct AiSettings {
     /// The agents that are programs of their own, added by the person. Never
     /// by a project: it would choose which programs run.
     pub external: Vec<ExternalAgent>,
+    /// The servers of tools (MCP) that the agents may use, added by the
+    /// person. Never by a project, for the same reason.
+    pub servers: Vec<ToolServer>,
 }
 
 /// What a mission of the agent may spend before VYRON stops it and asks. In
@@ -594,9 +597,51 @@ pub struct ExternalAgent {
     pub lends: bool,
 }
 
+/// A server of tools (MCP), a program of this computer as the person described
+/// it: the agent of VYRON starts it with a mission that may act. As for an
+/// agent, one that is not complete is told when it is used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ToolServer {
+    /// Its name, for the person and for the model: each one has its own.
+    pub name: String,
+    /// Its program, by its full path.
+    pub program: String,
+    /// The arguments of its program.
+    pub args: Vec<String>,
+    /// The names of the variables it gets though they hold a secret. Never
+    /// their values, which would be readable here.
+    pub keep: Vec<String>,
+    /// The agents may use it. Written only when they may not.
+    #[serde(skip_serializing_if = "is_on")]
+    pub on: bool,
+    /// It is given to the external agents too, which start it themselves.
+    /// Written only when it is.
+    #[serde(skip_serializing_if = "is_off")]
+    pub external: bool,
+}
+
+impl Default for ToolServer {
+    fn default() -> Self {
+        ToolServer {
+            name: String::new(),
+            program: String::new(),
+            args: Vec::new(),
+            keep: Vec::new(),
+            on: true,
+            external: false,
+        }
+    }
+}
+
 /// Whether a choice that is on by default is.
 fn is_on(choice: &bool) -> bool {
     *choice
+}
+
+/// Whether a choice that is off by default is.
+fn is_off(choice: &bool) -> bool {
+    !*choice
 }
 
 impl Default for ExternalAgent {
@@ -616,13 +661,14 @@ impl ExternalAgent {
     /// The mark of what the person agrees to when they start it: the program
     /// `found`, its arguments and its variables. Another mark is another
     /// agreement to ask. The modes are not in it: they only make it ask more.
-    /// What VYRON lends it is, at the end: see [`LENT`].
+    /// What VYRON lends it is, at the end: see [`LENT`]. `given` are the
+    /// servers of tools it gets, which it starts too.
     ///
     /// It is the full path of the program found, links not followed: a name
     /// alone can lead elsewhere one day, and a program updated behind the
     /// same link is still the one agreed to. It is no wall against somebody
     /// who can write the files of the person.
-    pub fn mark(&self, found: &Path) -> String {
+    pub fn mark(&self, found: &Path, given: &[ToolServer]) -> String {
         // FNV-1a, 64 bits: stable from one version of Rust to the next.
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
         let mut take = |bytes: &[u8]| {
@@ -643,6 +689,14 @@ impl ExternalAgent {
         self.args.iter().for_each(|arg| part(arg.as_bytes()));
         let keep: BTreeSet<&String> = self.keep.iter().collect();
         keep.iter().for_each(|name| part(name.as_bytes()));
+        for server in given {
+            part(server.name.as_bytes());
+            part(server.program.as_bytes());
+            for list in [&server.args, &server.keep] {
+                part(&number(list.len()));
+                list.iter().for_each(|text| part(text.as_bytes()));
+            }
+        }
         let lent = if self.lends { LENT } else { "" };
         format!("{hash:016x}{lent}")
     }
@@ -673,6 +727,7 @@ impl Default for AiSettings {
             agent: String::new(),
             mission: MissionSettings::default(),
             external: Vec::new(),
+            servers: Vec::new(),
         }
     }
 }
@@ -718,6 +773,30 @@ impl AiSettings {
         }
         if self.external_agent().is_none() {
             self.agent.clear();
+        }
+    }
+
+    /// The servers of tools the external agents get.
+    pub fn given_servers(&self) -> Vec<ToolServer> {
+        let given = self.servers.iter().filter(|s| s.on && s.external);
+        let whole = given.filter(|s| !s.name.is_empty() && !s.program.is_empty());
+        whole.cloned().collect()
+    }
+
+    /// Keeps a server of tools, in the place of the one that had the name
+    /// `old`.
+    pub fn put_server(&mut self, old: Option<&str>, server: ToolServer) {
+        let place = old.and_then(|old| self.servers.iter().position(|s| s.name == old));
+        match place {
+            Some(place) => self.servers[place] = server,
+            None => self.servers.push(server),
+        }
+    }
+
+    /// Takes a server of tools away.
+    pub fn remove_server(&mut self, name: &str) {
+        if let Some(place) = self.servers.iter().position(|s| s.name == name) {
+            self.servers.remove(place);
         }
     }
 }
@@ -1054,25 +1133,28 @@ fn unknown(written: &toml::Table, known: &toml::Table) -> toml::Table {
     out
 }
 
-/// The external agents of the settings, one table each.
-fn agents(settings: &toml::Table) -> Vec<toml::Table> {
-    let list = settings.get("ai").and_then(|ai| ai.get("external"));
+/// The lists of the settings of the AI whose items have a name.
+const LISTS: [&str; 2] = ["external", "servers"];
+
+/// The external agents of the settings, or the servers, one table each.
+fn listed(settings: &toml::Table, list: &str) -> Vec<toml::Table> {
+    let list = settings.get("ai").and_then(|ai| ai.get(list));
     let list = list.and_then(toml::Value::as_array).into_iter().flatten();
     // One place for each, whatever it is: they are followed by their place.
     list.map(|agent| agent.as_table().cloned().unwrap_or_default())
         .collect()
 }
 
-/// Gives back to the agents of `out`, about to be written, what `written`
-/// holds of each that is not in `known`. Each is found by its name, or by its
-/// place when it was renamed.
-fn keep_of_agents(out: &mut toml::Table, written: &toml::Table, known: &toml::Table) {
-    let (before, understood) = (agents(written), agents(known));
+/// Gives back to the agents of `out`, about to be written, or to the servers,
+/// what `written` holds of each that is not in `known`. Each is found by its
+/// name, or by its place when it was renamed.
+fn keep_of(list: &str, out: &mut toml::Table, written: &toml::Table, known: &toml::Table) {
+    let (before, understood) = (listed(written, list), listed(known, list));
     let names = |agents: &[toml::Table]| -> Vec<Option<toml::Value>> {
         agents.iter().map(|a| a.get("name").cloned()).collect()
     };
-    let (old, new) = (names(&understood), names(&agents(out)));
-    let list = out.get_mut("ai").and_then(|ai| ai.get_mut("external"));
+    let (old, new) = (names(&understood), names(&listed(out, list)));
+    let list = out.get_mut("ai").and_then(|ai| ai.get_mut(list));
     let list = list.and_then(toml::Value::as_array_mut).into_iter();
     for (i, agent) in list.flatten().enumerate() {
         let same = |at: &usize| old.get(*at).is_some_and(|name| *name == new[i]);
@@ -1277,7 +1359,9 @@ impl Settings {
         tidy_floats(&mut mine);
         tidy_floats(&mut base);
         let mut out = diff(&mine, &base);
-        keep_of_agents(&mut out, &written, &known);
+        for list in LISTS {
+            keep_of(list, &mut out, &written, &known);
+        }
         merge(&mut out, unknown(&written, &known));
         let before = before.strip_prefix(HEADER).unwrap_or(&before);
         let kept = Some(before)
@@ -1845,6 +1929,7 @@ exclude = [
             "[[ai.external]]\nname = \"Agent of Nora\"\nprogram = \"./run.sh\"\n",
             "[ai]\nagent = \"New\"\n[[ai.external]]\nname = \"New\"\nprogram = \"./run.sh\"\n",
             "[ai]\nexternal = []\n",
+            "[[ai.servers]]\nname = \"Tools of Nora\"\nprogram = \"./run.sh\"\n",
         ] {
             let text = format!("{theirs}[editor]\ntab_size = 8\n");
             std::fs::write(project.join(".vyron/settings.toml"), text).unwrap();
@@ -1854,6 +1939,37 @@ exclude = [
             assert_eq!(loaded.settings.editor.tab_size, 8, "the rest applies");
             assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
         }
+    }
+
+    #[test]
+    fn a_server_of_tools_comes_back_with_what_this_vyron_does_not_know() {
+        let dir = temp("servers");
+        let paths = Paths::under(&dir, &dir);
+        let text = "[[ai.servers]]\nname = \"Shop\"\nprogram = \"/opt/shop\"\ncolor = \"red\"\n\
+                    [[ai.servers]]\nname = \"Notes\"\n";
+        std::fs::write(&paths.settings, text).unwrap();
+        let mut s = Settings::load(&paths, None).settings;
+        assert!(s.ai.servers[0].on && !s.ai.servers[0].external);
+        let shop = ToolServer {
+            name: "The shop".into(),
+            keep: vec!["NORA_KEY".into()],
+            on: false,
+            external: true,
+            ..s.ai.servers[0].clone()
+        };
+        s.ai.put_server(Some("Shop"), shop.clone());
+        s.save(&paths).unwrap();
+        s.ai.put_server(None, ToolServer::default());
+        s.save(&paths).unwrap();
+        assert_eq!(Settings::load(&paths, None).settings, s);
+        let there = listed(&table(&paths.settings), "servers");
+        assert_eq!(there.len(), 3);
+        assert_eq!(there[0]["color"].as_str(), Some("red"));
+        assert!(there[0].contains_key("on") && !there[1].contains_key("on"));
+        assert!(!there[1].contains_key("external"));
+        s.ai.remove_server("Notes");
+        assert_eq!(s.ai.servers, [shop, ToolServer::default()]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2160,7 +2276,7 @@ limits = { tokens = 5 }
             let mut s = Settings::load(&paths, None).settings;
             change(&mut s.ai, named("New"));
             s.save(&paths).unwrap();
-            let there = agents(&table(&paths.settings));
+            let there = listed(&table(&paths.settings), "external");
             assert_eq!(there.len(), s.ai.external.len(), "{n}");
             let had = |i: usize| -> Option<&str> {
                 let agent = there.get(i)?;

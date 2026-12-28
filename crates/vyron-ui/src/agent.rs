@@ -222,6 +222,9 @@ impl Workbench {
         let among = Some((claim.clone(), most));
         let history = self.history_place();
         let versions = history.clone();
+        let servers = self.config.settings.ai.servers.iter();
+        let servers = servers.filter_map(vyron_panels::external::servers::of_settings);
+        let servers: Vec<_> = servers.collect();
         let runs = self.runs.clone();
         let keeps = self.keeps_what_is_replaced(&copies);
         let in_copy = copy.is_some().then_some(keeps);
@@ -259,6 +262,7 @@ impl Workbench {
                 copy,
                 wall,
                 among,
+                servers,
             };
             vyron_agent::run(task, w.stop_flag(), &answers, send);
         });
@@ -385,7 +389,7 @@ impl Workbench {
             }
             run.permit.withdraw();
             // Nothing is left to allow.
-            if matches!(run.pending, Some(Ask::Command(..))) {
+            if matches!(run.pending, Some(Ask::Command(..) | Ask::Tool { .. })) {
                 run.pending = None;
             }
         }
@@ -535,6 +539,25 @@ fn agent_updates(
             // Asked while the folder was left: it is refused already.
             Update::Approve { .. } => {}
             Update::NotCopied(copies) => run.steps.push(Step::NotCopied(copies)),
+            Update::ApproveTool {
+                server,
+                tool,
+                arguments,
+                copies,
+            } if run.permit.may_run() => {
+                run.pending = Some(Ask::Tool {
+                    server,
+                    tool,
+                    arguments,
+                    copies,
+                });
+            }
+            Update::ApproveTool { .. } => {}
+            Update::Servers(names) => {
+                let starting = names.into_iter().map(|name| Step::Server(name, None));
+                run.steps.extend(starting);
+            }
+            Update::Served(name, came) => Step::served(&mut run.steps, &name, came),
             Update::ApproveFile(path) => {
                 run.pending = Some(vyron_panels::agent::Ask::File(path));
             }

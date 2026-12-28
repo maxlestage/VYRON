@@ -28,12 +28,13 @@ fn what_vyron_says_is_what_the_protocol_gives() {
         name: "vyron".into(),
         program: "/opt/vyron".into(),
         args: vec!["--project-server".into(), "/copies/lent.json".into()],
+        variables: vec![("A".into(), "1".into())],
     };
     let expected = json!([{
         "name": "vyron",
         "command": "/opt/vyron",
         "args": ["--project-server", "/copies/lent.json"],
-        "env": [],
+        "env": [{ "name": "A", "value": "1" }],
     }]);
     assert_eq!(new_session("/p", &[server])["mcpServers"], expected);
     let text = json!({ "type": "text", "text": "t" });

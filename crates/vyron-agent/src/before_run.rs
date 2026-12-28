@@ -47,8 +47,8 @@ pub enum Copying {
 }
 
 impl Copying {
-    fn of(found: &ToLose, ws: &Workspace, online: bool) -> Copying {
-        if found.in_copy && ws.is_walled() {
+    fn of(found: &ToLose, asked: &Asked) -> Copying {
+        if let Some(online) = asked.walled.filter(|_| found.in_copy) {
             return Copying::Walled { online };
         }
         if found.in_copy {
@@ -70,6 +70,26 @@ impl Copying {
             Copying::Aside | Copying::Walled { .. } => true,
             Copying::Failed { .. } | Copying::Unknown => false,
         }
+    }
+}
+
+/// What is about to start, and how the person is asked about it.
+pub(crate) struct Asked<'a> {
+    /// What they allow, for the next time.
+    pub key: String,
+    /// It is behind the wall, with the network or not; `None` when nothing is
+    /// around it.
+    pub walled: Option<bool>,
+    /// The question.
+    pub question: &'a dyn Fn(Copying) -> Update,
+    /// What the model is told when they refuse.
+    pub refused: &'a str,
+}
+
+impl Asked<'_> {
+    /// What « always » is for: with the network is something else.
+    fn key(&self) -> (String, bool) {
+        (self.key.clone(), self.walled == Some(true))
     }
 }
 
@@ -99,14 +119,15 @@ impl Accepted {
     }
 }
 
-/// Copies what a command could lose, and asks the person whether it runs,
+/// Copies what a command could lose, or the tool of a server: a program like
+/// another. Asks the person whether it runs,
 /// unless they always allowed it and nothing new is without a copy. Then
 /// waits for its turn, to be kept until the command ends. When one more
 /// command is too many, they are asked that first. What they always allow
 /// without the network is asked again with it.
 pub(crate) fn allowed(
     ws: &Workspace,
-    (command, online): (&str, bool),
+    this: &Asked,
     person: &Person,
     cancel: &AtomicBool,
     always: &mut Allowed,
@@ -115,7 +136,7 @@ pub(crate) fn allowed(
     if !always.meter.has_room(Limit::Commands, person, cancel, send) {
         return Err(mission::ENDED.into());
     }
-    let key = (command.trim().to_owned(), online);
+    let key = this.key();
     let mut known = always.commands.get(&key).cloned();
     let asked = known.is_none();
     // The files whose copy failed, and that the person gives up.
@@ -154,20 +175,17 @@ pub(crate) fn allowed(
                 failing = missed.0;
                 Copying::Failed { files, why }
             }
-            _ => Copying::of(&found, ws, online),
+            _ => Copying::of(&found, this),
         };
         if cancel.load(Ordering::Relaxed) {
             return Err("Stopped.".into());
         }
         // Nothing runs while the person thinks.
         turn = None;
-        send(Update::Approve {
-            command: command.to_owned(),
-            copies: question.clone(),
-        });
+        send((this.question)(question.clone()));
         let answer = match person.answer(cancel, Some(&always.permit)) {
             Some(Approval::Refused) => {
-                return Err("The person refused to run this command. Do not ask for it again: go on without it, or finish.".into());
+                return Err(this.refused.to_owned());
             }
             None => {
                 always.may_start(send)?;
@@ -201,7 +219,7 @@ pub(crate) fn allowed(
     if cancel.load(Ordering::Relaxed) {
         return Err("Stopped.".into());
     }
-    let mut copies = Copying::of(&found, ws, online);
+    let mut copies = Copying::of(&found, this);
     if let Copying::First { not_kept, .. } = &mut copies {
         not_kept.splice(..0, missed.0.into_iter().map(|(file, _)| file));
     }

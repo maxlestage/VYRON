@@ -128,6 +128,7 @@ pub(crate) fn beside(
         name: NAME.to_owned(),
         program: lending.program.to_str()?.to_owned(),
         args: vec![ARG.to_owned(), file.to_str()?.to_owned()],
+        variables: Vec::new(),
     })
 }
 

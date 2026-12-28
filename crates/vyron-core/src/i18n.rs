@@ -1682,6 +1682,8 @@ pub struct Strings {
 
     // Settings and welcome.
     pub settings_search: &'static str,
+    /// No setting has the words written.
+    pub settings_none: &'static str,
     pub layout_section: &'static str,
     pub cursor_blink: &'static str,
     pub d_theme: &'static str,
@@ -7778,6 +7780,8 @@ pub struct Strings {
     pub xa_privacy: &'static str,
     /// External agent, before the first launch: what VYRON lends it.
     pub xa_agree_lends: &'static str,
+    /// The same: it gets these servers of tools of the person.
+    pub xa_agree_servers: &'static str,
     /// External agent, before the first launch: the link to the details.
     pub xa_agree_more: &'static str,
     /// External agent, before the first launch: the details.
@@ -7949,6 +7953,64 @@ pub struct Strings {
     pub xc_found_title: &'static str,
     /// Fills the form for one of them: its name.
     pub xc_found_use: &'static str,
+    /// Title of the part of the settings about the servers of tools.
+    pub ts_title: &'static str,
+    /// What they are, under it.
+    pub ts_about: &'static str,
+    /// None was added.
+    pub ts_none: &'static str,
+    /// The button that adds one.
+    pub ts_add: &'static str,
+    /// The title of the form of a new one.
+    pub ts_new: &'static str,
+    /// In the empty field of its name.
+    pub ts_name_hint: &'static str,
+    /// Under the field of its arguments.
+    pub ts_args_hint: &'static str,
+    /// Under the field of its variables.
+    pub ts_keep_hint: &'static str,
+    /// It has no name, or that of another one.
+    pub ts_bad_name: &'static str,
+    /// An argument looks like a secret.
+    pub ts_bad_secret: &'static str,
+    /// The box: the agent may use it.
+    pub ts_on: &'static str,
+    /// Beside the name of one that is not used.
+    pub ts_off: &'static str,
+    /// The box: the external agents get it too.
+    pub ts_external: &'static str,
+    /// Under that box.
+    pub ts_external_hint: &'static str,
+    /// Under the button that tries it.
+    pub ts_about_check: &'static str,
+    /// It works: how many tools, and their names.
+    pub ts_works: &'static str,
+    /// It works, but has no tool.
+    pub ts_works_none: &'static str,
+    /// It could not start: why.
+    pub ts_not_started: &'static str,
+    /// It stopped by itself, or does not speak the protocol.
+    pub ts_gone: &'static str,
+    /// It speaks no version that VYRON knows.
+    pub ts_other_version: &'static str,
+    /// It did not answer in time, in seconds.
+    pub ts_silent: &'static str,
+    /// It refused, its words after.
+    pub ts_refused: &'static str,
+    /// Its answer is too large.
+    pub ts_too_large: &'static str,
+    /// In a mission: these servers start.
+    pub ts_starting: &'static str,
+    /// In a mission: this server gives this number of tools.
+    pub ts_served: &'static str,
+    /// In a mission: this server gives none, and why.
+    pub ts_not_served: &'static str,
+    /// In a mission: the agent uses this tool, of this server.
+    pub ts_uses: &'static str,
+    /// The question before a tool is used: the tool, its server.
+    pub ts_asks: &'static str,
+    /// The answer: this tool, until the end of the mission.
+    pub ts_allow_all: &'static str,
     /// The heading of how much the model thinks.
     pub ai_level: &'static str,
     /// Said to the model with the file: where the caret is.
@@ -9325,7 +9387,7 @@ pub struct Strings {
     /// AI Journal: an action, done or only wanted: a folder listed, a
     /// reading, a search, a change, a file made, deleted, moved, a command,
     /// the tests, the Internet, something else.
-    pub aj_actions: [&'static str; 11],
+    pub aj_actions: [&'static str; 13],
     /// AI Journal: what left for the model.
     pub aj_sent: &'static str,
     /// AI Journal: what came of an action.

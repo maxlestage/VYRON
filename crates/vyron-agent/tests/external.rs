@@ -185,6 +185,7 @@ impl Bench {
             language: "French".into(),
             patience: PATIENCE,
             lends: None,
+            servers: Vec::new(),
         }
     }
 

@@ -171,21 +171,10 @@ fn check_within(
             .collect(),
         last: String::new(),
     };
-    let path = match can_start(check) {
-        Ok(path) => path,
+    let (bare, launch) = match alone(check) {
+        Ok(ready) => ready,
         Err(why) => {
             checked.found = why;
-            return checked;
-        }
-    };
-    let bare = match Bare::make(&check.place, check.project.as_deref()) {
-        Ok(Some(bare)) => bare,
-        Ok(None) => {
-            checked.found = Found::TooWide;
-            return checked;
-        }
-        Err(e) => {
-            checked.found = Found::NoFolder(e.to_string());
             return checked;
         }
     };
@@ -199,13 +188,6 @@ fn check_within(
     if cancel.load(Ordering::Relaxed) {
         checked.found = Found::Trouble(Outcome::Stopped);
         return checked;
-    }
-    let mut launch = Launch {
-        path: Some(path),
-        ..launch(agent, bare.path())
-    };
-    if let Some(project) = &check.project {
-        launch.without.extend(leading_to(project, &agent.keep));
     }
     let client = match Client::start(&launch, leash) {
         Ok(client) => client,
@@ -291,6 +273,25 @@ fn leading_to(project: &Path, keep: &[String]) -> Vec<String> {
         .filter(|(name, value)| !keep.contains(name) && leads(value))
         .map(|(name, _)| name)
         .collect()
+}
+
+/// An empty folder, and how the program starts there with nothing of the
+/// project.
+pub(crate) fn alone(check: &Check) -> Result<(Bare, Launch), Found> {
+    let path = can_start(check)?;
+    let bare = match Bare::make(&check.place, check.project.as_deref()) {
+        Ok(bare) => bare.ok_or(Found::TooWide)?,
+        Err(e) => return Err(Found::NoFolder(e.to_string())),
+    };
+    let mut launch = Launch {
+        path: Some(path),
+        ..launch(&check.agent, bare.path())
+    };
+    if let Some(project) = &check.project {
+        let leading = leading_to(project, &check.agent.keep);
+        launch.without.extend(leading);
+    }
+    Ok((bare, launch))
 }
 
 /// Whether the agent can start, and with nothing of the project: the `PATH`

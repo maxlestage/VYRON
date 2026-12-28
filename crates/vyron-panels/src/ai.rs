@@ -277,6 +277,8 @@ pub struct Assistant {
     pub free: Option<(PathBuf, String)>,
     /// The external agents in the settings.
     pub agents: crate::external::Agents,
+    /// The part of the settings about the servers of tools.
+    pub servers: crate::external::servers::Servers,
     /// The end of the conversation is to be shown at the next drawing.
     pub to_end: bool,
     /// The next mission is another solution of the one with this number.
@@ -338,6 +340,7 @@ impl Default for Assistant {
             blocked: None,
             free: None,
             agents: crate::external::Agents::default(),
+            servers: Default::default(),
             to_end: false,
             other: None,
             specialty: Default::default(),

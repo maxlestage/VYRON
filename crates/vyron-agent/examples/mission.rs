@@ -90,6 +90,7 @@ fn main() -> ExitCode {
         history: None,
         runs: Default::default(),
         among: None,
+        servers: Vec::new(),
         copy: (level == Autonomy::Act).then(|| Store {
             folder: out.join(".work"),
             away: None,
@@ -103,6 +104,7 @@ fn main() -> ExitCode {
     run(task, &AtomicBool::new(false), &answers, |update| {
         let answer = match update {
             Update::Approve { .. }
+            | Update::ApproveTool { .. }
             | Update::ApproveFile(_)
             | Update::ApproveRead(_)
             | Update::ApproveTouch { .. } => Some(Approval::Once),

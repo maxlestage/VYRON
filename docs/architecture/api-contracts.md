@@ -15,7 +15,7 @@
 | `extension-data` | 1.0 | `extensions-kept/`, ce que chaque extension garde : un dossier par extension, un fichier pour tous les projets et un par projet | VYRON | [Écrire une extension](../guides/fr/write-an-extension.md#garder-des-données) |
 | `extension-uses` | 1.0 | `extensions-used/`, ce que chaque extension a fait de ses permissions : un dossier par extension, un fichier dedans | VYRON | [Le guide des extensions](../guides/fr/extensions.md#ce-quelle-a-fait-de-ses-droits) |
 | `update` | 1.0 | Le fichier signé `vyron-update.json` d'une version | VYRON et la publication | [Ce qu'une version doit passer](../quality/release-criteria.md) |
-| `settings` | 1.8 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
+| `settings` | 1.9 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
 | `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
 | `project-workflows` | 1.7 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
@@ -148,3 +148,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `extension-catalog` | 1.3 | 28/12/2026 | `withdrawn`, facultative : les versions retirées du catalogue, et pourquoi (P4-03). Un catalogue écrit avant se lit sans être touché ; un VYRON d'avant lit celui-ci, sans dire ce qui est retiré |
 | `settings` | 1.7 | 28/12/2026 | Suivre le thème clair ou sombre du système, `appearance.follow_system`, avec les deux thèmes qu'on y choisissait déjà ; moins d'animations, `appearance.reduce_motion` |
 | `settings` | 1.8 | 28/12/2026 | `lends` d'un agent externe, facultatif : ce que VYRON comprend du projet lui est prêté, sauf si vous dites non |
+| `settings` | 1.9 | 28/12/2026 | Vos serveurs d'outils (MCP), `ai.servers`, facultatif : leur nom, leur programme, ses arguments, les variables qu'ils peuvent recevoir, et qui s'en sert |

@@ -164,6 +164,16 @@ const NAMES: &[(&str, &[&str])] = &[
         &["benchmark", "bench", "time", "time_command", "profile"],
     ),
     (
+        "server_tool",
+        &[
+            "mcp",
+            "mcp_tool",
+            "use_mcp_tool",
+            "call_mcp_tool",
+            "call_tool",
+        ],
+    ),
+    (
         "finish",
         &["done", "final", "answer", "complete", "end", "stop"],
     ),
@@ -316,6 +326,27 @@ fn call_of(mut map: Map<String, Value>) -> Option<Call> {
         })?;
     let tool = tool_name(&name)?;
     map.remove(key);
+    // The tool of a server has its own name, and its arguments stay as they
+    // are: they are for it, whatever their names.
+    if tool == "server_tool" {
+        for name in ["server_name", "mcp_server"] {
+            if let Some(server) = map.remove(name) {
+                map.entry("server").or_insert(server);
+            }
+        }
+        if let Some(name) = map.remove("tool_name") {
+            map.entry("name").or_insert(name);
+        }
+        for name in ["args", "parameters", "input", "params"] {
+            if let Some(given) = map.remove(name) {
+                map.entry("arguments").or_insert(given);
+            }
+        }
+        return Some(Call {
+            tool: tool.to_owned(),
+            args: map,
+        });
+    }
     // The tool named twice; but "name" may also be an argument, as the
     // symbol of definition.
     for k in ["tool", "action", "name", "function"] {

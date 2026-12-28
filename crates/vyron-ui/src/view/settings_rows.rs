@@ -1026,6 +1026,11 @@ fn assistant_rows(
     rows.part(ui, C::Assistant, about, |ui| {
         agents.rows(ui, &d.ai.external, t, colors);
     });
+    let servers = &mut assistant.servers;
+    let about = (t.ts_title, t.ts_about, "ai.servers");
+    rows.part(ui, C::Assistant, about, |ui| {
+        servers.rows(ui, &d.ai.servers, t, colors);
+    });
 }
 
 fn layout_rows(ui: &mut Ui, rows: &mut Rows, prefs: &mut Preferences, t: &'static Strings) {

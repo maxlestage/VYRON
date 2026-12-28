@@ -153,6 +153,8 @@ fn action(word: &str, on: &str, t: &Strings) -> (&'static str, String) {
         "run" | "command" | "measure" => (icons::TERMINAL, 7),
         "test" => (icons::BEAKER, 8),
         "network" => (icons::GLOBE, 9),
+        "tool" => (icons::PLUG, 11),
+        "server" => (icons::PLUG, 12),
         _ => (icons::INFO, 10),
     };
     (icon, fill(t.aj_actions[place], &[&on]))

@@ -7,6 +7,8 @@
 
 #[path = "../../vyron-agent/tests/fake/mod.rs"]
 mod fake;
+#[path = "../../vyron-agent/tests/fake_server/mod.rs"]
+mod fake_server;
 #[path = "../../vyron-git/tests/online/host.rs"]
 #[allow(dead_code)]
 mod host;
@@ -22,7 +24,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use vyron_core::{CommandId, Locale};
 use vyron_journal::{Book, Entry, Search, What, Who};
-use vyron_settings::{AutoSave, ExternalAgent, Paths, Settings, State};
+use vyron_settings::{AutoSave, ExternalAgent, Paths, Settings, State, ToolServer};
 use vyron_ui::{Dialogs, Options, Workbench};
 
 type Window = Harness<'static, Workbench>;
@@ -488,6 +490,158 @@ fn what_vyron_understands_is_lent_unless_the_person_says_no() {
     assert_eq!(new.len(), 2);
     assert_eq!(new[1]["params"]["mcpServers"], json!([]));
     assert!(!bench.prompt().contains("The editor lends you tools"));
+}
+
+/// A server of tools of the person, that this program is too.
+fn tool_server(bench: &Bench, external: bool) -> ToolServer {
+    let notes = bench.seen.to_str().unwrap();
+    ToolServer {
+        name: "Tickets".into(),
+        program: std::env::current_exe().unwrap().to_str().unwrap().into(),
+        args: vec![fake_server::ARG.into(), notes.into(), "shop".into()],
+        keep: vec!["NORA_KEPT".into()],
+        on: true,
+        external,
+    }
+}
+
+fn a_server_of_tools_goes_only_to_the_agents_it_was_given_to() {
+    let bench = Bench::new(json!([say("Done.")]));
+    let mut h = bench.open();
+    let t = h.state().strings();
+    let server = tool_server(&bench, false);
+    h.state_mut()
+        .change_settings(|s| s.ai.put_server(None, server));
+    ask(&mut h, "Say hello");
+    until(&mut h, "the card", |h| shows(h, START));
+    assert!(!shows(&h, "Tickets"), "nothing is said of it");
+    click(&mut h, START);
+    over(&mut h);
+    let servers = |i: usize| bench.received("session/new")[i]["params"]["mcpServers"].clone();
+    assert_eq!(servers(0).as_array().unwrap().len(), 1);
+    // The box is ticked: it is one more program that starts, and a new
+    // agreement says it.
+    let server = tool_server(&bench, true);
+    h.state_mut()
+        .change_settings(|s| s.ai.put_server(Some("Tickets"), server));
+    ask(&mut h, "Again");
+    until(&mut h, "the card", |h| shows(h, t.xa_agree_changed));
+    assert!(shows(&h, &t.xa_agree_servers.replace("{}", "Tickets")));
+    click(&mut h, START);
+    over(&mut h);
+    let given = servers(1);
+    assert_eq!(given.as_array().unwrap().len(), 2);
+    assert_eq!(given[1]["name"], "Tickets");
+    let variable = json!([{ "name": "NORA_KEPT", "value": KEPT_VALUE }]);
+    assert_eq!(given[1]["env"], variable);
+    assert_eq!(bench.text("seen/server.txt"), "", "VYRON did not start it");
+}
+
+fn a_server_of_tools_is_added_tried_and_used() {
+    let bench = Bench::new(json!([]));
+    let mut h = bench.window(|_| {}, Vec::new(), vec2(1400.0, 2400.0));
+    let t = h.state().strings();
+    new_agent(&mut h);
+    let cancel = h.query_all(by().label(t.cancel)).last();
+    cancel.expect("the button that gives up").click();
+    settle(&mut h, 100);
+    reach(&mut h, t.ts_add);
+    settle(&mut h, 100);
+    let server = tool_server(&bench, false);
+    fill_in(&mut h, t.xa_name, &server.name);
+    fill_in(&mut h, t.xa_program, &server.program);
+    fill_in(&mut h, t.xa_args, &server.args.join("\n"));
+    check(&mut h, "It answers. Its tools (3): find_order, write, wait");
+    // Its trial used no tool, and it is not running any more.
+    let notes = bench.text("seen/server.txt");
+    assert!(
+        notes.starts_with("start ") && !notes.contains("call"),
+        "{notes}"
+    );
+    save_agent(&mut h);
+    settle(&mut h, 100);
+    let kept = Settings::load(&bench.paths(), None).settings.ai;
+    let server = ToolServer {
+        keep: Vec::new(),
+        ..server
+    };
+    assert_eq!(kept.servers, [server]);
+    close_settings(&mut h);
+
+    // A mission of the agent of VYRON uses it, once the person agrees.
+    let uses = json!({ "tool": "server_tool", "server": "Tickets", "name": "find_order",
+        "arguments": { "name": "Nora" } });
+    let address = model(vec![
+        uses,
+        json!({ "tool": "finish", "summary": "All found." }),
+    ]);
+    h.state_mut().change_settings(|s| {
+        s.ai.addresses.insert("custom".into(), address);
+        s.ai.models.insert("custom".into(), "tiny".into());
+        s.ai.agent_review = false;
+    });
+    settle(&mut h, 100);
+    ask(&mut h, "Find the order of Nora");
+    until(&mut h, "the question", |h| {
+        shows(h, "“find_order” of Tickets")
+    });
+    assert!(shows(&h, "Tickets · tools: 3"));
+    assert!(shows(&h, "\"name\": \"Nora\""));
+    assert!(!bench.text("seen/server.txt").contains("call"));
+    click(&mut h, "Allow");
+    until(&mut h, "the end", |h| shows(h, "All found."));
+    over(&mut h);
+    let notes = bench.text("seen/server.txt");
+    assert!(
+        notes.contains("call find_order {\"name\":\"Nora\"}"),
+        "{notes}"
+    );
+    let journal = bench.journal();
+    let used = |e: &Entry| e.what == What::Did && e.on == "find_order (Tickets)";
+    assert!(journal.iter().any(used), "{journal:?}");
+}
+
+/// A model that gives each action in turn, to whoever does not ask which
+/// models there are: its address.
+fn model(actions: Vec<Value>) -> String {
+    use std::io::{Read, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}/v1", server.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let mut actions = actions.into_iter();
+        for socket in server.incoming() {
+            let mut socket = socket.unwrap();
+            let (mut all, mut buf) = (Vec::new(), [0u8; 8192]);
+            let text = loop {
+                let n = socket.read(&mut buf).unwrap_or(0);
+                all.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&all).into_owned();
+                let whole = text.split_once("\r\n\r\n").is_some_and(|(head, body)| {
+                    let head = head.to_lowercase();
+                    let mut lines = head.lines();
+                    let length = lines.find_map(|l| l.strip_prefix("content-length:"));
+                    body.len() >= length.map_or(0, |l| l.trim().parse().unwrap())
+                });
+                if n == 0 || whole {
+                    break text;
+                }
+            };
+            let (kind, body) = if text.starts_with("GET ") {
+                let models = json!({ "data": [{ "id": "tiny" }] });
+                ("application/json", models.to_string())
+            } else {
+                let action = actions.next().unwrap_or_default();
+                let reply = format!("```json\n{action}\n```");
+                let piece = json!({ "choices": [{ "delta": { "content": reply } }] });
+                let body = format!("data: {piece}\n\ndata: [DONE]\n\n");
+                ("text/event-stream", body)
+            };
+            let length = body.len();
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nConnection: close");
+            let _ = write!(socket, "{head}\r\nContent-Length: {length}\r\n\r\n{body}");
+        }
+    });
+    address
 }
 
 fn who_agreed_before_anything_was_lent_is_asked_again() {
@@ -2928,6 +3082,7 @@ fn main() {
         return;
     }
     fake::serve_if_asked();
+    fake_server::serve_if_asked();
     with_a_variable();
     tracing::subscriber::set_global_default(Log).unwrap();
     let tests: &[(&str, fn())] = &[
@@ -3135,6 +3290,14 @@ fn main() {
         (
             "the_ending_opens_the_form_of_its_agent",
             the_ending_opens_the_form_of_its_agent,
+        ),
+        (
+            "a_server_of_tools_goes_only_to_the_agents_it_was_given_to",
+            a_server_of_tools_goes_only_to_the_agents_it_was_given_to,
+        ),
+        (
+            "a_server_of_tools_is_added_tried_and_used",
+            a_server_of_tools_is_added_tried_and_used,
         ),
         (
             "the_smallest_window_checks_an_agent",

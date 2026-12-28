@@ -6,6 +6,7 @@ use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use vyron_agent::claims::{Claim, Queue};
+use vyron_agent::servers::Problem;
 use vyron_agent::verdict::Verdict;
 use vyron_agent::{Act, Approval, Budget, Copying, Held, Limit, Outcome};
 use vyron_agent::{Permit, Specialty, Spent, Update, Why};
@@ -38,6 +39,8 @@ pub enum Step {
     Held(Held),
     /// A command allowed for good runs: what it may lose has no copy.
     NotCopied(Copying),
+    /// A server of tools starts: how many it gives, or why it gives none.
+    Server(String, Option<Result<usize, Problem>>),
 }
 
 impl Step {
@@ -52,6 +55,17 @@ impl Step {
             *result = Some((ok, text));
         }
     }
+
+    /// What came of the server of this name.
+    pub fn served(steps: &mut [Step], name: &str, came: Result<usize, Problem>) {
+        let mut waiting = steps.iter_mut().filter_map(|s| match s {
+            Step::Server(server, result @ None) if server == name => Some(result),
+            _ => None,
+        });
+        if let Some(result) = waiting.next() {
+            *result = Some(came);
+        }
+    }
 }
 
 /// What the agent asks the person.
@@ -59,6 +73,17 @@ impl Step {
 pub enum Ask {
     /// To run this command, and what is copied before it.
     Command(String, Copying),
+    /// To use a tool of a server of the person.
+    Tool {
+        /// The name of the server.
+        server: String,
+        /// That of the tool.
+        tool: String,
+        /// What it is given, to be shown.
+        arguments: String,
+        /// What is copied before.
+        copies: Copying,
+    },
     /// To change this file, which runs code (its path in the project).
     File(String),
     /// To read this private file and send it to the model.
@@ -287,6 +312,7 @@ pub fn act_text(act: &Act, t: &Strings) -> (&'static str, String) {
         Act::Run(c) => (icons::TERMINAL, fill(t.agent_run, &[c])),
         Act::Test(c) => (icons::BEAKER, fill(t.agent_test, &[c])),
         Act::Measure(c) => (icons::TERMINAL, fill(t.agent_measure, &[c])),
+        Act::Server(server, tool) => (icons::PLUG, fill(t.ts_uses, &[tool, server])),
     }
 }
 
@@ -340,6 +366,7 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
             Step::NotCopied(copies) => {
                 copying::not_copied(ui, copies, colors.text_muted, t);
             }
+            Step::Server(name, came) => server(ui, name, came.as_ref(), over, t, colors),
             Step::Act(act, result, open) => {
                 let (icon, text) = act_text(act, t);
                 let mut text = format!("{icon}  {text}");
@@ -409,6 +436,12 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
         let (intro, shown, always) = match &ask {
             // What failed once is not allowed for good.
             Ask::Command(command, Copying::Failed { .. }) => ("", command, None),
+            Ask::Tool {
+                arguments,
+                copies: Copying::Failed { .. },
+                ..
+            } => ("", arguments, None),
+            Ask::Tool { arguments, .. } => ("", arguments, Some(t.ts_allow_all)),
             Ask::Command(command, copies) => {
                 let intro = match copies {
                     Copying::Walled { online: false } => t.agent_approve_walled,
@@ -427,12 +460,26 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
         let intro = match &ask {
             Ask::Touch { delete, why, .. } => touch_text(*delete, why, t),
             Ask::Command(_, copies @ Copying::Failed { .. }) => copying::failed(copies, t),
+            Ask::Tool {
+                server,
+                tool,
+                copies,
+                ..
+            } => {
+                let asks = fill(t.ts_asks, &[tool, server]);
+                match copies {
+                    Copying::Failed { .. } => format!("{}\n{asks}", copying::failed(copies, t)),
+                    _ => asks,
+                }
+            }
             _ => intro.to_owned(),
         };
         // What may be lost for good: no comes first.
         let no_first = match &ask {
             Ask::Touch { delete, why, .. } => *delete && *why != Why::Private,
-            Ask::Command(_, copies) => matches!(copies, Copying::Failed { .. }),
+            Ask::Command(_, copies) | Ask::Tool { copies, .. } => {
+                matches!(copies, Copying::Failed { .. })
+            }
             _ => false,
         };
         let mut touched: Vec<String> = run
@@ -461,7 +508,7 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
                         ui.set_min_width(ui.available_width());
                         ui.add(egui::Label::new(RichText::new(shown).monospace()).wrap());
                     });
-                if let Ask::Command(_, copies) = &ask {
+                if let Ask::Command(_, copies) | Ask::Tool { copies, .. } = &ask {
                     copying::told(ui, copies, t, colors);
                 }
                 // Before a command: what the agent already changed, which
@@ -521,6 +568,43 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
             ui.add(egui::Label::new(text).wrap());
         });
     }
+}
+
+/// A server of tools that starts beside the mission, and what came of it.
+fn server(
+    ui: &mut Ui,
+    name: &str,
+    came: Option<&Result<usize, Problem>>,
+    over: bool,
+    t: &Strings,
+    colors: &Palette,
+) {
+    let (mark, color, text) = match came {
+        Some(Ok(tools)) => (
+            icons::CHECK,
+            colors.success,
+            fill(t.ts_served, &[&name, tools]),
+        ),
+        Some(Err(why)) => {
+            let why = crate::external::servers::problem(why, t);
+            let text = fill(t.ts_not_served, &[&name, &why]);
+            (icons::WARNING, colors.warning, text)
+        }
+        None => (
+            icons::STOP,
+            colors.text_muted,
+            fill(t.ts_starting, &[&name]),
+        ),
+    };
+    ui.horizontal_top(|ui| {
+        if came.is_none() && !over {
+            vyron_panel::spinner::spinner(ui);
+        } else {
+            ui.label(RichText::new(mark).size(12.0).color(color));
+        }
+        let text = RichText::new(text).size(12.0).color(colors.text_muted);
+        ui.add(egui::Label::new(text).wrap());
+    });
 }
 
 /// A limit of the mission is reached: as much again, or the end?
@@ -934,6 +1018,50 @@ pub(crate) mod tests {
             "rm -r data",
         ]);
         stage.assert_hides(&["Always", "VYRON first keeps", "The agent wants to run"]);
+        stage.click("Refuse");
+        assert_eq!(answered.try_recv(), Ok(Approval::Refused));
+    }
+
+    #[test]
+    fn a_tool_of_a_server_waits_for_a_yes() {
+        let (mut run, answered) = task(&std::env::temp_dir());
+        run.steps = vec![
+            Step::Server("Shop".into(), None),
+            Step::Server("Base".into(), None),
+            Step::Act(Act::Server("Shop".into(), "find".into()), None, false),
+        ];
+        Step::served(
+            &mut run.steps,
+            "Base",
+            Err(Problem::Gone("no access".into())),
+        );
+        let asks = |copies| Ask::Tool {
+            server: "Shop".into(),
+            tool: "refund".into(),
+            arguments: "{ \"order\": 7 }".into(),
+            copies,
+        };
+        run.pending = Some(asks(Copying::Aside));
+        let mut stage = on_stage(run);
+        stage.assert_shows(&[
+            "Starting Shop",
+            "The agent works without Base.",
+            "no access",
+            "Uses find (Shop)",
+            "wants to use the tool “refund” of Shop",
+            "\"order\": 7",
+        ]);
+        stage.click("Always this tool, for this mission");
+        assert_eq!(answered.try_recv(), Ok(Approval::Always));
+        Step::served(&mut stage.view().steps, "Shop", Ok(3));
+        let failed = Copying::Failed {
+            files: vec!["notes.txt".into()],
+            why: NotKept::Full,
+        };
+        stage.view().pending = Some(asks(failed));
+        stage.draw();
+        stage.assert_shows(&["Shop · tools: 3", "notes.txt", "“refund” of Shop"]);
+        stage.assert_hides(&["Always", "Starting Shop"]);
         stage.click("Refuse");
         assert_eq!(answered.try_recv(), Ok(Approval::Refused));
     }

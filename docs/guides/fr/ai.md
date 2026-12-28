@@ -88,6 +88,16 @@ Une commande de l'agent attend son tour, cinq minutes au plus : si *Test Radar*,
 
 VYRON reconnaît ces variables à leur nom : un mot de passe rangé sous un autre nom, ou dans une adresse comme `DATABASE_URL`, est transmis à la commande. Cela évite une fuite par accident, pas un programme malveillant : ce qui s'exécute a les mêmes droits que vous.
 
+## Donner des outils à l'agent (MCP)
+
+Un serveur d'outils est un programme installé sur votre ordinateur qui donne à l'agent ce que VYRON n'a pas : vos tickets, votre base, votre navigateur… Il parle le protocole MCP, et sa notice dit comment le lancer.
+
+1. Dans *Préférences*, *Assistant*, *Serveurs d'outils (MCP)*, choisissez *Ajouter un serveur…* : un nom, son programme, ses arguments, un par ligne.
+2. S'il lui faut une clé, mettez-la dans une variable de votre ordinateur et écrivez le nom de cette variable dans *Avancé*, jamais sa valeur.
+3. *Vérifier* le lance un moment dans un dossier vide et montre ses outils, sans s'en servir.
+
+Le serveur démarre avec une mission qui peut agir, dans un dossier approuvé, et s'arrête avec elle. Avant chaque outil, l'agent demande votre accord et montre ce qu'il lui donne ; *Toujours* vaut pour cet outil, le temps de la mission. VYRON ne sait pas ce que fait un outil : il a vos droits, peut agir hors du projet, et rien ne permet alors de revenir en arrière. Un projet ne peut pas ajouter de serveur. Les agents externes ne reçoivent que ceux que vous cochez pour eux.
+
 ## Travailler avec un agent externe
 
 Un agent externe est un programme déjà installé sur votre ordinateur, qui sait travailler avec un éditeur (protocole ACP). VYRON n'en installe aucun et n'en choisit aucun pour vous.

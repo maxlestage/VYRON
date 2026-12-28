@@ -165,7 +165,11 @@ fn serve(scenario: &str) {
         if line.len() < 100_000 {
             note("received.txt", &line);
         }
-        receive(scenario, &serde_json::from_str(&line).unwrap());
+        let message = serde_json::from_str(&line).unwrap();
+        match scenario.starts_with("tools") {
+            true => receive_as_server(scenario, &message),
+            false => receive(scenario, &message),
+        }
     }
     if scenario == "stubborn" {
         // Its input closed, and it stays.
@@ -233,5 +237,90 @@ fn receive(scenario: &str, message: &Value) {
             send(&json!({ "jsonrpc": "2.0", "id": id, "result": { "stopReason": reason } }));
         }
         _ => {}
+    }
+}
+
+/// A server of tools, not an agent: how it opens, then its tools.
+fn receive_as_server(scenario: &str, message: &Value) {
+    let answer = |result: Value| {
+        send(&json!({ "jsonrpc": "2.0", "id": message["id"], "result": result }));
+    };
+    let refuse = |code: i64, text: &str| {
+        let error = json!({ "code": code, "message": text });
+        send(&json!({ "jsonrpc": "2.0", "id": message["id"], "error": error }));
+    };
+    let alone = scenario == "tools-alone";
+    let params = &message["params"];
+    let version = &params["_meta"]["io.modelcontextprotocol/protocolVersion"];
+    match message["method"].as_str() {
+        Some("initialize") => match scenario {
+            "tools-alone" => refuse(-32601, "unknown method"),
+            "tools-closed" => refuse(-32603, "no token for Nora"),
+            "tools-old" => answer(json!({ "protocolVersion": "2023-01-01" })),
+            "tools-hang" => {}
+            _ => answer(json!({
+                "protocolVersion": "2025-06-18",
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": "shop", "version": "1" },
+            })),
+        },
+        Some("server/discover") if alone && version == "2026-07-28" => {
+            answer(json!({ "supportedVersions": ["2026-07-28"], "capabilities": { "tools": {} } }));
+        }
+        _ if message["id"].is_null() => {}
+        // Each request says its version, or none does.
+        Some(_) if alone != version.is_string() => refuse(-32602, "which version?"),
+        // The answer to what it asked in the middle of a call.
+        None => {
+            let known = message["error"]["code"] == -32601;
+            let id = message["id"].as_str().unwrap_or_default();
+            match id {
+                "please" => send(&json!({ "jsonrpc": "2.0", "id": "ping", "method": "ping" })),
+                _ => {
+                    let call = std::fs::read_to_string("call.txt").unwrap();
+                    let id: i64 = call.trim().parse().unwrap();
+                    let text = format!("{} {known}", message["result"]);
+                    let content = json!([{ "type": "text", "text": text }]);
+                    send(&json!({ "jsonrpc": "2.0", "id": id, "result": { "content": content } }));
+                }
+            }
+        }
+        Some("tools/list") if params["cursor"] == "2" => answer(json!({ "tools": [
+            { "name": "slow", "title": "Waits" },
+            { "name": "find_order", "description": "Another of the same name" },
+            { "name": "not a name" },
+            { "description": "Without a name" },
+        ] })),
+        Some("tools/list") => answer(json!({
+            "tools": [{
+                "name": "find_order",
+                "description": "Finds an order of Nora",
+                "inputSchema": { "type": "object", "properties": { "id": { "type": "integer" } } },
+            }, { "name": "ask", "description": "Asks before it answers" }],
+            "nextCursor": "2",
+        })),
+        Some("tools/call") => match params["name"].as_str() {
+            Some("find_order") => answer(json!({
+                "content": [
+                    { "type": "text", "text": format!("Order {}", params["arguments"]["id"]) },
+                    { "type": "image", "data": "aGk=", "mimeType": "image/png" },
+                    { "type": "resource_link", "uri": "shop://12", "name": "12" },
+                ],
+                "isError": params["arguments"]["id"] == 0,
+            })),
+            Some("ask") => {
+                note("call.txt", &message["id"].to_string());
+                let id = json!("please");
+                send(&json!({ "jsonrpc": "2.0", "id": id, "method": "sampling/createMessage" }));
+            }
+            Some("numbers") => answer(json!({ "content": [], "structuredContent": { "n": 3 } })),
+            Some("crash") => {
+                eprintln!("panic: Nora was not found");
+                std::process::exit(3);
+            }
+            Some("slow") => {}
+            _ => refuse(-32602, "Unknown tool"),
+        },
+        Some(_) => refuse(-32601, "unknown method"),
     }
 }

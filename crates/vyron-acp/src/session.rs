@@ -144,17 +144,21 @@ pub struct Server {
     pub program: String,
     /// Its arguments.
     pub args: Vec<String>,
+    /// The variables it is given, with what they hold.
+    pub variables: Vec<(String, String)>,
 }
 
 /// The details of `session/new`: a session in this folder, by its full path,
 /// with these servers.
 pub fn new_session(folder: &str, servers: &[Server]) -> Value {
     let servers = servers.iter().map(|server| {
+        let given = server.variables.iter();
+        let given = given.map(|(name, value)| json!({ "name": name, "value": value }));
         json!({
             "name": server.name,
             "command": server.program,
             "args": server.args,
-            "env": [],
+            "env": given.collect::<Vec<_>>(),
         })
     });
     json!({ "cwd": folder, "mcpServers": servers.collect::<Vec<_>>() })
