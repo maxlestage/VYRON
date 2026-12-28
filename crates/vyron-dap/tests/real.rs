@@ -352,7 +352,16 @@ fn the_tests_of_a_python_subproject_are_debugged_from_its_folder() {
 /// A file debugged in the container of its project, made up here: what is
 /// needed is asked there, and nothing it says is a name of there.
 #[cfg(unix)]
-fn debug_elsewhere(name: &str, files: &[(&str, &str)], file: &str, line: usize) -> adapters::Plan {
+struct There {
+    base: PathBuf,
+    dir: PathBuf,
+    file: PathBuf,
+    plan: adapters::Plan,
+    room: std::sync::Arc<elsewhere::Elsewhere>,
+}
+
+#[cfg(unix)]
+fn ready_elsewhere(name: &str, files: &[(&str, &str)], file: &str) -> There {
     use std::sync::Arc;
     let base = std::env::temp_dir().join(format!("vyron-dap-there-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
@@ -379,11 +388,107 @@ fn debug_elsewhere(name: &str, files: &[(&str, &str)], file: &str, line: usize) 
         &Default::default(),
     )
     .unwrap_or_else(|p| panic!("{p:?}"));
-    stops_and_shows_total(plan.clone(), &file, line);
-    let asked = room.asked.lock().unwrap().len();
+    There {
+        base,
+        dir,
+        file,
+        plan,
+        room,
+    }
+}
+
+/// The same, stopped at its breakpoint.
+#[cfg(unix)]
+fn debug_elsewhere(name: &str, files: &[(&str, &str)], file: &str, line: usize) -> adapters::Plan {
+    let there = ready_elsewhere(name, files, file);
+    stops_and_shows_total(there.plan.clone(), &there.file, line);
+    let asked = there.room.asked.lock().unwrap().len();
     assert!(asked >= 2, "{asked}");
-    let _ = std::fs::remove_dir_all(&base);
-    plan
+    let _ = std::fs::remove_dir_all(&there.base);
+    there.plan
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs Go and Delve"]
+fn a_go_program_is_debugged_in_the_container_of_its_project() {
+    let text = "package main\n\nimport \"fmt\"\n\nfunc main() {\n\ttotal := 1 + 2 + 3 + 4\n\t\
+                fmt.Println(total)\n}\n";
+    let files = [("go.mod", "module example.com/till\n"), ("main.go", text)];
+    let plan = debug_elsewhere("go", &files, "main.go", 7);
+    // Built there, out of the project.
+    let program = plan.launch["program"].as_str().unwrap();
+    assert!(program.starts_with("/tmp/vyron-debug/"), "{program}");
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs Go and Delve"]
+fn the_tests_of_go_are_debugged_in_the_container_of_their_project() {
+    let test = "package till\n\nimport \"testing\"\n\nfunc TestFour(t *testing.T) {\n\t\
+                total := 1 + 2 + 3 + 4\n\tif total != 10 {\n\t\tt.Fatal(total)\n\t}\n}\n";
+    let files = [
+        ("go.mod", "module example.com/till\n"),
+        ("till/till_test.go", test),
+    ];
+    debug_elsewhere("go-tests", &files, "till/till_test.go", 7);
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs Node"]
+fn a_typescript_program_is_debugged_in_the_container_of_its_project() {
+    let text = "const all: number[] = [1, 2, 3, 4];\nlet total: number = 0;\n\
+                for (const one of all) total += one;\nconsole.log(total);\n";
+    let files = [
+        ("package.json", "{\"type\":\"module\"}"),
+        ("a shop/till.ts", text),
+    ];
+    debug_elsewhere("node", &files, "a shop/till.ts", 4);
+}
+
+/// The names of its files are those of here: the ones of the project, and
+/// the ones of there, which are brought.
+#[cfg(unix)]
+#[test]
+#[ignore = "needs Node"]
+fn a_library_of_the_container_is_read_from_a_program_of_node() {
+    let files = [
+        (
+            "till.js",
+            "const { half } = require(\"../library/half\");\nconst made = half(20);\nconsole.log(made);\n",
+        ),
+        (
+            "../library/half.js",
+            "exports.half = (n) => {\n  return n / 2;\n};\n",
+        ),
+    ];
+    let there = ready_elsewhere("node-library", &files, "till.js");
+    let points = [(there.file.as_path(), json!([{ "line": 2 }]))];
+    let (mut session, mut seen, _) = node(&there.plan, &points);
+    event(&mut session, &mut seen, "stopped");
+    let at = calls(&mut session, &mut seen).remove(0);
+    assert_eq!((at.0, at.1), (there.dir.join("till.js"), 2));
+    session.request("stepIn", json!({ "threadId": 1 }));
+    event(&mut session, &mut seen, "stopped");
+    let at = calls(&mut session, &mut seen).remove(0);
+    assert!(at.0.starts_with(there.base.join("shelf")), "{at:?}");
+    let text = std::fs::read_to_string(&at.0).unwrap();
+    assert!(text.starts_with("exports.half"), "{text}");
+    // A breakpoint there is one of the file of there.
+    let set = json!({ "source": { "path": at.0 }, "breakpoints": [{ "line": 2 }] });
+    let set = session.request("setBreakpoints", set);
+    let set = answer(&mut session, &mut seen, set);
+    assert_eq!(set["breakpoints"][0]["verified"], true, "{set}");
+
+    // Left while it is stopped, it is ended there.
+    drop(session);
+    let start = Instant::now();
+    while !there.room.asked.lock().unwrap().iter().any(|a| a == "end") {
+        assert!(start.elapsed() < Duration::from_secs(30));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = std::fs::remove_dir_all(&there.base);
 }
 
 #[cfg(unix)]

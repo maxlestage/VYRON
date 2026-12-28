@@ -6,7 +6,6 @@ use crate::adapters::{Adapter, Asked, Kind, Problem, QUESTION, debugpy_with};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use vyron_core::Language;
 use vyron_core::process::{self, Ended, Order, Outputs, Sides, Step};
 use vyron_core::python;
 use vyron_platform_core::TaskId;
@@ -20,21 +19,30 @@ ls -d /usr/lib/llvm-*/bin/lldb-dap 2>/dev/null | sort -V | tail -n 1 | grep . &&
 command -v gdb && gdb --version | head -n 1
 "#;
 
-/// Whether the debugger of a language runs in a container. That of Go and
-/// that of Node call back by the network, which stops at its door.
-pub fn debugs_there(language: Language) -> bool {
-    matches!(
-        language,
-        Language::Rust | Language::C | Language::Cpp | Language::Python | Language::Rythme
-    )
+/// Where Delve is when it is not among the programs of the project, as `go
+/// install` leaves it.
+const DELVE: &str = r#"
+command -v dlv && exit
+for place in "$(go env GOBIN)" "$(go env GOPATH)/bin"
+do test -x "$place/dlv" && echo "$place/dlv" && exit
+done
+"#;
+
+/// What lets Delve speak by the streams of a program.
+const RELAY: &str = include_str!("relay.go");
+
+/// Where it is built there.
+const RELAY_AT: &str = "/tmp/vyron-debug/relay";
+
+/// Where a program is built there: out of the project, under a name of its
+/// own.
+pub(crate) fn built_at(of: &Path, name: &str) -> String {
+    format!("/tmp/vyron-debug/{}/{name}", crate::adapters::own_name(of))
 }
 
-/// Whether a language has a debugger that does not follow its project there.
-pub fn debugs_here_only(language: Language) -> bool {
-    matches!(
-        language,
-        Language::Go | Language::JavaScript | Language::TypeScript
-    )
+/// The first folder above a file that is here.
+fn root_of(file: &Path) -> Option<&Path> {
+    file.ancestors().skip(1).find(|dir| dir.is_dir())
 }
 
 /// A word of a command there, whatever it holds.
@@ -210,6 +218,97 @@ impl There<'_> {
         })?;
         let words = words.iter().map(|w| word(w)).collect::<Vec<_>>().join(" ");
         self.build(format!("{} {words}", word(&cargo)), root, say)
+    }
+
+    /// The first of these files of the project that is there.
+    pub(crate) fn first_of(&self, files: Vec<PathBuf>) -> Result<Option<PathBuf>, Problem> {
+        let named = files.into_iter();
+        let named = named.filter_map(|file| self.sides.there(&file).map(|there| (file, there)));
+        let named: Vec<(PathBuf, String)> = named.collect();
+        let Some(folder) = named.last().and_then(|(file, _)| root_of(file)) else {
+            return Ok(None);
+        };
+        let tries = named.iter().enumerate();
+        let tries = tries.map(|(at, (_, there))| format!("test -f {} && echo {at}", word(there)));
+        let command = tries.collect::<Vec<_>>().join(" || ");
+        let said = self.answer(&command, folder)?;
+        let at = said.first().and_then(|at| at.parse::<usize>().ok());
+        Ok(at
+            .and_then(|at| named.into_iter().nth(at))
+            .map(|(file, _)| file))
+    }
+
+    /// The Node of there.
+    pub(crate) fn node(&self, folder: &Path) -> Result<PathBuf, Problem> {
+        let found = self.which(&["node"], folder)?;
+        found.map(PathBuf::from).ok_or(Problem::MissingThere {
+            adapter: Kind::Node.name(),
+            install: "apt-get install nodejs".to_owned(),
+        })
+    }
+
+    pub(crate) fn version_of_node(
+        &self,
+        node: &Path,
+        folder: &Path,
+    ) -> Result<Option<String>, Problem> {
+        let command = format!("NODE_OPTIONS= {} --version", word(&node.to_string_lossy()));
+        let said = self.answer(&command, folder)?;
+        Ok(said.first().map(|said| crate::node::numbers(said)))
+    }
+
+    /// The Go of there, and Delve behind what hands on its words.
+    pub(crate) fn go(&self, folder: &Path) -> Result<(String, Adapter), Problem> {
+        let go = self.which(&["go"], folder)?;
+        let go = go.ok_or(Problem::MissingThere {
+            adapter: "Go",
+            install: "apt-get install golang".to_owned(),
+        })?;
+        let found = self.answer(DELVE, folder)?;
+        let Some(delve) = found.into_iter().find(|line| line.starts_with('/')) else {
+            let said = self.answer("GOTOOLCHAIN=local go version", folder)?;
+            let has = said.first().and_then(|said| crate::go::version_in(said));
+            return Err(crate::go::missing(has, true));
+        };
+        // Built each time: Go remembers it, and it is then that of this VYRON.
+        // It runs there, whatever the project is built for.
+        let command = format!(
+            "umask 077 && mkdir -p {RELAY_AT} && cd {RELAY_AT} && \
+             printf %s {} > relay.go && \
+             GOFLAGS= GOWORK=off GOOS= GOARCH= CGO_ENABLED=0 {} build -o relay relay.go",
+            word(RELAY),
+            word(&go),
+        );
+        self.build(command, folder, &mut |_| {})?;
+        let adapter = Adapter {
+            kind: Kind::Delve,
+            program: PathBuf::from(format!("{RELAY_AT}/relay")),
+            args: vec![delve, "dap".into()],
+        };
+        Ok((go, adapter))
+    }
+
+    /// Builds a program with the Go of there, by these words.
+    pub(crate) fn go_build(
+        &self,
+        go: &str,
+        words: &[String],
+        program: &str,
+        folder: &Path,
+        say: &mut dyn FnMut(String),
+    ) -> Result<(), Problem> {
+        let words = words.iter().map(|w| word(w)).collect::<Vec<_>>().join(" ");
+        let (go, program) = (word(go), word(program));
+        // One of before could be taken for the one that a folder without
+        // tests does not make.
+        let command =
+            format!("mkdir -p \"$(dirname {program})\" && rm -f {program} && {go} {words}");
+        self.build(command, folder, say)?;
+        let made = self.answer(&format!("test -f {program} && echo yes"), folder)?;
+        match made.is_empty() {
+            true => Err(Problem::NoProgram),
+            false => Ok(()),
+        }
     }
 
     /// Runs a build, telling what it writes, and gives what Cargo says of

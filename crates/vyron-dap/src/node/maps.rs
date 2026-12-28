@@ -114,8 +114,12 @@ fn numbers(piece: &str) -> Option<Vec<i64>> {
 
 impl Map {
     /// The map that a script names: written in the name itself, or in a file
-    /// beside the script.
-    pub(super) fn of(script: &Path, named: &str) -> Option<Map> {
+    /// beside the script. `path_of` gives the file of an address.
+    pub(super) fn of(
+        script: &Path,
+        named: &str,
+        path_of: &dyn Fn(&str) -> Option<PathBuf>,
+    ) -> Option<Map> {
         let folder = script.parent()?;
         if let Some(data) = named.strip_prefix("data:") {
             let (kind, data) = data.split_once(',')?;
@@ -124,9 +128,9 @@ impl Map {
             } else {
                 plain(data)
             };
-            return Self::read(&text, folder);
+            return Self::read(&text, folder, path_of);
         }
-        let file = match super::path_of(named) {
+        let file = match path_of(named) {
             Some(file) => file,
             None => straight(&folder.join(plain(named))),
         };
@@ -135,11 +139,12 @@ impl Map {
         if size > 128 * 1024 * 1024 {
             return None;
         }
-        Self::read(&std::fs::read_to_string(&file).ok()?, file.parent()?)
+        let text = std::fs::read_to_string(&file).ok()?;
+        Self::read(&text, file.parent()?, path_of)
     }
 
     /// Reads a map, whose sources are told from `folder`.
-    fn read(text: &str, folder: &Path) -> Option<Map> {
+    fn read(text: &str, folder: &Path, path_of: &dyn Fn(&str) -> Option<PathBuf>) -> Option<Map> {
         let map: Value = serde_json::from_str(text).ok()?;
         let root = map["sourceRoot"].as_str().unwrap_or_default();
         let sources = map["sources"].as_array()?.iter().map(|source| {
@@ -148,7 +153,7 @@ impl Map {
                 "" => source.to_owned(),
                 root => format!("{}/{source}", root.trim_end_matches('/')),
             };
-            super::path_of(&whole).unwrap_or_else(|| straight(&folder.join(plain(&whole))))
+            path_of(&whole).unwrap_or_else(|| straight(&folder.join(plain(&whole))))
         });
         let mut out = Map {
             sources: sources.collect(),
@@ -205,6 +210,7 @@ impl Map {
 
 #[cfg(test)]
 mod tests {
+    use super::super::path_of;
     use super::*;
 
     /// What the compiler of TypeScript writes for
@@ -220,7 +226,7 @@ mod tests {
             "version": 3, "file": "area.js", "sourceRoot": "",
             "sources": ["../src/my%20area.ts"], "names": [], "mappings": MAPPINGS,
         });
-        Map::read(&text.to_string(), &folder()).unwrap()
+        Map::read(&text.to_string(), &folder(), &path_of).unwrap()
     }
 
     #[test]
@@ -244,13 +250,13 @@ mod tests {
         let script = folder().join("area.js");
         let text = r#"{"version":3,"sources":["a.ts"],"mappings":"AACA"}"#;
         let inside = format!("data:application/json,{}", text.replace('"', "%22"));
-        let map = Map::of(&script, &inside).unwrap();
+        let map = Map::of(&script, &inside, &path_of).unwrap();
         assert_eq!(map.sources, [folder().join("a.ts")]);
         assert_eq!(map.place_of(0, 1), Some((0, 0)));
         let coded = "data:application/json;charset=utf-8;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VzIjpbImEudHMiXSwibWFwcGluZ3MiOiJBQUNBIn0=";
-        assert_eq!(Map::of(&script, coded).unwrap(), map);
-        assert!(Map::of(&script, "missing.js.map").is_none());
-        assert!(Map::of(&script, "data:application/json;base64,é").is_none());
+        assert_eq!(Map::of(&script, coded, &path_of).unwrap(), map);
+        assert!(Map::of(&script, "missing.js.map", &path_of).is_none());
+        assert!(Map::of(&script, "data:application/json;base64,é", &path_of).is_none());
     }
 
     #[test]
@@ -263,7 +269,7 @@ mod tests {
             r#"{"sources":["a"],"mappings":"AADA"}"#,
             r#"{"sources":["a"],"mappings":"ggggggggggggggggggggggggA"}"#,
         ] {
-            assert_eq!(Map::read(text, &folder()), None, "{text}");
+            assert_eq!(Map::read(text, &folder(), &path_of), None, "{text}");
         }
     }
 }

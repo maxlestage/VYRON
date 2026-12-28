@@ -4,7 +4,7 @@
 
 Muchos proyectos describen su entorno en un archivo `.devcontainer/devcontainer.json`: qué herramientas y en qué versiones. VYRON arranca ese entorno con Docker. No hay nada más que instalar, y tus archivos se quedan en tu ordenador.
 
-**Es un comienzo.** Los terminales, las tareas, las pruebas, Build Center, los flujos, los comandos del agente de VYRON, los servidores de lenguaje y el depurador se ejecutan en él. El de Go, JavaScript y TypeScript, Performance Observatory, Build Flow, los agentes externos y un agente que trabaja en una copia del proyecto siguen usando las herramientas de tu ordenador. Se ha probado con un Docker real en Linux; todavía no en Windows ni en macOS.
+**Es un comienzo.** Los terminales, las tareas, las pruebas, Build Center, los flujos, los comandos del agente de VYRON, los servidores de lenguaje y el depurador se ejecutan en él. Depurar un programa ya iniciado, Performance Observatory, Build Flow, los agentes externos y un agente que trabaja en una copia del proyecto siguen usando las herramientas de tu ordenador. Se ha probado con un Docker real en Linux; todavía no en Windows ni en macOS.
 
 ## Arrancarlo
 
@@ -41,7 +41,7 @@ La ventana los nombra y muestra lo que cada uno pide a tu ordenador, una vez le�
 - Lo que creas en el contenedor también es tuyo aquí.
 - Test Radar, Build Center y los flujos también lo siguen, una vez unido el contenedor. Sus errores siguen llevando a tus archivos.
 - Si hay un servidor de lenguaje instalado en el contenedor, es el que completa y subraya: conoce las bibliotecas de allí. *Ir a la definición* abre su código, en solo lectura. Si no, VYRON conserva el de tu ordenador, y la barra de estado lo dice.
-- El depurador (F5) ejecuta tu programa en el contenedor y se detiene en tus archivos. Si no está instalado allí, la consola da el comando: añádelo a la imagen para no repetirlo. Con Go, JavaScript y TypeScript, sigue en tu ordenador, y la consola lo dice.
+- El depurador (F5) ejecuta tu programa en el contenedor y se detiene en tus archivos. Si no está instalado allí, la consola da el comando: añádelo a la imagen para no repetirlo. Conectarse a un programa ya iniciado todavía se hace solo en tu ordenador.
 - Un paso hecho en tu ordenador se rehace en el contenedor: sus herramientas son otras.
 - Un paso que pide protección (`writes` o `internet`) no se lanza allí: VYRON no la pone dentro de un contenedor, y lo dice.
 - Un entorno de Python (`.venv`) creado en tu ordenador no funciona en el contenedor: créalo de nuevo allí.

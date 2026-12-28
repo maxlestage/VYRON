@@ -729,9 +729,8 @@ pub fn prepare(
     ready(file, language, top, args, None, say, cancel)
 }
 
-/// The same for a project that runs in another place, for a language that
-/// [`debugs_there`](crate::there::debugs_there): the debugger, what builds
-/// the program and the program itself are those of there.
+/// The same for a project that runs in another place: the debugger, what
+/// builds the program and the program itself are those of there.
 pub fn prepare_there(
     file: &Path,
     language: Language,
@@ -875,8 +874,8 @@ fn ready(
                 there: None,
             })
         }
-        Language::Go => crate::go::prepare(file, top, args, say, cancel),
-        Language::JavaScript | Language::TypeScript => crate::node::prepare(file, top, args),
+        Language::Go => crate::go::prepare(file, top, args, there, say, cancel),
+        Language::JavaScript | Language::TypeScript => crate::node::prepare(file, top, args, there),
         other => Err(Problem::Unsupported(other)),
     }
 }

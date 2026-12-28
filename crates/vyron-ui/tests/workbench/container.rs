@@ -273,7 +273,7 @@ fn the_debugger_is_that_of_the_container() {
     let (root, docker) = shop("container-debugger");
     let till = root.join("till.py");
     std::fs::write(&till, "import json\njson.loads()\n").unwrap();
-    std::fs::write(root.join("till.go"), "package main\n\nfunc main() {}\n").unwrap();
+    std::fs::write(root.join("till.js"), "console.log(1);\n").unwrap();
     let there = docker.with_file_name("there");
     std::fs::create_dir(&there).unwrap();
     let library = root.with_file_name("json.py");
@@ -320,11 +320,18 @@ fn the_debugger_is_that_of_the_container() {
     wait_for(&mut h, "python3 -m pip install debugpy");
     h.get_by_label_contains("debugpy is not in the container of the project");
 
-    // What VYRON cannot debug there yet is said.
-    h.state_mut().open_path(root.join("till.go"));
+    // The Node there too: that of this computer has nothing to say.
+    let node = there.join("node");
+    std::fs::write(
+        &node,
+        "#!/bin/sh\necho \"Node of there $IN_THE_CONTAINER\" >&2\nexit 3\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+    h.state_mut().open_path(root.join("till.js"));
     settle(&mut h);
     h.state_mut().run(CommandId::StartDebugging);
-    wait_for(&mut h, "Go is debugged with the tools of your computer");
+    wait_for(&mut h, "Node of there yes");
     h.state_mut().run(CommandId::StopDebugging);
     drop(h);
     assert!(!brought.exists());

@@ -3,6 +3,7 @@
 //! that does.
 
 use crate::adapters::{Adapter, Kind, Plan, Problem, launch_arguments, root_with};
+use crate::there::There;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -13,14 +14,23 @@ const TYPED: (u32, u32) = (22, 6);
 /// How its command says it.
 const ASKED: &str = "--experimental-strip-types";
 
-/// Gets ready to debug a file: its program is Node.
-pub(crate) fn prepare(file: &Path, top: Option<&Path>, args: &[String]) -> Result<Plan, Problem> {
-    let program = which("node").ok_or_else(|| Problem::Missing {
-        adapter: Kind::Node.name(),
-        install: "https://nodejs.org/".to_owned(),
-    })?;
+/// Gets ready to debug a file: its program is Node, that of the container of
+/// its project when it runs `there`.
+pub(crate) fn prepare(
+    file: &Path,
+    top: Option<&Path>,
+    args: &[String],
+    there: Option<&There>,
+) -> Result<Plan, Problem> {
     let folder = file.parent().unwrap_or(file).to_path_buf();
-    let cwd = top.map_or(folder, Path::to_path_buf);
+    let program = match there {
+        Some(there) => there.node(&folder)?,
+        None => which("node").ok_or_else(|| Problem::Missing {
+            adapter: Kind::Node.name(),
+            install: "https://nodejs.org/".to_owned(),
+        })?,
+    };
+    let cwd = top.map_or_else(|| folder.clone(), Path::to_path_buf);
     let extension = file.extension().and_then(|e| e.to_str());
     let extension = extension.unwrap_or_default().to_ascii_lowercase();
     let mixed = matches!(extension.as_str(), "jsx" | "tsx");
@@ -36,10 +46,17 @@ pub(crate) fn prepare(file: &Path, top: Option<&Path>, args: &[String]) -> Resul
         attached: false,
         there: None,
     };
-    if let Some((tool, runner)) = tests_with(file, top) {
+    if let Some((tool, runner)) = tests_with(file, top, there)? {
         // As in a terminal of the package.
         let cwd = root_with(file, "package.json", top).unwrap_or(cwd);
-        let mut all = tool.arguments(file.strip_prefix(&cwd).unwrap_or(file));
+        let within = file.strip_prefix(&cwd).unwrap_or(file);
+        let mut within = within.to_string_lossy().into_owned();
+        // Vitest looks for this in the names it knows, written with `/`;
+        // nothing is written otherwise in a container.
+        if tool == Tests::Vitest || there.is_some() {
+            within = within.replace('\\', "/");
+        }
+        let mut all = tool.arguments(within);
         all.extend_from_slice(args);
         let mut launch = launch_arguments(Kind::Node, &runner, &all, &cwd);
         launch["beside"] = json!(tool == Tests::Vitest);
@@ -47,15 +64,23 @@ pub(crate) fn prepare(file: &Path, top: Option<&Path>, args: &[String]) -> Resul
     }
     let mut options = Vec::new();
     if mixed || matches!(extension.as_str(), "ts" | "mts" | "cts") {
-        if let Some(loader) = loader(file, top) {
-            options = vec!["--import".to_owned(), address(&loader)];
+        if let Some(loader) = loader(file, top, there)? {
+            let named = there.and_then(|there| there.sides.there(&loader));
+            let address = match named {
+                Some(named) => address(&named, false),
+                None => address(&loader.to_string_lossy(), cfg!(windows)),
+            };
+            options = vec!["--import".to_owned(), address];
         } else if mixed {
             return Err(Problem::NodeNeeds {
                 tool: "tsx",
                 install: adds(file, top, "tsx"),
             });
         } else {
-            let has = ask_version(&program);
+            let has = match there {
+                Some(there) => there.version_of_node(&program, &folder)?,
+                None => ask_version(&program),
+            };
             match has.as_deref().and_then(version) {
                 Some(numbers) if numbers < TYPED => {
                     return Err(Problem::OldNode {
@@ -118,71 +143,68 @@ impl Tests {
 
     /// Runs the tests of one file, one after the other, without a limit of
     /// time: a stop lasts as long as the person looks.
-    fn arguments(self, file: &Path) -> Vec<String> {
-        let file = file.to_string_lossy().into_owned();
-        let (options, file): (&[&str], _) = match self {
-            Tests::Vitest => (
-                &[
-                    "run",
-                    "--pool=threads",
-                    "--no-file-parallelism",
-                    "--testTimeout=0",
-                    "--hookTimeout=0",
-                    "--coverage.enabled=false",
-                ],
-                // It looks for this in the names it knows, written with `/`.
-                file.replace('\\', "/"),
-            ),
+    fn arguments(self, file: String) -> Vec<String> {
+        let options: &[&str] = match self {
+            Tests::Vitest => &[
+                "run",
+                "--pool=threads",
+                "--no-file-parallelism",
+                "--testTimeout=0",
+                "--hookTimeout=0",
+                "--coverage.enabled=false",
+            ],
             // No limit of its own: the longest it takes, some days.
-            Tests::Jest => (
-                &[
-                    "--runInBand",
-                    "--coverage=false",
-                    "--testTimeout=1000000000",
-                    "--runTestsByPath",
-                ],
-                file,
-            ),
-            Tests::Mocha => (&["--timeout=0"], file),
+            Tests::Jest => &[
+                "--runInBand",
+                "--coverage=false",
+                "--testTimeout=1000000000",
+                "--runTestsByPath",
+            ],
+            Tests::Mocha => &["--timeout=0"],
         };
         let options = options.iter().map(|o| (*o).to_owned());
         options.chain([file]).collect()
     }
 }
 
+/// The nearest file of this name in the folder of `file` and those above. A
+/// container can have what is not here: the packages of a project are often
+/// kept there alone.
+fn nearest(
+    file: &Path,
+    within: &str,
+    top: Option<&Path>,
+    there: Option<&There>,
+) -> Result<Option<PathBuf>, Problem> {
+    let here = root_with(file, within, top).map(|root| root.join(within));
+    let Some(there) = there.filter(|_| here.is_none()) else {
+        return Ok(here);
+    };
+    let folders = file.ancestors().skip(1);
+    let folders = folders.take_while(|dir| top.is_none_or(|top| dir.starts_with(top)));
+    there.first_of(folders.map(|dir| dir.join(within)).collect())
+}
+
 /// The tool that runs the tests of a file, and its program: the one it
-/// imports, else the one of the project. None when the file has no tests, or those of
-/// Node itself.
-fn tests_with(file: &Path, top: Option<&Path>) -> Option<(Tests, PathBuf)> {
-    let name = file.file_name()?.to_string_lossy().into_owned();
-    let mut folders = file.parent()?.iter().filter_map(|f| f.to_str());
-    let is_named = name.contains(".test.")
-        || name.contains(".spec.")
-        || folders.any(|f| matches!(f, "test" | "tests" | "__tests__" | "spec"));
-    if !is_named {
-        return None;
+/// imports, else the one of the project. None when the file has no tests, or
+/// those of Node itself.
+fn tests_with(
+    file: &Path,
+    top: Option<&Path>,
+    there: Option<&There>,
+) -> Result<Option<(Tests, PathBuf)>, Problem> {
+    if !has_tests(file) {
+        return Ok(None);
     }
-    let text = std::fs::read_to_string(file).ok()?;
-    let imports = |module: &str| {
-        let quotes = ['"', '\''];
-        quotes
-            .iter()
-            .any(|q| text.contains(&format!("{q}{module}{q}")))
-    };
-    let has = |call: &str| {
-        text.lines().any(|line| {
-            let rest = line.trim_start().strip_prefix(call);
-            rest.is_some_and(|rest| rest.starts_with(['(', '.']))
-        })
-    };
-    if imports("node:test") || !["test", "it", "describe", "suite"].into_iter().any(has) {
-        return None;
-    }
+    let text = std::fs::read_to_string(file).unwrap_or_default();
     let found = |tool: Tests| {
-        let root = root_with(file, tool.program(), top)?;
-        Some((tool, root.join(tool.program())))
+        let program = nearest(file, tool.program(), top, there)?;
+        Ok(program.map(|program| (tool, program)))
     };
-    if let Some(tool) = Tests::ALL.into_iter().find(|t| imports(t.imported())) {
+    if let Some(tool) = Tests::ALL
+        .into_iter()
+        .find(|t| imports(&text, t.imported()))
+    {
         return found(tool);
     }
     // Several may be there: the one the project says it uses.
@@ -195,7 +217,40 @@ fn tests_with(file: &Path, top: Option<&Path>) -> Option<(Tests, PathBuf)> {
         }
         folder = here.parent().filter(|_| Some(here) != top);
     }
-    Tests::ALL.into_iter().find_map(found)
+    for tool in Tests::ALL {
+        if let Some(found) = found(tool)? {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
+}
+
+/// Whether a text imports a module.
+fn imports(text: &str, module: &str) -> bool {
+    let quotes = ['"', '\''];
+    quotes
+        .iter()
+        .any(|q| text.contains(&format!("{q}{module}{q}")))
+}
+
+/// Whether a file has tests that Node does not run by itself.
+fn has_tests(file: &Path) -> bool {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let mut folders = file.iter().rev().skip(1).filter_map(|f| f.to_str());
+    let is_named = name.contains(".test.")
+        || name.contains(".spec.")
+        || folders.any(|f| matches!(f, "test" | "tests" | "__tests__" | "spec"));
+    if !is_named {
+        return false;
+    }
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let has = |call: &str| {
+        text.lines().any(|line| {
+            let rest = line.trim_start().strip_prefix(call);
+            rest.is_some_and(|rest| rest.starts_with(['(', '.']))
+        })
+    };
+    !imports(&text, "node:test") && ["test", "it", "describe", "suite"].into_iter().any(has)
 }
 
 /// Whether this Node runs TypeScript without being asked.
@@ -222,26 +277,33 @@ fn ask_version(node: &Path) -> Option<String> {
         .output()
         .ok()?;
     let said = String::from_utf8_lossy(&said.stdout);
-    Some(said.trim().trim_start_matches('v').to_owned())
+    Some(numbers(&said))
+}
+
+/// What it says, without its `v`.
+pub(crate) fn numbers(said: &str) -> String {
+    said.trim().trim_start_matches('v').to_owned()
 }
 
 /// `tsx`, when the project has it: it runs what Node alone does not, and
 /// says in source maps what it made. Never one of outside the folder open.
-fn loader(file: &Path, top: Option<&Path>) -> Option<PathBuf> {
-    let within = "node_modules/tsx/dist/loader.mjs";
-    root_with(file, within, top).map(|root| root.join(within))
+fn loader(
+    file: &Path,
+    top: Option<&Path>,
+    there: Option<&There>,
+) -> Result<Option<PathBuf>, Problem> {
+    nearest(file, "node_modules/tsx/dist/loader.mjs", top, there)
 }
 
 /// The address of a file, that `--import` wants.
-fn address(file: &Path) -> String {
+fn address(file: &str, windows: bool) -> String {
     let mut out = String::from("file://");
-    let text = file.to_string_lossy();
-    if cfg!(windows) {
+    if windows {
         out.push('/');
     }
-    for byte in text.bytes() {
+    for byte in file.bytes() {
         match byte {
-            b'\\' if cfg!(windows) => out.push('/'),
+            b'\\' if windows => out.push('/'),
             b'/' | b'-' | b'_' | b'.' | b'~' | b':' => out.push(char::from(byte)),
             _ if byte.is_ascii_alphanumeric() => out.push(char::from(byte)),
             _ => out.push_str(&format!("%{byte:02X}")),
@@ -285,13 +347,11 @@ mod tests {
         assert_eq!(version("unknown"), None);
     }
 
-    #[cfg(not(windows))]
     #[test]
     fn the_address_of_a_file_keeps_its_letters() {
-        assert_eq!(
-            address(Path::new("/a b/é#.mjs")),
-            "file:///a%20b/%C3%A9%23.mjs"
-        );
+        let coded = "file:///a%20b/%C3%A9%23.mjs";
+        assert_eq!(address("/a b/é#.mjs", false), coded);
+        assert_eq!(address(r"C:\a b\c.mjs", true), "file:///C:/a%20b/c.mjs");
     }
 
     #[test]
@@ -306,7 +366,10 @@ mod tests {
         for tool in Tests::ALL {
             write(tool.program(), "");
         }
-        let with = |file: &Path| tests_with(file, Some(&folder)).map(|(tool, _)| tool);
+        let with = |file: &Path| {
+            let found = tests_with(file, Some(&folder), None).unwrap();
+            found.map(|(tool, _)| tool)
+        };
         let globals = "describe(\"half\", () => {\n  it(\"halves\", () => {});\n});\n";
         let file = write("api/src/half.test.ts", globals);
         for (package, tool) in [

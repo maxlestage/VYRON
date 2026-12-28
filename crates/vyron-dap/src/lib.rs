@@ -29,7 +29,6 @@ pub mod points;
 mod there;
 
 pub use serde_json::{Value, json};
-pub use there::{debugs_here_only, debugs_there};
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};

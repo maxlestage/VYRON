@@ -8212,8 +8212,6 @@ pub struct Strings {
     pub dbg_missing_there: &'static str,
     /// Where what is debugged runs, with a container.
     pub dbg_there: &'static str,
-    /// The same, for a language whose debugger does not follow.
-    pub dbg_only_here: &'static str,
     /// The debugger.
     pub dbg_build_failed: &'static str,
     /// The debugger.

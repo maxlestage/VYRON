@@ -8,6 +8,7 @@
 
 use crate::adapters::{Adapter, Kind, Plan, Problem, launch_arguments, root_with, run_build};
 use crate::folder::Folder;
+use crate::there::{There, built_at};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -146,8 +147,11 @@ fn ask_version(go: &Path) -> Option<String> {
         .stderr(Stdio::null())
         .output()
         .ok()?;
-    // `go version go1.27.5 linux/amd64`
-    let said = String::from_utf8_lossy(&said.stdout).into_owned();
+    version_in(&String::from_utf8_lossy(&said.stdout))
+}
+
+/// The version in what it says: `go version go1.27.5 linux/amd64`.
+pub(crate) fn version_in(said: &str) -> Option<String> {
     let version = said.split_whitespace().nth(2)?;
     Some(version.trim_start_matches("go").to_owned())
 }
@@ -164,14 +168,7 @@ fn tools() -> Result<(PathBuf, Adapter), Problem> {
         install: "https://go.dev/dl/".to_owned(),
     })?;
     let Some(program) = which_of_go("dlv") else {
-        let old = ask_version(&go).filter(|has| version(has).is_some_and(|v| v < FIRST));
-        return Err(match old {
-            Some(has) => Problem::OldGo {
-                has,
-                needs: format!("{}.{}", FIRST.0, FIRST.1),
-            },
-            None => missing(),
-        });
+        return Err(missing(ask_version(&go), false));
     };
     let adapter = Adapter {
         kind: Kind::Delve,
@@ -181,10 +178,18 @@ fn tools() -> Result<(PathBuf, Adapter), Problem> {
     Ok((go, adapter))
 }
 
-fn missing() -> Problem {
-    Problem::Missing {
-        adapter: Kind::Delve.name(),
-        install: INSTALL.to_owned(),
+/// Delve is missing, `there` in the container of the project; or this version
+/// of Go cannot bring it.
+pub(crate) fn missing(go: Option<String>, there: bool) -> Problem {
+    let adapter = Kind::Delve.name();
+    let install = INSTALL.to_owned();
+    match go.filter(|has| version(has).is_some_and(|v| v < FIRST)) {
+        Some(has) => Problem::OldGo {
+            has,
+            needs: format!("{}.{}", FIRST.0, FIRST.1),
+        },
+        None if there => Problem::MissingThere { adapter, install },
+        None => Problem::Missing { adapter, install },
     }
 }
 
@@ -230,26 +235,28 @@ pub(crate) fn refusal(words: &str) -> Option<Problem> {
         })
 }
 
-/// The command that builds what is debugged, into `program`.
-fn build(go: &Path, what: What, file: &Path, folder: &Path, program: &Path) -> Command {
-    let mut command = Command::new(go);
-    if what.is_tests() {
-        command.args(["test", "-c"]);
-    } else {
+/// What Go is asked to build what is debugged, into `program`.
+fn words(what: What, file: &str, program: &str) -> Vec<String> {
+    let mut words = match what.is_tests() {
+        true => vec!["test", "-c"],
         // The state of the repository is not asked for: Git may refuse to
         // tell it, and the build then fails.
-        command.args(["build", "-buildvcs=false"]);
-    }
+        false => vec!["build", "-buildvcs=false"],
+    };
     // Neither shortened nor merged by the compiler, so that each line and
     // each variable is there; and with the whole paths of the files.
-    command
-        .args(["-trimpath=false", "-gcflags=all=-N -l", "-o"])
-        .arg(program);
-    if matches!(what, What::Alone | What::TestsAlone) {
-        command.arg(plain(file));
-    } else {
-        command.arg(".");
-    }
+    words.extend(["-trimpath=false", "-gcflags=all=-N -l", "-o", program]);
+    words.push(match what {
+        What::Alone | What::TestsAlone => file,
+        _ => ".",
+    });
+    words.into_iter().map(str::to_owned).collect()
+}
+
+/// The command that builds with these words, in `folder`.
+fn build(go: &Path, words: &[String], folder: &Path) -> Command {
+    let mut command = Command::new(go);
+    command.args(words);
     // Go names the files from `PWD`, when it is the folder it runs in: they
     // are then those of the editor, even when a link leads there.
     let folder = plain(folder);
@@ -258,9 +265,8 @@ fn build(go: &Path, what: What, file: &Path, folder: &Path, program: &Path) -> C
 }
 
 /// The command of a build, as it is typed in a terminal.
-fn told(command: &Command) -> String {
-    let args = command.get_args().map(|arg| {
-        let arg = arg.to_string_lossy();
+fn told(words: &[String]) -> String {
+    let args = words.iter().map(|arg| {
         if arg.contains(' ') {
             format!(" \"{arg}\"")
         } else {
@@ -275,6 +281,7 @@ pub(crate) fn prepare(
     file: &Path,
     top: Option<&Path>,
     args: &[String],
+    there: Option<&There>,
     say: &mut dyn FnMut(String),
     cancel: &AtomicBool,
 ) -> Result<Plan, Problem> {
@@ -284,22 +291,37 @@ pub(crate) fn prepare(
             open: to_open(file, top),
         });
     }
-    let (go, adapter) = tools()?;
     let folder = file.parent().unwrap_or(file);
-    let built = Folder::new().map_err(|e| Problem::Other(e.to_string()))?;
     let own = match what {
         What::Alone | What::TestsAlone => file.with_extension(""),
         _ => folder.to_path_buf(),
     };
     let end = if what.is_tests() { ".test" } else { "" };
-    let name = format!("{}{end}{}", name_of(&own), std::env::consts::EXE_SUFFIX);
-    let program = built.path().join(name);
-    let command = build(&go, what, file, folder, &program);
-    say(told(&command));
-    run_build(command, say, cancel)?;
-    if !program.is_file() {
-        return Err(Problem::NoProgram);
-    }
+    let name = format!("{}{end}", name_of(&own));
+    let (adapter, program, built) = match there {
+        Some(there) => {
+            let (go, adapter) = there.go(folder)?;
+            let program = built_at(&own, &name);
+            let words = words(what, &there.sides.there(file).unwrap_or_default(), &program);
+            say(told(&words));
+            there.go_build(&go, &words, &program, folder, say)?;
+            (adapter, PathBuf::from(program), None)
+        }
+        None => {
+            let (go, adapter) = tools()?;
+            let built = Folder::new().map_err(|e| Problem::Other(e.to_string()))?;
+            let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+            let program = built.path().join(name);
+            let file = plain(file);
+            let words = words(what, &file.to_string_lossy(), &program.to_string_lossy());
+            say(told(&words));
+            run_build(build(&go, &words, folder), say, cancel)?;
+            if !program.is_file() {
+                return Err(Problem::NoProgram);
+            }
+            (adapter, program, Some(Arc::new(built)))
+        }
+    };
     // Tests run in their folder, as `go test` has them do, and say which
     // passed; a program runs in the folder open.
     let (cwd, args) = if what.is_tests() {
@@ -312,7 +334,7 @@ pub(crate) fn prepare(
         launch: launch_arguments(adapter.kind, &program, &args, cwd),
         adapter,
         cwd: cwd.to_path_buf(),
-        built: Some(Arc::new(built)),
+        built,
         attached: false,
         there: None,
     })
@@ -385,6 +407,7 @@ mod tests {
             &library,
             Some(dir.path()),
             &[],
+            None,
             &mut |line| panic!("{line}"),
             &AtomicBool::new(false),
         );
@@ -456,8 +479,9 @@ mod tests {
     fn a_file_on_its_own_is_built_alone() {
         let (go, folder) = (Path::new("go"), std::env::temp_dir());
         let (file, out) = (folder.join("price_test.go"), folder.join("price.test"));
+        let (file, out) = (file.display().to_string(), out.display().to_string());
         let args = |what| -> Vec<String> {
-            let command = build(go, what, &file, &folder, &out);
+            let command = build(go, &words(what, &file, &out), &folder);
             let args = command.get_args();
             args.map(|a| a.to_string_lossy().into_owned()).collect()
         };
@@ -465,9 +489,9 @@ mod tests {
         assert_eq!((&whole[0][..], &whole[1][..]), ("test", "-c"));
         assert_eq!(whole.last().map(String::as_str), Some("."));
         let alone = args(What::TestsAlone);
-        assert_eq!(alone.last(), Some(&plain(&file).display().to_string()));
+        assert_eq!(alone.last(), Some(&file));
         assert_eq!(args(What::Alone)[0], "build");
-        let said = told(&build(go, What::Package, &file, &folder, Path::new("shop")));
+        let said = told(&words(What::Package, &file, "shop"));
         assert_eq!(
             said,
             "go build -buildvcs=false -trimpath=false \"-gcflags=all=-N -l\" -o shop ."

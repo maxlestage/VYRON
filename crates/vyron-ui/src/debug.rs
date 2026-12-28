@@ -472,17 +472,11 @@ impl Workbench {
         if self.is_held(&joined.root) {
             return None;
         }
-        let t = self.strings();
-        if vyron_dap::debugs_there(language) {
-            let sides = self.lsp_place_of(&joined)?;
-            self.running.debug.say(Voice::Info, t.dbg_there);
-            return Some(sides);
-        }
-        if vyron_dap::debugs_here_only(language) {
-            let said = fill(t.dbg_only_here, &[&language.name()]);
-            self.running.debug.say(Voice::Info, said);
-        }
-        None
+        // The one of a text says only that there is none.
+        let sides = vyron_dap::adapters::debugs(language).then(|| self.lsp_place_of(&joined))??;
+        let said = self.strings().dbg_there;
+        self.running.debug.say(Voice::Info, said);
+        Some(sides)
     }
 
     /// Writes the values of the variables at the end of the lines that use

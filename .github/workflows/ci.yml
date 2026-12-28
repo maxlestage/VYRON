@@ -324,7 +324,7 @@ jobs:
       - name: A first extension in Rust, and one in Go, are written, built and tried
         run: |
           export PATH="$RUNNER_TEMP/golang/go/bin:$PATH"
-          (cd sdk/go/vyron && test -z "$(gofmt -l .)" && go vet ./... && go test ./...)
+          (cd sdk/go/vyron && test -z "$(gofmt -l . ../../../crates/vyron-dap/src/relay.go)" && go vet ./... && go test ./...)
           cargo test --locked -p vyron-app --test author -- --ignored
           cargo test --locked -p vyron-extensions --test go -- --ignored --nocapture
       - name: The notes of a release can be written

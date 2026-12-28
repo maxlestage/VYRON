@@ -10,6 +10,9 @@
 //! What was made from another file, as the output of the compiler of
 //! TypeScript, says so in a source map (see `maps`): the breakpoints and the
 //! calls are those of the file the person wrote.
+//!
+//! In the container of a project, that port is one of there: a second Node,
+//! started beside the first, hands on what is said.
 
 mod maps;
 pub(crate) mod reach;
@@ -17,7 +20,7 @@ mod ready;
 mod socket;
 mod values;
 
-pub(crate) use ready::prepare;
+pub(crate) use ready::{numbers, prepare};
 
 use crate::Incoming;
 use crate::adapters::Plan;
@@ -25,12 +28,15 @@ use crate::attach::Held;
 use maps::Map;
 use serde_json::{Map as Fields, Value, json};
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
-use vyron_core::process::{self, Tie};
+use vyron_core::process::{self, Here, Sides, Tie};
+use vyron_platform_core::TaskId;
 
 /// The one thread that is debugged.
 const THREAD: i64 = 1;
@@ -67,16 +73,67 @@ const SAYS: &str = "__vyronSays";
 /// variables.
 const GIVEN: [&str; 5] = ["exports", "require", "module", "__filename", "__dirname"];
 
-/// The file of an address, `file:///shop/a%20b.js` or a path; none when it
-/// is not a file.
-fn path_of(url: &str) -> Option<PathBuf> {
-    let text = match url.strip_prefix("file://") {
+/// Hands on what is said to the inspector that listens on the port given.
+const RELAY: &str = "const s = require('net').connect(+process.argv[1], '127.0.0.1'); \
+    process.stdin.pipe(s); s.pipe(process.stdout); \
+    s.on('error', () => {}); s.on('close', () => process.stdin.destroy())";
+
+/// The container where the program runs.
+struct Away {
+    sides: Arc<Sides>,
+    /// What its commands are known by there.
+    mark: String,
+}
+
+impl Away {
+    fn of(sides: &Arc<Sides>) -> std::io::Result<Away> {
+        Ok(Away {
+            sides: sides.clone(),
+            mark: TaskId::random().map_err(std::io::Error::other)?.to_string(),
+        })
+    }
+
+    /// What runs these words there.
+    fn command(
+        &self,
+        words: &[&str],
+        folder: &Path,
+        env: &[(OsString, Option<OsString>)],
+    ) -> std::io::Result<Command> {
+        let words = words.iter().map(|w| crate::there::word(w));
+        let line = format!("exec {}", words.collect::<Vec<_>>().join(" "));
+        self.sides.command(&line, folder, env, &self.mark)
+    }
+
+    /// The file of here that an address of there names.
+    fn path_of(&self, url: &str) -> Option<PathBuf> {
+        let text = text_of(url);
+        match text.starts_with('/').then(|| self.sides.here(&text))?? {
+            Here::InProject(path) => Some(real(&path)),
+            Here::OnShelf(path) => Some(path),
+        }
+    }
+
+    fn end(&self) {
+        self.sides.room().end(&self.mark);
+    }
+}
+
+/// The path in an address, or the address as it is.
+fn text_of(url: &str) -> String {
+    match url.strip_prefix("file://") {
         Some(rest) => {
             let rest = rest.split(['?', '#']).next().unwrap_or(rest);
             maps::plain(rest)
         }
         None => url.to_owned(),
-    };
+    }
+}
+
+/// The file of an address, `file:///shop/a%20b.js` or a path; none when it
+/// is not a file.
+fn path_of(url: &str) -> Option<PathBuf> {
+    let text = text_of(url);
     // `/C:/shop/a.js`
     let text = match text.strip_prefix('/') {
         Some(rest) if cfg!(windows) && rest.get(1..2) == Some(":") => rest.replace('/', "\\"),
@@ -88,12 +145,11 @@ fn path_of(url: &str) -> Option<PathBuf> {
 
 /// The expression that finds a file by its path or by its address, whatever
 /// letters are written with a `%` there.
-fn pattern_of(path: &Path) -> String {
+fn pattern_of(text: &str, windows: bool) -> String {
     let mut out = String::from("^(?:file:///?)?");
-    let text = path.to_string_lossy();
     for (at, c) in text.char_indices() {
         match c {
-            '/' | '\\' if cfg!(windows) => out.push_str(r"[\\/]"),
+            '/' | '\\' if windows => out.push_str(r"[\\/]"),
             // `file://` and the first `/` of the path.
             '/' if at == 0 => out.push_str("/?"),
             '/' | '-' | '_' => out.push(c),
@@ -136,6 +192,8 @@ enum Said {
     Over,
     /// The inspector is there.
     Listens(String),
+    /// What stands before it answered, in the container.
+    Reached(std::io::Result<socket::Writer>),
     /// A message of the inspector.
     Node(Value),
     /// The inspector hung up.
@@ -287,6 +345,10 @@ struct Bridge<T: FnMut(Incoming)> {
     /// The program ran before the session, and goes on after it: whether its
     /// inspector is then closed.
     attached: Option<bool>,
+    /// The program runs in the container of its project.
+    away: Option<Away>,
+    /// What hands on to its inspector there.
+    relay: Option<(Child, Tie)>,
 }
 
 /// Starts Node and what stands between it and VYRON. `asked` gives the
@@ -300,17 +362,36 @@ pub(crate) fn start(
     if let Some(url) = plan.launch["inspector"].as_str() {
         return join(plan, url.to_owned(), asked, tell);
     }
-    let texts = |list: &Value| -> Vec<String> {
-        let list = list.as_array().into_iter().flatten();
-        list.filter_map(Value::as_str).map(str::to_owned).collect()
+    let away = plan.there.as_ref().map(Away::of).transpose()?;
+    let launch = match &plan.there {
+        Some(sides) => {
+            let launch = json!({ "arguments": plan.launch });
+            crate::names::to_there(sides, launch)["arguments"].take()
+        }
+        None => plan.launch.clone(),
     };
-    let mut command = Command::new(&plan.adapter.program);
+    let texts = |list: &str| {
+        let list = launch[list].as_array().into_iter().flatten();
+        list.filter_map(Value::as_str).collect::<Vec<_>>()
+    };
+    let mut words = vec!["--inspect-brk=127.0.0.1:0", "--inspect-publish-uid=stderr"];
+    words.extend(texts("nodeArgs"));
+    words.push(launch["program"].as_str().unwrap_or_default());
+    words.extend(texts("args"));
+    let program = &plan.adapter.program;
+    let mut command = match &away {
+        Some(away) => {
+            let program = program.to_string_lossy();
+            words.insert(0, &program);
+            away.command(&words, &plan.cwd, &[])?
+        }
+        None => {
+            let mut command = Command::new(program);
+            command.args(words).current_dir(process::plain(&plan.cwd));
+            command
+        }
+    };
     command
-        .args(["--inspect-brk=127.0.0.1:0", "--inspect-publish-uid=stderr"])
-        .args(texts(&plan.launch["nodeArgs"]))
-        .arg(plan.launch["program"].as_str().unwrap_or_default())
-        .args(texts(&plan.launch["args"]))
-        .current_dir(process::plain(&plan.cwd))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -333,7 +414,8 @@ pub(crate) fn start(
     let beside = plan.launch["beside"] == true;
     thread("vyron-node", move || {
         let real = real(&cwd);
-        let bridge = Bridge::new(&mut tell, (cwd, real), beside);
+        let mut bridge = Bridge::new(&mut tell, (cwd, real), beside);
+        bridge.away = away;
         bridge.run(&said, &say, child, tie);
         tell(Incoming::Closed(String::new()));
     })
@@ -444,6 +526,18 @@ fn is_of_inspector(line: &str) -> bool {
         || line == "Waiting for the debugger to disconnect..."
 }
 
+/// Tells each message of the inspector, until it hangs up.
+fn read(mut reader: socket::Reader, to: &Sender<Said>) {
+    while let Some(text) = reader.next() {
+        if let Ok(message) = serde_json::from_str(&text)
+            && to.send(Said::Node(message)).is_err()
+        {
+            return;
+        }
+    }
+    let _ = to.send(Said::HungUp);
+}
+
 impl<T: FnMut(Incoming)> Bridge<T> {
     fn new(tell: T, folder: (PathBuf, PathBuf), beside: bool) -> Self {
         Bridge {
@@ -477,6 +571,8 @@ impl<T: FnMut(Incoming)> Bridge<T> {
             over: false,
             ends: false,
             attached: None,
+            away: None,
+            relay: None,
         }
     }
 
@@ -489,10 +585,26 @@ impl<T: FnMut(Incoming)> Bridge<T> {
             match next {
                 Ok(Said::Over) => {
                     self.hang_up();
-                    process::let_go(child, tie, GRACE);
+                    let (away, relay) = (self.away.take(), self.relay.take());
+                    process::let_go_then(child, tie, GRACE, move |_| {
+                        // What is there can outlive what was started here
+                        // for it.
+                        if let Some(away) = away {
+                            away.end();
+                        }
+                        if let Some((child, tie)) = relay {
+                            process::let_go(child, tie, Duration::ZERO);
+                        }
+                    });
                     return;
                 }
+                Ok(Said::Listens(url)) if self.away.is_some() => {
+                    if let Err(e) = self.reach(url, say) {
+                        self.reached(Err(e));
+                    }
+                }
                 Ok(Said::Listens(url)) => self.connect(&url, say),
+                Ok(Said::Reached(writer)) => self.reached(writer),
                 Ok(Said::Asked(request)) => self.asked(request),
                 Ok(Said::Node(message)) => self.heard(message),
                 Ok(Said::HungUp) => self.to = None,
@@ -505,7 +617,10 @@ impl<T: FnMut(Incoming)> Bridge<T> {
             }
             self.tell_again();
             if std::mem::take(&mut self.ends) && left.is_none() {
-                process::kill_tree(&mut child);
+                match &self.away {
+                    Some(away) => away.end(),
+                    None => process::kill_tree(&mut child),
+                }
             }
             if left.is_none()
                 && let Ok(Some(status)) = child.try_wait()
@@ -524,6 +639,10 @@ impl<T: FnMut(Incoming)> Bridge<T> {
             }
         }
         drop(tie);
+        self.to = None;
+        if let Some((child, tie)) = self.relay.take() {
+            process::let_go(child, tie, GRACE);
+        }
     }
 
     /// Goes on until the program that ran before is let go, or gone.
@@ -583,19 +702,48 @@ impl<T: FnMut(Incoming)> Bridge<T> {
     /// Reaches the inspector.
     fn connect(&mut self, url: &str, say: &Sender<Said>) {
         let to = say.clone();
-        let connected = socket::connect(url).and_then(|(mut reader, writer)| {
-            thread("vyron-node-read", move || {
-                while let Some(text) = reader.next() {
-                    if let Ok(message) = serde_json::from_str(&text)
-                        && to.send(Said::Node(message)).is_err()
-                    {
-                        return;
-                    }
-                }
-                let _ = to.send(Said::HungUp);
-            })?;
+        let connected = socket::connect(url).and_then(|(reader, writer)| {
+            thread("vyron-node-read", move || read(reader, &to))?;
             Ok(writer)
         });
+        self.reached(connected);
+    }
+
+    /// The same in the container, by a Node of there. It takes a moment,
+    /// during which the session can end: [`Said::Reached`] tells its end.
+    fn reach(&mut self, url: String, say: &Sender<Said>) -> std::io::Result<()> {
+        let none = || std::io::Error::other("the inspector cannot be reached");
+        let away = self.away.as_ref().ok_or_else(none)?;
+        let (at, _) = socket::place(&url).ok_or_else(none)?;
+        let port = at.port().to_string();
+        // What the project asks of every Node is not for this one.
+        let env = [("NODE_OPTIONS".into(), None)];
+        let mut command = away.command(&["node", "-e", RELAY, &port], &self.folder.0, &env)?;
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let (mut child, tie) = process::start(&mut command)?;
+        let ends = child.stdin.take().zip(child.stdout.take());
+        self.relay = Some((child, tie));
+        let (input, output) = ends.ok_or_else(none)?;
+        let to = say.clone();
+        thread("vyron-node-read", move || {
+            match socket::through(&url, input, output) {
+                Ok((reader, writer)) => {
+                    if to.send(Said::Reached(Ok(writer))).is_ok() {
+                        read(reader, &to);
+                    }
+                }
+                Err(e) => {
+                    let _ = to.send(Said::Reached(Err(e)));
+                }
+            }
+        })
+    }
+
+    /// The inspector answers, or cannot be reached.
+    fn reached(&mut self, connected: std::io::Result<socket::Writer>) {
         match connected {
             Ok(writer) => self.to = Some(writer),
             Err(e) => {
@@ -727,6 +875,7 @@ impl<T: FnMut(Incoming)> Bridge<T> {
             }
             "stackTrace" => {
                 let stack = self.stack_trace(&arguments);
+                self.fetch();
                 self.answer(&request, stack);
             }
             "scopes" => {
@@ -877,7 +1026,7 @@ impl<T: FnMut(Incoming)> Bridge<T> {
                 .sum(),
         });
         self.points.extend(points.iter().cloned());
-        let pattern = pattern_of(&on_disk);
+        let pattern = self.pattern(&file, &on_disk);
         for point in &points {
             if !point.condition.is_empty() {
                 let read = json!({
@@ -1068,14 +1217,16 @@ impl<T: FnMut(Incoming)> Bridge<T> {
         if url.starts_with("node:") {
             return;
         }
-        let path = path_of(url);
+        let path = self.path_of(url);
         let named = params["sourceMapURL"].as_str().unwrap_or_default();
         let map = path
             .as_deref()
             .filter(|_| !named.is_empty())
-            .and_then(|path| Map::of(path, named));
+            .and_then(|path| Map::of(path, named, &|url| self.path_of(url)));
         let id = params["scriptId"].as_str().unwrap_or_default().to_owned();
         let is_made = map.is_some();
+        let named = path.as_ref().and_then(|path| self.named.get(path));
+        let file = named.cloned();
         let script = Script {
             url: url.to_owned(),
             path,
@@ -1085,7 +1236,6 @@ impl<T: FnMut(Incoming)> Bridge<T> {
         if is_made {
             // One made from a file of the same name, as it was loaded: the
             // lines asked for are not those of what runs.
-            let file = path_of(url).and_then(|path| self.named.get(&path)).cloned();
             let its = |id: &i64| {
                 let point = self.points.iter().find(|p| p.id == *id);
                 point.is_some_and(|p| Some(&p.file) == file.as_ref())
@@ -1103,11 +1253,47 @@ impl<T: FnMut(Incoming)> Bridge<T> {
         }
     }
 
+    /// The file of an address; none when it is not a file.
+    fn path_of(&self, url: &str) -> Option<PathBuf> {
+        match &self.away {
+            Some(away) => away.path_of(url),
+            None => path_of(url),
+        }
+    }
+
+    /// The expression that finds a file, which VYRON names `file`.
+    fn pattern(&self, file: &Path, on_disk: &Path) -> String {
+        let Some(away) = &self.away else {
+            return pattern_of(&on_disk.to_string_lossy(), cfg!(windows));
+        };
+        // A link of the project leads there to the same place as here.
+        let shown = self.shown_in_folder(on_disk);
+        let there = away.sides.there(&shown).or_else(|| away.sides.there(file));
+        // Not there: no script has this name.
+        pattern_of(&there.unwrap_or_else(|| "/dev/null".into()), false)
+    }
+
+    /// Brings from the container, to be read, the files of the calls that
+    /// are not in the project.
+    fn fetch(&self) {
+        let Some(away) = &self.away else {
+            return;
+        };
+        let files = self.stack.iter().filter_map(|call| call.file.as_deref());
+        let brought = files.filter(|file| away.sides.is_brought(file));
+        let names = brought.filter_map(|file| away.sides.there(file));
+        away.sides.fetch(names.collect());
+    }
+
     /// The name VYRON gives to a file of the disk.
     fn shown(&self, path: &Path) -> PathBuf {
         if let Some(named) = self.named.get(path) {
             return named.clone();
         }
+        self.shown_in_folder(path)
+    }
+
+    fn shown_in_folder(&self, path: &Path) -> PathBuf {
         let (folder, on_disk) = &self.folder;
         match path.strip_prefix(on_disk) {
             Ok(rest) => folder.join(rest),
@@ -1124,7 +1310,9 @@ impl<T: FnMut(Incoming)> Bridge<T> {
         let (file, line, column) = match from {
             Some((path, line)) => (Some(self.shown(&real(path))), line, 0),
             None => {
-                let path = known.and_then(|s| s.path.clone()).or_else(|| path_of(url));
+                let path = known
+                    .and_then(|s| s.path.clone())
+                    .or_else(|| self.path_of(url));
                 (path.map(|path| self.shown(&path)), line, column)
             }
         };
@@ -1677,7 +1865,7 @@ mod tests {
         assert_eq!(of("node:internal/main"), None);
         assert_eq!(of("wasm://wasm/0098dfc6"), None);
         assert_eq!(
-            pattern_of(Path::new("/shop/a.b é.js")),
+            pattern_of("/shop/a.b é.js", false),
             r"^(?:file:///?)?/?shop/a(?:\x2e|%2E)b(?:\x20|%20)(?:é|%C3%A9)(?:\x2e|%2E)js(?:\?.*)?$"
         );
     }
@@ -1693,7 +1881,7 @@ mod tests {
         );
         assert_eq!(of("node:internal/main"), None);
         assert_eq!(
-            pattern_of(Path::new(r"C:\shop\a.js")),
+            pattern_of(r"C:\shop\a.js", true),
             r"^(?:file:///?)?C(?:\x3a|%3A)[\\/]shop[\\/]a(?:\x2e|%2E)js(?:\?.*)?$"
         );
     }
