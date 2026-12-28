@@ -12,8 +12,10 @@ repository.workspace = true
 [dependencies]
 alacritty_terminal.workspace = true
 
-# To hold the side of the programs open, see `open`.
+# To hold the side of the programs open, see `open`, and to tell a shell
+# again that its terminal is gone, see `let_go`.
 [target."cfg(unix)".dependencies]
+rustix.workspace = true
 rustix-openpty.workspace = true
 
 [lints]

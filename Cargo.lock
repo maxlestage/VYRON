@@ -6101,6 +6101,7 @@ name = "vyron-terminal"
 version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
+ "rustix 1.1.7",
  "rustix-openpty",
 ]
 

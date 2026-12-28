@@ -88,7 +88,8 @@ fn lists(data: &Path) -> Vec<PathBuf> {
 fn put_back(h: &mut Harness<'static, Workbench>, what: &str) {
     h.state_mut().run(CommandId::ShowAgentFiles);
     settle(h);
-    h.get_by_label_contains("logo.bin");
+    // Its line in the list: the conversation may name the file too.
+    h.get_by_label("logo.bin  data");
     h.get_by_label(what);
     // In the conversation, found again too, and in the list.
     assert_eq!(h.query_all_by_label("Tidy up").count(), 2);

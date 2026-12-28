@@ -220,6 +220,11 @@ struct Held {
 #[cfg(not(unix))]
 type Held = ();
 
+#[cfg(unix)]
+type Shell = rustix::process::Pid;
+#[cfg(not(unix))]
+type Shell = ();
+
 /// macOS closes the last hold on this side, and ends the programs that had
 /// it, only once what they printed is read. Nobody reads a terminal that is
 /// being closed: what is left is thrown away, and none of it on the thread of
@@ -277,6 +282,46 @@ fn open(options: &tty::Options, size: Size) -> std::io::Result<(tty::Pty, Held)>
     Ok((tty::new(options, size.window(), 0)?, ()))
 }
 
+/// The number of the shell of a terminal, to tell it again that it must end.
+#[cfg(unix)]
+fn shell_of(pty: &tty::Pty) -> Option<Shell> {
+    Some(rustix::process::Pid::from_child(pty.child()))
+}
+#[cfg(not(unix))]
+fn shell_of(_: &tty::Pty) -> Option<Shell> {
+    None
+}
+
+/// Lets a terminal go, on a thread of its own. The emulator tells the shell
+/// that its terminal is gone, then waits until it has ended: a shell takes
+/// the time it wants. Bash can also miss what it is told, just before it
+/// waits for a key, and would stay for ever: it is told again, a few times.
+/// One that chose to stay is left alone.
+fn let_go<T>(terminal: T, #[cfg_attr(not(unix), allow(unused))] shell: Option<Shell>) {
+    #[cfg(unix)]
+    let (ended, ends) = channel::<()>();
+    #[cfg(unix)]
+    let _ = std::thread::Builder::new()
+        .name("terminal told again".into())
+        .spawn(move || {
+            use rustix::process::{Signal, kill_process};
+            use std::sync::mpsc::RecvTimeoutError::Timeout;
+            for wait in [250, 1000, 3000] {
+                let wait = std::time::Duration::from_millis(wait);
+                // It keeps its number for as long as it is waited for.
+                match (ends.recv_timeout(wait), shell) {
+                    (Err(Timeout), Some(shell)) => {
+                        let _ = kill_process(shell, Signal::HUP);
+                    }
+                    _ => return,
+                }
+            }
+        });
+    drop(terminal);
+    #[cfg(unix)]
+    drop(ended);
+}
+
 /// A shell running in a terminal.
 pub struct Session {
     term: Arc<FairMutex<Emulator>>,
@@ -286,8 +331,8 @@ pub struct Session {
     exited: Option<Option<i32>>,
     /// The person sent Ctrl+C.
     interrupted: AtomicBool,
-    /// Whether the thread that listens to the shell still runs.
-    listens: Box<dyn Fn() -> bool + Send + Sync>,
+    /// Whether the thread that listens to the shell is over.
+    unheard: Arc<AtomicBool>,
     lost: bool,
     directory: Option<PathBuf>,
     /// The side of the programs, see [`open`].
@@ -319,6 +364,7 @@ impl Session {
             escape_args: !start.verbatim,
         };
         let (pty, held) = open(&options, size)?;
+        let shell = shell_of(&pty);
         let (events_tx, events) = channel();
         // The emulator reports while it holds the screen locked; the window
         // may be waiting for that lock while it holds its own. Woken from a
@@ -352,6 +398,16 @@ impl Session {
         let event_loop = EventLoop::new(term.clone(), loop_listener, pty, true, false)?;
         let sender = event_loop.channel();
         let thread = event_loop.spawn();
+        let unheard = Arc::new(AtomicBool::new(false));
+        let over = unheard.clone();
+        // What it leaves is never let go on the thread of the window.
+        std::thread::Builder::new()
+            .name("terminal end".into())
+            .spawn(move || {
+                let left = thread.join();
+                over.store(true, Ordering::Release);
+                let_go(left, shell);
+            })?;
         Ok(Session {
             term,
             sender,
@@ -359,7 +415,7 @@ impl Session {
             size,
             exited: None,
             interrupted: AtomicBool::new(false),
-            listens: Box::new(move || !thread.is_finished()),
+            unheard,
             lost: false,
             directory: start.directory.clone(),
             _held: held,
@@ -486,7 +542,7 @@ impl Session {
     pub fn update(&mut self, colors: &Colors) -> Vec<Notice> {
         let mut notices = Vec::new();
         // Asked before the last events are read: one may be its end.
-        let gone = !(self.listens)();
+        let gone = self.unheard.load(Ordering::Acquire);
         while let Ok(event) = self.events.try_recv() {
             match event {
                 Event::PtyWrite(text) => self.write(text.into_bytes()),
@@ -770,13 +826,75 @@ mod tests {
         let _ = std::fs::remove_file(&told);
         assert!(ends_within(20, move || drop(session)));
         let from = std::time::Instant::now();
-        let runs = || {
-            let mut asks = std::process::Command::new("ps");
-            let asks = asks.args(["-o", "pid=", "-p", program.trim()]);
-            asks.output().unwrap().status.success()
-        };
-        while runs() {
+        while runs(program.trim()) {
             assert!(from.elapsed() < patience, "{program} still runs");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+
+    /// A shell that notes its number, hears of its end as `trap` says, and
+    /// goes on for `seconds`.
+    #[cfg(unix)]
+    fn hearing(name: &str, trap: &str, seconds: u32) -> (Session, String) {
+        let told = std::env::temp_dir().join(format!("vyron-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_file(&told);
+        let script = format!(
+            "{trap}; echo $$ > '{0}.new'; mv '{0}.new' '{0}'; \
+             n=0; while [ $n -lt {1} ]; do sleep 0.1; n=$((n+1)); done",
+            told.display(),
+            seconds * 10
+        );
+        let start = Start {
+            shell: Some(("/bin/sh".into(), vec!["-c".into(), script])),
+            history: 100,
+            ..Start::default()
+        };
+        let session = Session::start(&start, small(), || {}).unwrap();
+        let from = std::time::Instant::now();
+        while !told.exists() {
+            assert!(from.elapsed().as_secs() < 20, "the shell has not started");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let program = std::fs::read_to_string(&told).unwrap();
+        let _ = std::fs::remove_file(&told);
+        (session, program.trim().to_owned())
+    }
+
+    #[cfg(unix)]
+    fn runs(program: &str) -> bool {
+        let mut asks = std::process::Command::new("ps");
+        let asks = asks.args(["-o", "pid=", "-p", program]);
+        asks.output().unwrap().status.success()
+    }
+
+    /// The thread that reads the terminal may be over before the window lets
+    /// the terminal go: the window does not wait for the shell then either.
+    #[cfg(unix)]
+    #[test]
+    fn the_window_never_waits_for_a_shell_that_takes_its_time() {
+        let (session, _) = hearing("slow", "trap '' HUP", 8);
+        let _ = session.sender.send(Msg::Shutdown);
+        let from = std::time::Instant::now();
+        while !session.unheard.load(Ordering::Acquire) {
+            assert!(from.elapsed().as_secs() < 5, "it is still read");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let from = std::time::Instant::now();
+        drop(session);
+        let took = from.elapsed();
+        assert!(took.as_secs() < 2, "the window waited {took:?}");
+    }
+
+    /// Bash loses the word that its terminal is gone when it hears it just
+    /// before it waits for a key: it is told again.
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_that_missed_the_end_of_its_terminal_is_told_again() {
+        let (session, program) = hearing("deaf", "trap 'trap \"exit 0\" HUP' HUP", 60);
+        drop(session);
+        let from = std::time::Instant::now();
+        while runs(&program) {
+            assert!(from.elapsed().as_secs() < 20, "{program} still runs");
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
     }
