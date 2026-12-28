@@ -9,6 +9,7 @@
 | Vos réglages, un thème, les tâches et la mémoire d'un projet | des fichiers de texte | vous les lisez, les changez et les partagez vous-même |
 | Ce que VYRON retient pour lui : session, conversations, copies, historique | des fichiers, un par sujet, dans son dossier de données | petits, lus en entier, réparables à la main |
 | Les enchaînements lancés | un fichier par exécution, dans `workflows/`, une ligne par événement | on y ajoute seulement, et les cinquante derniers suffisent |
+| Les fichiers gardés | une fiche par version, et un fichier par contenu, dans `artifacts/` | un contenu peut peser des centaines de mégaoctets, et sert à plusieurs versions |
 | Le journal de l'IA | une base SQLite, `ai-journal/journal.sqlite` | il grandit sans fin : on y ajoute, on y cherche, on n'en lit qu'un morceau |
 
 Une base ne sert que là où un fichier ne va plus. Vos réglages restent des fichiers lisibles, et une base abîmée n'y change rien : elle est dans un autre dossier.
@@ -64,6 +65,16 @@ Chaque exécution a son fichier, `workflows/<projet>/<heure>-<hasard>.jsonl`. Un
 **Ce qui n'a pas changé** : la fin d'une étape qui nomme ses fichiers garde aussi l'empreinte de ce qu'elle a lu et de ce qu'elle a fait, un nombre calculé sur leur contenu, pas ce contenu. C'est là que VYRON regarde pour [ne pas la refaire](../platform/workflow-engine.md#ne-pas-refaire-ce-qui-na-pas-changé) : sans historique, tout est refait.
 
 **Ce que vous laissez démarrer tout seul** est à côté, dans `workflows/<projet>/alone.json` : chaque enchaînement accepté, mot pour mot, pour voir le moindre changement. Un fichier abîmé, ou d'un VYRON plus récent, n'accorde rien. *Effacer l'historique* n'y touche pas : la case se décoche dans la fenêtre.
+
+## Les fichiers gardés
+
+Ce qu'une étape fabrique et [demande de garder](../platform/artifacts.md) est dans `artifacts/<projet>/`. Un contenu y est une fois, dans `files/`, sous un nom qui est son empreinte SHA-256. Une version est une fiche `<empreinte>.json` : ses fichiers, leur taille, quand et par quelle étape elle a été faite, et si vous la gardez.
+
+**Un contenu est complet ou absent** : il est copié à côté, relu, puis renommé. VYRON tué au milieu, la copie inachevée est balayée au ménage suivant.
+
+**Le ménage efface un contenu quand plus aucune fiche ne le nomme.** Si une fiche ne peut pas être lue, il n'en efface aucun : elle pourrait le nommer. Deux fenêtres ne rangent pas en même temps, un verrou les met l'une derrière l'autre.
+
+**Ce qui n'y change rien** : *Effacer l'historique* laisse les fichiers gardés. Ils peuvent contenir ce que la commande y a mis, et VYRON ne les lit pas pour y masquer un secret : ils ne quittent pas l'ordinateur, avec vos seuls droits.
 
 **Deux fenêtres** : celle qui exécute tient un verrou que le système relâche si elle meurt. L'autre voit que l'exécution avance ailleurs, et ne peut ni la reprendre ni l'effacer.
 

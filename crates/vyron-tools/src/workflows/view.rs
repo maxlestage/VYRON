@@ -2,6 +2,7 @@
 
 use super::given;
 use super::past::{Seen, when};
+use super::shelf;
 use super::{Going, Page, Part, Shown, WorkflowsState};
 use crate::measured;
 use crate::security_scanner::texts;
@@ -9,9 +10,11 @@ use egui::{Align, Button, Color32, Frame, Label, Layout, Margin, RichText, Scrol
 use egui::{CornerRadius, vec2};
 use std::path::PathBuf;
 use std::time::Duration;
+use vyron_artifacts::ArtifactId;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::readable;
 use vyron_panel::host::Host;
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
@@ -19,7 +22,7 @@ use vyron_panel::{modal, spinner};
 use vyron_understand::observatory::duration;
 use vyron_workflow::{
     Act, Alone, Aside, Check, Doubt, FILE, Fault, Found, How, Inside, Lack, Past, Stands, Start,
-    Step, When, Workflow,
+    Step, Unkept, When, Workflow,
 };
 
 /// The height of a line of an output: all the same, so that only those in
@@ -49,6 +52,10 @@ enum Asked {
     History(bool),
     /// One of these runs.
     Past(usize),
+    /// The files that were kept: this version, or the last one.
+    Shelf(Option<ArtifactId>),
+    /// What was clicked in them.
+    Shelved(shelf::Click),
     /// Whether to forget them all: asks, or not any more.
     Ask(bool),
     Forget,
@@ -67,7 +74,10 @@ pub(super) fn window(
     if !me.open {
         return false;
     }
-    if me.running() || me.given.as_ref().is_some_and(given::Page::is_busy) {
+    if me.running()
+        || me.given.as_ref().is_some_and(given::Page::is_busy)
+        || me.shelf.as_ref().is_some_and(shelf::Page::is_busy)
+    {
         ctx.request_repaint_after(Duration::from_millis(150));
     }
     // Over a file that says something else, how it went would mislead.
@@ -78,6 +88,7 @@ pub(super) fn window(
         .or_else(|| me.kept.left_at(me.workflow()?));
     let subtitle = match &me.kept.seen {
         _ if me.running() => told.map(|going| state(going, t)),
+        _ if me.shelf.is_some() => Some(t.kf_title.to_owned()),
         Seen::Now => told.map(|going| state(going, t)),
         Seen::List => Some(t.wf_history.to_owned()),
         Seen::One(past, _) => Some(state(past, t)),
@@ -124,6 +135,18 @@ pub(super) fn window(
             me.kept.look(at, t);
             me.step = None;
         }
+        Some(Asked::Shelf(version)) => {
+            if let Some(root) = &me.root {
+                let place = shelf::place(host, root);
+                me.shelf = Some(shelf::Page::open(version, place, host));
+            }
+        }
+        Some(Asked::Shelved(shelf::Click::Back)) => me.shelf = None,
+        Some(Asked::Shelved(click)) => {
+            if let (Some(root), Some(page)) = (&me.root, &mut me.shelf) {
+                page.clicked(click, root, host);
+            }
+        }
         Some(Asked::Ask(asks)) => me.kept.asks = asks,
         Some(Asked::Forget) => {
             me.kept.asks = false;
@@ -153,6 +176,7 @@ pub(super) fn window(
     if close {
         me.open = false;
         me.given = None;
+        me.shelf = None;
     }
     close
 }
@@ -191,6 +215,13 @@ fn contents(ui: &mut Ui, me: &mut WorkflowsState, t: &Strings, colors: &Palette)
     }
     if let Some(page) = &mut me.given {
         return given::page(ui, page, t, colors).map(Asked::Given);
+    }
+    if let Some(page) = &me.shelf {
+        let workflows = match &me.page {
+            Page::Read(all) => &all[..],
+            _ => &[],
+        };
+        return shelf::page(ui, page, workflows, t, colors).map(Asked::Shelved);
     }
     match &me.kept.seen {
         Seen::Now => {}
@@ -349,6 +380,9 @@ fn chain(
             if kept && ui.button(t.wf_history).clicked() {
                 asked = Some(Asked::History(true));
             }
+            if !running && keeps(me) && ui.button(t.kf_title).clicked() {
+                asked = Some(Asked::Shelf(None));
+            }
         });
     });
     if past.is_none() && !workflow.start.is_empty() {
@@ -437,6 +471,18 @@ fn alone(
     said.changed().then_some(Asked::Alone(yes))
 }
 
+/// Whether a step keeps what it makes, or did.
+fn keeps(me: &WorkflowsState) -> bool {
+    let now = match &me.page {
+        Page::Read(all) => &all[..],
+        _ => &[],
+    };
+    let mut now = now.iter().flat_map(|w| &w.steps);
+    let mut past = me.kept.runs.iter().flat_map(|past| &past.steps);
+    now.any(|step| !step.keep.is_empty())
+        || past.any(|step| step.left.as_ref().is_some_and(|left| left.kept.is_some()))
+}
+
 /// Goes back to the page before.
 pub(super) fn back(ui: &mut Ui, t: &Strings) -> bool {
     let text = format!("{}  {}", icons::CHEVRON_LEFT, t.ac_back);
@@ -502,8 +548,14 @@ fn history(ui: &mut Ui, me: &WorkflowsState, t: &Strings, colors: &Palette) -> O
                     asked = Some(Asked::Forget);
                 }
                 ui.label(RichText::new(t.wf_forget_sure).color(colors.warning));
-            } else if !me.kept.runs.is_empty() && ui.button(t.wf_forget).clicked() {
-                asked = Some(Asked::Ask(true));
+            } else {
+                let any = !me.kept.runs.is_empty();
+                if any && ui.button(t.wf_forget).clicked() {
+                    asked = Some(Asked::Ask(true));
+                }
+                if keeps(me) && ui.button(t.kf_title).clicked() {
+                    asked = Some(Asked::Shelf(None));
+                }
             }
         });
     });
@@ -606,6 +658,7 @@ fn how(how: &How, t: &Strings, colors: &Palette) -> (&'static str, String, Color
         How::Found(_, 1) => failed(t.wf_h_found_one.to_owned()),
         How::Found(_, all) => failed(fill(t.wf_h_found, &[&t.count(*all)])),
         How::NotAll => failed(t.wf_h_not_all.to_owned()),
+        How::Unkept(why) => failed(fill(t.wf_h_unkept, &[&unkept(why, t)])),
         How::NoWall(Lack::System) => failed(t.wf_h_no_wall.to_owned()),
         How::NoWall(Lack::Kernel) => failed(t.wf_h_old_kernel.to_owned()),
         How::NotStarted(why) => failed(fill(t.wf_h_not_started, &[&t.plain(why)])),
@@ -626,6 +679,18 @@ fn how(how: &How, t: &Strings, colors: &Palette) -> (&'static str, String, Color
             };
             (icons::CIRCLE_SLASH, why.to_owned(), colors.text_muted)
         }
+    }
+}
+
+/// Why what a step made is not kept.
+fn unkept(why: &Unkept, t: &Strings) -> String {
+    match why {
+        Unkept::Nothing(name) => fill(t.kf_nothing, &[name]),
+        Unkept::Unread(path) => fill(t.kf_unread, &[&readable(path)]),
+        Unkept::Moved(path) => fill(t.kf_moved, &[&readable(path)]),
+        Unkept::TooMuch(files, bytes) => fill(t.kf_too_much, &[&t.count(*files), &t.size(*bytes)]),
+        Unkept::NoPlace => t.kf_no_place.to_owned(),
+        Unkept::Disk(why) => fill(t.kf_failed, &[&t.plain(why)]),
     }
 }
 
@@ -680,13 +745,12 @@ fn terms(workflow: &Workflow, at: usize, t: &Strings) -> String {
     if step.tries > 1 {
         said.push(fill(t.wf_t_tries, &[&step.tries]));
     }
-    let files = step.files.written().iter();
-    let files: Vec<&str> = files
-        .filter(|name| !name.starts_with('!'))
-        .map(|name| &**name)
-        .collect();
-    if !files.is_empty() {
-        said.push(fill(t.wf_t_files, &[&files.join(", ")]));
+    for (files, text) in [(&step.files, t.wf_t_files), (&step.keep, t.wf_t_keep)] {
+        let files = files.written().iter().filter(|name| !name.starts_with('!'));
+        let files: Vec<&str> = files.map(|name| &**name).collect();
+        if !files.is_empty() {
+            said.push(fill(text, &[&files.join(", ")]));
+        }
     }
     if let Some(inside) = &step.inside {
         said.push(sheltered(inside, t));
@@ -752,11 +816,13 @@ fn row(
                                 | How::NoKey(_)
                                 | How::NoWall(_)
                         );
-                        let took = ran.then(|| duration(t, left.took));
-                        Some((
-                            took.map_or(text.clone(), |d| format!("{text} · {d}")),
-                            color,
-                        ))
+                        if ran {
+                            text = format!("{text} · {}", duration(t, left.took));
+                        }
+                        if left.kept.is_some() {
+                            text = format!("{text} · {}", t.wf_h_kept);
+                        }
+                        Some((text, color))
                     }
                     _ if shown.is_some_and(|s| s.interrupted) => {
                         let stop = RichText::new(icons::STOP).color(colors.warning);
@@ -867,6 +933,9 @@ fn said(
         _ if left.is_some_and(|left| matches!(left.how, How::Unchanged(_))) => {
             Some((t.wf_unchanged_why.to_owned(), colors.text))
         }
+        _ if left.is_some_and(|left| matches!(left.how, How::Unkept(_))) => {
+            Some((t.wf_unkept_why.to_owned(), colors.text))
+        }
         // What it was refused looks like a fault of its own.
         _ if step.inside.is_some() && left.is_some_and(|l| matches!(l.how, How::Failed(_))) => {
             Some((t.wf_wall_why.to_owned(), colors.text))
@@ -877,11 +946,18 @@ fn said(
         ui.add(Label::new(RichText::new(why).size(12.5).color(color)).wrap());
         ui.add_space(6.0);
     }
+    let mut asked = None;
+    if let Some(id) = left.and_then(|left| left.kept) {
+        if ui.button(t.wf_see_kept).clicked() {
+            asked = Some(Asked::Shelf(Some(id)));
+        }
+        ui.add_space(6.0);
+    }
     if shown.output.is_empty() {
         if shown.left.as_ref().is_some_and(|left| left.tries > 0) {
             ui.label(RichText::new(t.wf_no_output).color(colors.text_muted));
         }
-        return None;
+        return asked;
     }
     if shown.cut {
         let cut = fill(t.wf_cut, &[&t.count(shown.output.len())]);
@@ -902,7 +978,7 @@ fn said(
                 });
             }
         });
-    None
+    asked
 }
 
 /// Why a step is done again whatever its files are.

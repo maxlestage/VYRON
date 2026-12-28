@@ -103,6 +103,9 @@ pub struct Step {
     /// What its command makes: it runs again when that is gone, or not as it
     /// left it.
     pub makes: Files,
+    /// What its command makes, that is kept once it passed: a version of its
+    /// own in the [`vyron_artifacts::Shelf`] of the project.
+    pub keep: Files,
     /// The wall its command works behind; none when it runs as any program of
     /// the person.
     pub inside: Option<Inside>,
@@ -161,6 +164,7 @@ impl Step {
             keys: Vec::new(),
             files: Files::default(),
             makes: Files::default(),
+            keep: Files::default(),
             inside: None,
             line: 1,
         }
@@ -389,6 +393,8 @@ struct WrittenStep {
     files: Vec<Spanned<String>>,
     #[serde(default)]
     makes: Vec<Spanned<String>>,
+    #[serde(default)]
+    keep: Vec<Spanned<String>>,
     /// Said, even empty, it puts the step behind a wall.
     writes: Option<Spanned<Vec<Spanned<String>>>>,
     internet: Option<Spanned<bool>>,
@@ -677,6 +683,7 @@ impl Reader<'_> {
                 ("keys", &written.keys),
                 ("files", &written.files),
                 ("makes", &written.makes),
+                ("keep", &written.keep),
             ];
             let lists = lists
                 .into_iter()
@@ -704,6 +711,7 @@ impl Reader<'_> {
         }
         let files = self.files("files", written.files);
         let makes = self.files("makes", written.makes);
+        let keep = self.files("keep", written.keep);
         if let Some(internet) = written
             .internet
             .as_ref()
@@ -775,6 +783,7 @@ impl Reader<'_> {
             keys,
             files,
             makes,
+            keep,
             inside,
             line: self.place.line(&written.id.span()),
         }

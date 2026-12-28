@@ -1,0 +1,15 @@
+version 1.0
+Made.at: i64
+Made.step: String
+Made.workflow: String
+Piece.path: String
+Piece.print: String
+Piece.runs: bool #[serde(default)]
+Piece.size: u64
+Written.files: Vec<Piece>
+Written.held: bool
+Written.made: Vec<Made>
+Written.version: u32
+struct Made
+struct Piece #[serde(deny_unknown_fields)]
+struct Written

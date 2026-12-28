@@ -1,0 +1,20 @@
+[package]
+name = "vyron-artifacts"
+description = "What the workflows of a project make, kept on this computer by what it holds: each version is told from the others, checked before it is given back, and cleaned but for those the person keeps."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+vyron-core.workspace = true
+vyron-platform-core.workspace = true
+
+[lints]
+workspace = true

@@ -111,6 +111,7 @@ impl Shop {
             keys: &Keys::from_iter([("SHOP_TOKEN".to_owned(), "given to it".to_owned())]),
             answers: None,
             passed: None,
+            shelf: None,
             wall: wall.as_deref(),
         };
         let mut all = String::new();

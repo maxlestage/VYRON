@@ -1,4 +1,4 @@
-version 1.5
+version 1.6
 Head.format: Option<Spanned<i64>>
 Written._format: i64 #[serde(rename="format")]
 Written.workflow: Vec<WrittenWorkflow> #[serde(default)]
@@ -7,6 +7,7 @@ WrittenStep.check: Option<Spanned<String>>
 WrittenStep.files: Vec<Spanned<String>> #[serde(default)]
 WrittenStep.id: Spanned<String>
 WrittenStep.internet: Option<Spanned<bool>>
+WrittenStep.keep: Vec<Spanned<String>> #[serde(default)]
 WrittenStep.keys: Vec<Spanned<String>> #[serde(default)]
 WrittenStep.limit: Option<Spanned<String>>
 WrittenStep.makes: Vec<Spanned<String>> #[serde(default)]

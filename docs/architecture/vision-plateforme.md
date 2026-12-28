@@ -53,7 +53,7 @@ Sous les domaines se trouve le cœur de la plateforme : espace de travail, évé
 | Project Intelligence | Graphes, mémoire, analyse | En partie (5.1) |
 | AI Assistant | Discussion, explications, suggestions | Fait |
 | AI Agents | Agents autonomes et orchestrés | En partie : un seul agent (5.2) |
-| Build Center | Compilation et artefacts | En partie : la compilation, dans une quinzaine de langages ; les artefacts, pas encore |
+| Build Center | Compilation et artefacts | Oui : la compilation, dans une quinzaine de langages ; les artefacts, avec les enchaînements ([les fichiers gardés](../platform/artifacts.md)) |
 | Test Center | Tests et rapports | En partie : Test Radar |
 | Debug Center | Points d'arrêt et inspection | En partie : cinq langages |
 | Performance Lab | Profilage (où passe le temps) et benchmarks (essais de vitesse) | En partie : Performance Observatory |
@@ -203,7 +203,7 @@ Il peut s'appuyer sur des outils externes, en gardant ses propres contrats Rust.
 | Débogage | En partie | Rust, C, C++, Python, Go, Rythme, JavaScript et TypeScript : `vyron-dap` ; les tests aussi pour Rust, Python, Go, JavaScript et TypeScript |
 | Profiling processeur et mémoire | En partie | Performance Observatory mesure un programme entier, et dit quelle fonction prend le temps ou garde la mémoire (P3-15) : Rust, C et C++, avec samply et heaptrack ; la mémoire sous Linux seulement |
 | Performances, comparaison entre builds, régressions | En partie | Build Center garde soixante constructions et compare chacune à la précédente ; Observatory garde ses mesures avec l'état du code et signale ce qui a ralenti (P3-14) |
-| Gestion des artefacts | Rien | — |
+| Gestion des artefacts | Versions gardées, comparées, vérifiées et nettoyées (P3-16) | `vyron-artifacts` |
 
 ### 5.4 Workflow Engine
 Un workflow est un enchaînement d'étapes : format, analyse, sécurité, tests, construction, vérification, accord, publication. Il est décrit dans un fichier versionné (par exemple `vyron.workflow.toml`), vérifié strictement avant d'être lancé. Il a un identifiant, une version, un graphe sans boucle non autorisée, des permissions, un état conservé et des résultats vérifiables.
@@ -236,7 +236,7 @@ Trois catégories sont visées : extensions **UI** (panneaux, outils, thèmes), 
 | SBOM (la liste des composants d'un logiciel) | En partie | Export de `vyron-deps`, limité aux dépendances déclarées |
 | Vérification des dépendances | En partie | Versions et failles connues pour Cargo, npm, PyPI et Go ; les paquets de Rythme sont listés, sans contrôle : aucune base publique ne connaît leurs failles |
 | Signatures | En partie | Pour les mises à jour de VYRON seulement (`vyron-update`) |
-| Artefacts, provenance, releases, publication, déploiements et leur historique, retour en arrière | Rien | — |
+| Provenance, releases, publication, déploiements et leur historique, retour en arrière | Rien | — |
 
 ## 6. Les interfaces
 Le **desktop** reste le cœur, utilisable hors ligne. Trois interfaces, les mêmes modèles métier, les mêmes règles d'autorisation : aucune ne réimplémente la logique de VYRON.
@@ -256,7 +256,7 @@ Une API locale et distante, versionnée, est servie par un **serveur d'espace de
 | Cache sémantique | Index local versionné | Fichiers JSON, sans numéro de version |
 | Documents | Système de fichiers | Fait |
 | Historique | Git et journal VYRON | Fait, pour vos actions et pour celles de l'agent |
-| Artefacts | Stockage adressé par contenu (rangé d'après son empreinte) | Rien |
+| Artefacts | Stockage adressé par contenu (rangé d'après son empreinte) | Oui, `artifacts/` (P3-16) |
 | Sessions | Base locale, serveur facultatif | Fichiers locaux |
 | Secrets | Trousseau du système | Fait ; un fichier lisible par vous seul sert de secours |
 

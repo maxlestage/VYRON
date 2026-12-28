@@ -101,6 +101,7 @@ fn all(root: &Path, workflow: &Workflow, stop: &AtomicBool) -> (Over, Vec<Said>)
         keys: &Keys::default(),
         answers: None,
         passed: None,
+        shelf: None,
         wall: None,
     };
     let mut said = Vec::new();
@@ -186,6 +187,9 @@ fn a_secret_stops_it_and_is_named_by_its_place_only() {
     assert_eq!((found.len(), *all), (1, 1));
     assert_eq!(found[0].file, Path::new("src").join("key.py"));
     assert_eq!((found[0].line, found[0].rule), (2, "hardcoded_secret"));
+    // The time to read them, not that to begin.
+    let took = over.steps[0].took;
+    assert!(took > Duration::from_micros(10), "{took:?}");
     assert_eq!(over.steps[1].how, How::Skipped(0));
     assert!(!folder.0.join("never.txt").exists());
     assert!(!format!("{said:?}").contains(&secret));
@@ -226,6 +230,7 @@ fn it_stops_with_the_command_that_runs() {
         keys: &Keys::default(),
         answers: None,
         passed: None,
+        shelf: None,
         wall: None,
     };
     let chain = workflow(vec![command(long), command("echo never > never.txt")]);
@@ -251,6 +256,7 @@ fn nothing_starts_once_it_may_not() {
         keys: &Keys::default(),
         answers: None,
         passed: None,
+        shelf: None,
         wall: None,
     };
     let chain = workflow(vec![command("echo never > never.txt")]);
@@ -352,6 +358,7 @@ fn stopped_while_several_run_it_leaves_no_program() {
         keys: &Keys::default(),
         answers: None,
         passed: None,
+        shelf: None,
         wall: None,
     };
     let mut heard = [false; 2];
@@ -414,6 +421,7 @@ fn a_step_is_tried_again_as_many_times_as_it_says() {
         keys: &Keys::default(),
         answers: None,
         passed: None,
+        shelf: None,
         wall: None,
     };
     let chain = of(vec![tries(9, "echo a line& exit 5"), after(&[], "echo b")]);
@@ -481,6 +489,7 @@ fn a_step_that_was_cut_runs_again_even_after_a_failure() {
         keys: &Keys::default(),
         answers: None,
         passed: None,
+        shelf: None,
         wall: None,
     };
     let over = go_on(&all, &with, before, &AtomicBool::new(false), &mut |_| {});
@@ -523,6 +532,7 @@ fn a_key_reaches_its_step_only_and_is_seen_nowhere() {
         keys: &keys,
         answers: None,
         passed: None,
+        shelf: None,
         wall: None,
     };
     let mut said = Vec::new();
@@ -579,6 +589,7 @@ fn asks(root: &Path, answers: &Answers, stop: &AtomicBool, hears: &mut dyn FnMut
         keys: &Keys::default(),
         answers: Some(answers),
         passed: None,
+        shelf: None,
         wall: None,
     };
     run(&asking(), &with, stop, &mut |said| hears(&said))
@@ -653,6 +664,7 @@ fn a_question_ends_with_the_run() {
         keys: &Keys::default(),
         answers: Some(&answers),
         passed: None,
+        shelf: None,
         wall: None,
     };
     let over = run(&fails, &with, &AtomicBool::new(false), &mut |_| {});

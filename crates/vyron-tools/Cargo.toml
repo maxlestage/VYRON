@@ -22,6 +22,7 @@ vyron-markdown.workspace = true
 vyron-journal.workspace = true
 vyron-deps.workspace = true
 vyron-workflow.workspace = true
+vyron-artifacts.workspace = true
 vyron-settings.workspace = true
 regex.workspace = true
 serde_json.workspace = true

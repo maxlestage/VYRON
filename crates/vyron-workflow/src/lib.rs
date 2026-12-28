@@ -20,6 +20,9 @@
 //! A step that names its [`Files`] is not done again while they are the same
 //! ([`Passed`]); in doubt, it is.
 //!
+//! What a step says it `keep`s is copied once it passed, in a
+//! [`vyron_artifacts::Shelf`]: the next build does not take it away.
+//!
 //! A step that says where it writes works behind a wall ([`Inside`]): it reads
 //! none of the files of the person, and changes nothing else of the project.
 //!
@@ -41,6 +44,8 @@ pub use file::{
 pub use history::{Book, Passed, Past, PastStep, Pen, Stands};
 pub use keys::Keys;
 pub use print::{Doubt, Files, Print};
-pub use run::{Answers, Aside, Before, Found, How, Left, Over, Said, Seen, Was, With, go_on, run};
+pub use run::{
+    Answers, Aside, Before, Found, How, Left, Over, Said, Seen, Unkept, Was, With, go_on, run,
+};
 pub use start::starter;
 pub use vyron_sandbox::Lack;

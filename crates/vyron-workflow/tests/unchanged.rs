@@ -57,6 +57,7 @@ impl Shop {
             keys: &Keys::default(),
             answers: None,
             passed: passed.as_ref(),
+            shelf: None,
             wall: None,
         };
         let mut over = run(&workflow, &with, &AtomicBool::new(false), &mut |said| {

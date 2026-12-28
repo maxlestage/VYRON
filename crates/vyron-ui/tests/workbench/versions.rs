@@ -239,7 +239,7 @@ const NEWER: [Newer; 11] = [
 ];
 
 /// What else is kept there, and why no version is refused.
-const OTHERS: [&str; 20] = [
+const OTHERS: [&str; 21] = [
     // Its version is refused in the tests of `vyron-journal`.
     "ai-journal",
     // Its version is refused in the tests of `talk`: its name is the
@@ -261,6 +261,8 @@ const OTHERS: [&str; 20] = [
     "health",
     // Its version is refused in the tests of `vyron-workflow`.
     "workflows",
+    // The same in those of `vyron-artifacts`.
+    "artifacts",
     // Made again when they are lost.
     "dependencies",
     "embeddings",

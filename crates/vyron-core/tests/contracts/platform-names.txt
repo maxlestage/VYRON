@@ -1,4 +1,4 @@
-version 4.0
+version 4.1
 Actor: Clone
 Actor: Copy
 Actor: Debug
@@ -18,6 +18,19 @@ Answer: PartialEq
 Answer::Allowed 
 Answer::Ask (Why)
 Answer::Refused (Why)
+ArtifactId has private fields
+ArtifactId: Clone
+ArtifactId: Copy
+ArtifactId: Eq
+ArtifactId: FromStr
+ArtifactId: Hash
+ArtifactId: Ord
+ArtifactId: PartialEq
+ArtifactId: PartialOrd
+ArtifactId: fmt::Debug
+ArtifactId: fmt::Display
+ArtifactId: fn of(print:[u8;32])->ArtifactId
+ArtifactId: fn short(&self)->String
 Autonomy: Clone
 Autonomy: Copy
 Autonomy: Debug
@@ -239,10 +252,12 @@ fn decide(who:Actor,wish:&Wish,agreed:&[Why])->Answer
 fn decide_at(level:Autonomy,given:bool,who:Actor,wish:&Wish,agreed:&[Why])->Answer
 fn held_back(level:Autonomy,given:bool,wish:&Wish)->Option<Why>
 fn refusal(who:Actor,wish:&Wish)->Option<Why>
+pub use artifact_id::ArtifactId;
 pub use changes::{By,Change,Changes,What};
 pub use document_id::{DocumentId,DocumentIds};
 pub use project_id::{NotAnId,ProjectId};
 pub use task_id::TaskId;
+struct ArtifactId
 struct Change
 struct Changes
 struct DocumentId

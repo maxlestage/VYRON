@@ -9711,6 +9711,96 @@ pub struct Strings {
     pub wf_t_limit: &'static str,
     /// A text of the workflows.
     pub wf_t_tries: &'static str,
+    /// Workflows: What a step keeps ({}).
+    pub wf_t_keep: &'static str,
+    /// Workflows: Beside how a step ended: what it made is kept.
+    pub wf_h_kept: &'static str,
+    /// Workflows: A step passed, but what it made is not kept, and why ({}).
+    pub wf_h_unkept: &'static str,
+    /// Workflows: What became of the step whose files could not be kept.
+    pub wf_unkept_why: &'static str,
+    /// Workflows: The button that shows the files kept.
+    pub wf_see_kept: &'static str,
+    /// Files kept: Nothing has this name ({}).
+    pub kf_nothing: &'static str,
+    /// Files kept: This file ({}) cannot be read, or is a link.
+    pub kf_unread: &'static str,
+    /// Files kept: This file ({}) changed while it was copied.
+    pub kf_moved: &'static str,
+    /// Files kept: More than so many files ({}), or than this size ({}).
+    pub kf_too_much: &'static str,
+    /// Files kept: VYRON has no folder of its own.
+    pub kf_no_place: &'static str,
+    /// Files kept: The title, and the button that opens it.
+    pub kf_title: &'static str,
+    /// Files kept: There is none; how to have some.
+    pub kf_none: &'static str,
+    /// Files kept: How many versions ({}), and their size ({}).
+    pub kf_all: &'static str,
+    /// Files kept: How many files ({}) in a version, and their size ({}).
+    pub kf_files: &'static str,
+    /// Files kept: What names a version ({}).
+    pub kf_print: &'static str,
+    /// Files kept: How many times a version was made ({}), and when it first was ({}).
+    pub kf_made: &'static str,
+    /// Files kept: The box that keeps a version whatever comes.
+    pub kf_hold: &'static str,
+    /// Files kept: What that box does.
+    pub kf_hold_why: &'static str,
+    /// Files kept: Beside a version the person keeps.
+    pub kf_held: &'static str,
+    /// Files kept: The button that saves a copy.
+    pub kf_copy: &'static str,
+    /// Files kept: The button that checks a version.
+    pub kf_check: &'static str,
+    /// Files kept: The button that deletes a version.
+    pub kf_delete: &'static str,
+    /// Files kept: The question before a version is deleted.
+    pub kf_delete_sure: &'static str,
+    /// Files kept: The button that cleans.
+    pub kf_clean: &'static str,
+    /// Files kept: The question before a cleaning.
+    pub kf_clean_sure: &'static str,
+    /// Files kept: How many versions ({}) went away, and the room ({}) they took.
+    pub kf_cleaned: &'static str,
+    /// Files kept: A version is what was made.
+    pub kf_sound: &'static str,
+    /// Files kept: How the files of the project stand beside a version: the same ({}), changed ({}), not there ({}).
+    pub kf_project: &'static str,
+    /// Files kept: A version is refused: the content of a file ({}) changed.
+    pub kf_altered: &'static str,
+    /// Files kept: A version is refused: the content of a file ({}) is gone.
+    pub kf_gone: &'static str,
+    /// Files kept: The version is not there any more.
+    pub kf_not_there: &'static str,
+    /// Files kept: A copy was saved there ({}).
+    pub kf_given: &'static str,
+    /// Files kept: Something has that name ({}).
+    pub kf_exists: &'static str,
+    /// Files kept: The disk refused, and why ({}).
+    pub kf_failed: &'static str,
+    /// Files kept: How many versions ({}) cannot be recognised.
+    pub kf_damaged: &'static str,
+    /// Files kept: The button that deletes them.
+    pub kf_drop: &'static str,
+    /// Files kept: The list of the versions to compare with.
+    pub kf_against: &'static str,
+    /// Files kept: There is no version to compare with.
+    pub kf_first: &'static str,
+    /// Files kept: No file changed between two versions.
+    pub kf_same: &'static str,
+    /// Files kept: A file that is new, and its size ({}).
+    pub kf_added: &'static str,
+    /// Files kept: A file that is not there any more, and its size ({}).
+    pub kf_removed: &'static str,
+    /// Files kept: A file that changed: its size before ({}) and now ({}).
+    pub kf_changed: &'static str,
+    /// Files kept: A file whose content changed, but not its size ({}).
+    pub kf_changed_inside: &'static str,
+    /// Files kept: A file that can be run now.
+    pub kf_runs: &'static str,
+    /// Files kept: A file that cannot be run any more.
+    pub kf_runs_not: &'static str,
     /// The guide's page about workflows.
     pub gi_workflows: &'static str,
 }

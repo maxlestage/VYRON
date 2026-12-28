@@ -1,8 +1,9 @@
-version 1.3
+version 1.4
 End.at: i64
 End.cut: bool
 End.how: HowKept
 End.id: Option<String>
+End.kept: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
 End.print: Option<PrintKept> #[serde(default,skip_serializing_if="Option::is_none")]
 End.said: Vec<String>
 End.step: usize
@@ -29,6 +30,7 @@ HowKept::Skipped (usize)
 HowKept::Stopped 
 HowKept::TimedOut (Duration)
 HowKept::Unchanged (i64)
+HowKept::Unkept (UnkeptKept)
 LackKept::Kernel 
 LackKept::System 
 Line::Ends (Box<End>)
@@ -43,6 +45,7 @@ StepKept.check: Option<String>
 StepKept.files: Vec<String> #[serde(default)]
 StepKept.id: String
 StepKept.internet: bool #[serde(default)]
+StepKept.keep: Vec<String> #[serde(default,skip_serializing_if="Vec::is_empty")]
 StepKept.keys: Vec<String> #[serde(default)]
 StepKept.limit: Option<Duration>
 StepKept.makes: Vec<String> #[serde(default)]
@@ -53,6 +56,12 @@ StepKept.run: Option<String>
 StepKept.tries: u32
 StepKept.when: String
 StepKept.writes: Option<Vec<String>> #[serde(default,skip_serializing_if="Option::is_none")]
+UnkeptKept::Disk (String)
+UnkeptKept::Moved (PathBuf)
+UnkeptKept::NoPlace 
+UnkeptKept::Nothing (String)
+UnkeptKept::TooMuch (usize,u64)
+UnkeptKept::Unread (PathBuf)
 WorkflowKept.at_once: Option<usize>
 WorkflowKept.id: String
 WorkflowKept.name: String
@@ -60,6 +69,7 @@ WorkflowKept.steps: Vec<StepKept>
 enum HowKept #[serde(rename_all="snake_case")]
 enum LackKept #[serde(rename_all="snake_case")]
 enum Line #[serde(rename_all="snake_case")]
+enum UnkeptKept #[serde(rename_all="snake_case")]
 struct End
 struct FoundKept
 struct Head

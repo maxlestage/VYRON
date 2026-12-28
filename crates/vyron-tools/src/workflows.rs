@@ -9,6 +9,7 @@
 mod alone;
 mod given;
 mod past;
+mod shelf;
 mod view;
 
 pub use vyron_workflow::Start;
@@ -159,6 +160,8 @@ pub struct WorkflowsState {
     kept: Kept,
     /// The keys of the workflow about to run, when it asks for some.
     given: Option<given::Page>,
+    /// The files that were kept, when they are looked at.
+    shelf: Option<shelf::Page>,
     /// Those that are to start by themselves.
     waits: alone::Waits,
     /// Those of the projects left.
@@ -201,6 +204,7 @@ impl WorkflowsState {
         }
         self.kept.seen = Seen::Now;
         self.given = None;
+        self.shelf = None;
     }
 
     /// Writes the first file of the project, the one that is shown.
@@ -323,6 +327,8 @@ impl WorkflowsState {
         } else {
             Record::New(host.kept_file("workflows"), host.project_now(&root))
         };
+        let keeps = workflow.steps.iter().any(|step| !step.keep.is_empty());
+        let shelf = keeps.then(|| shelf::place(host, &root)).flatten();
         let place = host.runs().enter(Who::Workflow, &root);
         let exclude = Exclude::clone(&host.exclude());
         let answers = Answers::default();
@@ -331,7 +337,7 @@ impl WorkflowsState {
             root,
             exclude,
             (place, record, part),
-            (keys, answers.clone()),
+            (keys, answers.clone(), shelf),
             host.wall(),
             &host.repaint(),
         );
@@ -462,7 +468,7 @@ fn go(
     root: PathBuf,
     exclude: Exclude,
     (place, record, part): (Place, Record, Part),
-    (keys, answers): (Keys, Answers),
+    (keys, answers, shelf): (Keys, Answers, Option<shelf::Place>),
     wall: Option<PathBuf>,
     repaint: &Repaint,
 ) -> Task<Given, Vec<Said>> {
@@ -480,6 +486,7 @@ fn go(
             Err(e) => (None, Some(e)),
         };
         let passed = pen.as_ref().filter(|_| part != Part::All).map(Pen::passed);
+        let shelf = shelf.and_then(shelf::shelf);
         let with = With {
             root: &root,
             exclude: &exclude,
@@ -487,6 +494,7 @@ fn go(
             keys: &keys,
             answers: Some(&answers),
             passed: passed.as_ref(),
+            shelf: shelf.as_ref(),
             wall: wall.as_deref(),
         };
         let mut all = Vec::new();
@@ -686,12 +694,19 @@ impl Tool for WorkflowsState {
             going.listen(root, host);
             if ran && !going.running() {
                 self.kept.read(root, host);
+                if let Some(page) = &mut self.shelf {
+                    let place = shelf::place(host, root);
+                    page.read(place, host);
+                }
                 if going.was_stopped() {
                     self.waits_no_more();
                 }
             }
         }
         self.kept.poll(host);
+        if let Some(page) = &mut self.shelf {
+            page.poll(host);
+        }
         self.poll_keys(host);
         self.poll_away(host, AWAY);
         self.poll_alone(host);
@@ -741,6 +756,7 @@ impl WorkflowsState {
         self.note = None;
         self.kept = Kept::default();
         self.given = None;
+        self.shelf = None;
         self.waits = alone::Waits::default();
     }
 }

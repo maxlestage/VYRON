@@ -1,6 +1,7 @@
 //! The names the parts of the VYRON platform share.
 //!
 //! - [`ProjectId`]: which project it is, wherever its folder goes.
+//! - [`ArtifactId`]: which files a project made they are.
 //! - [`Changes`]: what a work did to the files, and who did it.
 //! - [`DocumentId`]: which open document it is, in a window.
 //! - [`TaskId`]: which run of a program it is.
@@ -11,12 +12,14 @@
 //! No identity is a right: the trust in a folder is asked, and kept, by its
 //! path alone.
 
+mod artifact_id;
 mod changes;
 mod document_id;
 pub mod permission;
 mod project_id;
 mod task_id;
 
+pub use artifact_id::ArtifactId;
 pub use changes::{By, Change, Changes, What};
 pub use document_id::{DocumentId, DocumentIds};
 pub use project_id::{NotAnId, ProjectId};

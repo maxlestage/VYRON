@@ -19,7 +19,7 @@ pub struct NotAnId;
 
 impl fmt::Display for NotAnId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("not the identity of a project")
+        f.write_str("not an identity")
     }
 }
 

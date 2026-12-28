@@ -8,7 +8,7 @@
 
 use crate::file::{Act, Check, Inside, Step, System, When, Workflow};
 use crate::print::{Files, Print};
-use crate::run::{Aside, Before, Found, How, Left, Over, Said, Seen, Was};
+use crate::run::{Aside, Before, Found, How, Left, Over, Said, Seen, Unkept, Was};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -90,6 +90,8 @@ struct StepKept {
     files: Vec<String>,
     #[serde(default)]
     makes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    keep: Vec<String>,
     /// The folders it writes in from behind its wall; none without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     writes: Option<Vec<String>>,
@@ -113,6 +115,9 @@ struct End {
     /// What it read and what it made, when it is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     print: Option<PrintKept>,
+    /// Which version was kept of what it made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kept: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -135,6 +140,7 @@ enum HowKept {
     Refused,
     NoKey(String),
     NoWall(LackKept),
+    Unkept(UnkeptKept),
     NotStarted(String),
     Lost,
     Skipped(usize),
@@ -147,6 +153,17 @@ enum HowKept {
 enum LackKept {
     System,
     Kernel,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum UnkeptKept {
+    Nothing(String),
+    Unread(PathBuf),
+    Moved(PathBuf),
+    TooMuch(usize, u64),
+    NoPlace,
+    Disk(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -177,6 +194,7 @@ impl From<&Workflow> for WorkflowKept {
                 keys: step.keys.clone(),
                 files: step.files.written().to_vec(),
                 makes: step.makes.written().to_vec(),
+                keep: step.keep.written().to_vec(),
                 writes: step.inside.as_ref().map(|inside| inside.writes.clone()),
                 internet: step.inside.as_ref().is_some_and(|inside| inside.internet),
             }
@@ -220,6 +238,7 @@ impl WorkflowKept {
                 keys: step.keys,
                 files: Files::new(step.files),
                 makes: Files::new(step.makes),
+                keep: Files::new(step.keep),
                 inside: step.writes.map(|writes| Inside {
                     writes,
                     internet: step.internet,
@@ -266,6 +285,14 @@ impl From<&How> for HowKept {
             How::NoKey(name) => HowKept::NoKey(name.clone()),
             How::NoWall(Lack::System) => HowKept::NoWall(LackKept::System),
             How::NoWall(Lack::Kernel) => HowKept::NoWall(LackKept::Kernel),
+            How::Unkept(why) => HowKept::Unkept(match why.clone() {
+                Unkept::Nothing(name) => UnkeptKept::Nothing(name),
+                Unkept::Unread(path) => UnkeptKept::Unread(path),
+                Unkept::Moved(path) => UnkeptKept::Moved(path),
+                Unkept::TooMuch(files, bytes) => UnkeptKept::TooMuch(files, bytes),
+                Unkept::NoPlace => UnkeptKept::NoPlace,
+                Unkept::Disk(why) => UnkeptKept::Disk(why),
+            }),
             How::NotStarted(why) => HowKept::NotStarted(why.clone()),
             How::Lost => HowKept::Lost,
             How::Skipped(at) => HowKept::Skipped(*at),
@@ -298,6 +325,14 @@ impl HowKept {
             HowKept::Refused => How::Refused,
             HowKept::NoKey(name) => How::NoKey(name),
             HowKept::NoWall(LackKept::System) => How::NoWall(Lack::System),
+            HowKept::Unkept(why) => How::Unkept(match why {
+                UnkeptKept::Nothing(name) => Unkept::Nothing(name),
+                UnkeptKept::Unread(path) => Unkept::Unread(path),
+                UnkeptKept::Moved(path) => Unkept::Moved(path),
+                UnkeptKept::TooMuch(files, bytes) => Unkept::TooMuch(files, bytes),
+                UnkeptKept::NoPlace => Unkept::NoPlace,
+                UnkeptKept::Disk(why) => Unkept::Disk(why),
+            }),
             HowKept::NoWall(LackKept::Kernel) => How::NoWall(Lack::Kernel),
             HowKept::NotStarted(why) => How::NotStarted(why),
             HowKept::Lost => How::Lost,
@@ -413,6 +448,7 @@ impl Past {
                 | How::NotAll
                 | How::TimedOut(_)
                 | How::NoWall(_)
+                | How::Unkept(_)
                 | How::NotStarted(_)
                 | How::Lost => Was::Over(left.clone()),
             },
@@ -663,6 +699,7 @@ impl Pen {
                         }),
                         Seen::Nothing | Seen::Doubt(_) => None,
                     },
+                    kept: left.kept.map(|id| id.to_string()),
                 }))
             }
         };
@@ -689,7 +726,7 @@ impl Pen {
     }
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     since.map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
@@ -773,6 +810,7 @@ fn replay(file: &Path) -> Option<Past> {
                     took: end.took,
                     tries: end.tries,
                     seen: Seen::Nothing,
+                    kept: end.kept.and_then(|id| id.parse().ok()),
                 });
             }
             Line::Resumes { at } => {

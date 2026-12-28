@@ -4,6 +4,8 @@ use super::*;
 use crate::stage::{self, Folder, Stage};
 use vyron_panel::fake::Fake;
 
+mod kept_files;
+
 /// Two workflows: one that passes with a check, one that fails in its
 /// middle.
 const TWO: &str = "\
@@ -368,6 +370,7 @@ fn killed_in_the_second(kept: &Folder, folder: &Folder) {
         id: None,
         took: Duration::from_secs(2),
         tries: 1,
+        kept: None,
         seen: Default::default(),
     };
     pen.hear(&Said::Ends(0, left));

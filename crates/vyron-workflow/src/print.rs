@@ -183,7 +183,10 @@ pub(crate) fn read(step: &Step, root: &Path, stop: &AtomicBool) -> Option<Result
     for text in step.files.written.iter().chain(&step.makes.written) {
         sum.adds(text.as_bytes());
     }
-    // What it makes is not what it reads, even in the same folder.
+    for text in &step.keep.written {
+        sum.adds(b"keep");
+        sum.adds(text.as_bytes());
+    }
     // Behind a wall or not, it does not do the same work.
     if let Some(inside) = &step.inside {
         sum.adds(&[u8::from(inside.internet)]);
@@ -191,29 +194,46 @@ pub(crate) fn read(step: &Step, root: &Path, stop: &AtomicBool) -> Option<Result
             sum.adds(text.as_bytes());
         }
     }
+    // What it makes is not what it reads, even in the same folder.
     let mut names = step.files.names();
     names.but.extend(step.makes.names().these);
+    names.but.extend(step.keep.names().these);
     look(sum, &names, &step.files, root, stop).transpose()
 }
 
 /// What a step made, as it is on the disk; nothing for one that names none.
 /// None once `stop` is set.
 pub(crate) fn made(step: &Step, root: &Path, stop: &AtomicBool) -> Option<Result<String, Doubt>> {
-    if step.makes.is_empty() {
-        return Some(Ok(String::new()));
+    let mut all = String::new();
+    for files in [&step.makes, &step.keep] {
+        if files.is_empty() {
+            continue;
+        }
+        let sum = Sum::new("made");
+        match look(sum, &files.names(), files, root, stop).transpose()? {
+            Ok(made) => all.push_str(&made),
+            Err(doubt) => return Some(Err(doubt)),
+        }
     }
-    let sum = Sum::new("made");
-    look(sum, &step.makes.names(), &step.makes, root, stop).transpose()
+    Some(Ok(all))
 }
 
-/// Adds the files with these names, in their order.
-fn look(
-    mut sum: Sum,
+/// The files a step keeps, in their order. None once `stop` is set.
+pub(crate) fn kept(
+    step: &Step,
+    root: &Path,
+    stop: &AtomicBool,
+) -> Option<Result<Vec<PathBuf>, Doubt>> {
+    found(&step.keep.names(), &step.keep, root, stop).transpose()
+}
+
+/// The files with these names, in their order: each name has one.
+fn found(
     names: &Names,
     files: &Files,
     root: &Path,
     stop: &AtomicBool,
-) -> Result<Option<String>, Doubt> {
+) -> Result<Option<Vec<PathBuf>>, Doubt> {
     let mut walk = Walk {
         root,
         names,
@@ -232,6 +252,20 @@ fn look(
     }
     let mut found = walk.found;
     found.sort();
+    Ok(Some(found))
+}
+
+/// Adds the files with these names, in their order.
+fn look(
+    mut sum: Sum,
+    names: &Names,
+    files: &Files,
+    root: &Path,
+    stop: &AtomicBool,
+) -> Result<Option<String>, Doubt> {
+    let Some(found) = found(names, files, root, stop)? else {
+        return Ok(None);
+    };
     let mut left = MOST_BYTES;
     for path in found {
         let content = match content(&root.join(&path), &mut left, stop) {

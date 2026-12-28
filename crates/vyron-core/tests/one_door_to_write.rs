@@ -314,6 +314,26 @@ const KNOWN: &[Known] = &[
         why: "the runs of the workflows, kept in the folder of VYRON",
     },
     Known {
+        file: "vyron-artifacts/src/shelf.rs",
+        functions: &[
+            "forget",
+            "drop_damaged",
+            "clean_held",
+            "sweep",
+            "takes",
+            "lock",
+            "write",
+        ],
+        settled: true,
+        why: "what the steps made, version by version, in the folder of VYRON",
+    },
+    Known {
+        file: "vyron-artifacts/src/shelf.rs",
+        functions: &["give", "gives"],
+        settled: true,
+        why: "the copy the person saves, where the window of their system says",
+    },
+    Known {
         file: "vyron-workflow/src/walled.rs",
         functions: &["drop", "made", "private_folder"],
         settled: true,

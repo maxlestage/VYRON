@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
+use vyron_artifacts::Shelf;
 use vyron_core::Strings;
 use vyron_core::i18n::Locale;
 use vyron_filesystem::{Exclude, tasks};
@@ -40,6 +41,9 @@ fn go() -> Result<(), String> {
         .ok_or("no workflow of this name")?;
     let wall = vyron_sandbox::possible().ok();
     let wall = wall.and_then(|()| std::env::current_exe().ok());
+    // Out of the project: Git sees nothing of it.
+    let kept = std::env::temp_dir().join("vyron-kept");
+    let shelf = Shelf::new(kept.clone());
     let with = With {
         root: &root,
         exclude: &Exclude::new(&[".git", "target"]),
@@ -48,6 +52,7 @@ fn go() -> Result<(), String> {
         keys: &Keys::default(),
         answers: None,
         passed: None,
+        shelf: Some(&shelf),
         wall: wall.as_deref(),
     };
     let over = run(
@@ -65,6 +70,9 @@ fn go() -> Result<(), String> {
                     "── {}: {:?} in {:.1?}",
                     chosen.steps[at].name, left.how, left.took
                 );
+                if left.kept.is_some() {
+                    println!("── kept in {}", kept.display());
+                }
             }
         },
     );

@@ -1,7 +1,7 @@
 //! Goes through the steps of a workflow.
 
 use crate::file::{Act, Check, Step, When, Workflow};
-use crate::history::Passed;
+use crate::history::{self, Passed};
 use crate::keys::Keys;
 use crate::print::{self, Doubt, Print};
 use crate::walled;
@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
+use vyron_artifacts::{ArtifactId, MOST_FILES, MOST_ONE, Made, Making, Shelf, Trouble};
 use vyron_core::process::{self, Ended, Order, Outputs};
 use vyron_filesystem::Exclude;
 use vyron_platform_core::TaskId;
@@ -36,6 +37,9 @@ pub struct With<'a> {
     /// What passed already: a step whose files are still the same is not done
     /// again. With none, all are.
     pub passed: Option<&'a Passed>,
+    /// Where what the steps make is kept; none when VYRON keeps nothing, and
+    /// a step that keeps something does not pass.
+    pub shelf: Option<&'a Shelf>,
     /// The program of VYRON, that puts up the wall around a step; none where
     /// there is no wall, and such a step is not run.
     pub wall: Option<&'a Path>,
@@ -107,6 +111,8 @@ pub enum How {
     NoKey(String),
     /// It works behind a wall, and there is none on this computer.
     NoWall(Lack),
+    /// Its command passed, but what it made could not be kept, and why.
+    Unkept(Unkept),
     /// Its command did not start, and why.
     NotStarted(String),
     /// The system lost its command from sight: nobody knows how it ended.
@@ -115,6 +121,24 @@ pub enum How {
     Skipped(usize),
     /// It had nothing to do this time, and stops nobody.
     Aside(Aside),
+}
+
+/// Why what a step made is not kept. The steps after it would work with
+/// nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unkept {
+    /// It made nothing with this name.
+    Nothing(String),
+    /// This cannot be read, or is no plain file.
+    Unread(PathBuf),
+    /// This changed while it was copied: another program writes in it.
+    Moved(PathBuf),
+    /// It made more files than this, or more than these bytes.
+    TooMuch(usize, u64),
+    /// VYRON keeps nothing on this computer.
+    NoPlace,
+    /// The disk refused.
+    Disk(String),
 }
 
 /// Why a step is left aside.
@@ -139,6 +163,7 @@ impl How {
             | How::Refused
             | How::NoKey(_)
             | How::NoWall(_)
+            | How::Unkept(_)
             | How::NotStarted(_)
             | How::Lost
             | How::Skipped(_) => false,
@@ -172,6 +197,8 @@ pub struct Left {
     pub tries: u32,
     /// What is known of its files.
     pub seen: Seen,
+    /// What was kept of what it made.
+    pub kept: Option<ArtifactId>,
 }
 
 /// What is known of the files of a step, once it is over.
@@ -195,6 +222,7 @@ impl Left {
             took: Duration::ZERO,
             tries: 0,
             seen: Seen::Nothing,
+            kept: None,
         }
     }
 }
@@ -314,6 +342,7 @@ pub fn go_on(
                                     kept: false,
                                 };
                                 let left = one(at, step, with, stop, &mut |said| word.say(said));
+                                let left = shelved(left, step, &workflow.id, with, stop);
                                 word.kept = true;
                                 word.say(Said::Ends(at, left));
                             });
@@ -577,6 +606,63 @@ fn one(at: usize, step: &Step, with: &With, stop: &AtomicBool, say: &mut dyn FnM
     left
 }
 
+/// Keeps what a step made, once it passed, before anything else starts.
+fn shelved(left: Left, step: &Step, workflow: &str, with: &With, stop: &AtomicBool) -> Left {
+    let made = |at: i64| Made {
+        at,
+        workflow: workflow.to_owned(),
+        step: step.id.clone(),
+    };
+    let made = match left.how {
+        How::Unchanged(at) => Making::Since(made(at)),
+        How::Passed => Making::Now(made(history::now())),
+        _ => return left,
+    };
+    if step.keep.is_empty() {
+        return left;
+    }
+    let how = match shelve(step, made, with, stop) {
+        Ok(kept) => {
+            return Left {
+                kept: Some(kept),
+                ..left
+            };
+        }
+        Err(None) => How::Stopped,
+        Err(Some(why)) => How::Unkept(why),
+    };
+    Left { how, ..left }
+}
+
+/// None: it was told to stop.
+fn shelve(
+    step: &Step,
+    made: Making,
+    with: &With,
+    stop: &AtomicBool,
+) -> Result<ArtifactId, Option<Unkept>> {
+    let shelf = with.shelf.ok_or(Unkept::NoPlace)?;
+    let files = print::kept(step, with.root, stop).ok_or(None)?;
+    let files = files.map_err(|doubt| match doubt {
+        Doubt::Nothing(name) => Unkept::Nothing(name),
+        Doubt::Unread(path) => Unkept::Unread(path),
+        // Nothing is read yet: it cannot have moved.
+        Doubt::TooMuch | Doubt::Moved => Unkept::TooMuch(MOST_FILES, MOST_ONE),
+    })?;
+    match shelf.keep(with.root, &files, made, stop) {
+        Ok(kept) => Ok(kept.version.id),
+        Err(Trouble::Stopped) => Err(None),
+        Err(Trouble::Unread(path)) => Err(Some(Unkept::Unread(path))),
+        Err(Trouble::Moved(path)) => Err(Some(Unkept::Moved(path))),
+        Err(Trouble::TooMuch(files, bytes)) => Err(Some(Unkept::TooMuch(files, bytes))),
+        Err(Trouble::Disk(e)) => Err(Some(Unkept::Disk(e.to_string()))),
+        // Of a version that is kept already: not here.
+        Err(Trouble::Altered(_) | Trouble::Gone(_) | Trouble::NotThere | Trouble::Held) => {
+            Err(Some(Unkept::NoPlace))
+        }
+    }
+}
+
 /// One step, tried as many times as it says.
 fn tried(
     at: usize,
@@ -589,9 +675,10 @@ fn tried(
     let command = match &step.act {
         Act::Command(command) => command,
         Act::Check(check) => {
+            let how = look(*check, with, stop);
             return Left {
                 took: start.elapsed(),
-                ..Left::nothing(look(*check, with, stop))
+                ..Left::nothing(how)
             };
         }
     };
@@ -699,6 +786,7 @@ fn once(
         took: done.took(),
         tries: 1,
         seen: Seen::Nothing,
+        kept: None,
     }
 }
 

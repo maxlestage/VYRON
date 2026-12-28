@@ -22,6 +22,7 @@ vyron-git = { path = "crates/vyron-git" }
 vyron-ssh = { path = "crates/vyron-ssh" }
 vyron-forge = { path = "crates/vyron-forge" }
 vyron-terminal = { path = "crates/vyron-terminal" }
+vyron-artifacts = { path = "crates/vyron-artifacts" }
 vyron-journal = { path = "crates/vyron-journal" }
 vyron-workflow = { path = "crates/vyron-workflow" }
 vyron-lsp = { path = "crates/vyron-lsp" }

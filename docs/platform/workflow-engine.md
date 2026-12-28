@@ -1,6 +1,6 @@
 # VYRON — les enchaînements
 
-*P3-01 à P3-06 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre).*
+*P3-01 à P3-07 et P3-16 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre).*
 
 ## Ce que cela change
 Mise en forme, analyse, recherche de secrets, tests, construction : chacun se lançait à part, et c'était à vous de penser à tous. Un geste les lance maintenant dans l'ordre, et s'arrête au premier qui échoue ; ce qui n'attend personne avance en même temps. Le projet le décrit dans un fichier, que toute l'équipe partage.
@@ -54,6 +54,7 @@ Ici, `tests` et `notes` n'attendent que `secrets` : elles avancent en même temp
 | `keys` | les noms des clés que sa commande reçoit, chacune dans une variable de ce nom. Leur valeur n'a pas de place dans le fichier |
 | `files` | tout ce que sa commande lit. Tant que rien n'y change, l'étape n'est pas refaite. Sans lui, elle l'est chaque fois |
 | `makes` | ce que sa commande fabrique : si cela manque ou a changé, elle est refaite |
+| `keep` | ce qui reste de ce que sa commande fabrique : chaque version est [gardée](artifacts.md), comparée et vérifiée |
 | `writes` | les dossiers du projet où sa commande écrit. Dit, même vide (`[]`), il met l'étape [à l'abri](#construire-à-labri) |
 | `internet` | avec `writes` : `true` lui laisse Internet. Sans lui, elle ne l'a pas |
 | `at_once` | dans l'enchaînement : combien d'étapes en même temps, de 1 à 16. Sans lui, quatre, ou moins sur un petit ordinateur |
@@ -102,7 +103,7 @@ makes = ["dist"]
 - **Les noms partent de la racine du projet.** Un dossier vaut pour tout ce qu'il contient ; `*` et `?` remplacent des lettres, `**` des dossiers, et `!` devant un nom le laisse de côté. `.git` et `__pycache__` ne comptent jamais.
 - **Tout compte, sauf ce qui est écarté** : un fichier de plus, de moins, renommé, devenu exécutable, ou que Git ignore. La date d'un fichier ne compte pas, son contenu oui.
 - **Au moindre doute, elle est refaite**, et la fenêtre dit pourquoi : un nom qui ne mène à rien, un fichier illisible, un lien, des fichiers qui changent pendant qu'elle tourne, plus de 100 000 fichiers ou de 4 Go.
-- Elle est refaite aussi si sa commande, ses mots `files` et `makes` ou le chemin des programmes (`PATH`) ont changé, si la dernière fois a échoué, si l'historique est effacé, et au bout de sept jours.
+- Elle est refaite aussi si sa commande, ses mots `files`, `makes` et `keep` ou le chemin des programmes (`PATH`) ont changé, si la dernière fois a échoué, si l'historique est effacé, et au bout de sept jours.
 - **Refusé** avec `ask`, `keys`, `check` et `when` : publier, prévenir ou contrôler se fait chaque fois.
 - **Les limites** : VYRON croit ce que dit `files`. Une étape qui lit autre chose (un fichier oublié, le résultat d'une étape d'avant, un serveur, une variable, un outil mis à jour) ne sera pas refaite pour cela avant sept jours. Nommez aussi ce que les étapes d'avant fabriquent pour elle.
 
@@ -178,6 +179,8 @@ Le dépôt a son propre `vyron.workflow.toml` : mise en forme, dépendances, ana
 ```sh
 cargo run -p vyron-workflow --example run -- .
 ```
+
+Le programme fabriqué est alors gardé dans le dossier temporaire du système, sous `vyron-kept`.
 
 ## Ce qui n'y est pas encore
 - Un mur sous Windows. Une étape sans `writes` n'en a nulle part : elle reçoit les variables de VYRON, et ses clés en plus.

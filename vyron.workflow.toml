@@ -2,6 +2,7 @@
 # goes at the same time, and nothing starts after a failure. `files`: what a
 # step reads; while it is the same, the step is not done again. `writes`: the
 # step works behind a wall, sees no file of the person and writes only there.
+# `keep`: what it makes stays, version by version (*Files kept*).
 # Windows has no such wall yet: it has steps of its own.
 
 format = 1
@@ -69,7 +70,7 @@ on = ["linux", "macos"]
 run = "cargo build --release --locked -p vyron-app"
 writes = ["target"]
 files = [".", "!target"]
-makes = ["target/release/vyron*"]
+keep = ["target/release/vyron*", "!target/release/vyron*.d"]
 
 [[workflow.step]]
 id = "build-windows"
@@ -78,4 +79,4 @@ name = "The program, without a wall"
 on = ["windows"]
 run = "cargo build --release --locked -p vyron-app"
 files = [".", "!target"]
-makes = ["target/release/vyron*"]
+keep = ["target/release/vyron*", "!target/release/vyron*.d"]

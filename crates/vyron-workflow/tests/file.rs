@@ -163,7 +163,7 @@ fn a_word_that_is_not_known_is_a_fault_not_a_silence() {
     let text = chain(&[("a", None)]) + "need = [\"b\"]\n";
     let known = [
         "id", "name", "run", "task", "check", "needs", "when", "on", "limit", "tries", "ask",
-        "keys", "files", "makes", "writes", "internet",
+        "keys", "files", "makes", "keep", "writes", "internet",
     ];
     let known = known.map(str::to_owned).to_vec();
     assert_eq!(wrong(&text), [(9, Wrong::NoWord(word("need"), known))]);
