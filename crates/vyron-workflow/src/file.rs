@@ -746,7 +746,7 @@ impl Reader<'_> {
                 if known.is_none() {
                     self.fault(&task.span(), Wrong::NoTask(title.clone()));
                 }
-                known.map(|t| Act::Command(t.command.clone()))
+                known.map(|t| Act::Command(t.line()))
             }
             (None, None, Some(check)) => {
                 let word = check.get_ref();

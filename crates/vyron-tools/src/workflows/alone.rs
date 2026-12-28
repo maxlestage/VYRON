@@ -119,7 +119,9 @@ impl WorkflowsState {
             if agreed.is_empty() {
                 return Found::default();
             }
-            let Page::Read(all) = page(&root, t) else {
+            // One with the task of a project inside was agreed to when the
+            // window showed it: that project was trusted.
+            let Page::Read(all) = page(&root, &|_| false, t) else {
                 return Found {
                     wrong: true,
                     ..Found::default()

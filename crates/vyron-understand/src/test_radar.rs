@@ -15,7 +15,9 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use vyron_core::process::{self, Ended, Order, Outputs, Step};
 use vyron_core::python;
+use vyron_core::script::quote;
 use vyron_filesystem::exclude::Exclude;
+use vyron_filesystem::made_of::{self, Source};
 use vyron_filesystem::projects::Project;
 use vyron_platform_core::TaskId;
 use vyron_security::secrets::DOTS;
@@ -146,64 +148,78 @@ pub struct Suggestion {
     pub command: String,
 }
 
-/// The ways the project runs its tests, the likeliest first.
+/// The ways the project runs its tests, the likeliest first: those of its
+/// folder alone.
 pub fn suggest(root: &Path) -> Vec<Suggestion> {
-    let mut out = Vec::new();
-    let has = |f: &str| root.join(f).exists();
-    if let Ok(cargo) = std::fs::read_to_string(root.join("Cargo.toml")) {
-        let command = if cargo.contains("[workspace]") {
-            "cargo test --workspace --no-fail-fast"
-        } else {
-            "cargo test --no-fail-fast"
-        };
-        out.push(Suggestion {
-            kind: Kind::Cargo,
-            command: command.into(),
-        });
-    }
-    if has("go.mod") {
-        out.push(Suggestion {
-            kind: Kind::Go,
-            command: "go test -v ./...".into(),
-        });
-    }
-    if let Ok(package) = std::fs::read_to_string(root.join("package.json")) {
-        if package.contains("\"vitest\"") {
-            out.push(Suggestion {
-                kind: Kind::Js,
-                command: "npx vitest run --reporter=json --outputFile={json}".into(),
-            });
-        } else if package.contains("\"jest\"") {
-            out.push(Suggestion {
-                kind: Kind::Js,
-                command: "npx jest --json --outputFile={json}".into(),
-            });
-        }
-    }
-    let facile = vyron_core::facile::is_app_folder(root);
-    if facile || has("rythme.toml") {
-        out.push(Suggestion {
-            kind: Kind::Rythme,
-            command: if facile { "facile test" } else { "rythme test" }.into(),
-        });
-    }
-    if python::is_tested(root) {
-        let words = match python::tests_of(root) {
-            (python::Tests::Pytest, _) => "-m pytest -v --durations=0".to_owned(),
-            (python::Tests::Unittest, dir) => {
-                python::unittest_words(root, dir, None, None).join(" ")
-            }
-        };
-        out.push(Suggestion {
-            kind: Kind::Pytest,
-            command: format!("{} {words}", python::command_for(root, root)),
-        });
-    }
+    let mut found = with_tools(root, root, &made_of::tools(root));
     if let Some(command) = bats::command(root) {
-        out.push(Suggestion {
+        found.push(Suggestion {
             kind: Kind::Bats,
             command,
         });
+    }
+    found
+}
+
+/// The ways the project runs its tests, then those of the projects inside it
+/// that `may` run, from its folder.
+pub fn suggest_all(root: &Path, may: &dyn Fn(&Path) -> bool) -> Vec<Suggestion> {
+    let mut found = suggest(root);
+    for part in made_of::parts(root).into_iter().skip(1) {
+        let folder = root.join(&part.folder);
+        let inside = with_tools(&folder, root, &part.tools);
+        if inside.is_empty() || !may(&folder) {
+            continue;
+        }
+        let place = part.folder.to_string_lossy().replace('\\', "/");
+        found.extend(inside.into_iter().map(|s| Suggestion {
+            command: format!("cd {} && {}", quote(&place), s.command),
+            ..s
+        }));
+    }
+    found
+}
+
+/// The ways these tools run the tests of a folder of the project `top`, as
+/// [`Reader`] reads them.
+fn with_tools(folder: &Path, top: &Path, tools: &[Source]) -> Vec<Suggestion> {
+    let text = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap_or_default();
+    let mut out = Vec::new();
+    for tool in tools {
+        let (kind, command) = match tool {
+            Source::Cargo if text("Cargo.toml").contains("[workspace]") => {
+                (Kind::Cargo, "cargo test --workspace --no-fail-fast".into())
+            }
+            Source::Cargo => (Kind::Cargo, "cargo test --no-fail-fast".into()),
+            Source::Go => (Kind::Go, "go test -v ./...".into()),
+            Source::Npm(_) => {
+                let package = text("package.json");
+                let command = if package.contains("\"vitest\"") {
+                    "npx vitest run --reporter=json --outputFile={json}"
+                } else if package.contains("\"jest\"") {
+                    "npx jest --json --outputFile={json}"
+                } else {
+                    continue;
+                };
+                (Kind::Js, command.into())
+            }
+            // An application of Facile is tested by it, not by Rythme alone.
+            Source::Rythme if tools.contains(&Source::Facile) => continue,
+            Source::Rythme => (Kind::Rythme, "rythme test".into()),
+            Source::Facile => (Kind::Rythme, "facile test".into()),
+            Source::Python if python::is_tested(folder) => {
+                let words = match python::tests_of(folder) {
+                    (python::Tests::Pytest, _) => "-m pytest -v --durations=0".to_owned(),
+                    (python::Tests::Unittest, dir) => {
+                        python::unittest_words(folder, dir, None, None).join(" ")
+                    }
+                };
+                let own = python::command_in(folder, top);
+                (Kind::Pytest, format!("{own} {words}"))
+            }
+            _ => continue,
+        };
+        out.push(Suggestion { kind, command });
     }
     out
 }
@@ -2564,6 +2580,41 @@ Ran 7 tests in 0.001s
             places(" --> app.ry:1:3", &dir),
             [(PathBuf::from("app.ry"), 1)]
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn suggests_the_tests_of_the_projects_inside() {
+        let dir = std::env::temp_dir().join(format!("vyron-test-inside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (path, text) in [
+            ("Cargo.toml", "[workspace]\nmembers = [\"a\"]\n"),
+            ("a/Cargo.toml", "[package]\nname = \"a\"\n"),
+            (
+                "web app/package.json",
+                r#"{"devDependencies":{"vitest":"4"}}"#,
+            ),
+            ("held/go.mod", "module h\n"),
+            ("held/a_test.go", "package h\n"),
+        ] {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let commands = |may: &dyn Fn(&Path) -> bool| -> Vec<String> {
+            let found = suggest_all(&dir, may).into_iter();
+            found.map(|s| s.command).collect()
+        };
+        let all = commands(&|_| true);
+        assert_eq!(all[0], "cargo test --workspace --no-fail-fast");
+        assert!(all[1].starts_with("cd held && go test"), "{all:?}");
+        assert!(all[2].starts_with("cd \"web app\" && npx "), "{all:?}");
+        assert_eq!(all.len(), 3);
+        // One that is not trusted is not offered.
+        let free = commands(&|folder| !folder.ends_with("held"));
+        assert_eq!(free, [all[0].clone(), all[2].clone()]);
+        // The project alone, for the agent and the proof.
+        assert_eq!(suggest(&dir).len(), 1);
         std::fs::remove_dir_all(&dir).ok();
     }
 

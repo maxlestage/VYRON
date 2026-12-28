@@ -184,6 +184,46 @@ fn tasks_run_in_a_terminal_of_their_own() {
     assert_eq!(h.state().terminals().1, 0, "the last one was hello");
 }
 
+/// The projects inside the folder are built from their own folder; with more
+/// than one, the file being written says which.
+#[test]
+fn a_project_inside_the_folder_is_built_in_its_folder() {
+    let dir = temp("task-inside");
+    for name in ["api", "tool"] {
+        std::fs::create_dir_all(dir.join(name).join("src")).unwrap();
+        let manifest = format!("[package]\nname = \"inside-{name}\"\nedition = \"2024\"\n");
+        std::fs::write(dir.join(name).join("Cargo.toml"), manifest).unwrap();
+        std::fs::write(dir.join(name).join("src/main.rs"), "fn main() {}\n").unwrap();
+    }
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    // It does not choose by itself: the list says the place of each.
+    h.state_mut().run(CommandId::RunBuildTask);
+    h.run();
+    let said = h.state().message().map(|m| m.text.clone()).unwrap();
+    assert!(said.contains("Several projects"), "{said}");
+    assert!(h.state().palette_is_open());
+    assert!(h.state().terminals().0.is_empty());
+    h.key_press(Key::Escape);
+    h.run();
+
+    h.state_mut().open_path(dir.join("tool/src/main.rs"));
+    settle(&mut h);
+    h.state_mut().run(CommandId::RunBuildTask);
+    settle(&mut h);
+    let title = "cargo: build (tool)".to_owned();
+    assert_eq!(h.state().terminals(), (vec![title], 0));
+    // Cargo writes what it chose beside the manifest it builds.
+    until(&mut h, "the build", |_| {
+        dir.join("tool/Cargo.lock").is_file()
+    });
+    assert!(!dir.join("Cargo.lock").exists());
+    assert!(!dir.join("api/Cargo.lock").exists());
+    drop(h);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// Two tasks started in the same image both run, the one out of sight too; each
 /// tab says how its own ended, and the explorer shows what they wrote.
 #[test]

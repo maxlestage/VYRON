@@ -6,7 +6,8 @@ use crate::palette::Mode;
 use crate::workbench::Workbench;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_filesystem::tasks::{self, Group, Task};
+use vyron_filesystem::tasks::{self, Group, Likely, Task};
+use vyron_panel::host::Host;
 
 /// The tasks found, and the last one run.
 #[derive(Default)]
@@ -71,8 +72,16 @@ impl Workbench {
         if !self.find_tasks() {
             return;
         }
-        match tasks::default_for(&self.running.tasks.list, group).cloned() {
-            Some(task) => {
+        let root = self.explorer.tree.as_ref().map(|t| t.root());
+        let file = Host::active_path(self);
+        let file = root.and_then(|root| file.as_deref()?.strip_prefix(root).ok());
+        let chosen = match tasks::default_near(&self.running.tasks.list, group, file) {
+            Likely::One(task) => Ok(task.clone()),
+            Likely::Several => Err(true),
+            Likely::None => Err(false),
+        };
+        match chosen {
+            Ok(task) => {
                 if self.tasks_away() {
                     // Theirs would have come first.
                     let text = self.strings().oa_not_followed;
@@ -80,9 +89,10 @@ impl Workbench {
                 }
                 self.run_task(task);
             }
-            None => {
+            Err(several) => {
                 let t = self.strings();
                 let text = match group {
+                    _ if several => t.tasks_several,
                     Group::Test => t.tasks_no_test,
                     _ => t.tasks_no_build,
                 };
@@ -103,7 +113,13 @@ impl Workbench {
     /// Runs a task in its own terminal.
     pub(crate) fn run_task(&mut self, task: Task) {
         // The tasks of a folder are its programs: not before it is trusted.
-        if !self.terminal_task(task.title(), task.command.clone()) {
+        let folder = self.explorer.tree.as_ref().map(|t| t.root());
+        let folder = folder.map(|root| match task.folder.as_os_str().is_empty() {
+            true => root.to_path_buf(),
+            false => root.join(&task.folder),
+        });
+        let commands: Vec<&str> = task.commands().collect();
+        if !self.terminal_task_in(folder, task.title(), &commands) {
             return;
         }
         let tab = self.running.terminal.tabs.get(self.running.terminal.active);

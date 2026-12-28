@@ -116,8 +116,11 @@ fn task_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> Foun
         .into_iter()
         .map(|&(i, _)| Item {
             category: format!("{}:", list[i].source.label().unwrap_or(t.tasks_yours)),
-            name: list[i].name.clone(),
-            detail: list[i].command.clone(),
+            name: match list[i].place() {
+                Some(place) => format!("{} ({place})", list[i].name),
+                None => list[i].name.clone(),
+            },
+            detail: list[i].commands().collect::<Vec<_>>().join(" && "),
             keys: None,
             choice: Choice::Task(i),
         })

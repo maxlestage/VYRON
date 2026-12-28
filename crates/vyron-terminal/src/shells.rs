@@ -53,6 +53,24 @@ pub fn to_run(shell: Option<&Shell>, command: &str) -> Option<Asked> {
     }
 }
 
+/// Commands one after the other, each only when the one before succeeded, as
+/// this shell, or the usual one, reads them.
+pub fn in_turn<'a>(shell: Option<&Shell>, commands: impl Iterator<Item = &'a str>) -> String {
+    let program = shell.map_or(if cfg!(windows) { "powershell" } else { "sh" }, |s| {
+        &s.program
+    });
+    let between = match program_name(program).to_ascii_lowercase().as_str() {
+        // The one that comes with Windows does not know `&&`.
+        "powershell" | "pwsh" => {
+            "\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }\n"
+        }
+        // It stops at the first that fails.
+        "nu" => "; ",
+        _ => " && ",
+    };
+    commands.collect::<Vec<_>>().join(between)
+}
+
 /// What a shell of Unix does before the command: Ctrl+Z would leave the tab
 /// asleep, with no prompt to wake the program from; what the command left behind
 /// it ends with the shell.
@@ -258,6 +276,52 @@ mod tests {
             );
         }
         assert_eq!(to_run(Some(&with("cmd.exe", &[])), "a\nb"), None);
+    }
+
+    /// Configure, then build, but only what is configured. With each shell
+    /// that is on this computer.
+    #[test]
+    fn a_command_waits_for_the_one_before_and_for_its_success() {
+        let mut tried = 0;
+        // The `bash` of Windows may be that of another system.
+        let names = match cfg!(windows) {
+            true => &["powershell.exe", "pwsh.exe", "cmd.exe"][..],
+            false => &["sh", "bash", "zsh", "fish", "pwsh", "nu"],
+        };
+        for name in names {
+            let Some(path) = in_path(name) else {
+                continue;
+            };
+            let name = &*program_name(name);
+            tried += 1;
+            let shell = with(&path.to_string_lossy(), &[]);
+            let option = match name {
+                "cmd" => "/C",
+                "powershell" | "pwsh" => "-Command",
+                _ => "-c",
+            };
+            // PowerShell reads `exit` as its own: a program that fails.
+            let fails = match name {
+                "powershell" | "pwsh" if cfg!(windows) => "cmd /c 'exit 3'",
+                "powershell" | "pwsh" => "sh -c 'exit 3'",
+                "nu" => "sh -c 'exit 3'",
+                _ => "git --not-an-option",
+            };
+            for (commands, said, good) in [
+                (["echo one", "echo two"], "one two", true),
+                (["echo one", fails], "one", false),
+                ([fails, "echo two"], "", false),
+            ] {
+                let line = in_turn(Some(&shell), commands.into_iter());
+                let mut run = std::process::Command::new(&path);
+                let out = run.args([option, &line]).output().unwrap();
+                let text = String::from_utf8_lossy(&out.stdout);
+                let text: Vec<&str> = text.split_whitespace().collect();
+                assert_eq!(text.join(" "), said, "{name}: {line}");
+                assert_eq!(out.status.success(), good, "{name}: {line}");
+            }
+        }
+        assert!(tried > 0);
     }
 
     #[test]

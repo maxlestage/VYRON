@@ -209,7 +209,16 @@ impl Workbench {
     /// and nothing runs, while the folder is not trusted: the tasks, the
     /// lenses and the studios all come through here.
     pub(crate) fn terminal_task(&mut self, title: String, command: String) -> bool {
-        let folder = self.terminal_folder();
+        self.terminal_task_in(self.terminal_folder(), title, &[&command])
+    }
+
+    /// The same in a folder, for commands that go on while they succeed.
+    pub(crate) fn terminal_task_in(
+        &mut self,
+        folder: Option<PathBuf>,
+        title: String,
+        commands: &[&str],
+    ) -> bool {
         if folder.as_ref().is_some_and(|f| !self.may_run_in(f)) {
             return false;
         }
@@ -219,6 +228,7 @@ impl Workbench {
             self.say(Level::Warn, why);
             return false;
         }
+        let command = shells::in_turn(tab.shell.as_ref(), commands.iter().copied());
         if tab.run_task(title, command) {
             // Now, in sight or not: the leave was given for now.
             let size = self.running.terminal.size.unwrap_or(FIRST);
@@ -1356,11 +1366,11 @@ fn failed(wb: &mut Workbench, ui: &mut Ui, rect: Rect, error: &str, t: &Strings,
         let tab = t.tabs.get_mut(t.active);
         let task = tab.as_ref().and_then(|tab| {
             let command = tab.command.clone()?;
-            Some((tab.task.clone()?, command))
+            Some((tab.directory.clone(), tab.task.clone()?, command))
         });
-        if let Some((title, command)) = task {
+        if let Some((folder, title, command)) = task {
             // Its folder is asked about anew.
-            wb.terminal_task(title, command);
+            wb.terminal_task_in(folder, title, &[&command]);
         } else if let Some(tab) = tab {
             tab.error = None;
         }

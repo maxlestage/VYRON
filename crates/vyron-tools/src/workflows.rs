@@ -193,7 +193,7 @@ impl WorkflowsState {
         self.note = None;
         self.page = match &self.root {
             None => Page::NoFolder,
-            Some(root) => page(root, t),
+            Some(root) => page(root, &|inside| host.is_held(inside), t),
         };
         let unsaved = |root: &PathBuf| host.is_unsaved(&root.join(FILE));
         if self.root.as_ref().is_some_and(unsaved) {
@@ -433,10 +433,12 @@ impl WorkflowsState {
     }
 }
 
-/// What the file of a project says now.
-fn page(root: &Path, t: &Strings) -> Page {
+/// What the file of a project says now. The tasks of a project inside that is
+/// `held`, not trusted with this one, do not count.
+fn page(root: &Path, held: &dyn Fn(&Path) -> bool, t: &Strings) -> Page {
     let path = root.join(FILE);
-    let tasks = tasks::detect(root).0;
+    let mut tasks = tasks::detect(root).0;
+    tasks.retain(|task| task.folder.as_os_str().is_empty() || !held(&root.join(&task.folder)));
     let file = match std::fs::File::open(&path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {

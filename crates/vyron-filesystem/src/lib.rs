@@ -27,6 +27,7 @@ pub mod exclude;
 pub mod history;
 pub mod inside;
 pub mod io;
+pub mod made_of;
 pub mod nesting;
 pub mod ops;
 pub mod path_filter;

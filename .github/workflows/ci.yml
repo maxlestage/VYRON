@@ -296,6 +296,9 @@ jobs:
           cargo test --locked --no-fail-fast -p vyron-ui --test language_servers --test debugger -- --ignored --test-threads=1
           cargo test --locked -p vyron-dap --test real -- --ignored --test-threads=1
           cargo test --locked -p vyron-core --lib ruff -- --ignored
+          # What VYRON proposes to build and test a project of each language,
+          # with the tools this machine has: it says which it has not.
+          VYRON_TEST_TOOLS=required cargo test --locked -p vyron-filesystem --test typical -- --ignored --nocapture
       - name: The extensions that come with VYRON pass their checks and tests
         run: |
           cargo fmt --manifest-path extensions/Cargo.toml --all --check

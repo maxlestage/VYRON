@@ -217,7 +217,10 @@ impl TestRadarState {
             state.unread = host.unread();
             state.found = root
                 .as_deref()
-                .map(vyron_understand::test_radar::suggest)
+                .map(|root| {
+                    // A project inside may not be trusted with this one.
+                    vyron_understand::test_radar::suggest_all(root, &|inside| !host.is_held(inside))
+                })
                 .unwrap_or_default()
                 .into_iter()
                 .map(|s| s.command)

@@ -9,8 +9,10 @@ use vyron_filesystem::tasks::{Group, Source, Task, default_for};
 /// format, its analysis, its secrets, its tests, its build. The person reads
 /// it before anything runs.
 pub fn starter(tasks: &[Task], t: &Strings) -> String {
-    let named = |name: &str| tasks.iter().find(|task| task.name == name);
-    let cargo = tasks.iter().any(|task| task.source == Source::Cargo);
+    // Those of the projects inside are for the person to add.
+    let own = || (tasks.iter()).filter(|task| task.folder.as_os_str().is_empty());
+    let named = |name: &str| own().find(|task| task.name == name);
+    let cargo = own().any(|task| task.source == Source::Cargo);
     let mut out = format!(
         "# {}\n\nformat = {FORMAT}\n\n[[workflow]]\nid = \"verify\"\nname = {}\n",
         t.wf_starter,

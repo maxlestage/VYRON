@@ -264,7 +264,9 @@ fn the_files_named_in_a_question_are_those_of_the_project_open() {
 fn task(name: &str) -> tasks::Task {
     tasks::Task {
         name: name.into(),
+        first: Vec::new(),
         command: "echo built".into(),
+        folder: PathBuf::new(),
         source: tasks::Source::User,
         group: tasks::Group::Build,
     }

@@ -10,6 +10,7 @@ use std::time::Duration;
 use vyron_core::python;
 use vyron_core::rust::{self, Target};
 use vyron_core::script::quote;
+use vyron_filesystem::made_of::leaves_out;
 use vyron_understand::bats;
 use vyron_understand::test_radar::{self, Kind, Outcome, Run, Within};
 
@@ -169,7 +170,7 @@ fn folder_of_tests<'a>(root: &Path, rel: &'a Path, kind: Kind) -> Option<&'a Pat
             let whole = |dir: &&Path| {
                 manifest(dir).is_ok_and(|text| {
                     let inside = rel.strip_prefix(dir).unwrap_or(rel);
-                    text.contains("[workspace]") && !excluded(&text, inside)
+                    text.contains("[workspace]") && !leaves_out(&text, inside)
                 })
             };
             let package = |dir: &&Path| manifest(dir).is_ok();
@@ -188,46 +189,14 @@ fn folder_of_tests<'a>(root: &Path, rel: &'a Path, kind: Kind) -> Option<&'a Pat
     }
 }
 
-/// Whether the `exclude` of a workspace of Cargo leaves a file out.
-fn excluded(manifest: &str, file: &Path) -> bool {
-    let list = manifest.lines().position(|l| {
-        let key = l.split_once('=').map(|(key, _)| key.trim());
-        key == Some("exclude")
-    });
-    let Some(from) = list else {
-        return false;
-    };
-    let text: Vec<&str> = manifest.lines().skip(from).collect();
-    let text = text.join("\n");
-    let list = text.split(']').next().unwrap_or_default();
-    // The words between quotes, one in two.
-    let words = list.split(['"', '\'']).skip(1).step_by(2);
-    words.into_iter().any(|word| file.starts_with(word))
-}
-
 /// The command of the tests of a folder, with the Python of the environment
 /// that the whole project has when the folder has none of its own.
 fn with_python_of(root: &Path, folder: &Path, command: String) -> String {
-    if python::of_project(&root.join(folder), &root.join(folder)).is_some() {
-        return command;
+    let own = python::command_in(&root.join(folder), root);
+    match command.find(" -m ") {
+        Some(at) => format!("{own}{}", &command[at..]),
+        None => command,
     }
-    let Some(own) = python::of_project(&root.join(folder), root) else {
-        return command;
-    };
-    let Some((at, own)) = command.find(" -m ").zip(own.strip_prefix(root).ok()) else {
-        return command;
-    };
-    let mut path = std::path::PathBuf::new();
-    for _ in folder.components() {
-        path.push("..");
-    }
-    // As the system writes it: `cmd` takes `..` for a program before a `/`.
-    let path = path.join(own).to_string_lossy().into_owned();
-    let path = match path.contains(|c: char| !c.is_ascii_alphanumeric() && !"_-./:\\".contains(c)) {
-        true => quote(&path),
-        false => path,
-    };
-    format!("{path}{}", &command[at..])
 }
 
 /// The tests of a Rust file: its package, and its module or its target.

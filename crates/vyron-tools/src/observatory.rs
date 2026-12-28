@@ -150,10 +150,13 @@ impl ObservatoryState {
         }
         if let Some(root) = &root {
             state.tasks = tasks::detect(root).0;
+            // A project inside may not be trusted with this one.
+            (state.tasks)
+                .retain(|task| task.place().is_none() || !host.is_held(&root.join(&task.folder)));
             if state.command.trim().is_empty()
                 && let Some(task) = tasks::default_for(&state.tasks, tasks::Group::Build)
             {
-                state.command = task.command.clone();
+                state.command = task.line();
             }
         }
     }
@@ -483,7 +486,8 @@ fn contents(
                     .color(colors.text_muted),
             );
             for task in state.tasks.iter().take(10) {
-                let chosen = state.command == task.command;
+                let line = task.line();
+                let chosen = state.command == line;
                 let color = if chosen {
                     colors.accent
                 } else {
@@ -491,9 +495,9 @@ fn contents(
                 };
                 let r = chip(ui, &task.title(), color, colors)
                     .interact(Sense::click())
-                    .on_hover_text(RichText::new(&task.command).monospace());
+                    .on_hover_text(RichText::new(&line).monospace());
                 if r.clicked() && !state.running() {
-                    state.command = task.command.clone();
+                    state.command = line;
                 }
             }
         });

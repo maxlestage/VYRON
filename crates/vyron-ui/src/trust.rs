@@ -676,7 +676,9 @@ mod tests {
     fn greet() -> Task {
         Task {
             name: "greet".into(),
+            first: Vec::new(),
             command: "echo hello".into(),
+            folder: PathBuf::new(),
             source: Source::User,
             group: Group::Other,
         }

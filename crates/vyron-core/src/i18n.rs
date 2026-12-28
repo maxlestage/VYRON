@@ -771,6 +771,8 @@ pub struct Strings {
     pub tasks_no_build: &'static str,
     /// The project has no test task.
     pub tasks_no_test: &'static str,
+    /// Several projects of the folder have such a task.
+    pub tasks_several: &'static str,
     /// "{} could not be read: {}": the file of the tasks, the problem.
     pub tasks_file_problem: &'static str,
     /// Run selection without a document.

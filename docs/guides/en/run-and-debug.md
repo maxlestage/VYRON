@@ -10,7 +10,13 @@ A program that wants to write to your clipboard asks first.
 
 ## Tasks
 
-VYRON finds what the project knows how to do: `Cargo.toml`, the scripts of `package.json`, a `Makefile`, a `justfile`, `go.mod`, a Python project (`pyproject.toml`, `requirements.txt`, `manage.py`…), `rythme.toml`, a Facile application (`app.ry`), and last the shell scripts at the root and in `scripts` whose first line says what runs them (`#!/bin/sh`).
+VYRON knows what a project is made of from its files, and offers to build it, test it and start it:
+
+- Rust (`Cargo.toml`), JavaScript and TypeScript (`package.json`, with npm, pnpm, yarn or bun), Go, Python, Rythme and Facile;
+- C and C++ with CMake, Java and Kotlin with Maven or Gradle, .NET, PHP with Composer, Ruby, Swift, Dart and Flutter, Elixir, Zig;
+- a `Makefile`, a `justfile`, and last the shell scripts at the root and in `scripts` whose first line says what runs them (`#!/bin/sh`).
+
+**The projects inside count too**: a `package.json` in `site/` or a `go.mod` in `services/api/` give their tasks, run in their folder, which is written beside the name. If the open folder has nothing to build, VYRON takes the project of the open file, or the only one it finds, or shows you the list. It looks at four levels of folders and twenty-four projects at most, and leaves out a folder that is another Git repository.
 
 - `Ctrl+Shift+B` builds; *Run Test Task* runs the tests; *Run Task…* lists everything; *Rerun Last Task* runs the last one again.
 - The tab of a task says how it ended: *Succeeded*, *Failed* or *Stopped*, with how long it ran. `Enter` opens a shell there; *Work Journal* keeps it too. With Nushell, WSL or a shell other than bash, zsh, fish, sh, ksh, PowerShell and cmd, VYRON cannot tell and shows nothing.

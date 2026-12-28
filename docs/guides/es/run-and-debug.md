@@ -10,7 +10,13 @@ Un programa que quiere escribir en tu portapapeles pregunta antes.
 
 ## Las tareas
 
-VYRON encuentra lo que el proyecto sabe hacer: `Cargo.toml`, los scripts de `package.json`, un `Makefile`, un `justfile`, `go.mod`, un proyecto de Python (`pyproject.toml`, `requirements.txt`, `manage.py`…), `rythme.toml`, una aplicación Facile (`app.ry`) y, al final, los scripts de Shell en la raíz y en `scripts` cuya primera línea dice qué los ejecuta (`#!/bin/sh`).
+VYRON reconoce de qué está hecho un proyecto por sus archivos, y propone construirlo, probarlo y lanzarlo:
+
+- Rust (`Cargo.toml`), JavaScript y TypeScript (`package.json`, con npm, pnpm, yarn o bun), Go, Python, Rythme y Facile;
+- C y C++ con CMake, Java y Kotlin con Maven o Gradle, .NET, PHP con Composer, Ruby, Swift, Dart y Flutter, Elixir, Zig;
+- un `Makefile`, un `justfile` y, al final, los scripts de Shell en la raíz y en `scripts` cuya primera línea dice qué los ejecuta (`#!/bin/sh`).
+
+**Los proyectos de dentro también cuentan**: un `package.json` en `site/` o un `go.mod` en `services/api/` dan sus tareas, lanzadas en su carpeta, que está escrita junto al nombre. Si la carpeta abierta no tiene nada que construir, VYRON toma el proyecto del archivo abierto, o el único que encuentra, o te muestra la lista. Mira cuatro niveles de carpetas y veinticuatro proyectos como máximo, y deja de lado una carpeta que es otro repositorio Git.
 
 - `Ctrl+Mayús+B` compila; *Ejecutar las pruebas* lanza los tests; *Ejecutar una tarea…* lo lista todo; *Repetir la última tarea* repite la última.
 - La pestaña de una tarea dice cómo terminó: *Correcto*, *Fallo* o *Detenido*, con su duración. `Intro` abre allí un shell; *Work Journal* también lo guarda. Con Nushell, WSL u otro shell que no sea bash, zsh, fish, sh, ksh, PowerShell o cmd, VYRON no puede saberlo y no muestra nada.

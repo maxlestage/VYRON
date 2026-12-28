@@ -2,128 +2,26 @@
 //! run…), read from its own files, and those the user writes in
 //! `.vyron/tasks.toml`. VYRON runs them in the terminal.
 //!
-//! Read from: `Cargo.toml`, `package.json` (with npm, pnpm, yarn or bun,
-//! after the lock file), `Makefile`, `justfile`, `go.mod`, the manifests of
-//! Python (`pyproject.toml`, `requirements.txt`…), `rythme.toml`, and
-//! `app.ry` for a web application written in Rythme with Facile. Last, the
+//! What the project is made of is told by [`made_of`]: each of its tools has
+//! its tasks here, for the open project and for those inside it. Last, the
 //! scripts of a shell at the root and in `scripts`.
 
+use crate::made_of;
+pub use crate::made_of::{Manager, Source, files};
 use serde::Deserialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use vyron_core::{Language, script};
 
-/// The file where the user writes the tasks of a project, from its root.
+mod more;
+
+/// The file of the user's own tasks, from the root of a project.
 pub const USER_FILE: &str = ".vyron/tasks.toml";
-
-/// The names a Makefile can have, the first one found is read.
-const MAKEFILES: [&str; 3] = ["Makefile", "makefile", "GNUmakefile"];
-
-/// The names a justfile can have.
-const JUSTFILES: [&str; 3] = ["justfile", "Justfile", ".justfile"];
-
-/// What makes a folder a project in Python. A script alone does not.
-const PYTHON: [&str; 7] = [
-    "pyproject.toml",
-    "requirements.txt",
-    "setup.py",
-    "setup.cfg",
-    "pytest.ini",
-    "tox.ini",
-    "manage.py",
-];
-
-/// The files [`detect`] reads at the root of a project, but for
-/// [`USER_FILE`]: a folder that holds one has something to run. Not the
-/// scripts: a folder that groups projects may hold one too.
-pub fn files() -> impl Iterator<Item = &'static str> {
-    [
-        "Cargo.toml",
-        "package.json",
-        "go.mod",
-        "rythme.toml",
-        "app.ry",
-    ]
-    .into_iter()
-    .chain(MAKEFILES)
-    .chain(JUSTFILES)
-    .chain(PYTHON)
-}
 
 /// The most tasks read from one file.
 const MAX_PER_FILE: usize = 60;
 
 /// The most scripts offered: the list is that of the whole project.
 const MAX_SCRIPTS: usize = 20;
-
-/// Where a task comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Source {
-    /// `.vyron/tasks.toml`.
-    User,
-    /// `Cargo.toml`.
-    Cargo,
-    /// The scripts of `package.json`, run with the package manager of the
-    /// project.
-    Npm(Manager),
-    /// The targets of a `Makefile`.
-    Make,
-    /// The recipes of a `justfile`.
-    Just,
-    /// `go.mod`.
-    Go,
-    /// `pyproject.toml` and the like.
-    Python,
-    /// `rythme.toml`.
-    Rythme,
-    /// `app.ry`: a web application of Facile, the framework of Rythme.
-    Facile,
-    /// A script of a shell, at the root or in `scripts`.
-    Shell,
-}
-
-/// The package manager a JavaScript project uses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Manager {
-    /// npm, with `package-lock.json` or no lock file.
-    Npm,
-    /// pnpm, with `pnpm-lock.yaml`.
-    Pnpm,
-    /// Yarn, with `yarn.lock`.
-    Yarn,
-    /// Bun, with `bun.lock` or `bun.lockb`.
-    Bun,
-}
-
-impl Manager {
-    /// The program.
-    pub fn program(self) -> &'static str {
-        match self {
-            Manager::Npm => "npm",
-            Manager::Pnpm => "pnpm",
-            Manager::Yarn => "yarn",
-            Manager::Bun => "bun",
-        }
-    }
-}
-
-impl Source {
-    /// The short name shown before the task: `cargo`, `npm`…; none for the
-    /// tasks of the user.
-    pub fn label(self) -> Option<&'static str> {
-        Some(match self {
-            Source::User => return None,
-            Source::Cargo => "cargo",
-            Source::Npm(m) => m.program(),
-            Source::Make => "make",
-            Source::Just => "just",
-            Source::Go => "go",
-            Source::Python => "python",
-            Source::Rythme => "rythme",
-            Source::Facile => "facile",
-            Source::Shell => "shell",
-        })
-    }
-}
 
 /// What a task is for: the build and test tasks have their own command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Deserialize)]
@@ -145,8 +43,13 @@ pub enum Group {
 pub struct Task {
     /// Its name: `build`, `test`, or that of a script, a target, a recipe.
     pub name: String,
+    /// What must succeed before, one after the other.
+    pub first: Vec<String>,
     /// What is typed in the terminal.
     pub command: String,
+    /// The folder of the project inside that has it, from the root; empty for
+    /// the root itself.
+    pub folder: PathBuf,
     /// Where it comes from.
     pub source: Source,
     /// What it is for.
@@ -157,69 +60,120 @@ impl Task {
     fn new(source: Source, group: Group, name: &str, command: String) -> Task {
         Task {
             name: name.to_owned(),
+            first: Vec::new(),
             command,
+            folder: PathBuf::new(),
             source,
             group,
         }
     }
 
-    /// How it is shown: `cargo: build`, or the name alone for the tasks of
-    /// the user.
+    /// With what must succeed before.
+    fn after(mut self, first: &[&str]) -> Task {
+        self.first = first.iter().map(|c| (*c).to_owned()).collect();
+        self
+    }
+
+    /// How it is shown: `cargo: build`, `cargo: build (services/api)` in a
+    /// project inside, or the name alone for the tasks of the user.
     pub fn title(&self) -> String {
-        match self.source.label() {
+        let mut title = match self.source.label() {
             Some(label) => format!("{label}: {}", self.name),
             None => self.name.clone(),
+        };
+        if let Some(place) = self.place() {
+            title += &format!(" ({place})");
         }
+        title
+    }
+
+    /// The folder of its project, when it is one inside, with `/`.
+    pub fn place(&self) -> Option<String> {
+        let folder = self.folder.to_string_lossy().replace('\\', "/");
+        (!folder.is_empty()).then_some(folder)
+    }
+
+    /// All it runs, one after the other, in its folder.
+    pub fn commands(&self) -> impl Iterator<Item = &str> {
+        self.first.iter().chain([&self.command]).map(String::as_str)
+    }
+
+    /// The line that does it all from the root of the project, for `sh` and
+    /// for the `cmd` of Windows. A terminal has a folder and a shell of its
+    /// own: see [`Task::commands`].
+    pub fn line(&self) -> String {
+        let go = self.place().map(|p| format!("cd {}", script::quote(&p)));
+        let all: Vec<&str> = go.as_deref().into_iter().chain(self.commands()).collect();
+        all.join(" && ")
     }
 }
 
-/// The tasks of a project, those of the user first, and what could not be
-/// read in `.vyron/tasks.toml`. Another file read here goes in [`files`] too.
+/// The tasks of a project, those of the user first, then those of the projects
+/// inside it, and what could not be read in `.vyron/tasks.toml`.
 pub fn detect(root: &Path) -> (Vec<Task>, Option<String>) {
     let mut tasks = Vec::new();
     let mut problem = None;
-    match user_tasks(root) {
-        Ok(found) => tasks.extend(found),
-        Err(e) => problem = Some(e),
+    for part in made_of::parts(root) {
+        let folder = root.join(&part.folder);
+        for tool in &part.tools {
+            let mut found = match tasks_of(&folder, root, *tool) {
+                Ok(found) => found,
+                Err(e) => {
+                    let place = part.folder.join(USER_FILE);
+                    problem.get_or_insert(format!("{}: {e}", place.display()));
+                    continue;
+                }
+            };
+            for task in &mut found {
+                task.folder.clone_from(&part.folder);
+            }
+            tasks.append(&mut found);
+        }
     }
-    if root.join("Cargo.toml").is_file() {
-        tasks.extend(cargo());
-    }
-    if let Some(found) = npm(root) {
-        tasks.extend(found);
-    }
-    if let Some(text) = MAKEFILES
-        .iter()
-        .find_map(|n| std::fs::read_to_string(root.join(n)).ok())
-    {
-        tasks.extend(make(&text));
-    }
-    if let Some(text) = JUSTFILES
-        .iter()
-        .find_map(|n| std::fs::read_to_string(root.join(n)).ok())
-    {
-        tasks.extend(just(&text));
-    }
-    if root.join("go.mod").is_file() {
-        tasks.extend(go(root));
-    }
-    if PYTHON.iter().any(|name| root.join(name).is_file()) {
-        tasks.extend(python(root));
-    }
-    if root.join("rythme.toml").is_file() {
-        tasks.extend(rythme());
-    }
-    if vyron_core::facile::is_app_folder(root) {
-        tasks.extend(facile());
-    }
-    tasks.extend(shell(root));
     (tasks, problem)
 }
 
+/// What a tool does in the folder of a project, open (`root`) or inside.
+fn tasks_of(folder: &Path, root: &Path, tool: Source) -> Result<Vec<Task>, String> {
+    let read = |tool| {
+        made_of::manifest(folder, tool)
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .unwrap_or_default()
+    };
+    Ok(match tool {
+        Source::User => user_tasks(folder)?,
+        Source::Cargo => cargo(),
+        Source::Npm(manager) => npm(folder, manager),
+        Source::Make => make(&read(tool)),
+        Source::Just => just(&read(tool)),
+        Source::Go => go(folder),
+        Source::Python => python(folder, root),
+        Source::Rythme => rythme(),
+        Source::Facile => facile(),
+        Source::CMake => more::cmake(folder),
+        Source::Maven => more::maven(folder),
+        Source::Gradle => more::gradle(folder),
+        Source::DotNet => more::dotnet(folder),
+        Source::Composer => more::composer(folder),
+        Source::Ruby => more::ruby(folder),
+        Source::Swift => more::swift(folder),
+        Source::Dart => more::dart(folder),
+        Source::Mix => more::mix(folder),
+        Source::Zig => more::zig(folder),
+        Source::Shell => shell(folder),
+    })
+}
+
 /// The task of a group to run first: that of the user, then the one the
-/// project names after the group (`build`, `test`), then the first one.
+/// project names after the group (`build`, `test`), then the first one. The
+/// open project goes before those inside it.
 pub fn default_for(tasks: &[Task], group: Group) -> Option<&Task> {
-    let of_group = || tasks.iter().filter(move |t| t.group == group);
+    default_in(tasks, group, Path::new(""))
+}
+
+/// The task of a group to run first in one project, by its folder.
+fn default_in<'a>(tasks: &'a [Task], group: Group, folder: &Path) -> Option<&'a Task> {
+    let of_group = || (tasks.iter()).filter(|t| t.group == group && t.folder == folder);
     of_group()
         .find(|t| t.source == Source::User)
         .or_else(|| {
@@ -232,6 +186,38 @@ pub fn default_for(tasks: &[Task], group: Group) -> Option<&Task> {
             of_group().find(|t| t.name == name)
         })
         .or_else(|| of_group().next())
+}
+
+/// Which task of a group to run, when the person says only which group.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Likely<'a> {
+    /// This one.
+    One(&'a Task),
+    /// Several projects inside have one: the person says which.
+    Several,
+    /// No project has any.
+    None,
+}
+
+/// The task of a group to run first: that of the open project, else that of
+/// the project that holds the file being written (from the root), else that
+/// of the only project inside that has one.
+pub fn default_near<'a>(tasks: &'a [Task], group: Group, file: Option<&Path>) -> Likely<'a> {
+    let mut folders: Vec<&Path> = Vec::new();
+    for task in tasks.iter().filter(|t| t.group == group) {
+        if !folders.contains(&task.folder.as_path()) {
+            folders.push(&task.folder);
+        }
+    }
+    let holds = |folder: &&&Path| file.is_some_and(|file| file.starts_with(folder));
+    let root = folders.iter().find(|f| f.as_os_str().is_empty());
+    let near = || (folders.iter().filter(holds)).max_by_key(|f| f.components().count());
+    let chosen = match (root.or_else(near), folders.as_slice()) {
+        (Some(folder), _) | (None, [folder]) => folder,
+        (None, []) => return Likely::None,
+        (None, _) => return Likely::Several,
+    };
+    default_in(tasks, group, chosen).map_or(Likely::None, Likely::One)
 }
 
 // ── Each kind of project ────────────────────────────────────────────────
@@ -264,7 +250,7 @@ fn user_tasks(root: &Path) -> Result<Vec<Task>, String> {
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Ok(Vec::new());
     };
-    let file: UserFile = toml::from_str(&text).map_err(|e| format!("{USER_FILE}: {e}"))?;
+    let file: UserFile = toml::from_str(&text).map_err(|e| e.to_string())?;
     Ok(file
         .task
         .into_iter()
@@ -295,37 +281,27 @@ struct Package {
     scripts: serde_json::Map<String, serde_json::Value>,
 }
 
-/// The scripts of `package.json`, in their order, run with the manager whose
-/// lock file is there.
-fn npm(root: &Path) -> Option<Vec<Task>> {
-    let text = std::fs::read_to_string(root.join("package.json")).ok()?;
-    let package: Package = serde_json::from_str(&text).ok()?;
-    let manager = if root.join("pnpm-lock.yaml").is_file() {
-        Manager::Pnpm
-    } else if root.join("yarn.lock").is_file() {
-        Manager::Yarn
-    } else if root.join("bun.lock").is_file() || root.join("bun.lockb").is_file() {
-        Manager::Bun
-    } else {
-        Manager::Npm
+/// The scripts of `package.json`, in their order.
+fn npm(folder: &Path, manager: Manager) -> Vec<Task> {
+    let text = std::fs::read_to_string(folder.join("package.json")).unwrap_or_default();
+    let Ok(package) = serde_json::from_str::<Package>(&text) else {
+        return Vec::new();
     };
-    Some(
-        package
-            .scripts
-            .keys()
-            .take(MAX_PER_FILE)
-            .map(|name| {
-                let group = match name.as_str() {
-                    "build" | "compile" => Group::Build,
-                    "test" | "check" => Group::Test,
-                    "start" | "dev" | "serve" | "preview" => Group::Run,
-                    _ => Group::Other,
-                };
-                let command = format!("{} run {}", manager.program(), quote(name));
-                Task::new(Source::Npm(manager), group, name, command)
-            })
-            .collect(),
-    )
+    package
+        .scripts
+        .keys()
+        .take(MAX_PER_FILE)
+        .map(|name| {
+            let group = match name.as_str() {
+                "build" | "compile" => Group::Build,
+                "test" | "check" => Group::Test,
+                "start" | "dev" | "serve" | "preview" => Group::Run,
+                _ => Group::Other,
+            };
+            let command = format!("{} run {}", manager.program(), quote(name));
+            Task::new(Source::Npm(manager), group, name, command)
+        })
+        .collect()
 }
 
 /// The group a target or a recipe belongs to, after its name.
@@ -448,33 +424,34 @@ fn is_go_program(dir: &Path) -> bool {
 }
 
 /// What a Python project does with the Python of its environment: its tests,
-/// and its program when its name says it is one.
-fn python(root: &Path) -> Vec<Task> {
+/// and its program when its name says it is one. The environment may be that
+/// of the whole project.
+fn python(folder: &Path, top: &Path) -> Vec<Task> {
     use vyron_core::python::{self, Tests};
     use vyron_core::ruff;
-    let own = python::command_for(root, root);
+    let own = python::command_in(folder, top);
     let p = |group, name: &str, line: &str| {
         Task::new(Source::Python, group, name, format!("{own} {line}"))
     };
     let mut tasks = Vec::new();
-    match python::tests_of(root) {
-        (Tests::Unittest, folder) => {
-            let words = python::unittest_words(root, folder, None, None);
+    match python::tests_of(folder) {
+        (Tests::Unittest, tests) => {
+            let words = python::unittest_words(folder, tests, None, None);
             tasks.push(p(Group::Test, "test", &words.join(" ")));
         }
-        (Tests::Pytest, _) if python::is_tested(root) => {
+        (Tests::Pytest, _) if python::is_tested(folder) => {
             tasks.push(p(Group::Test, "test", "-m pytest"));
         }
         _ => {}
     }
     // Django writes this one.
-    if root.join("manage.py").is_file() {
+    if folder.join("manage.py").is_file() {
         tasks.push(p(Group::Run, "run", "manage.py runserver"));
-    } else if root.join("main.py").is_file() {
+    } else if folder.join("main.py").is_file() {
         tasks.push(p(Group::Run, "run", "main.py"));
     }
-    if ruff::is_asked_for(root) {
-        let ruff = ruff::command_for(root);
+    if ruff::is_asked_for(folder) {
+        let ruff = ruff::command_for(folder);
         let r = |name: &str, line: &str| {
             Task::new(Source::Python, Group::Other, name, format!("{ruff} {line}"))
         };

@@ -6,6 +6,7 @@
 //! the folder is trusted.
 
 use crate::process::{find, which};
+use crate::script::quote;
 use std::path::{Path, PathBuf};
 
 /// The names a virtual environment has in a project, the most usual first.
@@ -83,6 +84,31 @@ pub fn command_for(dir: &Path, top: &Path) -> String {
     } else {
         "python".to_owned()
     }
+}
+
+/// What a terminal opened in `folder` types to start its Python: like
+/// [`command_for`], but the environment may be above, that of the whole
+/// project `top`.
+pub fn command_in(folder: &Path, top: &Path) -> String {
+    let own = of_project(folder, top);
+    let shown = own.and_then(|own| match own.strip_prefix(folder) {
+        Ok(inside) => Some(inside.to_path_buf()),
+        Err(_) => {
+            let up = folder.strip_prefix(top).ok()?.components().map(|_| "..");
+            Some(up.collect::<PathBuf>().join(own.strip_prefix(top).ok()?))
+        }
+    });
+    // As the system writes it: `cmd` takes `..` for a program before a `/`.
+    match shown.map(|path| path.to_string_lossy().into_owned()) {
+        Some(path) if path.contains(is_strange) => quote(&path),
+        Some(path) => path,
+        None => command_for(folder, folder),
+    }
+}
+
+/// Whether a shell would not take this letter of a path as it is.
+fn is_strange(c: char) -> bool {
+    !c.is_ascii_alphanumeric() && !"_-./:\\".contains(c)
 }
 
 /// Whether the project in `root` seems to test its Python with pytest, which

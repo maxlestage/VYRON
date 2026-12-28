@@ -10,7 +10,13 @@ Un programme qui veut écrire dans votre presse-papiers demande d'abord.
 
 ## Les tâches
 
-VYRON trouve ce que le projet sait faire : `Cargo.toml`, les scripts de `package.json`, un `Makefile`, un `justfile`, `go.mod`, un projet Python (`pyproject.toml`, `requirements.txt`, `manage.py`…), `rythme.toml`, une application Facile (`app.ry`), et en dernier les scripts Shell à la racine et dans `scripts` dont la première ligne dit ce qui les lance (`#!/bin/sh`).
+VYRON reconnaît de quoi un projet est fait à ses fichiers, et propose de le construire, de le tester et de le lancer :
+
+- Rust (`Cargo.toml`), JavaScript et TypeScript (`package.json`, avec npm, pnpm, yarn ou bun), Go, Python, Rythme et Facile ;
+- C et C++ avec CMake, Java et Kotlin avec Maven ou Gradle, .NET, PHP avec Composer, Ruby, Swift, Dart et Flutter, Elixir, Zig ;
+- un `Makefile`, un `justfile`, et en dernier les scripts Shell à la racine et dans `scripts` dont la première ligne dit ce qui les lance (`#!/bin/sh`).
+
+**Les sous-projets comptent aussi** : un `package.json` dans `site/` ou un `go.mod` dans `services/api/` donnent leurs tâches, lancées dans leur dossier, qui est écrit à côté du nom. Si le dossier ouvert n'a rien pour construire, VYRON prend le projet du fichier ouvert, sinon le seul qu'il trouve, sinon il vous montre la liste. Il regarde quatre niveaux de dossiers et vingt-quatre projets au plus, et laisse de côté un dossier qui est un autre dépôt Git.
 
 - `Ctrl+Maj+B` compile ; *Lancer les tests* lance les tests ; *Lancer une tâche…* liste tout ; *Relancer la dernière tâche* relance la dernière.
 - L'onglet d'une tâche dit comment elle a fini : *Réussi*, *Échec* ou *Arrêté*, avec sa durée. `Entrée` y ouvre un shell ; *Work Journal* le garde aussi. Avec Nushell, WSL ou un autre shell que bash, zsh, fish, sh, ksh, PowerShell et cmd, VYRON ne sait pas le dire et n'affiche rien.
