@@ -64,6 +64,8 @@ pub enum Touches {
     File(PathBuf),
     /// Anything in this folder; a hook that runs with the command too.
     Anything(PathBuf),
+    /// The same, by a commit the person asked for.
+    Commit(PathBuf),
 }
 
 /// A command of Git still running in a project that was left: it ends, and

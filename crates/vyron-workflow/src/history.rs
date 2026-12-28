@@ -54,8 +54,8 @@ struct Head {
 
 /// A workflow as it was when it ran. Its lines in the file are not kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct WorkflowKept {
-    id: String,
+pub(crate) struct WorkflowKept {
+    pub(crate) id: String,
     name: String,
     at_once: Option<usize>,
     steps: Vec<StepKept>,
@@ -193,6 +193,8 @@ impl WorkflowKept {
                 .map(step)
                 .collect::<Option<_>>()?,
             at_once: self.at_once,
+            // Of its file, not of a run.
+            start: Vec::new(),
         })
     }
 }

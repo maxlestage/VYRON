@@ -127,6 +127,11 @@ const CONTRACTS: &[Contract] = &[
         places: &[("vyron-workflow/src/history.rs", Look::Kept)],
     },
     Contract {
+        name: "workflows-alone",
+        number: Number::Constant("vyron-workflow/src/alone.rs", "VERSION"),
+        places: &[("vyron-workflow/src/alone.rs", Look::Kept)],
+    },
+    Contract {
         name: "project-memory",
         number: Number::Page,
         places: &[("vyron-understand/src/memory.rs", Look::Kept)],

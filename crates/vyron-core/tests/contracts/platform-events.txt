@@ -1,4 +1,4 @@
-version 1.0
+version 1.1
 Announced has private fields
 Announced: Clone
 Announced: Debug
@@ -6,6 +6,12 @@ Announced: Default
 Announced: fn entered(&mut self,place:Place)->Option<PlatformEvent>
 Announced: fn folder(&self)->Option<&Path>
 Announced: fn leaving(&mut self,next:Option<&Path>)->Option<PlatformEvent>
+Deed: Clone
+Deed: Debug
+Deed: Eq
+Deed: PartialEq
+Deed::Committed (PathBuf)
+Deed::Saved (PathBuf)
 Listener.hear: fn(&mut C,&PlatformEvent)
 Listener.name: &'static str
 Listener<C>: Clone
@@ -22,6 +28,7 @@ PlatformEvent: Eq
 PlatformEvent: PartialEq
 PlatformEvent::FilesChanged (Arc<Changes>)
 PlatformEvent::FolderTrusted (Place)
+PlatformEvent::PersonDid (Deed)
 PlatformEvent::ProjectClosed (Place)
 PlatformEvent::ProjectOpened (Place)
 Trouble.listener: &'static str
@@ -36,6 +43,7 @@ Why: Eq
 Why: PartialEq
 Why::Failed (String)
 Why::Slow (Duration)
+enum Deed
 enum PlatformEvent
 enum Why
 fn publish<C>(to:&mut C,listeners:&[Listener<C>],event:&PlatformEvent)->Vec<Trouble>

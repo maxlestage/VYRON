@@ -17,6 +17,7 @@ use vyron_core::paths::{readable, real};
 use vyron_core::safe_file::Held;
 use vyron_core::{CommandId, Strings};
 use vyron_editor::Indent;
+use vyron_event_bus::Deed;
 use vyron_filesystem::{
     DocumentAt, DocumentId, Exclude, FileTree, Nesting, ReadError, Request, Response, Worker,
 };
@@ -2178,7 +2179,8 @@ impl Workbench {
                         for memory in self.memory_saved(i).files {
                             changes.note(memory.path, memory.what);
                         }
-                        if !self.guard.auto_save.quiet.remove(&document) {
+                        let by_hand = !self.guard.auto_save.quiet.remove(&document);
+                        if by_hand {
                             let title = self.docs[i].title();
                             // Of an online project: here, and nowhere else.
                             let saved = match self.online_trusts() {
@@ -2190,6 +2192,9 @@ impl Workbench {
                             self.say(Level::Info, text);
                         }
                         self.files_changed(changes);
+                        if by_hand {
+                            self.say_done(Deed::Saved(real(&path)));
+                        }
                         if last.is_some() {
                             let changed = self.docs[i].is_dirty();
                             if changed {

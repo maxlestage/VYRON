@@ -9339,6 +9339,22 @@ pub struct Strings {
     /// A text of the workflows.
     pub wf_key_still: &'static str,
     /// A text of the workflows.
+    pub wf_alone: &'static str,
+    /// A text of the workflows.
+    pub wf_on_save: &'static str,
+    /// A text of the workflows.
+    pub wf_on_commit: &'static str,
+    /// A text of the workflows.
+    pub wf_alone_why: &'static str,
+    /// A text of the workflows.
+    pub wf_alone_changed: &'static str,
+    /// A text of the workflows.
+    pub wf_alone_held: &'static str,
+    /// A text of the workflows.
+    pub wf_alone_key: &'static str,
+    /// A text of the workflows.
+    pub wf_alone_unkept: &'static str,
+    /// A text of the workflows.
     pub wf_h_timed_out: &'static str,
     /// A text of the workflows.
     pub wf_h_elsewhere: &'static str,

@@ -6,9 +6,12 @@
 //! it is found again with what it said. The runs are kept, and one that was
 //! cut goes on from where it was.
 
+mod alone;
 mod given;
 mod past;
 mod view;
+
+pub use vyron_workflow::Start;
 
 use crate::measured::{AWAY, Away};
 use past::{Kept, Seen};
@@ -116,6 +119,17 @@ struct Going {
     answers: Answers,
 }
 
+/// A workflow about to run.
+struct Wish {
+    workflow: Workflow,
+    /// Whether it goes on from where its last run was cut.
+    from_cut: bool,
+    /// Its keys, once the person gave them; until then they are looked for.
+    keys: Option<Keys>,
+    /// Whether it starts by itself: the window is closed.
+    alone: bool,
+}
+
 /// The window of the workflows.
 #[derive(Default)]
 pub struct WorkflowsState {
@@ -134,6 +148,8 @@ pub struct WorkflowsState {
     kept: Kept,
     /// The keys of the workflow about to run, when it asks for some.
     given: Option<given::Page>,
+    /// Those that are to start by themselves.
+    waits: alone::Waits,
     /// Those of the projects left.
     elsewhere: HashMap<PathBuf, Going>,
 }
@@ -205,9 +221,9 @@ impl WorkflowsState {
     /// workflow; without them, they are looked for first.
     fn start(&mut self, host: &mut dyn Host, from_cut: bool, given: Option<(Workflow, Keys)>) {
         let t = host.strings();
-        let Some(root) = self.root.clone().filter(|_| !self.running()) else {
+        if self.root.is_none() || self.running() {
             return;
-        };
+        }
         // What runs is what the person saw, and what the disk holds.
         let seen = std::mem::take(&mut self.page);
         self.look(host);
@@ -218,19 +234,55 @@ impl WorkflowsState {
         let Some(workflow) = self.workflow().cloned() else {
             return;
         };
+        let keys = match given {
+            // Given to these commands, and to no other.
+            Some((to, keys)) if to == workflow => Some(keys),
+            _ => None,
+        };
+        self.begin(
+            host,
+            Wish {
+                workflow,
+                from_cut,
+                keys,
+                alone: false,
+            },
+        );
+    }
+
+    /// Runs this workflow, if nothing keeps it from running.
+    fn begin(&mut self, host: &mut dyn Host, wish: Wish) {
+        let t = host.strings();
+        let Some(root) = self.root.clone().filter(|_| !self.running()) else {
+            return;
+        };
+        let Wish {
+            workflow,
+            from_cut,
+            keys,
+            alone,
+        } = wish;
         // Its commands are those of the project.
         if !host.may_run(&root) {
             return;
         }
         if let Some(why) = t.no_shell_in(&root) {
-            self.note = Some((Level::Error, why));
+            match alone {
+                true => self.says_once(host, why),
+                false => self.note = Some((Level::Error, why)),
+            }
             return;
         }
-        let keys = match given {
+        let keys = match keys {
             _ if !given::needs(&workflow) => Keys::default(),
-            // Given to these commands, and to no other.
-            Some((to, keys)) if to == workflow => keys,
-            _ => return self.look_at_keys(host, workflow, from_cut, true),
+            Some(keys) => keys,
+            None => {
+                self.look_at_keys(host, workflow, from_cut, true);
+                if let Some(page) = &mut self.given {
+                    page.alone = alone;
+                }
+                return;
+            }
         };
         let mut steps: Vec<Shown> = workflow.steps.iter().map(|_| Shown::default()).collect();
         let record = if from_cut {
@@ -271,6 +323,7 @@ impl WorkflowsState {
             &host.repaint(),
         );
         self.step = None;
+        self.chosen = Some(workflow.id.clone());
         self.going = Some(Going {
             workflow,
             steps,
@@ -296,17 +349,51 @@ impl WorkflowsState {
     /// Takes what the keychain answered; the workflow starts once its keys
     /// are given.
     fn poll_keys(&mut self, host: &mut dyn Host) {
-        let Some(given::Came::Given(keys, kept)) = self.given.as_mut().and_then(given::Page::poll)
-        else {
+        let Some(came) = self.given.as_mut().and_then(given::Page::poll) else {
             return;
+        };
+        let alone = self.given.as_ref().is_some_and(|page| page.alone);
+        let (keys, kept) = match came {
+            given::Came::Given(keys, kept) => (keys, kept),
+            given::Came::Asks if !alone => return,
+            // Nobody is there to answer.
+            given::Came::Asks => {
+                if let Some(page) = self.given.take() {
+                    let text = fill(host.strings().wf_alone_key, &[&page.workflow.name]);
+                    self.says_once(host, text);
+                }
+                return;
+            }
         };
         let Some(page) = self.given.take() else {
             return;
         };
+        if alone {
+            let wish = Wish {
+                workflow: page.workflow,
+                from_cut: false,
+                keys: Some(keys),
+                alone,
+            };
+            return self.begin(host, wish);
+        }
         if !kept {
             host.say(Level::Warn, host.strings().wf_key_unkept.to_owned());
         }
         self.start(host, page.from_cut, Some((page.workflow, keys)));
+    }
+
+    /// The person lets the workflow they see start by itself, or not any more.
+    fn let_start(&mut self, host: &mut dyn Host, yes: bool) {
+        let going = self.going.as_ref().filter(|g| g.running());
+        let seen = going.map(|g| &g.workflow).or_else(|| self.workflow());
+        let (Some(root), Some(workflow)) = (self.root.clone(), seen.cloned()) else {
+            return;
+        };
+        if yes && !host.may_run(&root) {
+            return;
+        }
+        self.kept.let_start(&root, host, workflow, yes);
     }
 
     /// The answer of the person to a step that waits for it, by their click.
@@ -415,6 +502,15 @@ fn go(
 impl Going {
     fn running(&self) -> bool {
         self.task.is_some()
+    }
+
+    /// Whether the person, or their folder, stopped it.
+    fn was_stopped(&self) -> bool {
+        let broken = self.over.as_ref().and_then(|(over, _)| {
+            let at = over.broken?;
+            over.steps.get(at)
+        });
+        broken.is_some_and(|left| matches!(left.how, How::Stopped | How::Refused))
     }
 
     fn away<'a>(&'a self, project: &'a PathBuf) -> Option<Away<'a, Given, Vec<Said>>> {
@@ -535,15 +631,9 @@ impl Tool for WorkflowsState {
         let root = host.root();
         self.poll(host);
         self.open = true;
-        if self.root != root {
-            self.leave_with(false);
-            self.going = root.as_ref().and_then(|root| self.elsewhere.remove(root));
-            if let Some(going) = &mut self.going {
-                going.left = None;
-                self.chosen = Some(going.workflow.id.clone());
-            }
-            self.root = root;
-        }
+        self.enter(root);
+        // What was said may be looked at now.
+        self.waits.forget_said();
         self.look(host);
         if let Some(root) = &self.root {
             self.kept.read(root, host);
@@ -577,11 +667,15 @@ impl Tool for WorkflowsState {
             going.listen(root, host);
             if ran && !going.running() {
                 self.kept.read(root, host);
+                if going.was_stopped() {
+                    self.waits_no_more();
+                }
             }
         }
         self.kept.poll(host);
         self.poll_keys(host);
         self.poll_away(host, AWAY);
+        self.poll_alone(host);
     }
 
     fn window(
@@ -596,6 +690,23 @@ impl Tool for WorkflowsState {
 }
 
 impl WorkflowsState {
+    /// This project is the one the window is about; what goes on for it since
+    /// it was left is found again.
+    fn enter(&mut self, root: Option<PathBuf>) {
+        if self.root == root {
+            return;
+        }
+        let waits = std::mem::take(&mut self.waits);
+        self.leave_with(false);
+        self.waits = waits;
+        self.going = root.as_ref().and_then(|root| self.elsewhere.remove(root));
+        if let Some(going) = &mut self.going {
+            going.left = None;
+            self.chosen = Some(going.workflow.id.clone());
+        }
+        self.root = root;
+    }
+
     /// Lets go of the project: what runs for it is stopped unless it `goes_on`.
     fn leave_with(&mut self, goes_on: bool) {
         // Let go of, it stops.
@@ -611,6 +722,7 @@ impl WorkflowsState {
         self.note = None;
         self.kept = Kept::default();
         self.given = None;
+        self.waits = alone::Waits::default();
     }
 }
 

@@ -19,6 +19,7 @@ use vyron_core::log::Level;
 use vyron_core::paths::real;
 use vyron_core::{CommandId, Strings};
 pub use vyron_editor_view::git::{Base, DocGit};
+use vyron_event_bus::Deed;
 use vyron_filesystem::project::Job;
 use vyron_filesystem::{By, Changes, Door, Encoding, What};
 use vyron_git::sequence::Operation;
@@ -33,6 +34,8 @@ enum Touch {
     Nothing,
     File(PathBuf),
     Anything,
+    /// The same, by a commit of the person.
+    Commit,
 }
 
 /// What a command of Git that ended is to be told of.
@@ -46,7 +49,9 @@ fn changed_by_git(touches: Touches) -> Changes {
             };
             Changes::one(By::Git, real(&path), what)
         }
-        Touches::Anything(folder) => Changes::anything_in(By::Git, real(&folder)),
+        Touches::Anything(folder) | Touches::Commit(folder) => {
+            Changes::anything_in(By::Git, real(&folder))
+        }
     }
 }
 
@@ -275,6 +280,7 @@ impl Workbench {
             && let Some(result) = job.answer()
         {
             self.git.state.action = None;
+            let done = result.is_ok();
             match result {
                 Ok(summary) if !summary.is_empty() => {
                     let t = self.strings();
@@ -291,9 +297,16 @@ impl Workbench {
             // A pull, a stash, a switch of branch changed files; one that
             // failed may have stopped half way.
             let touches = std::mem::take(&mut self.git.state.touches);
+            let committed = match &touches {
+                Touches::Commit(repo) if done => Some(repo.clone()),
+                _ => None,
+            };
             // The files of another computer come again by themselves.
             if !self.ssh_git_did(&touches) {
                 self.files_changed(changed_by_git(touches));
+            }
+            if let Some(repo) = committed {
+                self.say_done(Deed::Committed(repo));
             }
         }
         let Some(job) = &self.git.state.job else {
@@ -412,6 +425,7 @@ impl Workbench {
             Touch::Nothing => Touches::Nothing,
             Touch::File(rel) => Touches::File(repo.root().join(rel)),
             Touch::Anything => Touches::Anything(repo.root().to_path_buf()),
+            Touch::Commit => Touches::Commit(repo.root().to_path_buf()),
         };
         let wake = self.waker();
         let work = move |_: &std::sync::atomic::AtomicBool| match go {
@@ -524,7 +538,7 @@ impl Workbench {
             return;
         }
         let amend = self.git.state.amend;
-        self.git_action(Touch::Anything, move |r| {
+        self.git_action(Touch::Commit, move |r| {
             if nothing_staged {
                 r.stage_all()?;
             }

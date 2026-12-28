@@ -54,6 +54,7 @@ fn workflow(steps: Vec<Step>) -> Workflow {
         line: 1,
         steps,
         at_once: Some(3),
+        start: Vec::new(),
     }
 }
 

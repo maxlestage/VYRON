@@ -42,6 +42,30 @@ pub struct Workflow {
     pub steps: Vec<Step>,
     /// How many steps may run at the same time, when the file says it.
     pub at_once: Option<usize>,
+    /// What starts it by itself, once the person agreed.
+    pub start: Vec<Start>,
+}
+
+/// What the person does that can start a workflow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Start {
+    /// They save a file of the project.
+    Save,
+    /// They commit.
+    Commit,
+}
+
+impl Start {
+    /// Each of them.
+    pub const ALL: [Start; 2] = [Start::Save, Start::Commit];
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Start::Save => "save",
+            Start::Commit => "commit",
+        }
+    }
 }
 
 /// One step.
@@ -293,6 +317,8 @@ struct WrittenWorkflow {
     name: Option<String>,
     at_once: Option<Spanned<i64>>,
     #[serde(default)]
+    start: Vec<Spanned<String>>,
+    #[serde(default)]
     step: Vec<WrittenStep>,
 }
 
@@ -426,6 +452,11 @@ impl Reader<'_> {
         let id = written.id.get_ref().clone();
         let line = self.place.line(&written.id.span());
         let at_once = self.number("at_once", written.at_once.as_ref(), MOST_AT_ONCE);
+        let mut start = Vec::new();
+        for word in &written.start {
+            let known = self.one_of("start", word, &Start::ALL, Start::word);
+            start.extend(known.filter(|known| !start.contains(known)));
+        }
         if written.step.is_empty() {
             self.fault(&written.id.span(), Wrong::NoStep(id));
             return None;
@@ -480,6 +511,7 @@ impl Reader<'_> {
             line,
             steps: steps.collect(),
             at_once: at_once.map(|n| n as usize),
+            start,
         })
     }
 

@@ -1,4 +1,4 @@
-version 1.2
+version 1.3
 Head.format: Option<Spanned<i64>>
 Written._format: i64 #[serde(rename="format")]
 Written.workflow: Vec<WrittenWorkflow> #[serde(default)]
@@ -17,6 +17,7 @@ WrittenStep.when: Option<Spanned<String>>
 WrittenWorkflow.at_once: Option<Spanned<i64>>
 WrittenWorkflow.id: Spanned<String>
 WrittenWorkflow.name: Option<String>
+WrittenWorkflow.start: Vec<Spanned<String>> #[serde(default)]
 WrittenWorkflow.step: Vec<WrittenStep> #[serde(default)]
 const FILE:&str="vyron.workflow.toml"
 struct Head

@@ -1,6 +1,6 @@
 # VYRON — les enchaînements
 
-*P3-01 à P3-04 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre).*
+*P3-01 à P3-05 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre).*
 
 ## Ce que cela change
 Mise en forme, analyse, recherche de secrets, tests, construction : chacun se lançait à part, et c'était à vous de penser à tous. Un geste les lance maintenant dans l'ordre, et s'arrête au premier qui échoue ; ce qui n'attend personne avance en même temps. Le projet le décrit dans un fichier, que toute l'équipe partage.
@@ -53,6 +53,7 @@ Ici, `tests` et `notes` n'attendent que `secrets` : elles avancent en même temp
 | `ask` | une question : l'étape ne part que si vous êtes d'accord |
 | `keys` | les noms des clés que sa commande reçoit, chacune dans une variable de ce nom. Leur valeur n'a pas de place dans le fichier |
 | `at_once` | dans l'enchaînement : combien d'étapes en même temps, de 1 à 16. Sans lui, quatre, ou moins sur un petit ordinateur |
+| `start` | dans l'enchaînement : ce qui peut le démarrer tout seul, `save` (vous enregistrez un fichier du projet) ou `commit` (vous faites un commit). Sans lui, votre clic seulement |
 
 Une étape porte `run`, `task` ou `check`, un seul des trois. Un fichier tient au plus cent enchaînements de cent étapes.
 
@@ -104,6 +105,18 @@ ask = "Publier la boutique ?"
 - **Un agent ne change pas ce fichier en silence** : `vyron.workflow.toml` compte parmi les fichiers qui lancent du code. L'agent de VYRON demande avant de l'écrire, et la relecture de tout agent le signale.
 - Sans fenêtre (l'exemple plus bas), personne n'est là pour répondre : l'étape est refusée, et une étape à clé ne part pas.
 
+## Démarrer tout seul
+Avec `start = ["save", "commit"]`, la fenêtre montre une case, *Démarrer tout seul*. **Le fichier propose, la case décide** : tant que vous ne l'avez pas cochée sur cet ordinateur, rien ne part. Un collègue qui reçoit le projet la coche, ou non, chez lui.
+
+- **Ce qui le démarre, c'est vous** : l'enregistrement que vous demandez et le commit que vous faites, dans VYRON. L'enregistrement automatique, un agent, un outil, un `git commit` au terminal n'y font rien.
+- **Il ne peut pas se relancer sans fin** : ce qu'un enchaînement écrit ou valide avec Git n'est pas un geste de vous. Ce que vous enregistrez pendant qu'il tourne demande un seul passage de plus, à la fin. L'arrêter annule ce qui attendait.
+- **Votre accord vaut pour ces étapes-là.** VYRON garde l'enchaînement tel que vous l'avez vu ; un mot changé, et il ne part plus : c'est dit une fois, et la fenêtre attend que vous cochiez de nouveau.
+- **Un dossier non approuvé ne déclenche rien** : son fichier n'est même pas lu. Une confiance retirée arrête tout, case cochée ou non.
+- Une étape à clé part si vous avez déjà donné la clé à cette commande ; sinon VYRON dit d'ouvrir la fenêtre, une fois. Une étape `ask` attend votre clic, comme d'habitude.
+- Fenêtre ouverte, rien ne démarre tout seul : ce que vous regardez ne change pas sous vos yeux.
+
+VYRON l'apprend par l'événement [`PersonDid`](../architecture/event-system.md#un-geste-de-la-personne), et votre choix est dans [`alone.json`](../architecture/storage-architecture.md#les-enchaînements-lancés).
+
 ## VYRON se construit ainsi
 Le dépôt a son propre `vyron.workflow.toml` : mise en forme, analyse, secrets, tests, tests des scripts, programme. Sans la fenêtre :
 
@@ -113,4 +126,4 @@ cargo run -p vyron-workflow --example run -- .
 
 ## Ce qui n'y est pas encore
 - Partir sans les variables de VYRON : une étape reçoit les mêmes que lui, et ses clés en plus. Les murs de P3-07 y viendront.
-- Partir tout seul : P3-05. Rien ne se lance sans un clic.
+- Partir à l'enregistrement d'un fichier précis, ou à l'ouverture du projet. Dans un projet en ligne, publier ne compte pas comme un commit.

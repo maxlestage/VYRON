@@ -1,0 +1,7 @@
+version 1.0
+Kept.alone: Vec<One>
+Kept.version: u32
+One.start: Vec<String>
+One.workflow: WorkflowKept
+struct Kept
+struct One

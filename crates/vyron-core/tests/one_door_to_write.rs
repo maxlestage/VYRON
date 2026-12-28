@@ -314,6 +314,12 @@ const KNOWN: &[Known] = &[
         why: "the runs of the workflows, kept in the folder of VYRON",
     },
     Known {
+        file: "vyron-workflow/src/alone.rs",
+        functions: &["say"],
+        settled: true,
+        why: "the workflows the person lets start by themselves, beside their runs",
+    },
+    Known {
         file: "vyron-ssh/src/mirror.rs",
         functions: &["open", "private_folder", "keep_list", "write"],
         settled: true,

@@ -61,6 +61,8 @@ Chaque exécution a son fichier, `workflows/<projet>/<heure>-<hasard>.jsonl`. Un
 
 **Ce qui n'y est jamais** : la valeur d'une clé donnée à une étape. Le fichier garde son nom ; la clé, et les commandes auxquelles vous l'avez donnée, sont dans le trousseau du système, sous `workflow:<projet>:<nom>`.
 
+**Ce que vous laissez démarrer tout seul** est à côté, dans `workflows/<projet>/alone.json` : chaque enchaînement accepté, mot pour mot, pour voir le moindre changement. Un fichier abîmé, ou d'un VYRON plus récent, n'accorde rien. *Effacer l'historique* n'y touche pas : la case se décoche dans la fenêtre.
+
 **Deux fenêtres** : celle qui exécute tient un verrou que le système relâche si elle meurt. L'autre voit que l'exécution avance ailleurs, et ne peut ni la reprendre ni l'effacer.
 
 ## Ajouter quelque chose à garder

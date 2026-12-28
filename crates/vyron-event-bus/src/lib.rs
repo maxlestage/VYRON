@@ -38,6 +38,18 @@ pub enum PlatformEvent {
     /// Files were written, in the project or not: the work is over. Shared:
     /// there may be thousands of them.
     FilesChanged(Arc<Changes>),
+    /// The person did it themselves, in this window, and it is over. Neither
+    /// an agent, a tool, the automatic save nor another program says it.
+    PersonDid(Deed),
+}
+
+/// What the person did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Deed {
+    /// They saved this file.
+    Saved(PathBuf),
+    /// They committed in this repository.
+    Committed(PathBuf),
 }
 
 /// One that is told what happens to `C`, the window.

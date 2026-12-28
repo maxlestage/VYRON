@@ -281,8 +281,11 @@ impl Host for Fake {
         self.reloaded.extend(changes.paths().map(Path::to_path_buf));
         self.changes.push(changes);
     }
+    fn is_held(&self, place: &Path) -> bool {
+        self.held.iter().any(|f| place.starts_with(f))
+    }
     fn may_run(&mut self, place: &Path) -> bool {
-        let held = self.held.iter().any(|f| place.starts_with(f));
+        let held = self.is_held(place);
         if held {
             let text = self.strings().trust_first.to_owned();
             self.say(Level::Warn, text);

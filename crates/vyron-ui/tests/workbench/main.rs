@@ -33,3 +33,4 @@ mod trust;
 mod updates;
 mod versions;
 mod windows;
+mod workflows;

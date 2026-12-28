@@ -68,6 +68,8 @@ pub(super) struct Page {
     pub(super) workflow: Workflow,
     /// Whether the run that was cut goes on with them.
     pub(super) from_cut: bool,
+    /// Whether it starts by itself: nobody is there to answer.
+    pub(super) alone: bool,
     rows: Vec<Row>,
     chain: Chain,
     /// Whether it starts at once when nothing has to be asked.
@@ -182,6 +184,7 @@ impl Page {
         Page {
             workflow,
             from_cut,
+            alone: false,
             rows,
             chain: Chain::Opens,
             starts,

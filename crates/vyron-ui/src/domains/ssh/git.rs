@@ -385,7 +385,7 @@ impl Workbench {
                     p.programs.look_at(folder.to_owned(), name.clone());
                 }
             }
-            Touches::Anything(_) => p.programs.git.looks = true,
+            Touches::Anything(_) | Touches::Commit(_) => p.programs.git.looks = true,
         }
         true
     }

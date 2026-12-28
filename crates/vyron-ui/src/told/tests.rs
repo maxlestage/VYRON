@@ -93,6 +93,7 @@ const STILL: &[&str] = &[
     "meaning",
     "running",
     "studios",
+    "workflows",
     "workspaces",
 ];
 

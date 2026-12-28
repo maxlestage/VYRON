@@ -46,6 +46,7 @@ fn of(steps: Vec<Step>) -> Workflow {
         line: 1,
         steps,
         at_once: Some(4),
+        start: Vec::new(),
     }
 }
 

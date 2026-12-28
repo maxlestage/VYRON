@@ -159,6 +159,9 @@ pub trait Host {
     /// the window says so, and how to trust it. A tool asks before it runs
     /// a program for the project.
     fn may_run(&mut self, place: &Path) -> bool;
+    /// Whether nothing of `place` may run, without a word: for what the person
+    /// did not ask at this moment.
+    fn is_held(&self, place: &Path) -> bool;
     /// Whether what is measured for the project `left` goes on: the person goes
     /// to another one. Not when they close its folder, nor when it can be
     /// taken away or is not trusted any more.

@@ -18,7 +18,7 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::{modal, spinner};
 use vyron_understand::observatory::duration;
 use vyron_workflow::{
-    Act, Aside, Check, FILE, Fault, Found, How, Past, Stands, Step, When, Workflow,
+    Act, Alone, Aside, Check, FILE, Fault, Found, How, Past, Stands, Start, Step, When, Workflow,
 };
 
 /// The height of a line of an output: all the same, so that only those in
@@ -30,6 +30,8 @@ enum Asked {
     Create,
     Run,
     Stop,
+    /// Whether the workflow shown starts by itself from now on.
+    Alone(bool),
     Choose(String),
     Step(usize),
     /// Goes on with the run that was cut.
@@ -125,6 +127,7 @@ pub(super) fn window(
                 me.kept.forget(root, host);
             }
         }
+        Some(Asked::Alone(yes)) => me.let_start(host, yes),
         Some(Asked::Stop) => {
             if let Some(task) = me.going.as_ref().and_then(|g| g.task.as_ref()) {
                 task.stop();
@@ -334,6 +337,9 @@ fn chain(
             }
         });
     });
+    if past.is_none() && !workflow.start.is_empty() {
+        asked = alone(ui, me, workflow, t, colors).or(asked);
+    }
     if !running && past.is_none() && cut(ui, me, workflow, t, colors) {
         asked = Some(Asked::Resume);
     }
@@ -390,6 +396,31 @@ fn chain(
         });
     });
     asked
+}
+
+/// Whether it starts by itself: the person says so here, and nowhere else.
+fn alone(
+    ui: &mut Ui,
+    me: &WorkflowsState,
+    workflow: &Workflow,
+    t: &Strings,
+    colors: &Palette,
+) -> Option<Asked> {
+    let state = me.kept.alone(workflow)?;
+    let word = |start: &Start| match start {
+        Start::Save => t.wf_on_save,
+        Start::Commit => t.wf_on_commit,
+    };
+    let when: Vec<&str> = workflow.start.iter().map(word).collect();
+    let mut yes = state == Alone::Yes;
+    ui.add_space(4.0);
+    let text = fill(t.wf_alone, &[&when.join(", ")]);
+    let said = ui.checkbox(&mut yes, text).on_hover_text(t.wf_alone_why);
+    if state == Alone::Changed {
+        let note = RichText::new(t.wf_alone_changed).size(12.0);
+        ui.add(Label::new(note.color(colors.warning)).wrap());
+    }
+    said.changed().then_some(Asked::Alone(yes))
 }
 
 /// Goes back to the page before.

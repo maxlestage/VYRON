@@ -12,7 +12,7 @@ use vyron_filesystem::Exclude;
 use vyron_panel::host::Host;
 use vyron_panel::task::{self, Task};
 use vyron_understand::observatory::shown;
-use vyron_workflow::{Book, Past, Stands, Workflow};
+use vyron_workflow::{Agreed, Alone, Book, Past, Stands, Workflow};
 
 /// What the window shows.
 #[derive(Default)]
@@ -33,6 +33,18 @@ struct Read {
     changed: HashMap<PathBuf, PathBuf>,
     /// How many were forgotten first, when the person asked for it.
     forgotten: Option<std::io::Result<usize>>,
+    agreed: Agreed,
+    /// Why their choice could not be kept.
+    unkept: Option<std::io::Error>,
+}
+
+/// What is done before they are read.
+enum First {
+    Nothing,
+    /// They are all forgotten.
+    Forget,
+    /// This workflow starts by itself from now on, or does not.
+    Alone(Box<Workflow>, bool),
 }
 
 /// The runs kept for the project.
@@ -44,6 +56,8 @@ pub(super) struct Kept {
     /// The last first.
     pub(super) runs: Vec<Past>,
     book: Option<Book>,
+    /// Those the person lets start by themselves, once it was read.
+    agreed: Option<Agreed>,
     /// Those that were cut, as they were left.
     left: Vec<Going>,
     /// For one that was cut, by its file: a file of the project that changed
@@ -55,23 +69,46 @@ pub(super) struct Kept {
 impl Kept {
     /// Reads them again, in the background.
     pub(super) fn read(&mut self, root: &Path, host: &mut dyn Host) {
-        self.start(root, host, false);
+        self.start(root, host, First::Nothing);
     }
 
     /// Forgets them all, then reads what is left: one that goes on.
     pub(super) fn forget(&mut self, root: &Path, host: &mut dyn Host) {
-        self.start(root, host, true);
+        self.start(root, host, First::Forget);
     }
 
-    fn start(&mut self, root: &Path, host: &mut dyn Host, forget: bool) {
+    /// Keeps whether this workflow, as it is shown, starts by itself.
+    pub(super) fn let_start(
+        &mut self,
+        root: &Path,
+        host: &mut dyn Host,
+        workflow: Workflow,
+        yes: bool,
+    ) {
+        self.start(root, host, First::Alone(Box::new(workflow), yes));
+    }
+
+    /// Whether this one starts by itself; none until it is known.
+    pub(super) fn alone(&self, workflow: &Workflow) -> Option<Alone> {
+        self.agreed.as_ref().map(|agreed| agreed.of(workflow))
+    }
+
+    fn start(&mut self, root: &Path, host: &mut dyn Host, first: First) {
         let Some(dir) = host.kept_file("workflows") else {
             return;
         };
         let (known, root) = (host.project_now(root), root.to_path_buf());
         let exclude = Exclude::clone(&host.exclude());
         let work = move |w: &task::Worker<()>| {
-            let book = Book::new(known.wait()?.file(&dir, ""));
-            let forgotten = forget.then(|| book.erase());
+            let its = known.wait()?.file(&dir, "");
+            let book = Book::new(its.clone());
+            let (mut forgotten, mut unkept) = (None, None);
+            match first {
+                First::Nothing => {}
+                First::Forget => forgotten = Some(book.erase()),
+                First::Alone(workflow, yes) => unkept = Agreed::say(&its, &workflow, yes).err(),
+            }
+            let agreed = Agreed::read(&its);
             let runs = book.all();
             let mut changed = HashMap::new();
             for past in last_of_each(&runs).filter(|past| past.can_resume()) {
@@ -84,6 +121,8 @@ impl Kept {
                 runs,
                 changed,
                 forgotten,
+                agreed,
+                unkept,
             })
         };
         self.reading = Some(Task::spawn("vyron-workflows-kept", &host.repaint(), work));
@@ -104,6 +143,11 @@ impl Kept {
                     host.say(Level::Error, fill(t.wf_unforgotten, &[&why]));
                 }
             }
+            if let Some(e) = read.unkept {
+                let why = t.plain(&e.to_string());
+                host.say(Level::Error, fill(t.wf_alone_unkept, &[&why]));
+            }
+            self.agreed = Some(read.agreed);
             let cut = last_of_each(&read.runs).filter(|past| past.can_resume());
             self.left = cut.map(Going::of).collect();
             self.runs = read.runs;
@@ -128,6 +172,12 @@ impl Kept {
     /// A file that changed since this one was cut.
     pub(super) fn changed(&self, past: &Past) -> Option<&Path> {
         self.changed.get(past.file()).map(PathBuf::as_path)
+    }
+
+    /// Whether nothing is being read, nor kept.
+    #[cfg(test)]
+    pub(super) fn is_calm(&self) -> bool {
+        self.reading.is_none()
     }
 
     /// The runs of the project, once they were read.

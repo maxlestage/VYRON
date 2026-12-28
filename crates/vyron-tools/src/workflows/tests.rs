@@ -725,3 +725,163 @@ fn without_a_keychain_a_key_is_for_one_run_and_said_so() {
     assert!(said.iter().any(|(_, text)| text == unkept), "{said:?}");
     assert!(!all_in(&kept.0).contains(&made_up()));
 }
+
+/// A workflow that starts by itself, and leaves a trace each time.
+fn by_itself(more: &str) -> String {
+    let text = THREE.replacen("id = ", "start = [\"save\", \"commit\"]\nid = ", 1);
+    assert_ne!(text, THREE);
+    text + more
+}
+
+/// Checks the box.
+fn lets(stage: &mut Stage<WorkflowsState>) {
+    stage.click("Start by itself: when I save, when I commit");
+    stage.wait(|p| p.view.kept.is_calm());
+    stage.draw();
+}
+
+/// The window is closed, the person saves, and all that follows is over.
+fn saves(stage: &mut Stage<WorkflowsState>) {
+    stage.view().open = false;
+    stage.view().person_did(Start::Save);
+    calms(stage);
+}
+
+fn calms(stage: &mut Stage<WorkflowsState>) {
+    stage.wait(|p| {
+        let view = &mut p.view;
+        view.poll(&mut p.host);
+        !view.running() && view.given.is_none() && view.waits.is_calm()
+    });
+}
+
+#[test]
+fn a_workflow_starts_by_itself_only_once_the_person_let_it() {
+    let (kept, folder) = (Folder::with(&[]), Folder::with(&[(FILE, &by_itself(""))]));
+    let mut stage = keeping(&kept, &folder);
+    saves(&mut stage);
+    assert_eq!(ran(&folder), [""; 0], "the file alone starts nothing");
+    let mut stage = keeping(&kept, &folder);
+    lets(&mut stage);
+    assert_eq!(ran(&folder), [""; 0], "nor does the box");
+    saves(&mut stage);
+    assert_eq!(ran(&folder), ["a", "b", "c"]);
+    assert!(
+        stage
+            .host()
+            .said
+            .last()
+            .unwrap()
+            .1
+            .contains("everything passed")
+    );
+    // Another day too; then the person takes it back.
+    drop(stage);
+    let mut stage = keeping(&kept, &folder);
+    saves(&mut stage);
+    assert_eq!(ran(&folder).len(), 6);
+    let mut stage = keeping(&kept, &folder);
+    lets(&mut stage);
+    saves(&mut stage);
+    assert_eq!(ran(&folder).len(), 6);
+}
+
+#[test]
+fn one_that_changed_does_not_start_by_itself() {
+    let (kept, folder) = (Folder::with(&[]), Folder::with(&[(FILE, &by_itself(""))]));
+    let mut stage = keeping(&kept, &folder);
+    lets(&mut stage);
+    let more = "\n[[workflow.step]]\nid = \"d\"\nrun = \"echo d>> ran.txt\"\n";
+    std::fs::write(folder.0.join(FILE), by_itself(more)).unwrap();
+    saves(&mut stage);
+    saves(&mut stage);
+    assert_eq!(ran(&folder), [""; 0]);
+    let said = &stage.host().said;
+    let held = said
+        .iter()
+        .filter(|(_, text)| text.contains("did not start by itself: it changed"));
+    assert_eq!(held.count(), 1, "said once: {said:?}");
+    let mut stage = keeping(&kept, &folder);
+    stage.assert_shows(&["It changed since you let it start by itself"]);
+    lets(&mut stage);
+    stage.assert_hides(&["It changed since you let it start by itself"]);
+    saves(&mut stage);
+    assert_eq!(ran(&folder), ["a", "b", "c", "d"]);
+    // Wrong, it starts nothing and says so.
+    std::fs::write(folder.0.join(FILE), "format = 1\n[[workflow]]\n").unwrap();
+    saves(&mut stage);
+    assert_eq!(ran(&folder).len(), 4);
+    let said = &stage.host().said.last().unwrap().1;
+    assert!(
+        said.starts_with("Nothing can start: vyron.workflow.toml"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_folder_no_longer_trusted_starts_nothing_and_says_nothing() {
+    let (kept, folder) = (Folder::with(&[]), Folder::with(&[(FILE, &by_itself(""))]));
+    let mut stage = keeping(&kept, &folder);
+    lets(&mut stage);
+    stage.host().held.push(folder.0.clone());
+    let before = stage.host().said.len();
+    saves(&mut stage);
+    assert_eq!((ran(&folder), stage.host().said.len()), (vec![], before));
+}
+
+#[test]
+fn what_is_saved_during_a_run_asks_for_one_more_and_a_stop_for_none() {
+    let slow = match cfg!(windows) {
+        true => "ping -n 2 127.0.0.1 > nul",
+        false => "sleep 1",
+    };
+    let more = format!("\n[[workflow.step]]\nid = \"d\"\nrun = \"{slow}\"\n");
+    let (kept, folder) = (
+        Folder::with(&[]),
+        Folder::with(&[(FILE, &by_itself(&more))]),
+    );
+    let mut stage = keeping(&kept, &folder);
+    lets(&mut stage);
+    stage.view().open = false;
+    let starts = |stage: &mut Stage<WorkflowsState>| {
+        stage.view().person_did(Start::Save);
+        stage.wait(|p| {
+            p.view.poll(&mut p.host);
+            p.view.running()
+        });
+    };
+    starts(&mut stage);
+    for did in [Start::Save, Start::Commit, Start::Save] {
+        stage.view().person_did(did);
+    }
+    calms(&mut stage);
+    assert_eq!(ran(&folder).len(), 6, "twice in all");
+    starts(&mut stage);
+    stage.view().person_did(Start::Save);
+    let going = stage.view().going.as_ref().unwrap();
+    going.task.as_ref().unwrap().stop();
+    calms(&mut stage);
+    assert!(ran(&folder).len() <= 9, "nothing after the stop");
+    assert!(stage.view().over().unwrap().broken.is_some());
+}
+
+#[test]
+fn a_key_that_was_not_given_is_not_asked_over_what_the_person_does() {
+    let text = publishing("").replacen("id = ", "start = [\"commit\"]\nid = ", 1);
+    let (kept, folder) = (Folder::with(&[]), Folder::with(&[(FILE, &text)]));
+    let vault = std::sync::Arc::new(vyron_settings::MemoryVault::default());
+    let mut stage = with_vault(&kept, &folder, &vault);
+    stage.click("Start by itself: when I commit");
+    stage.wait(|p| p.view.kept.is_calm());
+    stage.view().open = false;
+    for _ in 0..2 {
+        stage.view().person_did(Start::Commit);
+        calms(&mut stage);
+    }
+    assert!(stage.view().over().is_none());
+    let said = &stage.host().said;
+    let key = said
+        .iter()
+        .filter(|(_, text)| text.contains("a key is missing"));
+    assert_eq!(key.count(), 1, "{said:?}");
+}

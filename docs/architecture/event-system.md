@@ -101,6 +101,11 @@ Un auditeur ne fait que noter ; la lecture vient juste après, quand tous ont en
 - Une base SQLite dont la réponse arrive après qu'on l'a quittée n'est pas annoncée.
 - VYRON ne surveille pas le disque : ce qu'un terminal ou une tâche crée n'apparaît dans l'explorateur qu'après « Actualiser ».
 
+## Un geste de la personne
+`PersonDid` (P3-05, 28/12/2026) dit que la personne vient de faire elle-même quelque chose dans cette fenêtre, et que c'est fini : elle a enregistré un fichier (`Deed::Saved`) ou fait un commit (`Deed::Committed`). `FilesChanged` ne suffit pas : il part aussi pour l'enregistrement automatique, un pull ou une remise.
+
+Il n'est dit qu'à deux endroits, là où VYRON apprend que le geste a réussi. Ce qu'un agent, un outil, un enchaînement ou un autre programme écrit n'en est jamais un : c'est ce qui empêche un enchaînement de se relancer lui-même. Comme les autres, il ne donne aucun droit.
+
 ## Écouter une chose de plus
 Ajouter une ligne à `LISTENERS`. Un nouvel événement entre dans `PlatformEvent` avec son premier auditeur, jamais d'avance.
 

@@ -14,8 +14,10 @@ use std::path::Path;
 use vyron_core::CommandId;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_event_bus::{Announced, Listener, Place, PlatformEvent, publish};
+use vyron_core::paths::real;
+use vyron_event_bus::{Announced, Deed, Listener, Place, PlatformEvent, publish};
 use vyron_panel::tool::Tool;
+use vyron_tools::workflows::Start;
 
 /// Who is told. None counts on another one having heard before it: in any
 /// order, the window ends the same.
@@ -91,6 +93,10 @@ pub(crate) const LISTENERS: &[Listener<Workbench>] = &[
     Listener {
         name: "assistant",
         hear: assistant,
+    },
+    Listener {
+        name: "workflows",
+        hear: workflows,
     },
 ];
 
@@ -207,6 +213,11 @@ impl Workbench {
             }
         }
         self.heard.telling = false;
+    }
+
+    /// The person did it themselves, and it is over.
+    pub(crate) fn say_done(&mut self, deed: Deed) {
+        self.announce(PlatformEvent::PersonDid(deed));
     }
 
     /// Whether the project stays as it is: it is changing, and those told of it
@@ -452,6 +463,7 @@ fn tools(wb: &mut Workbench, event: &PlatformEvent) {
                 wb.heard.told.viewers.push(changes.clone());
             }
         }
+        PlatformEvent::PersonDid(_) => {}
     }
 }
 
@@ -476,7 +488,9 @@ fn studios(wb: &mut Workbench, event: &PlatformEvent) {
                 }
             }
         }
-        PlatformEvent::FolderTrusted(_) | PlatformEvent::FilesChanged(_) => {}
+        PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::FilesChanged(_)
+        | PlatformEvent::PersonDid(_) => {}
     }
 }
 
@@ -496,7 +510,7 @@ fn health(wb: &mut Workbench, event: &PlatformEvent) {
             }
         }
         // It is read when it is asked for: it looks at the whole project.
-        PlatformEvent::FilesChanged(_) => {}
+        PlatformEvent::FilesChanged(_) | PlatformEvent::PersonDid(_) => {}
     }
 }
 
@@ -510,7 +524,8 @@ fn meaning(wb: &mut Workbench, event: &PlatformEvent) {
         PlatformEvent::ProjectOpened(_) if open => wb.show_meaning(),
         PlatformEvent::ProjectOpened(_)
         | PlatformEvent::FolderTrusted(_)
-        | PlatformEvent::FilesChanged(_) => {}
+        | PlatformEvent::FilesChanged(_)
+        | PlatformEvent::PersonDid(_) => {}
     }
 }
 
@@ -526,6 +541,7 @@ fn git(wb: &mut Workbench, event: &PlatformEvent) {
         }
         PlatformEvent::FolderTrusted(_) => git_history(wb),
         PlatformEvent::FilesChanged(_) => wb.git_refresh(),
+        PlatformEvent::PersonDid(_) => {}
     }
 }
 
@@ -550,7 +566,7 @@ fn workspaces(wb: &mut Workbench, event: &PlatformEvent) {
             }
             wb.heard.read_again(CommandId::ShowWorkspaces);
         }
-        PlatformEvent::FilesChanged(_) => {}
+        PlatformEvent::FilesChanged(_) | PlatformEvent::PersonDid(_) => {}
     }
 }
 
@@ -580,7 +596,9 @@ fn project(wb: &mut Workbench, event: &PlatformEvent) {
             wb.heard.read_again(CommandId::ShowTours);
         }
         PlatformEvent::FilesChanged(changes) => wb.project_follow(changes),
-        PlatformEvent::ProjectOpened(_) | PlatformEvent::FolderTrusted(_) => {}
+        PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::PersonDid(_) => {}
     }
 }
 
@@ -593,7 +611,8 @@ fn running(wb: &mut Workbench, event: &PlatformEvent) {
         }
         PlatformEvent::ProjectOpened(_)
         | PlatformEvent::FolderTrusted(_)
-        | PlatformEvent::FilesChanged(_) => {}
+        | PlatformEvent::FilesChanged(_)
+        | PlatformEvent::PersonDid(_) => {}
     }
 }
 
@@ -612,6 +631,31 @@ fn assistant(wb: &mut Workbench, event: &PlatformEvent) {
         }
         PlatformEvent::ProjectOpened(_) if wb.ai.tools.review.open => wb.show_ai_review(),
         PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::FilesChanged(_)
+        | PlatformEvent::PersonDid(_) => {}
+    }
+}
+
+/// Those that start by themselves: only noted here. Whether the folder is
+/// trusted, and what starts, is looked at after.
+fn workflows(wb: &mut Workbench, event: &PlatformEvent) {
+    match event {
+        PlatformEvent::PersonDid(deed) => {
+            let why = match deed {
+                Deed::Saved(file) => {
+                    let root = wb.explorer.tree.as_ref().map(|tree| real(tree.root()));
+                    if !root.is_some_and(|root| file.starts_with(root)) {
+                        return;
+                    }
+                    Start::Save
+                }
+                Deed::Committed(_) => Start::Commit,
+            };
+            wb.understand.workflows.person_did(why);
+        }
+        PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::ProjectClosed(_)
         | PlatformEvent::FolderTrusted(_)
         | PlatformEvent::FilesChanged(_) => {}
     }
@@ -634,7 +678,8 @@ fn documents(wb: &mut Workbench, event: &PlatformEvent) {
         }
         PlatformEvent::ProjectOpened(_)
         | PlatformEvent::ProjectClosed(_)
-        | PlatformEvent::FolderTrusted(_) => {}
+        | PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::PersonDid(_) => {}
     }
 }
 
@@ -643,7 +688,8 @@ fn explorer(wb: &mut Workbench, event: &PlatformEvent) {
         PlatformEvent::FilesChanged(changes) => wb.explorer_follow(changes),
         PlatformEvent::ProjectOpened(_)
         | PlatformEvent::ProjectClosed(_)
-        | PlatformEvent::FolderTrusted(_) => {}
+        | PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::PersonDid(_) => {}
     }
 }
 
@@ -652,7 +698,8 @@ fn settings(wb: &mut Workbench, event: &PlatformEvent) {
         PlatformEvent::FilesChanged(changes) => wb.heard.told.settings.push(changes.clone()),
         PlatformEvent::ProjectOpened(_)
         | PlatformEvent::ProjectClosed(_)
-        | PlatformEvent::FolderTrusted(_) => {}
+        | PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::PersonDid(_) => {}
     }
 }
 
@@ -666,7 +713,8 @@ fn preview(wb: &mut Workbench, event: &PlatformEvent) {
         PlatformEvent::FilesChanged(_)
         | PlatformEvent::ProjectOpened(_)
         | PlatformEvent::ProjectClosed(_)
-        | PlatformEvent::FolderTrusted(_) => {}
+        | PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::PersonDid(_) => {}
     }
 }
 
@@ -682,7 +730,8 @@ fn timeline(wb: &mut Workbench, event: &PlatformEvent) {
         }
         PlatformEvent::ProjectOpened(_)
         | PlatformEvent::ProjectClosed(_)
-        | PlatformEvent::FolderTrusted(_) => {}
+        | PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::PersonDid(_) => {}
     }
 }
 
@@ -692,7 +741,8 @@ fn languages(wb: &mut Workbench, event: &PlatformEvent) {
         PlatformEvent::FilesChanged(changes) => wb.lsp_files_changed(changes),
         PlatformEvent::ProjectOpened(_)
         | PlatformEvent::ProjectClosed(_)
-        | PlatformEvent::FolderTrusted(_) => {}
+        | PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::PersonDid(_) => {}
     }
 }
 
@@ -702,7 +752,8 @@ fn links(wb: &mut Workbench, event: &PlatformEvent) {
         PlatformEvent::FilesChanged(_) => wb.editing.md_links.checked.clear(),
         PlatformEvent::ProjectOpened(_)
         | PlatformEvent::ProjectClosed(_)
-        | PlatformEvent::FolderTrusted(_) => {}
+        | PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::PersonDid(_) => {}
     }
 }
 
@@ -712,7 +763,8 @@ fn remotes(wb: &mut Workbench, event: &PlatformEvent) {
         PlatformEvent::FilesChanged(changes) => wb.ssh_follow(changes),
         PlatformEvent::ProjectOpened(_)
         | PlatformEvent::ProjectClosed(_)
-        | PlatformEvent::FolderTrusted(_) => {}
+        | PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::PersonDid(_) => {}
     }
 }
 
@@ -722,7 +774,8 @@ fn neovim(wb: &mut Workbench, event: &PlatformEvent) {
         PlatformEvent::FilesChanged(_) => wb.nvim_look_again(),
         PlatformEvent::ProjectOpened(_)
         | PlatformEvent::ProjectClosed(_)
-        | PlatformEvent::FolderTrusted(_) => {}
+        | PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::PersonDid(_) => {}
     }
 }
 

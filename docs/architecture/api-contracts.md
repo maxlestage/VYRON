@@ -7,7 +7,7 @@
 | Contrat | Version | Ce que c'est | Qui compte dessus | Sa page |
 |---|---|---|---|---|
 | `platform-names` | 4.0 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
-| `platform-events` | 1.0 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
+| `platform-events` | 1.1 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
 | `extension-api` | 1.1 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-catalog` | 1.0 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-choices` | 1.0 | Les extensions installées, et ce que vous leur permettez | VYRON | [Le guide des extensions](../guides/fr/extensions.md) |
@@ -15,7 +15,7 @@
 | `settings` | 1.5 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
 | `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
-| `project-workflows` | 1.2 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
+| `project-workflows` | 1.3 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
 | `project-memory` | 1.0 | `.vyron/memory.json`, les notes d'un projet | vos projets, et votre équipe | [Comprendre un projet](../guides/fr/understand-a-project.md) |
 | `state` | 1.2 | `state.toml` : dossiers récents, session, dossiers approuvés | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `api-keys` | 1.0 | Les clés des fournisseurs, quand le trousseau du système manque | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
@@ -30,6 +30,7 @@
 | `project-history` | 1.2 | Par projet : le journal, la courbe de santé, les tests passés, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `ai-journal` | 1.0 | `ai-journal/`, ce que l'IA a fait et ce que vous avez répondu : une base SQLite et le repère de sa fin | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `workflow-history` | 1.1 | `workflows/`, chaque enchaînement lancé : ses étapes, comment elles ont fini et leurs dernières lignes | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
+| `workflows-alone` | 1.0 | `workflows/`, les enchaînements que vous laissez démarrer tout seuls, tels que vous les avez vus | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 
 ## Changer un contrat
 
@@ -61,6 +62,7 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 |---|---|---|---|
 | `platform-names` | 1.0 | 27/12/2026 | Première version suivie par le test |
 | `platform-events` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `platform-events` | 1.1 | 28/12/2026 | `PersonDid` et `Deed` : la personne a enregistré, ou fait un commit (P3-05) |
 | `extension-api` | 1.1 | 27/12/2026 | Les extensions écrites en Rythme, ajoutées à la 1.0 |
 | `extension-catalog` | 1.0 | 27/12/2026 | Première version suivie par le test |
 | `extension-choices` | 1.0 | 27/12/2026 | Première version suivie par le test |
@@ -71,6 +73,7 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `project-workflows` | 1.0 | 27/12/2026 | Première version suivie par le test. Un mot inconnu y est refusé : tout ajout monte aussi `FORMAT` |
 | `project-workflows` | 1.1 | 27/12/2026 | `when`, `on`, `limit` et `tries` d'une étape, `at_once` d'un enchaînement (P3-02). `FORMAT` reste à 1 : aucun VYRON publié ne lisait ce fichier |
 | `project-workflows` | 1.2 | 28/12/2026 | `ask` et `keys` d'une étape (P3-04). `FORMAT` reste à 1, pour la même raison |
+| `project-workflows` | 1.3 | 28/12/2026 | `start` d'un enchaînement (P3-05). `FORMAT` reste à 1, pour la même raison |
 | `project-memory` | 1.0 | 27/12/2026 | Première version suivie par le test |
 | `state` | 1.0 | 27/12/2026 | Première version suivie par le test |
 | `api-keys` | 1.0 | 27/12/2026 | Première version suivie par le test |
@@ -105,3 +108,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `conversations` | 2.3 | 27/12/2026 | `beside` : les conversations des autres agents du projet ; un VYRON plus ancien les ignore |
 | `workflow-history` | 1.0 | 28/12/2026 | Première version : un fichier par exécution, une ligne par événement (P3-03) |
 | `workflow-history` | 1.1 | 28/12/2026 | `ask` et les noms de `keys` d'une étape, les fins `refused` et `no_key` (P3-04) |
+| `workflows-alone` | 1.0 | 28/12/2026 | Première version : un fichier par projet (P3-05) |

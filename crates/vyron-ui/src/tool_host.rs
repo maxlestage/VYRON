@@ -236,6 +236,10 @@ impl Host for Workbench {
         self.bring(changes);
     }
 
+    fn is_held(&self, place: &Path) -> bool {
+        Workbench::is_held(self, place)
+    }
+
     fn may_run(&mut self, place: &Path) -> bool {
         self.may_run_in(place)
     }
