@@ -55,7 +55,7 @@ run = "cargo build --release"
 ## Debug
 
 1. Click in the margin (or `F9`) to put a breakpoint.
-2. `F5` builds and starts the program under the debugger (lldb-dap or GDB for Rust, C and C++, debugpy for Python, Delve for Go, Rythme’s own for Rythme).
+2. `F5` builds and starts the program under the debugger (lldb-dap or GDB for Rust, C and C++, debugpy for Python, Delve for Go, Rythme’s own for Rythme). It does not wait for the symbols that the system would download from the Internet with LLDB; to have them, name their server in your `~/.lldbinit`.
 3. When it stops, the *Debug* panel shows the variables, the call stack and a console; the values are also written at the end of the lines.
 4. `F10`, `F11`, `Shift+F11` step over, into, out; `F6` pauses, `Shift+F5` stops.
 

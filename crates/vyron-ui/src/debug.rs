@@ -20,7 +20,7 @@ use egui::{
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use vyron_core::i18n::fill;
 use vyron_core::{CommandId, Strings};
 use vyron_dap::adapters::{self, Kind, Plan, Problem};
@@ -30,6 +30,10 @@ pub use vyron_editor_view::debug::{Breakpoints, Mark, Moved, moved_lines};
 use vyron_panel::task::{Ended, Task as Work};
 pub use vyron_panels::debug::*;
 pub(crate) use vyron_panels::debug_launch::{Launch, Launches};
+
+/// How long the answer to `launch` is waited for, once the debugger refused
+/// the end of the configuration.
+const REASON: Duration = Duration::from_secs(2);
 
 /// VYRON closes: what was built for the last program debugged goes with it.
 /// Waits at most `most` for that program to stop.
@@ -640,8 +644,45 @@ impl Workbench {
         true
     }
 
+    /// The end of the configuration is refused while `launch` has no answer:
+    /// its words are kept for a moment. Whether it was so.
+    fn waits_for_launch(&mut self, command: &str, why: &str) -> bool {
+        let Some(run) = self.running.debug.run.as_mut() else {
+            return false;
+        };
+        let launch = |what: &Pending| matches!(what, Pending::Launch);
+        let waits = run.pending.values().any(launch);
+        if waits {
+            run.refused = Some((format!("{command}: {why}"), Instant::now()));
+            if let Some(ctx) = self.repaint.get() {
+                ctx.request_repaint_after(REASON);
+            }
+        }
+        waits
+    }
+
+    /// The reason did not come with the answer to `launch`: the session ends
+    /// with what the debugger said first. Whether it was so.
+    fn refused_for_good(&mut self) -> bool {
+        let Some(run) = self.running.debug.run.as_mut() else {
+            return false;
+        };
+        let launch = |what: &Pending| matches!(what, Pending::Launch);
+        let late = |since: &Instant| since.elapsed() >= REASON;
+        let over = !run.pending.values().any(launch);
+        let Some((said, _)) = run.refused.take_if(|(_, since)| over || late(since)) else {
+            return false;
+        };
+        self.running.debug.say(Voice::Problem, said);
+        self.stop_debugging();
+        true
+    }
+
     fn debug_poll_session(&mut self) {
         let t = self.strings();
+        if self.refused_for_good() {
+            return;
+        }
         // Breakpoints changed while the session runs.
         if self
             .running
@@ -689,6 +730,11 @@ impl Workbench {
                         {
                             self.tell_at_a_stop(what);
                         }
+                        // `launch` is not answered yet: LLDB refuses both, and
+                        // gives the reason with it, a moment later.
+                        Err(e)
+                            if matches!(what, Pending::Configured)
+                                && self.waits_for_launch(&command, &e) => {}
                         Err(e) => {
                             // Without these, the program never starts.
                             if matches!(

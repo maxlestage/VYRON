@@ -55,7 +55,7 @@ run = "cargo build --release"
 ## Déboguer
 
 1. Cliquez dans la marge (ou `F9`) pour poser un point d'arrêt.
-2. `F5` compile et démarre le programme sous le débogueur (lldb-dap ou GDB pour Rust, C et C++, debugpy pour Python, Delve pour Go, celui de Rythme pour Rythme).
+2. `F5` compile et démarre le programme sous le débogueur (lldb-dap ou GDB pour Rust, C et C++, debugpy pour Python, Delve pour Go, celui de Rythme pour Rythme). Il n'attend pas les symboles que le système voudrait télécharger d'Internet avec LLDB ; pour les avoir, nommez leur serveur dans votre `~/.lldbinit`.
 3. Quand il s'arrête, le panneau *Débogage* montre les variables, la pile d'appels et une console ; les valeurs s'écrivent aussi au bout des lignes.
 4. `F10`, `F11`, `Maj+F11` passent par-dessus, entrent, sortent ; `F6` met en pause, `Maj+F5` arrête.
 

@@ -315,14 +315,30 @@ fn an_error_that_names_a_signal_is_told_as_it_is() {
 /// A configuration refused ends the session and says why, rather than
 /// waiting for a program that will never start.
 fn a_refused_configuration_ends_the_session() {
-    let (dir, mut h) = project("refuse-configuration", Duration::from_secs(30));
+    // The second never answers `launch`: it is not waited for.
+    for scenario in ["refuse-configuration", "refuse-alone"] {
+        let (dir, mut h) = project(scenario, Duration::from_secs(30));
+        h.state_mut().run(CommandId::StartDebugging);
+        until(&mut h, "the reason", |h| {
+            shows(h, "the breakpoints could not be read")
+        });
+        until(&mut h, "the end of the session", |h| {
+            shows(h, "Debugging session ended.")
+        });
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// LLDB without its server refuses the end of the configuration, then
+/// `launch`: only the second says what is missing, and it is told.
+fn the_reason_that_comes_second_is_told() {
+    let (dir, mut h) = project("refuse-both", Duration::from_secs(30));
     h.state_mut().run(CommandId::StartDebugging);
-    until(&mut h, "the reason", |h| {
-        shows(h, "the breakpoints could not be read")
-    });
     until(&mut h, "the end of the session", |h| {
         shows(h, "Debugging session ended.")
     });
+    assert!(shows(&h, "launch: could not find 'lldb-server-22.1.8'"));
+    assert!(!shows(&h, "already running"));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -541,7 +557,7 @@ fn a_quote_left_open_does_not_start_the_program() {
 
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 22] = [
+    let tests: [(&str, fn()); 23] = [
         (
             "a_debugger_of_go_too_old_to_call_is_told",
             a_debugger_of_go_too_old_to_call_is_told,
@@ -610,6 +626,10 @@ fn main() {
         (
             "a_refused_configuration_ends_the_session",
             a_refused_configuration_ends_the_session,
+        ),
+        (
+            "the_reason_that_comes_second_is_told",
+            the_reason_that_comes_second_is_told,
         ),
         (
             "a_debugger_that_never_launches_is_left",

@@ -209,11 +209,51 @@ pub fn initialize_arguments(kind: Kind, locale: &str) -> Value {
     })
 }
 
+/// Tells LLDB to leave the symbols of the system where they are, on the
+/// Internet.
+const NO_DOWNLOAD: &str = "?settings clear plugin.symbol-locator.debuginfod.server-urls";
+
+/// What LLDB does before the program starts. Some systems tell it to
+/// download the symbols of their libraries (Ubuntu in `/etc/lldb/lldbinit`,
+/// others with `DEBUGINFOD_URLS`): the program then waits for a server far
+/// away, for more than a minute when it is slow. VYRON does without them,
+/// unless the person asked for them in their own file.
+fn first_commands(system: &str, servers: &str, own: &str) -> Vec<&'static str> {
+    let names = |file: &str| {
+        let lines = file.lines().map(str::trim_start);
+        lines
+            .filter(|line| !line.starts_with('#'))
+            .any(|line| line.contains("debuginfod"))
+    };
+    let told = names(system) || !servers.trim().is_empty();
+    if told && !names(own) {
+        vec![NO_DOWNLOAD]
+    } else {
+        Vec::new()
+    }
+}
+
+/// The same, on this computer.
+fn first_commands_here() -> Vec<&'static str> {
+    let read = |path: PathBuf| std::fs::read_to_string(path).unwrap_or_default();
+    let system = read("/etc/lldb/lldbinit".into());
+    let servers = std::env::var("DEBUGINFOD_URLS").unwrap_or_default();
+    // LLDB reads both, the second only under this name.
+    let own = std::env::home_dir().map_or_else(String::new, |home| {
+        read(home.join(".lldbinit")) + "\n" + &read(home.join(".lldbinit-lldb-dap"))
+    });
+    first_commands(&system, &servers, &own)
+}
+
 /// The arguments of `launch` for a program, which is given `args`.
 pub fn launch_arguments(kind: Kind, program: &Path, args: &[String], cwd: &Path) -> Value {
     let cwd = plain(cwd);
     match kind {
-        Kind::Lldb | Kind::Rythme => json!({
+        Kind::Lldb => json!({
+            "program": program, "args": args, "cwd": cwd, "stopOnEntry": false,
+            "initCommands": first_commands_here(),
+        }),
+        Kind::Rythme => json!({
             "program": program, "args": args, "cwd": cwd, "stopOnEntry": false,
         }),
         Kind::Gdb => json!({ "program": program, "args": args, "cwd": cwd }),
@@ -1168,6 +1208,24 @@ mod tests {
         let messages = [artifact(false, "/w/shop"), artifact(true, "/w/buy-1")];
         let found = built(&messages, |m| m["profile"]["test"] == true);
         assert_eq!(found, Some("/w/buy-1".into()));
+    }
+
+    /// On Ubuntu 26.04, LLDB waited for the symbols of the C library, that
+    /// it downloaded, before each program.
+    #[test]
+    fn lldb_does_not_wait_for_symbols_far_away() {
+        let ubuntu = "# System-wide LLDB initialization file.\n\n\
+            settings set plugin.symbol-locator.debuginfod.server-urls https://debuginfod.ubuntu.com/\n";
+        assert_eq!(first_commands(ubuntu, "", ""), [NO_DOWNLOAD]);
+        assert_eq!(
+            first_commands("", "https://debuginfod.example.com/", ""),
+            [NO_DOWNLOAD]
+        );
+        // Nothing asks for them, or the person does.
+        assert!(first_commands("", " ", "").is_empty());
+        assert!(first_commands("# debuginfod\n", "", "").is_empty());
+        let own = "settings set plugin.symbol-locator.debuginfod.timeout 5\n";
+        assert!(first_commands(ubuntu, "", own).is_empty());
     }
 
     #[test]

@@ -12,7 +12,7 @@ use crate::debug_launch::{Launch, Launches};
 use egui::{FontId, RichText, Sense, Ui};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use vyron_core::i18n::fill;
 use vyron_core::{CommandId, Strings};
 use vyron_dap::adapters::{self, Kind, Plan, Problem};
@@ -182,6 +182,9 @@ pub struct Run {
     pub launched: bool,
     /// The breakpoints were sent: the program may run.
     pub configured: bool,
+    /// The end of the configuration was refused, in these words, then: the
+    /// answer to `launch`, that comes next, may tell the reason.
+    pub refused: Option<(String, Instant)>,
     /// The call stack of the thread stopped.
     pub frames: Vec<StackFrame>,
     /// The frame shown.
@@ -235,6 +238,7 @@ impl Run {
             pending: HashMap::new(),
             launched: false,
             configured: false,
+            refused: None,
             frames: Vec::new(),
             frame: 0,
             scopes: Vec::new(),

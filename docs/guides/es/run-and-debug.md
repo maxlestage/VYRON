@@ -55,7 +55,7 @@ run = "cargo build --release"
 ## Depurar
 
 1. Haz clic en el margen (o `F9`) para poner un punto de interrupción.
-2. `F5` compila e inicia el programa bajo el depurador (lldb-dap o GDB para Rust, C y C++, debugpy para Python, Delve para Go, el del propio Rythme para Rythme).
+2. `F5` compila e inicia el programa bajo el depurador (lldb-dap o GDB para Rust, C y C++, debugpy para Python, Delve para Go, el del propio Rythme para Rythme). No espera los símbolos que el sistema querría descargar de Internet con LLDB; para tenerlos, nombra su servidor en tu `~/.lldbinit`.
 3. Cuando se detiene, el panel *Depuración* muestra las variables, la pila de llamadas y una consola; los valores también se escriben al final de las líneas.
 4. `F10`, `F11`, `Mayús+F11` pasan por encima, entran, salen; `F6` pausa, `Mayús+F5` detiene.
 

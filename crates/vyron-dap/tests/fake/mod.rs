@@ -25,6 +25,9 @@
 //!   `gdb-runs-late` answers `launch` only once it refused something;
 //! - `lldb-runs`: as LLDB: asked while the program runs to stop at the
 //!   errors, it locks itself and answers nothing more;
+//! - `refuse-configuration`: refuses the end of the configuration, having
+//!   answered `launch`; `refuse-alone` never answers it; `refuse-both`, as
+//!   LLDB, refuses it just after, with the reason;
 //! - `no-configured`: the program runs, but `configurationDone` is never
 //!   answered;
 //! - `crash…`: writes the arguments of the program and the filters asked,
@@ -304,7 +307,8 @@ fn serve(scenario: &str, (from, to): Ends) {
                 out.answer(&request, able);
                 out.event("initialized", json!({}));
             }
-            "launch" if scenario == "hang-launch" => {}
+            "launch" if matches!(scenario, "hang-launch" | "refuse-alone") => {}
+            "launch" if scenario == "refuse-both" => launch = Some(request),
             "launch" if scenario == "go-too-old" => out.refuse(
                 &request,
                 "Failed to launch: Go version go1.24.7 is too old for this version of Delve \
@@ -430,7 +434,13 @@ fn serve(scenario: &str, (from, to): Ends) {
                     json!({ "reason": "started", "threadId": THREAD }),
                 );
             }
-            "configurationDone" if scenario == "refuse-configuration" => {
+            "configurationDone" if scenario == "refuse-both" => {
+                out.refuse(&request, "resume request failed - process already running");
+                if let Some(asked) = launch.take() {
+                    out.refuse(&asked, "could not find 'lldb-server-22.1.8'");
+                }
+            }
+            "configurationDone" if matches!(scenario, "refuse-configuration" | "refuse-alone") => {
                 out.refuse(&request, "the breakpoints could not be read");
             }
             "setBreakpoints" => {
