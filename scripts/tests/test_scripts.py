@@ -330,5 +330,45 @@ class Roles(unittest.TestCase):
         self.assertEqual(self.judged("release", files), {"same number": 0.5, "told": 1})
 
 
+class RythmeInSpanish(unittest.TestCase):
+    SOURCE = r'''// Spanish.
+Language {
+    code: "es",
+    texts: &[
+        // src/main.rs
+        ("which file?", "¿qué archivo?"),
+        // src/parser.rs
+        ("a \"text\" \
+            here", "un \"texto\" aquí"),
+        ("not yet", ""),
+        (
+            r#"two
+lines \"#,
+            r#"dos
+líneas \"#,
+        ),
+        // src/builtins/http.rs
+        ("no answer", "sin respuesta"),
+    ],
+}
+'''
+
+    def test_only_what_a_program_may_say_is_kept(self):
+        spanish = tool("rythme-spanish")
+        lines = spanish.catalog(self.SOURCE).splitlines()
+        self.assertEqual(lines[0], "rythme-catalog 1 es")
+        # By the number of the English text, in order.
+        first, second = 'a "text" here', "two\nlines \\"
+        texts = {first: 'un "texto" aquí', second: "dos\\nlíneas \\\\"}
+        wanted = sorted(f"{spanish.key(english):08x}\t{said}" for english, said in texts.items())
+        self.assertEqual(lines[1:], wanted)
+        # The one of FNV-1a, for a text known.
+        self.assertEqual(spanish.key("a"), 0xE40C292C)
+
+    def test_a_catalog_without_its_headings_is_refused(self):
+        with self.assertRaises(SystemExit):
+            tool("rythme-spanish").catalog(self.SOURCE.replace("src/parser.rs", "elsewhere"))
+
+
 if __name__ == "__main__":
     unittest.main()

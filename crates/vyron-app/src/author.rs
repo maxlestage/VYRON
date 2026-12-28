@@ -83,6 +83,17 @@ pub fn build(folder: &Path) -> Result<String, String> {
     Ok(format!("{}{signed}", ready(&package)))
 }
 
+/// Puts the extension of a folder in a catalog: what to do with it next.
+pub fn publish(folder: &Path, catalog: &Path) -> Result<String, String> {
+    let package = vyron_extensions::publish::publish(&Sandbox::new(), folder, catalog)?;
+    let (m, shown) = (&package.manifest, catalog.display());
+    Ok(format!(
+        "{} {} is in {shown}: put this folder on a website\n\
+         VYRON reads it at the address of its index.json, in VYRON_CATALOG",
+        m.name, m.version
+    ))
+}
+
 /// What an extension is, for the one who makes it.
 fn ready(package: &Package) -> String {
     let m = &package.manifest;

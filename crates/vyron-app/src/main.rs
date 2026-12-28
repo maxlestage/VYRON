@@ -130,6 +130,9 @@ fn main() -> ExitCode {
             return done(author::create(&folder, kind));
         }
         Ok(args::Action::Build(folder)) => return done(author::build(&folder)),
+        Ok(args::Action::Publish { folder, catalog }) => {
+            return done(author::publish(&folder, &catalog));
+        }
         Ok(args::Action::Try {
             folder,
             command,

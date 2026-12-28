@@ -12,6 +12,23 @@ target="${CARGO_TARGET_DIR:-$root/extensions/target}"
 check=false
 [[ "${1:-}" == "--check" ]] && check=true
 
+# What Rythme says in Spanish, of the commit it is taken at. In a file kept
+# here, so that this module builds without this script.
+spanish="$root/extensions/rythme/es.txt"
+sources="$(cd "$root/extensions" && cargo metadata --format-version 1 --locked |
+  python3 -c 'import json, sys
+packages = json.load(sys.stdin)["packages"]
+print(next(p["manifest_path"] for p in packages if p["name"] == "rythme"))')"
+sources="$(dirname "$sources")"
+if $check; then
+  if ! python3 -B "$root/scripts/rythme-spanish.py" "$sources" | cmp -s - "$spanish"; then
+    echo "extensions/rythme/es.txt is not what Rythme says: run scripts/build-extensions.sh" >&2
+    exit 1
+  fi
+else
+  python3 -B "$root/scripts/rythme-spanish.py" "$sources" >"$spanish"
+fi
+
 rustup target add wasm32-unknown-unknown >/dev/null 2>&1 || true
 # The paths of this machine are left out, so that the build is the same
 # everywhere and can be checked.

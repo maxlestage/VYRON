@@ -2,13 +2,11 @@
 
 [English](../en/first-extension.md) · **Français** · [Español](../es/first-extension.md) · [Tous les guides](../../../README.fr.md#guides)
 
-D'un dossier vide à une extension installée, en cinq commandes dans un terminal. Ce qu'une extension peut faire de plus est dans [Écrire une extension](write-an-extension.md).
+D'un dossier vide à un catalogue, dans un terminal. Les tests de VYRON refont chaque étape, telle qu'elle est écrite ici. Ce qu'une extension peut faire de plus est dans [Écrire une extension](write-an-extension.md).
 
 ## Où est la commande
 
-`vyron` est le programme de VYRON lui-même. Si le terminal ne le trouve pas, donnez son chemin entier : sous macOS, `/Applications/VYRON.app/Contents/MacOS/vyron` ; ailleurs, le fichier `vyron` (`vyron.exe`) du dossier où vous l'avez mis.
-
-Sous Windows, un programme à fenêtre n'écrit rien dans l'invite de commandes. Ajoutez `2>&1 | more` à la fin de chaque commande pour lire ce qu'il dit.
+`vyron` est le programme de VYRON lui-même. Si le terminal ne le trouve pas, donnez son chemin entier : sous macOS, `/Applications/VYRON.app/Contents/MacOS/vyron` ; ailleurs, le fichier `vyron` (`vyron.exe`) du dossier où vous l'avez mis. Sous Windows, un programme à fenêtre n'écrit rien dans l'invite de commandes : ajoutez `2>&1 | more` à la fin de chaque commande pour lire ce qu'il dit.
 
 ## Créer
 
@@ -16,10 +14,7 @@ Sous Windows, un programme à fenêtre n'écrit rien dans l'invite de commandes.
 vyron --new-extension mes-mots
 ```
 
-VYRON écrit deux fichiers dans un nouveau dossier, et rien si quelque chose s'y trouve déjà. L'extension marche telle quelle :
-
-- `extension.toml` dit ce qu'elle est, ses commandes et ses permissions. Changez d'abord `id`, `name` et `author` : `id` doit être à vous seul, comme `nora.mots`.
-- `main.ry` est son programme, en Rythme. Il n'y a rien à installer de plus.
+VYRON écrit deux fichiers dans un nouveau dossier, et rien si quelque chose s'y trouve déjà : `extension.toml` dit ce qu'est l'extension, ses commandes et ses permissions, et `main.ry` est son programme, en Rythme. Elle marche telle quelle, et il n'y a rien à installer de plus.
 
 Pour partir de Rust, `vyron --new-rust-extension mes-mots`. Il vous faut alors [Rust](https://rustup.rs) 1.100 ou plus récent, et une fois `rustup target add wasm32-unknown-unknown`. Le SDK vient du dépôt de VYRON, sur GitHub. En Go, `vyron --new-go-extension mes-mots` : voir [Une extension en Go](extension-in-go.md).
 
@@ -33,19 +28,76 @@ L'extension est lue comme si VYRON l'installait : ses permissions et ses command
 
 ## Essayer
 
+Écrivez un fichier `noms.txt`, puis lancez la commande `capitals`, qui reçoit le texte du fichier, entièrement sélectionné :
+
+```text noms.txt
+nora petit
+ada king
+```
+
 ```sh
 vyron --try-extension mes-mots capitals noms.txt
 ```
 
-La commande `capitals` reçoit le texte du fichier, entièrement sélectionné. Le projet est le dossier où vous êtes.
+```text
+Nora Petit
+Ada King
+```
 
-- Sa réponse est affichée ; **le fichier n'est pas changé**. Pour la garder, ajoutez `> autre.txt`.
-- Ses messages, son journal, les problèmes qu'elle trouve et ce que montre son panneau viennent à côté, sur la sortie d'erreur.
+- **Le fichier n'est pas changé.** Pour garder la réponse, ajoutez `> autre.txt`. Messages, journal, problèmes trouvés et panneau viennent à côté, sur la sortie d'erreur.
 - Ce qu'elle garde est effacé à la fin, et rien ne part vers son service : ces deux-là s'essaient dans VYRON.
-- Elle reçoit la langue de votre système, comme si l'interface était dans cette langue.
-- Sans commande, VYRON affiche celles qu'elle a. Sans fichier, elle ne reçoit pas de texte.
+- Elle reçoit la langue de votre système, et le projet est le dossier où vous êtes. Sans commande, VYRON affiche celles qu'elle a.
+- Les limites sont celles de VYRON, et une commande qui échoue rend un code différent de 0 : un script ou une CI peut donc essayer votre extension.
 
-Les limites sont celles de VYRON, et une commande qui échoue rend un code différent de 0 : un script ou une CI peut donc essayer votre extension.
+## En faire la vôtre
+
+Changez ce que dit `extension.toml`. L'`id` doit être à vous seul, comme `nora.mots` ici ; et celle-ci a une commande de plus, `order` :
+
+```toml mes-mots/extension.toml
+id = "nora.mots"
+name = "Mots"
+version = "0.1.0"
+author = "Nora Petit"
+description = "Met une majuscule à chaque mot, et les lignes dans l'ordre."
+api = "1.1"
+main = "main.ry"
+permissions = ["editor.read", "editor.write", "notify"]
+
+[[commands]]
+id = "capitals"
+title = "Une majuscule à chaque mot"
+
+[[commands]]
+id = "order"
+title = "Mettre les lignes dans l'ordre"
+```
+
+`main.ry` répond aux deux. Un enregistrement dit plusieurs choses à la fois, ici un texte et un message :
+
+```rythme mes-mots/main.ry
+fn capitals(line) = words(line) |> map(capitalize) |> join(" ")
+
+fn run(cx) = match cx.command
+  "order" -> {
+    replace: lines(cx.selection) |> sort |> join("\n")
+    notify: "{len(lines(cx.selection))} lignes dans l'ordre"
+  }
+  _ -> lines(cx.selection) |> map(capitals) |> join("\n")
+end
+```
+
+Vérifiez-la de nouveau, et essayez la nouvelle commande :
+
+```sh
+vyron --build-extension mes-mots
+vyron --try-extension mes-mots order noms.txt
+```
+
+```text
+message: 2 lignes dans l'ordre
+ada king
+nora petit
+```
 
 ## Signer
 
@@ -54,8 +106,20 @@ vyron --new-extension-key ~/nora.key
 vyron --sign-extension mes-mots ~/nora.key
 ```
 
-La clé se fait une seule fois, et la signature en dernier : après un changement, `--build-extension` dit qu'elle est à refaire. [Signer une extension](sign-an-extension.md) dit pourquoi, et comment garder la clé.
+La clé se fait une seule fois : gardez-en une copie, et ne la donnez jamais. La signature vient en dernier : après un changement, `--build-extension` dit qu'elle est à refaire. [Signer une extension](sign-an-extension.md) dit pourquoi.
 
 ## Installer
 
-Dans VYRON, *Extensions*, puis *Installer depuis un dossier…* et le dossier `mes-mots`. VYRON demande votre accord pour ses permissions, et ses commandes sont dans la palette. Pour la donner, donnez `extension.toml`, le programme (`main.ry` ou `extension.wasm`), `extension.sig`, et un `README.md` si vous voulez : sa carte le montre.
+Dans VYRON, *Extensions*, puis *Installer depuis un dossier…* et le dossier `mes-mots`. VYRON demande votre accord pour ses permissions, et ses commandes sont dans la palette. Un `README.md` dans le dossier, si vous voulez, s'affiche dans sa carte.
+
+## La mettre dans un catalogue
+
+```sh
+vyron --publish-extension mes-mots mon-catalogue
+```
+
+Un catalogue est un dossier : un index, et les fichiers de chaque extension. La commande le crée la première fois, puis y ajoute vos autres extensions. Mettez-le tel quel sur un site en `https://`. Un VYRON lancé avec l'adresse de son `index.json` dans la variable `VYRON_CATALOG` le montre sous *En ligne*, et vérifie chaque fichier avant d'installer.
+
+- **Pour une nouvelle version**, changez `version`, signez, et relancez la commande : ceux qui ont l'extension se voient proposer la mise à jour.
+- **Une version déjà là ne change plus**, et seule votre clé donne la suivante : la commande refuse le reste.
+- Le catalogue que VYRON lit de lui-même, sur son propre site, n'a pour l'instant que ses propres extensions.

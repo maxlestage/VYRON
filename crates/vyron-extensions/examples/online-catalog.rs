@@ -10,6 +10,7 @@
 //! there is kept if the index did not change; else nothing is written.
 
 use vyron_extensions::online::{SIGNATURE_SUFFIX, signed};
+use vyron_extensions::publish::write_files;
 use vyron_update::{TRUSTED_KEYS, sign, verify};
 
 use std::path::{Path, PathBuf};
@@ -58,21 +59,7 @@ fn main() {
         std::fs::remove_dir_all(&out).expect("the old catalog removed");
     }
     for (entry, package) in index.extensions.iter().zip(sorted(&packages)) {
-        let mut files = vec![
-            (&entry.manifest.path, package.manifest_text.as_bytes()),
-            (&entry.module.path, package.wasm.as_slice()),
-        ];
-        if let (Some(file), Some(readme)) = (&entry.readme, &package.readme) {
-            files.push((&file.path, readme.as_bytes()));
-        }
-        if let (Some(file), Some(signature)) = (&entry.signature, &package.signature) {
-            files.push((&file.path, signature.as_bytes()));
-        }
-        for (path, bytes) in files {
-            let to = out.join(path);
-            std::fs::create_dir_all(to.parent().expect("a folder")).expect("its folder");
-            std::fs::write(&to, bytes).expect("written");
-        }
+        write_files(&out, entry, package).expect("written");
     }
     std::fs::write(out.join("index.json"), &json).expect("the index written");
     std::fs::write(out.join(&signature_name), signature.trim()).expect("its signature written");

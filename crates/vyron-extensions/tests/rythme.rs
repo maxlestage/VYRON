@@ -359,6 +359,25 @@ fn an_error_of_the_program_is_told_with_its_line() {
     let why = install("fn run(cx) = nowhere");
     assert!(why.starts_with("hello.ry:1:14: nom inconnu"), "{why}");
 
+    // In Spanish too, that the language has apart from its code: what is
+    // around the message, and the message.
+    let spanish = SANDBOX.clone().speaking("es");
+    let install = |program: &str| match Package::new(&spanish, &other, program.into(), None) {
+        Err(InstallError::Module(RunError::Program(why))) => why,
+        other => panic!("{program}: {other:?}"),
+    };
+    let why = install("fn run(cx) = nowhere");
+    assert!(
+        why.starts_with("hello.ry:1:14: nombre desconocido"),
+        "{why}"
+    );
+    let half = "fn run(cx) = \"{int(cx.selection) // 0}\"\n";
+    let ran = installed(&package(half).unwrap(), None, request("go", "12", "es"));
+    let Err(RunError::Program(why)) = &ran.said else {
+        panic!("{:?}", ran.said);
+    };
+    assert!(why.contains("división entre cero"), "{why}");
+
     // An answer VYRON can do nothing with is said, not left out.
     assert_eq!(
         run("fn run(cx) = 12", "x").said,

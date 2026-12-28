@@ -25,6 +25,14 @@ vyron --sign-extension my-extension ~/nora.key
 
 VYRON reads the extension as if to install it, and writes `extension.sig` beside `extension.toml`. Give this file with the others. Do it last: one sign changed afterwards, and the extension is refused.
 
+## Put it in a catalog
+
+```sh
+vyron --publish-extension my-extension my-catalog
+```
+
+The folder `my-catalog` goes on a website as it is: VYRON reads it by the address of its `index.json`. A version once published does not change, and the next one asks for the same key. From an empty folder to the catalog: [Your first extension](first-extension.md).
+
 ## What the person who installs it sees
 
 - **The first time**, the window says *Signed with the key…*, with the signs to compare. VYRON does not know who you are: the author's name is the one the extension gives itself, only the key is sure.

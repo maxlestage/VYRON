@@ -25,6 +25,14 @@ vyron --sign-extension mi-extension ~/nora.key
 
 VYRON lee la extensión como si la instalara, y escribe `extension.sig` junto a `extension.toml`. Da este archivo con los demás. Hazlo al final: un signo cambiado después, y la extensión se rechaza.
 
+## Ponerla en un catálogo
+
+```sh
+vyron --publish-extension mi-extension mi-catalogo
+```
+
+La carpeta `mi-catalogo` se pone tal cual en un sitio web: VYRON la lee por la dirección de su `index.json`. Una versión publicada ya no cambia, y la siguiente pide la misma clave. De la carpeta vacía al catálogo: [Tu primera extensión](first-extension.md).
+
 ## Lo que ve quien la instala
 
 - **La primera vez**, la ventana dice *Firmada con la clave…*, con los signos que hay que comparar. VYRON no sabe quién eres: el nombre del autor es el que la extensión se da, solo la clave es segura.

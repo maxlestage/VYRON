@@ -1,0 +1,1036 @@
+rythme-catalog 1 es
+002f05c7	no hay grupo {n}: {has}
+007918e4	un diccionario
+0091b026	usa `sqrt(abs(x))` si quieres la raíz de su valor absoluto
+00df04aa	recibe otro valor aquí
+010fc878	Reescala una lista de números de 0.0 (el más pequeño) a 1.0 (el más grande), manteniendo sus proporciones. Cuando son todos iguales, da ceros.
+01adb8f9	en `{name}`: {label}
+01cbe3d7	no está entre `{header}`
+02313c28	`to_json` sangra 16 espacios como máximo, no {n}
+02c67304	Un elemento de la lista elegido al azar, cada uno con una probabilidad proporcional a su peso (números de 0 o más, uno por elemento). Sigue a `random_seed`.
+02e91e78	`valor.{shown}(...)` llama a `{shown}(valor, ...)`, o al campo `{shown}` de un registro
+0301cc45	convierte antes el texto en número, con `int(t)` o `float(t)`
+03466f34	escribe la llamada sin espacio: `{name}(...)`
+034d26bd	todos los elementos deben ser del mismo tipo: todos números, o todos textos...
+03ad5c88	`->`
+03b49c88	antes de `=` va un nombre o un patrón, como `[primero ..resto]`, `{{nombre ..}}` o `Some(x)`
+045167b0	no es `{ws}`
+046d54d3	falta `end` para cerrar este `{what}`
+046fcf2f	`++` no es un operador en Rythme
+047d3508	no hay `new`: construye los valores directamente, como `{{nombre: "Ada"}}` o `Circulo(2.0)`
+04bcb719	los parámetros de un bloque van entre barras: `do |nombre, edad| ... end`
+04cba278	la función dada a `{f}` debe devolver un número, pero devolvió {got}
+05451238	cambia el valor, o el tipo escrito para él; los tipos escritos en el código se comprueban antes de ejecutar, y nunca son obligatorios (consulta `rythme help types`)
+05618e9c	`{s}` es {}
+05a0bc86	la función `key` debe dar valores del mismo tipo para cada elemento: todos números, o todos textos...
+05f7ae07	`csv_format`: el campo {column} de la fila {row} debe ser un texto, un número o un Bool, pero es {got}
+06037297	un tipo sin parámetros se escribe sin paréntesis: `type {name} = ...`
+0603dd60	para una Option o un Result, usa `and_then(x f)`
+06628c07	un vector de {nr} número(s)
+0697dbf4	trata una parte de estos números
+06a3ee67	un texto, una lista, un registro, un diccionario o un conjunto
+06c01df1	Un vector de `rows` unos, o con `columns`, una matriz llena de unos.
+06c05572	las funciones usan `=`, no `{arrow}`
+06cd6f4e	este valor solo se da en un caso
+071523dc	escribe `fn(x) = x * 2`
+074034ae	usa dos nombres distintos, y luego compáralos con `==` en una condición: `[a, b] if a == b -> ...`
+07feec9e	abierto aquí
+0828a8ff	ejemplo: `type Forma = Circulo(radio) | Cuadrado(lado)`
+085ca264	archivo `{p}` no encontrado
+087e8e21	una `async fn` solo se puede definir en el nivel superior de un archivo
+088026d9	para multiplicar, escríbelo explícitamente: `{num} * {word}`
+08aa7112	agrupa los valores en una lista `[a b]` o un registro `{{x: a, y: b}}`
+0985322c	una lista, un texto, un registro o un diccionario
+099935af	esta condición es falsa
+09a554df	un nombre de función
+09e2df96	Listas
+09f33a76	sin tratar: {}
+0a0028e0	`{name}` espera {expected}, pero recibió {given}
+0a196f8e	una llamada, escrita como un valor nuevo
+0a6a8b20	`..resto` debe ser el último elemento: `[primero ..resto]`
+0a8bbb63	`{s} ({arg})` son dos valores aquí
+0aa5fdfe	un valor del tipo `{}` puede ser otra variante: usa `match` para tratar cada caso
+0aefba8f	no se puede leer el archivo `{shown}`: {e}
+0b209083	esto muestra una función, no un valor
+0b4ded10	¿se llama a sí misma, o repite un `while`, sin fin? Comprueba que siempre llega a un final
+0b87d993	para mostrar lo que da, llámala: `{call}`
+0c2baca6	escribe casos separados en su lugar
+0c6bf561	`{f}` no tiene nada que dibujar: la lista está vacía, o no contiene ningún número finito
+0c74c3cc	`histogram` dibuja como mucho 100 barras, no {bins}
+0c8946da	escribe `1..10` para un intervalo (10 incluido), o `[primero, ..resto]` en una lista
+0d76fb5c	Rythme no tiene `condición ? a : b`
+0d89149c	`shape(x)` da la forma de cada uno; `transpose(m)` intercambia filas y columnas
+0de86bb0	un generador (como `ints()`)
+0e1e1031	Resta dos vectores, o dos matrices, de la misma forma, número a número.
+0e3c51c7	elige otro nombre aquí, o da otro al archivo: `use ... as otro_nombre`
+0e8425b0	`{f}` espera una matriz (una lista de filas, cada una una lista de números) como argumento {pos}, pero su fila {r} es {got}
+0eb9ffd7	para sumar una lista, escribe `sum(xs)`; para combinar sus elementos, `fold(xs 0 fn(acc x) = acc + x)`
+0ec7049f	el resultado de `{name}` se pierde
+0f526099	Rythme no usa llaves para los bloques: escribe `do` ... `end`, o pon el cuerpo de una función en las líneas siguientes y termina con `end`
+0f89d2b1	`{name} -x` resta aquí; para llamar a `{name}`, escribe `{name}(-x)`
+0fa08408	una matriz {n}×{c}
+0fb4f942	{both} va aquí, al primero que encaja
+0fe2b950	`{v}` no es un parámetro de `{ty}`
+10967804	la entrada del teclado se cerró (Ctrl-D), o el texto enviado al programa se terminó
+109c5785	dale otro nombre
+110de1ba	un texto no es una lista: `chars(texto)` da la lista de sus caracteres
+111096a0	`random_choice_weighted` necesita un peso por elemento: {n} elemento(s), pero {m} peso(s)
+1110b996	¿crece en una función que se llama a sí misma? Comprueba que la función siempre llega a un caso en el que se detiene
+11573cf6	un intervalo debe terminar con un carácter
+1193893a	`{sig}` da un valor nuevo, y no cambia nada.\nPara conservarlo, dale un nombre: `nuevo = {sig}`
+12578dd9	más sobre este error: `rythme explain {}`
+1258fee4	el año debe ir de 1 a 9999, no {year}
+127f1a66	`matmul`: estas matrices son demasiado grandes para multiplicarlas aquí (más de {} multiplicaciones)
+139b41a6	defínela en su propia línea, o usa una función anónima: `fn(x) = x * 2`
+14274fd0	la propiedad da {r} para {v}
+146e751d	Un número decimal al azar, sacado de la distribución normal (la campana) con esta media y esta desviación típica. Sigue a `random_seed`.
+14924d84	no encaja
+15189aa0	`{name}` está definido en `{file}`: añade `use {stem}` al principio del archivo, y luego escribe `{stem}.{name}`
+15752e8f	`{s}` es una función: conserva su valor
+15c5e8a4	`end`
+162c847a	una variable de tipo, como `a`
+17340395	un salto de línea o un tabulador dentro de un texto se escribe con `\\`: `\\n`, `\\t`
+1751dbee	la función dada a `{f}` debe devolver un texto, pero devolvió {got}
+17738741	el tipo escrito para el resultado de `{f}`
+177780fd	un bloque
+178dfff0	los textos no tienen especificadores de formato como `{{x:.2f}}`: escribe `{{text(x 2)}}` para 2 decimales, o usa `format_number`
+17b26496	para usar otro archivo, escribe `use otro_archivo`, y luego `otro_archivo.nombre`
+17d964f9	Producto escalar de dos vectores (listas de números) de la misma longitud: la suma de los productos de sus números, uno a uno.
+17f7b5de	un valor va dentro de un texto entre llaves: "Hola {{nombre}}"
+1900e4f6	para leer el campo, escríbelo sin paréntesis: `.{name}`
+1942f088	escribe un valor aquí
+1995a7fd	la lista repetida sería demasiado grande
+19c6f0f6	`:` y un valor
+19cbae6a	uso: `{}`
+19e4bec0	un intervalo va del número más pequeño al más grande: `{hi}..{lo}`
+19f7e879	para multiplicar, escribe `*` explícitamente: `2 * (x + 1)`
+1a0bfba6	`{s}` está definido fuera de esta prueba, que no puede cambiarlo
+1abe9692	grupo desconocido
+1acddb6c	{} y {}
+1b075220	Quitar el espacio
+1ba130ad	Una lista cuyos elementos tienen todos el tipo entre paréntesis; `List` solo: cualquier lista.
+1be348d4	los textos van entre comillas dobles: "hola"
+1ceb62df	`{s}` no es un valor aquí
+1d1b30bf	(`{name}` tiene ahora {n} definiciones, probadas en orden; :reset para empezar de nuevo)
+1d2475ee	este valor no es una función
+1e5bba85	`atanh` necesita un número entre -1 y 1 (ambos excluidos), no {x}
+1edde83d	los extremos de un intervalo en un patrón son números enteros de 64 bits como máximo
+1f100eb9	falta el campo `{k}`
+1f78914f	escribe `{name}` sin paréntesis
+200aaabf	esta lista sería demasiado grande (más de {MAX_LIST} elementos)
+2024caba	de {min} a {max}
+20297f6f	el separador de `{f}` es un solo carácter, no "{s}"
+2083d3f3	para mirar el final de un texto, usa una condición: `s if ends_with(s "!") -> ...`
+20c0da95	JSON no tiene números infinitos ni NaN
+20dc852f	escribe los nombres sin comas; con un diccionario, la clave y el valor: `for clave valor in edades do`
+20f67972	es un espacio especial (a menudo copiado de un documento o de una página web): reemplázalo por un espacio normal
+21146f6b	falsa para {v}
+2128e640	un valor va al primer caso que le encaja: quita este caso, o cámbialo
+213b65cb	aquí
+2153989f	`{f}` da una fecha fuera de los años 1 a 9999
+2176317b	un bloque `{{ |x| ... }}` se retiró en Rythme 3.0
+21918751	error
+226699a8	usa números más pequeños en {{n,m}}, o `*` y `+`, que no cuestan nada
+22da3da0	este `[` toma un elemento del valor que lo precede
+2356efa9	`{sym}` no puede seguir directamente a un paso `|>`
+23610734	para poner valores en un texto, usa llaves: "total: {{x}}"; para escribir un número con 2 decimales: `text(x 2)`
+2365b05f	nombre desconocido `{name}`
+2370e67f	en una lista, un registro o los argumentos de una llamada, un espacio antes de `-x`, `[` o `(` empieza un valor nuevo: `[1 -2]` son dos números, `[x - 1]` uno solo
+238c013f	dentro, este texto nunca se cierra
+23c57f4f	`matmul` no puede multiplicar {first} por {second}: la matriz de la izquierda tiene {c} columna(s), así que la derecha necesita {c} fila(s), no {nr}
+241182b9	en un bloque, una función solo se puede usar después de ella, salvo si están escritas una tras otra sin nada entre ellas: sube `{name}`, junto a la función que la usa
+24240598	una línea que empieza por `-` es una instrucción nueva. Para continuar la línea de arriba,\ntermina mejor esa línea con `-`:\n  total = precio -\n    descuento
+2463b668	una prueba tiene sus propios nombres, para que las pruebas no dependan unas de otras: da otro nombre a este valor, como\n  nuevo_{s} = ...
+247db139	el número `{f}`
+24915742	Dibuja los puntos (x, y) como un gráfico de texto, de 50 columnas de ancho y 11 líneas de alto, con los valores más pequeños y más grandes en los ejes; con una sola lista, dibuja sus números en las posiciones 0, 1, 2... Da un texto: `print(plot(perdidas))`.
+24abf5a8	los generadores se pueden anidar {MAX_DEPTH} veces como máximo
+24b024d3	este caso ya trata estos valores
+25578635	`[...]` funciona con las listas, los textos, los registros y los diccionarios
+256decd7	`{f}` necesita un número igual o mayor que 1, no 0
+258ac8e3	`{name}` se lee aquí como un valor, no se llama, porque el código le da un valor (línea {line}): para llamarla, pon su argumento entre paréntesis, como `{name}([1 2])`
+25c6da3a	añade una definición que trate este caso, por ejemplo una que termine con un simple nombre o `_`
+25f17985	para una lista, usa `{cousin}`
+266404f9	`{name}` tiene {} campo(s), pero este patrón da {}
+267d0c08	sus campos son: {}
+26b0ea52	este valor es {what}, pero el tipo escrito para él es `{w}`
+26cd2c41	random({lo} {hi}): el mínimo es mayor que el máximo
+27072358	para escribir el tipo de un parámetro, pon `:` justo después de su nombre, y luego un espacio: `x: {s}`
+271e1039	las posiciones válidas van de 0 a {last} (o de -1 hacia atrás, contando desde el final)
+2770963d	un Result
+280e6dc9	este caso ya lo trata todo
+282bdcd7	`true` o `false`.
+284e4ac1	un bucle `while` se escribe:\n  while i < 10 do\n    i += 1\n  end
+287f2647	trata la falta de valor con `match`, o da un valor por defecto: `unwrap_or(x por_defecto)`
+288afee7	`{s}` está definido en dos archivos usados: `{first}` y `{second}`
+28bdd014	el programa se detuvo: este bucle dura más de lo permitido para esta ejecución
+28df8166	JSON, línea {line}, columna {column}: {msg}
+28e413d3	no hace falta `|` antes de un caso
+293e9caf	`{s}` es el nombre del archivo `{file}`, no un valor
+29fc8707	esta definición ya acepta cualquier argumento
+2a50332a	uno de los valores está dentro de una Option o un Result: compáralo con `Some(...)` u `Ok(...)`,\ncomo `assert_eq(parse_int("3") Ok(3))`
+2a5376d3	Escribe filas como texto CSV, cada una en su línea, terminada por un salto de línea. Las filas son listas de campos, o registros: entonces una primera línea nombra sus campos. Un campo es un texto, un número o un Bool, puesto entre comillas solo cuando las necesita (un separador, una comilla o un salto de línea dentro). El separador es "," salvo si se da otro.
+2a5e6aaa	nada que repetir antes
+2a959d9c	una matriz {r}×{c}
+2ad5d150	este `if` no tiene `else`
+2b1f3c85	`:` y el tipo del campo
+2b2631cf	los valores de tipos distintos nunca son iguales: Rythme nunca convierte los valores para compararlos
+2b9e4f29	JSON solo contiene números, textos, true y false, listas, registros y null (`None`):\nconvierte primero tu valor en un registro, como {{tipo: "Circulo", radio: r}}
+2bd8aa9e	reemplazo no válido: {}
+2c149888	¿quisiste decir `.{best}`? (`valor.{best}` llama a `{best}(valor)`)
+2c6b76a6	esto no es un generador: {}
+2c71e90f	`\\{c}` no significa nada dentro de `[...]`
+2caca7bd	El número por debajo del cual está el p por ciento de los números de la lista (p de 0 a 100), entre los dos más cercanos si hace falta. `percentile(xs 50)` es la mediana, el valor del medio.
+2ced530e	para fusionar dos registros, escribe `{{..a, ..b}}`: los campos de `b` reemplazan a los de `a`; para dos diccionarios o dos conjuntos, `union(a b)`
+2cfd8339	elige otro nombre, para que `{s}` conserve su significado, como\n  mi_{s} = ...
+2d30f9a4	parece que se guardó en UTF-16
+2d479e20	un número entero (Int)
+2d9b6cc7	demasiado grande para un intervalo
+2dbb253f	para un intervalo, escribe `{one}`
+2dbf32bc	este número entero sería demasiado grande (más de {MAX_DIGITS} cifras)
+2de992c4	una fecha (un registro {{year, month, day}})
+2deb6314	Longitud de un vector: la raíz cuadrada de la suma de los cuadrados de sus números.
+2e016f8e	escapes válidos: \\n (nueva línea), \\t (tabulador), \\r (retorno de carro), \\0 (carácter nulo), \\\\ (barra invertida),\n\\" (comilla), \\{{ y \\}} (llaves), \\# (un `#` delante de una llave), \\u{{e9}} (un carácter por su número Unicode: é)
+2e1f309f	Intercambia las filas y las columnas de una matriz.
+2e57cd21	la lista{at} tiene {} elemento(s), se esperaban {}
+2e71b037	ejemplo: `use geometria as geo`, y luego `geo.area(2)`
+2ebae21f	Hace que los sorteos de `random` y `shuffle` que siguen sean los mismos en cada ejecución: la misma semilla (un número entero) da los mismos sorteos, con la misma versión de Rythme. Para las pruebas y las clases; `rythme run --seed N archivo.ry` hace lo mismo desde la línea de comandos.
+2ec85ef6	no es un número
+2eedc391	Un valor que es solo su nombre: `:ok`, `:error`.
+2f389df1	incluso sin parámetros, escribe los paréntesis: `fn saludar() = print("hola")`
+2f448095	`{name}` nunca se usa
+2fd3d3af	`csv_format`: la fila {number} debe ser {wanted}, pero es {got}
+2fec6394	no hay ningún elemento aquí
+30470d98	escribe `if condición then a else b`, como `if x > 2 then "grande" else "pequeño"`
+3061bc16	falla cada vez
+30723cc7	un nombre entre comillas
+30931bf1	viene de otro lenguaje
+31327ad4	`{f}` espera `{ws}` para `{param}`, pero recibe {what}
+31682f55	el programa se detuvo: hizo más llamadas de las permitidas para esta ejecución
+31d0a654	una matriz {nr}×{nc}
+31e0f2ca	`{c}` no tiene el campo `{name}`
+32230ceb	un texto no es un número: `parse_float(texto)` lee uno
+326cf9a1	un valor de tipo {} nunca encaja con este patrón
+327fdf9e	`{name}` necesita un número de -1 a 1, no {x}
+32abf0c1	el símbolo `:{s}`
+32e4c98a	compara el resultado con lo que esperas: `assert_eq(obtenido esperado)`
+32ff54a0	este número tiene más de {} cifras
+33054528	los números de carácter van de 0 a 1114111, salvo de 55296 a 57343
+33edc6b1	usa `and` para combinar condiciones
+33fe922c	un número o un texto
+349bb078	un bucle se escribe `for x in lista do ... end`; `for i in 1..5 do ... end` cuenta de 1 a 5
+3533e43d	`{{}}` vacío en un texto
+365a8bdf	las variantes de `{tn}` no tienen campos
+369e96f2	definido más adelante, aquí
+36c188b3	no definido aquí
+37518f2e	Escribir `{name}(...)`
+37643425	{n} no es el número de un carácter
+37757d60	una expresión
+37f27db3	el tipo escrito para `{name}`
+383fe350	un diccionario se escribe como un objeto JSON solo cuando sus claves son todas textos, o todas símbolos:\nconvierte primero las claves en textos, o escribe `entries(dic)`
+3871a3fa	ayuda
+3879a811	número no válido: JSON escribe los números como 0, -12, 3.5 o 1e-3
+38cd73a6	los campos se nombran en minúsculas: `Circulo(radio)`
+38d3ff3e	`{p}` se usa a sí mismo
+38d40993	escribe lo contrario con `not`: `if not listo then "esperar" else "salir"`
+38ea0202	`nan` (no es un número) no se puede convertir en un número entero
+3917f9bd	el campo `{k}` debe ser un número entero, no {}
+392e7064	`{file}` da: {}{more}
+39787443	el mes debe ir de 1 a 12, no {month}
+39c7ba98	este carácter no se ve (a menudo se copia de un documento o de una página web): bórralo
+3a228d89	`{s} [...]` se lee como un índice, no como una llamada
+3a5fa4d5	la lista está vacía
+3a7cb565	`{name}` no puede comparar {} y {}
+3a9b8987	`{q}` no tiene nada que repetir
+3b01de90	{got} argumento(s) aquí
+3b2ca088	`product` necesita una lista de números, pero contiene {}
+3b72dd71	el final de la línea
+3b828d78	espera {expected} argumento(s)
+3b9e0e6e	escribe dos nombres: `for clave valor in edades do ... end`
+3bc5d8cd	empieza un valor insertado en el texto
+3bdecad2	Añadir un espacio después de `-`
+3c19fc81	un caso de `match` da una sola expresión; para un resultado en varias líneas, escribe `do` después de `->`, luego las líneas, luego `end`:\n  Ok(x) -> do\n    y = x + 1\n    y * 2\n  end\no pon las líneas en una función: `Ok(x) -> tratar(x)`
+3c566192	la ruta es relativa a la carpeta del archivo que contiene `use`
+3cefccc9	una función devuelve el valor nuevo, y el código que la llama lo conserva:\n  {s} = f({s})\nUn bucle (`for`, `while`) sí cambia los nombres del código en el que está.
+3d1f9b4c	`{s}` oculta el valor integrado `{s}`
+3d35d2f1	cada par es una lista de dos elementos cuyo nombre es un texto, como ["edad" 36]
+3dafa43c	una llamada sin paréntesis se retiró en Rythme 3.0
+3e142d5e	Texto
+3e3f7542	Lee una tabla CSV (una hoja de cálculo guardada como texto): `Ok(lista de filas)`, cada fila una lista de textos, o `Err(mensaje)` que dice en qué línea y columna el texto no es CSV válido. Un campo entre comillas puede contener separadores, saltos de línea y comillas (escritas dos veces). El separador es "," salvo si se da otro: ";" para las hojas de cálculo en francés o en español, "\\t" para los tabuladores. Ver `rythme help csv`.
+3e5f940e	una llamada siempre pone sus argumentos entre paréntesis: `print("Hola")`, `print(x y)`
+3e88187d	`{f}`: {} no puede ser una clave de diccionario, ni un elemento de conjunto
+3ee1b7c0	un grupo con nombre se escribe así: `(?<anio>[0-9]+)`: el nombre tiene letras, cifras y `_`
+3f066c8f	Llama a f con los elementos de dos listas de la misma longitud, un par cada vez, y da la lista de los resultados.
+3f110f70	no se puede convertir "{s}" en un número entero
+3f3c2d1e	el logaritmo solo existe para los números positivos, no {x}
+3f73721e	añade una definición para ese caso, como `fn {name}({}) = ...`
+3fa6e64d	uso: `{sig}`
+40046162	para leer un campo, usa un punto: `persona.nombre`
+4008e733	`}}`
+4020069c	línea {line}, columna {column}: la comilla que abre este campo nunca se cierra (una comilla dentro de un campo se escribe dos veces: "")
+40646753	repite una repetición
+407c9723	para conservar el valor, dale un nombre: `resultado = ...`; para mostrarlo: `print(...)`.\nLos valores nunca cambian: `x + 1` no cambia `x`.
+40876dd7	este intervalo nunca encaja
+41387a9e	en
+42007ade	un `match` necesita al menos un caso
+423ccf12	para llamar a `{s}`, pon su argumento entre paréntesis: `{s}([...])`; para un índice, escribe `{s}[...]` sin espacio
+42911aa1	una variable de tipo como `{v}` representa el mismo tipo en todos los tipos escritos para `{f}`
+42c1b055	el programa se detuvo con `fail`
+4337f272	usa una condición en su lugar: `s if s == "..." -> ...`
+434faeca	`{f}` de una lista vacía
+43f12cfa	`{s}` no se llama
+442e9757	los nombres de variante empiezan por mayúscula
+44391f26	un diccionario no se cambia en el sitio: da a su nombre uno nuevo, el mismo con otro elemento:\n  {old} = put({old} {i} {new})
+449130f4	no es un generador
+4495c696	escribe `{cap}`
+449f654c	`{s}` todavía no tiene valor
+44de9ff5	el código termina aquí
+451df166	`{f}` necesita una lista de pares [clave, valor], pero contiene {}
+452ff203	{} no es una función
+455cba1f	un nombre que empieza por `_` solo se puede usar en su propio archivo
+457106d6	usa `match` para tratar las distintas formas posibles de un valor
+45a7745c	un bloque debe seguir a una llamada
+464e0738	`{f}` está escrita para dar `{w}`, pero su `?` puede devolver {what}
+4661f41e	`{name}` es {}
+46658ec8	definida aquí
+4668f4f0	una lista de pares [clave, valor] (o un registro)
+4685c8a8	se esperaba {what}, pero el texto termina
+46aada5d	regex no válida: {}
+46d01a66	este texto nunca se cierra
+46d492ea	aserción fallida: los valores son distintos
+46dd3221	`{ctor}` no tiene el campo `{name}`
+46ddd5ae	comprueba antes el divisor: `if b == 0 then ... else a / b`,\no devuelve un Result: `if b == 0 then Err("división entre cero") else Ok(a / b)`
+47491f34	el cuerpo de un bucle empieza con `do` y termina con `end`, no con `:` ni con llaves
+47679219	usa comillas dobles rectas `"` para los textos
+47ffc05b	carácter inesperado `&`
+48b1fc25	escape `\\u` no válido: la mitad de un carácter (un surrogate) sin su otra mitad
+4943941b	juntos, los casos anteriores ya tratan todos sus números: quítalo, o cámbialo
+49acf178	un registro se escribe `{{nombre: "Ada", edad: 36}}`; para un bloque de código, usa `do ... end`
+4a567dc3	`(` y los parámetros
+4a8fff5c	añade un último caso `_ -> ...` para todos los demás valores
+4ab7d802	el final del código
+4ad22521	Rythme no tiene `break`: di en la condición cuándo sigue el bucle (`while not encontrado and i < n do`),\no pon el bucle en una función y sal de ella con `return`
+4af48d41	este `{word}` no tiene `else`
+4afe5a7b	un registro no es una lista: `entries(registro)`, `keys(registro)` o `values(registro)` dan una
+4b2e0b90	este `)` no cierra nada
+4b55a6e6	para añadir un elemento a una lista, usa `push(lista x)` o `[..lista x]`
+4c32acc0	`{f}` trabaja con vectores y matrices de números, pero encontró {got} en ellos
+4c90cfa8	`for` recorre {expected}, pero recibió {got}
+4d1f9a45	no se puede usar `{sym}` con {lt} y {rt}
+4d23bc1b	no se puede usar `-` con {}
+4dc10a05	`nan` es el resultado de un cálculo que no tiene resultado, como `0.0 * inf`: comprueba de dónde viene este valor
+4dc8a01f	los nombres de los tipos empiezan con mayúscula; una variable de tipo, que representa cualquier tipo, es una sola letra minúscula, como `a`
+4de2a8c4	los campos de `{ctor}` son: {}
+4e1c0531	{} no tiene campos
+4e3c7322	`csv_format`: el registro {number} tiene los campos {{{these}}}, pero el primero tiene {{{wanted}}}: todos los registros deben tener los mismos campos
+4e3dfe3a	`{f}` está escrita para dar `{w}`, pero da {what}
+4e818af7	{both} también está aquí
+4e881075	ninguna definición de `{name}` acepta estos argumentos: {name}({})
+4ee1d659	un registro no se cambia en su sitio: da a su nombre un registro nuevo, el mismo con otro `{name}`:\n  {old} = {{..{old} {name}: {new}}}
+4f16c5e3	un espacio antes de `{two}` los separa
+4f3b0e9d	el nombre de la prueba, como texto
+4f52aff2	La matriz identidad de n filas y n columnas: unos en la diagonal, ceros en el resto.
+4f666565	no se da a ninguna función
+4fb7356d	este `match` no trata todos los casos
+5006dbe5	para escribir el tipo de un campo, escribe primero su nombre: `Circulo(radio: Float)`
+50568e89	este código está anidado demasiado (más de {MAX_NESTING} niveles)
+5066b027	da el valor del `if` al nombre:\n  x = if ready then 1 else 2\no escribe el `if` solo en su línea:\n  if ready then x = 1 else x = 2
+50c153a5	obtenido: {got}\nesperado: {expected}
+512c023d	`->` y el tipo del resultado
+51624361	para llamar a `{s}`, escribe `{s}({arg})`, sin espacio
+51adc77f	da otro nombre a este: `use ... as otro_nombre`
+51b0a014	los archivos no pueden usarse el uno al otro: mueve lo que ambos necesitan a un tercer archivo, usado por los dos
+51bbc205	la lista tiene {len} elemento(s)
+51dfc354	para un índice, escribe `{one}`
+5215b944	esta `{{` en un texto nunca se cierra
+5242c848	el texto repetido sería demasiado grande
+525bf779	{}; en un texto de Rythme, las llaves se escriben `\\{{` y `\\}}`, como "[0-9]\\{{4\\}}"
+527a369e	un nombre con un tipo escrito recibe su valor enseguida: `total: Float = 0.0`
+52a4eb68	este `[` nunca se cierra
+52ad270c	Un diccionario: claves del primer tipo, valores del segundo.
+52bfaf8e	`{s}` no es una función
+52c5dd35	`{shown}` es una carpeta, no un archivo
+5328d47a	un espacio
+53478b34	esto no es un nombre
+53b5b075	en varias líneas, un `if` se cierra con `end`:\n  if edad >= 18 then\n    print("adulto")\n  end
+53e61de9	un nombre para el archivo, en minúsculas
+53eb9c0e	tipo desconocido `{name}`
+540d1906	un índice debe ser un número entero (Int), pero recibió {}
+546736f0	el día debe ir de 1 a {len} en {name} de {year}, no {day}
+54829605	`:{field}` es un símbolo, no un texto: escribe `{r}.{field}` o `{r}["{field}"]`, o `get({r} "{field}")` para recibir una Option
+56c9a8cb	los valores nunca cambian en Rythme: construye un valor nuevo en su lugar
+56ca6505	usa `get(dic clave)` para recibir una Option en su lugar, o `contains(dic clave)` para comprobarlo antes
+57153b8e	aserción fallida: {}
+577d523b	`replace` no puede reemplazar un texto vacío
+57b01102	un registro, un diccionario o un conjunto
+57deb3e9	`(?i)` debe estar justo al principio de la regex
+58296b22	se esperaba `else` aquí
+593058cc	registro
+593ef94d	Registros
+594a3c44	las claves y los elementos deben ser valores comparables: todo menos las funciones y `nan`
+59b41b6a	un número negativo ({}) elevado a una potencia no entera ({}) no tiene valor entre los números reales
+5a05ba45	una función, mostrada como `<fn ...>`
+5a103c08	Suma dos vectores, o dos matrices, de la misma forma, número a número.
+5a16d807	porque `{s}` recibe un valor aquí
+5a1e3b3e	semilla {seed}: cada ejecución prueba los mismos valores; `rythme test --seed N` prueba otros
+5a267969	`{s}` es una función aquí
+5a31cde7	dentro de un texto, `{{` empieza un valor insertado: para escribir llaves, usa `\\{{` y `\\}}`, como "\\{{\\"a\\": 1\\}}"
+5aa4f52e	en `rythme test` y `rythme steps`, los bucles y las ramas que usan `input`, archivos... no se ejecutan: a un nombre puede faltarle el valor que le dan
+5ac15190	`valor.{0}(...)` llama a `{0}(valor, ...)`
+5aef3496	un patrón
+5af7ca24	un nombre después de `for`
+5b2fdf7b	una matriz de 2 filas y 3 columnas: [[1 2 3] [4 5 6]]
+5b3aed1d	¿quisiste decir `{best}`?
+5b678214	la función dada a `{f}` debe devolver {expected}, pero devolvió {got}
+5b8e2ff2	no se puede usar `[...]` con {}
+5bda95fe	un nombre de campo o de función después de `.`
+5ca5f180	el registro está vacío: {{}}
+5cb7ec6f	un vector de {n} número(s)
+5e206439	cada caso se escribe `patrón -> resultado`
+5e6d37af	nunca se cierra
+5e8e6b34	para usarlo desde otros archivos, quítale el `_` en `{file}`
+5ea2fbd3	para hacer un texto con cualquier valor, usa `text(x)`
+5f23b317	`acosh` necesita un número mayor o igual que 1, no {x}
+5f37d028	para unir dos conjuntos o dos diccionarios, usa `union(a b)`; para quitar uno del otro, `difference(a b)`
+5f785460	Rythme no tiene clases. Describe tus datos con `type`:\n  type Forma = Circulo(radio) | Cuadrado(lado)\no usa un registro: {{nombre: "Ada", edad: 36}}
+5f90cba9	`{name}` se detiene con este error, cada vez
+5faef220	`{name}` aún no está definido
+5fce136f	`()`: lo que da una función que no da nada, como `print`.
+5fdda1c2	añade los casos que faltan, como `{} -> ...`, o un último caso `_ -> ...`
+6044f125	`...` no es un operador en Rythme
+6055cc48	Producto de dos matrices (listas de filas): una matriz de r filas y n columnas por una matriz de n filas y c columnas da r filas y c columnas. Con un vector como `b`, da un vector.
+6086986a	un nombre dado por primera vez en un bloque desaparece después de él. Para conservarlo, dale un primer valor antes del bloque:\n  {s} = ...
+60c5e943	sácala de la función o del bloque: su tarea se ejecuta sola, aparte de los valores que la rodean
+61368b3f	la propiedad es falsa para {v}
+61968f72	`{last}` y `{first}` se usan el uno al otro
+61bf6aee	un bucle `for` se escribe:\n  for x in lista do\n    print(x)\n  end
+6201f716	`{name}` se retiró en Rythme 2.0: usa `{new}`
+621af288	`shape(x)` da la forma de un vector o de una matriz: [3] o [2 3]
+628af4d1	no hay ningún campo `{name}` aquí
+6294bba8	un `$` solo
+629dace9	esta línea calcula un valor pero no hace nada con él
+62cb0d0c	privado
+6350791d	E027 — Un tipo escrito en el código no corresponde\n\nUn tipo escrito en el código, después de `:` o `->`, es una promesa que\n`rythme check` comprueba antes de ejecutar: un valor que seguro tiene otro\ntipo se señala allí donde se da. El tipo también debe existir.\n\nMal:     total: Float = 0              # 0 es un Int\nBien:    total: Float = 0.0\nMal:     fn area(an: Int al: Int) -> Int = an * al\n         area(2 "3")                  # "3" es un Text\nBien:    area(2 3)\nMal:     fn etiqueta(n: Int) -> Text = n    # da un Int\nBien:    fn etiqueta(n: Int) -> Text = text(n)\nMal:     fn doble(x: int) = x * 2      # los nombres de tipos empiezan con mayúscula\nBien:    fn doble(x: Int) = x * 2\nMal:     fn profundidad(t: Arbol(Int Text))  # type Arbol(a) toma un solo tipo\nBien:    fn profundidad(t: Arbol(Int))\n\nLos tipos escritos son opcionales: quitar uno nunca cambia lo que hace un\nprograma. Más: `rythme help types`.
+63749d4d	la primera vez aquí
+637887d8	un texto que empieza por un texto se escribe `"Sr. " + nombre`: `nombre` es el resto del texto
+640463db	un registro, como la primera fila
+64234929	un infinito viene de un cálculo demasiado grande para los números decimales, como `1e308 * 10.0`, o de una división entre `0.0`
+6437732c	definido de nuevo aquí
+6446349b	un patrón no puede contener `{{...}}`
+64c2223a	en una regex, escribe la barra invertida dos veces: "\\\\{c}" es el texto \\{c}
+65ec7036	para leer una fecha de un texto como "2024-02-29", usa `parse_date(texto)`
+66b81df0	los patrones son como: `x`, `_`, `0`, `"texto"`, `:ok`, `Some(x)`, `[primero ..resto]`, `{{nombre}}`
+6773a187	este `(` llama a `{name}`
+6774d69a	`n.times do |i| ... end` se escribe `for i in 0..n - 1 do ... end`
+67788991	en este archivo, `{s}` significará ahora tu definición; elige otro nombre para conservar la integrada
+677e4c70	esta definición ya acepta estos argumentos
+67891a48	pon un valor dentro, como "{{nombre}}", o escribe `\\{{` para una llave tal cual
+679d226d	esta llamada va demasiado lejos
+67a959a9	esta prueba nunca puede fallar
+6889c7be	este registro no tiene el campo `{k}`
+689710ff	la regex tiene 1 grupo
+68d2f51f	ejemplo: `1..10` es la lista de los números del 1 al 10
+68d47277	`$1` es el texto del grupo 1, `$<nombre>` el de un grupo con nombre, `$0` todo el fragmento encontrado; para el signo `$` en sí, escribe `$$`
+68f06be0	las funciones de los números están integradas: escribe `sqrt(x)`, `abs(x)`, `floor(x)`, `pi`... sin `Math.`
+68fe750f	secuencia de escape desconocida en el texto
+693ce43c	el intervalo `{lo}-{hi}` va al revés
+69553b6c	en Rythme, escribe `{new}`
+697800b9	`{name}` está definido en `{file}`: escribe `{m}.{name}`
+69875cf7	en Rythme, esto se llama `{rythme}`
+698d1fa1	el resultado de una `async fn` tiene demasiados valores unos dentro de otros
+69c1cefd	por cómo `{name}` usa `{p}`, necesita: `{sig}`
+69e49afb	un constructor, mostrado como `<constructor ...>`
+6b8215ab	dos grupos se llaman `{name}`
+6b913527	un índice, escrito como una lista nueva
+6b933856	crea uno con `ints()`, `floats()`, `texts()`, `bools()`, `lists_of(g)`, `one_of(lista)` o `records_of({{x: g}})`
+6ba6ae80	después de un valor, `?` lo saca de `Some(x)` u `Ok(x)` y se detiene en `None` o `Err(e)`; al final de un nombre, forma parte del nombre (`even?`)
+6bab6093	Cualquier función; `fn(Int) -> Int` es una función con estos tipos.
+6bc4d6e4	el campo `{k}` dado a `records_of` debe ser un generador, como `ints()`, no {}
+6bdb3105	para sumar uno, escribe `x += 1`;\npara juntar dos listas o dos textos, usa `+`: `[1] + [2]`
+6c00fa14	esta definición de `{name}` nunca se puede usar
+6c692e6a	una condición debe ser `true` o `false`, pero esto es {}
+6d2f6fde	`{s} -...` se lee como una resta, no como una llamada
+6d8a6abd	un valor
+6da8845c	`{f}`: el argumento {pos} no es una matriz: su fila 0 tiene {cols} número(s), pero su fila {r} tiene {n}
+6dcdddea	Lo básico
+6e0e1d1f	 en {path}
+6e2dadce	encontrado en el intento {case} de {cases}, y luego simplificado desde {} en {steps} paso(s)
+6eabd115	al revés
+6f90d945	`{name}` es privado del archivo `{file}`
+6fe0e695	un número entero es un Int, no un Float: escríbelo con punto decimal (`2.0`), o conviértelo con `float(...)`
+6ff67487	`random_normal` necesita una desviación típica de 0 o más, no {sd}
+70215172	un patrón de registro no puede dar nombre a los demás campos
+70891eca	usa `**` para las potencias: `2 ** 10`
+70d634c6	una lista de campos
+70f11907	línea {line}: el encabezado nombra dos veces la columna "{name}"
+712bd558	número no válido `{text}`
+7132c791	los índices válidos van de 0 a {} (o -1 para el último elemento)
+71e77eac	los números hexadecimales usan las cifras 0 a 9 y a a f, como `0xff`; los binarios usan 0 y 1, como `0b101`
+71fefffd	usa `or` para combinar condiciones
+72afe26b	se esperaba {expected} aquí
+730986fc	`{name}` es un nombre de otro archivo, que solo ese archivo cambia: da el nuevo valor a un nombre de este archivo:\n  {name} = {new}
+7309bfda	el tipo `{name}` forma parte de Rythme
+737e177f	pon la parte repetida entre paréntesis, como `(a+)*`, o deja un solo signo, como `a*`; {}
+738e3ccf	una lista de {n} elemento(s)
+73eca442	Mezcla una lista y luego la corta en dos: un registro `{train, test}`, donde `train` contiene esta proporción de los elementos (0.8: el 80 por ciento) y `test` el resto. Para aprender con unos ejemplos y comprobar con otros. Sigue a `random_seed`.
+73f2cbfd	demasiado profundo
+73f5617c	Rythme no tiene tuplas
+73fcdbfd	las comparaciones no se pueden encadenar
+7409314a	los nombres de tipo empiezan por mayúscula
+7436a213	esta función recibe {what}, pero `{param}` está escrito `{w}`
+74394020	sácalo de la función o del bloque
+74dbb1f1	`{f}` espera {expected} como argumento {pos}, pero recibió {got}
+751f2726	contiene {}
+757b5c30	compáralo explícitamente, por ejemplo `x != 0` o `x > 0`
+7588b025	quítalo, o llámalo `_{name}` si es a propósito
+7608dfb5	E028 — Una forma de escribir retirada en Rythme 3.0\n\nRythme 3.0 tiene una sola forma de escribir cada cosa. Las demás, tomadas\nde Ruby, se retiraron; cada una da este error, que muestra qué escribir, y\n`rythme fix archivo.ry` las reescribe todas.\n\nRetirado:  "Hola #{nombre}"               Escribe:  "Hola {nombre}"\nRetirado:  unless hecho then a else b     Escribe:  if not hecho then a else b\nRetirado:  print "hola"   print x y       Escribe:  print("hola")   print(x y)\nRetirado:  xs.map do |x| x * 2 end        Escribe:  xs.map(fn(x) = x * 2)\nRetirado:  xs.filter { |x| x > 2 }        Escribe:  xs.filter(fn(x) = x > 2)\nRetirado:  xs.each do |x| ... end         Escribe:  for x in xs do ... end\n\nUna función sin nombre siempre es `fn(x) = ...` (o `fn(x)`, sus líneas y\nluego `end`), dada entre los paréntesis de la llamada; una llamada siempre\nlleva paréntesis. Las cadenas se mantienen: `xs.filter(is_even).sum` y\n`xs |> filter(is_even) |> sum` son lo mismo.\n\nMás: `rythme help syntax`.
+76563194	`floats` necesita números finitos, no {} y {}
+766ea382	`{s}` está definido fuera de esta función, que no puede cambiarlo
+76fd686d	ejemplo: `test "la suma funciona" = assert_eq(1 + 1 2)`
+771a7920	ya usado
+777525e6	`)`
+778c885e	escribe el índice sin espacio: `{one}`
+77c7c0fa	se buscó: {}
+77d58c0e	los constructores se definen con `type`: `type Nombre = {n}(campo) | Otro`
+78bbde44	`,` o `|`
+792112ef	advertencia
+792845b9	la regex no tiene ningún grupo llamado `{name}`: {has}
+79ada58c	 (¿quisiste decir `{best}`?)
+79be35b5	su campo `{what}` falta o es incorrecto
+7a8a0add	el número {n} es demasiado grande para `{f}`
+7ad0069a	Un conjunto de valores de este tipo: `set([1 2])`.
+7ae709c8	`unwrap` encontró `None`: no hay ningún valor
+7b896a63	al menos {min}
+7bb6c3ec	un tipo
+7c46946a	definido por primera vez aquí
+7c5ca1ef	el índice {n} está fuera de rango: {what}
+7ca41fc7	en este `if`
+7cd2d714	campo(s) que faltan{at}: {}
+7d3b8e47	`?` solo se puede usar dentro de una función
+7d4a9f80	divídela en varios valores o funciones con nombre;\npara combinar muchos valores, ponlos en una lista: `sum([a b c])`, `join([x y z])`
+7d7ac24b	usa `not` para negar una condición: `not hecho`
+7da5fdbc	inesperado aquí: {found}
+7dad794e	no es un número de veces
+7de984f1	Cualquier registro; `{{name: Text}}` es un registro con al menos estos campos.
+7f08cf57	al menos {min} argumento{s}
+7f4395b2	`=`
+7f864b08	el mes debe ir de 1 a 12, no {m}
+7fb24623	escribe cada caso como `patrón -> resultado`
+7fb58d0a	recorre una lista con `for x in lista do ... end` (`for i in 1..10 do ... end`), trabaja con toda la lista (`map`, `filter`, `fold`), o escribe una función recursiva. Consulta `rythme help functional`.
+80311852	`]`
+8087553d	(sin línea)
+80a9fcfa	escape unicode no válido
+80de5649	divídelo en varios valores o funciones con nombre
+80e48498	para más, usa `*` o `+`, o {{n,}} sin máximo
+81403766	guárdalo de nuevo con la codificación UTF-8 (la mayoría de los editores lo ofrecen en «Guardar como» o en la barra de estado)
+82067c14	ejemplo: `use geometria` para el archivo `geometria.ry`, y luego `geometria.area(2)`
+820d070b	variable de tipo
+821afc07	usa `and` para combinar dos condiciones
+828fe76d	para juntar dos listas o dos textos, usa `+`: `[1 2] + [3]`; para una lista de listas, usa `flatten`
+82c31a77	los grupos son `(...)`, `(?:...)` (un grupo que no captura nada) y `(?<nombre>...)` (un grupo con nombre); `(?i)` al principio ignora mayúsculas y minúsculas
+82dca6f2	un código de salida va de 0 a 255, no {code}
+82e4285a	los comentarios empiezan por `#`
+83037f38	Un resumen de una lista de números, como registro: `count`, `mean` (la media), `median` (el valor del medio), `std_dev`, `min` y `max`. `stats(xs).mean` es la media.
+83233f6a	¿quisiste decir `{m}.{best}`?
+832e3a51	`{name}` no trata todos los argumentos posibles
+8344c057	su resultado, {}, nunca se compara con lo esperado
+83526e4c	el final del texto
+83c865a2	`{x}` es privado del archivo `{file}`
+83e581fa	el valor de este `if` se usa
+83f65c9c	`{}` (el infinito) no se puede convertir en un número entero
+83fee138	escribe `unwrap_or(get(x clave) por_defecto)`: el valor, o el valor por defecto si falta
+8410b2d0	`..nombre` debe ir al final: `[primero ..resto]`
+843850fe	llamada aquí
+85538ad0	El rectificador: x cuando es positivo, 0.0 si no. La activación habitual de las redes profundas.
+856ced2b	`,`
+85ab3ac9	devuelve {returned}
+85af42a2	`return` solo se puede usar dentro de una función
+85f47d89	{min} argumento{s}
+86214e2a	`{0}` es un valor, no una función: escribe `{0}` sin paréntesis
+8664c651	`{name}` lleva dos tipos: `{example}`
+88056bee	usado aquí
+8834db31	un nombre solo de este bloque
+886a9d88	defínela con `fn`: `fn {s}(x) = ...`; para un valor, usa un nombre sin `?`
+886cd282	`csv_format` recibe una lista de filas: listas de campos ([["nombre" "edad"] ["Ada" 36]]) o registros ([{{nombre: "Ada", edad: 36}}])
+889d97b7	cambiado aquí
+88a06495	no está en `{file}`
+88a20d97	da un archivo que esté dentro, como {}
+88dd0ff4	no es un nombre
+891426b1	el archivo `{file}` no tiene `{x}`
+8918fb39	un nombre de variante, como `Circulo`
+89a9b990	para descomponer un elemento, escribe un patrón: `for [i x] in enumerate(xs) do ... end`; dos nombres son para un diccionario
+89b22308	la lista tiene {} elemento(s)
+89d1177d	una función sin nombre se escribe `fn(x) = x * 2`: `xs |> map(fn(x) = x * 2)`
+89d9c0e2	`{f}` necesita dos valores de la misma forma, pero recibió {a} y {b}
+89f6dbfe	una lista, un conjunto, una Option o un Result
+8a059605	nombre del bucle `for`
+8a86fa50	este valor
+8aedb581	no es un nombre de grupo
+8b90210b	ningún número va de {lo} hasta {hi}
+8bb4e5b7	"{s}" no es un número
+8c9e6816	un nombre no puede empezar por una cifra: `{}`
+8d0f8bf6	carácter inesperado `{c}`
+8d1cecd9	un intervalo necesita números enteros, pero recibió {} y {}
+8d50475c	tipo de valor incorrecto
+8d599b86	un Result (Ok o Err)
+8e1da1c5	no es una fecha válida
+8e371269	Escribir el bloque con `fn(...)`
+8e7c50d4	una Option o un Result
+8ebff0f2	`{{` debe empezar un número de veces, como {{3}} o {{2,5}}
+8f904c62	un diccionario o un conjunto
+900a75d8	no se puede elegir un elemento al azar en una lista vacía
+901c87b4	`{f}` necesita dos vectores de la misma longitud, pero recibió un vector de {n} número(s) y un vector de {m}
+903ee2aa	elige otro nombre para este valor
+90b87c7d	`{s}` forma parte de Rythme
+914f173a	para una lista, usa `find(lista f)`
+919834b3	un tabulador
+91b74048	"{text}" no es una fecha escrita en ISO 8601: escríbela como "2024-02-29" o "2024-02-29T13:05:00"
+91ea14c9	`?` devuelve el `None` o el `Err(...)` en el que se detiene: escribe el resultado como un Option o un Result, como `-> Option(Int)`
+92795130	añade un `]` después de los caracteres; para el signo `]` en sí, ponlo primero: `[]]`
+92d34254	comprobada aquí
+92f58168	una lista o un registro no se cambia en su sitio: da un valor nuevo a su nombre, como\n  xs = set_at(xs 0 xs[0] + 1)\n  persona = {{..persona edad: persona.edad + 1}}
+9337a405	`one_of` necesita al menos un valor entre el que elegir
+93552fd0	`{f}` no recibe ningún argumento, o dos: el valor más pequeño y el más grande, como `{f}(0 10)`
+935e2ec7	los casos se prueban en orden: pon `_` al final
+93c27c73	`\\b` es el borde de una palabra: escríbelo fuera de los corchetes
+93d09972	el más pequeño primero
+94045f5c	no está al principio
+940b2473	usa `match`:\n  match valor\n    0 -> "cero"\n    _ -> "otro"\n  end
+948693ee	`{f}` da {given} argumento(s) a esta función, pero espera {expected}
+94ef3728	para comprobar si está vacío, usa `is_empty(x)` o `not is_empty(x)`
+95e3b752	la regex tiene {g} grupos
+95edfc55	ninguna función se llama `{}`
+95f4952c	en Rythme, un valor de error se escribe `Err(...)`
+9608ea70	los errores son valores en Rythme: devuelve `Ok(valor)` o `Err(mensaje)`,\ny luego trátalos con `match` o pásalos hacia arriba con `?`. `fail(mensaje)` detiene el programa.
+965c9dd2	quita `{name}` del patrón, o escribe `{name}: _{name}` si es a propósito
+966a40ab	los textos están anidados demasiado dentro de `{{...}}`
+96b7a45b	el desfase debe ir de -1080 a 1080 minutos (-18:00 a +18:00), no {offset}
+96ee0a5a	`0 ** -n` es `1 / 0 ** n`
+96f0e2b4	`(?i)` ignora mayúsculas y minúsculas en toda la regex: escríbelo primero
+97744c9f	`{ctor}` no tiene campos
+9785a895	el número de veces va al revés: {min} es mayor que {max}
+9794f0c9	los archivos de Rythme de esa carpeta son: {}{more}
+97fc7261	da otro nombre a tu tipo
+980c3a99	`{name}` de una lista vacía
+980f18f9	true o false
+98325a82	elige otro nombre
+989d14e4	los intervalos son listas: mantenlos por debajo de {MAX_RANGE} elementos
+98f4135d	el campo `{name}` no es una función
+99011e3e	no es un carácter
+99290e76	añádela a los parámetros del tipo: `type {with} = ...`
+994b21e3	fuera de una función, el código se ejecuta hasta su última línea: pon lo que sigue en un `if`
+99be20e5	base de logaritmo no válida: {base}
+99cff0c2	"{s}" no es un número entero
+99db871b	{digits} cifras
+9a14677f	escribe una letra, como `{letter}`, aquí y en los campos
+9a2c865d	escribe `type {cap} = ...`
+9a593a71	en un bloque, un nombre solo se puede usar después de la línea que lo define: sube `{name} = ...`
+9aa086b5	el campo `{k}` aparece dos veces
+9ad988c4	`print` escribe una línea entera: construye primero el texto, con `"{{a}}{{b}}"` o `join([a b] "")`
+9ae3cc25	Rythme nunca convierte los valores para compararlos: convierte antes uno de los lados, con `text(x)` o `int(t)`
+9b049c39	La pendiente de la función f en x (su derivada), calculada a partir de f(x + h) y f(x - h) para un h diminuto: precisa a unas 9 cifras significativas para una función suave. f toma un número y da uno.
+9b509dd7	este `{what}` nunca se cierra
+9b695687	una Option
+9b729d89	`{name}` no puede ser una variable de tipo: una variable de tipo es una sola letra minúscula
+9b759fb9	desconocido
+9babb34e	`{shown}` son dos valores aquí
+9bc9ac01	calcula la media con `sum(lista) / len(lista)`
+9bd6ff4c	un conjunto
+9c5eca08	`named_captures` necesita una regex con grupos con nombre
+9c68debd	para llamar a `{s}`, pon su argumento entre paréntesis: `{s}(-x)`; para una resta, escribe `{s} - x`
+9cedfc41	`{f}` no conoce el idioma "{l}"
+9d4edc60	para obtener una Option en vez de un error, usa `get(registro "{name}")`
+9d616af0	el bloque empieza aquí
+9d740705	Rythme no tiene objetos: las funciones reciben sus datos como argumentos, como `area(forma)` o `forma.area()`
+9d77a04f	`(`
+9d7efb6f	línea {line}, columna {column}: después de la comilla que cierra un campo viene {sep} o el final de la línea, no {c}
+9dbf6f09	escape no válido: después de `\\` va uno de " \\ / b f n r t u
+9de0ca5f	La posición del número más grande de una lista (el primero si varios son iguales).
+9e128c07	se esperaba {what}, pero se encontró `{c}`
+9e2f4af4	Un número entero, tan grande como haga falta: `42`, `-7`.
+9e9924ee	no hay `(` antes
+9f0e0a8d	`,` o `]`
+9f5f20a2	un bucle `for` no necesita paréntesis ni llaves: `for x in lista do ... end`
+9f6eaf1b	Rythme no usa `:` para empezar un bloque; consulta `rythme help syntax`
+9f7daca1	¿quisiste decir `.{best}`? (un campo de este registro)
+9f8eb53f	división entre cero
+a0225f03	seguido de nada
+a0cc4b05	escribe los números mismos, como `1..9` o `0.0..0.5`; para comparar con nombres, usa una condición: `n if n >= bajo and n <= alto -> ...`
+a112ace9	los parámetros de un tipo son variables de tipo, de una letra minúscula cada una: `type Caja(a) = Caja(valor: a)`
+a1196bfb	la función dada a `{f}` debe devolver una lista, pero devolvió {got}
+a1f24350	la palabra clave `{k}`
+a21cbae7	una parte de una lista o de un texto se toma con una función: `slice(xs 1 3)`, `drop(xs 1)` (todo menos el primero), `take(xs 2)` (los dos primeros)
+a225ba2e	en Rythme, `unless` siempre da un valor, así que necesita los dos casos:\n  unless edad >= 18 then "menor" else "adulto"
+a2ff3340	esto es una tarea, la llamada de una `async fn`: escribe `await` delante para usar su resultado, como `await total(x) + 1`
+a380a4cb	`percentile` necesita un porcentaje de 0 a 100, no {p}
+a388cbdb	mueve la definición por encima de esta línea
+a3cd420a	sus campos son: {}
+a3ee5cf4	para repetir un texto o una lista, usa `repeat(x n)`
+a3ff9591	¿una función recursiva que nunca se detiene? Comprueba que siempre llega a un caso base.\nSi no, haz que la llamada recursiva sea lo último que hace la función\n(llamada final), por ejemplo con un acumulador:\n  fn suma([] acc) = acc\n  fn suma([x ..resto] acc) = suma(resto acc + x)\no usa `fold`, `map`, `filter`, que no tienen límite.
+a43ef4c1	estos intervalos se solapan
+a451dc8a	el nombre de un campo debe ser un texto, pero recibió {}
+a45e5192	`,` o `}}`
+a4612348	un valor del tipo `{tn}` puede ser otra variante: usa `match` para tratar cada caso
+a48bae6c	`{word}` solo se puede usar en el nivel superior de un archivo
+a496d235	un diccionario no es una lista: `entries(dic)`, `keys(dic)` o `values(dic)` dan una
+a4fd3133	todas las definiciones de `{name}` deben tener el mismo número de parámetros
+a54936d1	`{word}` no se usa en Rythme
+a56fa6f8	no se puede usar `{sym}` con {rn}
+a575a604	las definiciones se prueban en orden: quita esta, o cambia sus patrones
+a591032a	para llamar a `{f}`, escribe `{f}(...)` sin espacio: en una lista o los argumentos de una llamada, un espacio antes de `(` empieza un valor nuevo
+a5b7cc52	para comparar dos valores, usa `==`
+a5f0ad81	encontrado en el intento {case} de {cases}
+a652e641	escribe `{s}` en su lugar
+a69686fc	`{sign}=` cambia un nombre, y esto no es un nombre
+a6bee40f	los dos extremos de un intervalo están incluidos: haz que los intervalos se sigan sin solaparse, como `0..9` y luego `10..19`
+a6c7a46b	un nombre de campo
+a701f41b	su valor se usa: necesita los dos casos
+a7c5dd92	{one}; para mantener dos valores, sepáralos con una coma, como los demás
+a7ff77a1	carácter invisible inesperado {code}
+a8018e0e	este caso nunca se puede alcanzar
+a811ce33	un texto
+a864bcc7	un constructor pertenece a un solo tipo: cambia el nombre de uno de los dos
+a89315b9	este intervalo es demasiado grande ({} elementos)
+a9447f8d	`$` debe ir seguido de un número de grupo, de `<nombre>` o de `$`
+a979d18c	usa `is_some(x)`, `is_ok(x)`, o `match` para mirar dentro
+a9d7f770	{f}({}, {}): el mínimo es mayor que el máximo
+a9f0e655	este `for` recorre un diccionario: da una clave y su valor, pero el bucle tiene {given} nombre(s)
+aa24663d	Pruebas de propiedades
+aa62f94d	Reemplazar por `if not`
+aa892745	escribe también un espacio después de `-`: `{one}`; para dos valores, ponlos en una lista: `[{two}]`
+aaa470f9	el segundo debe ir de 0 a 59, no {second}
+abe534d3	escribe simplemente `nombre = valor`: no hace falta ninguna palabra clave, y `nombre = otro` lo cambia más tarde
+ac1dd811	cada par es una lista de dos elementos, como `dict([["Ada" 36] ["Alan" 41]])`
+ac28a5bc	una prueba solo falla cuando se detiene con un error, o termina con `false`, `None` o `Err(...)`;\nnada en esta puede hacerlo
+acc037b3	los booleanos se escriben en minúsculas: `true`
+ad074618	la hora debe ir de 0 a 23, no {hour}
+adaf969a	definido aquí, más abajo
+ae3d5069	aquí en el reemplazo:
+aece7120	elige otro nombre para uno de los dos
+af154c8e	este `for` da un elemento cada vez, pero el bucle tiene {given} nombres
+af5cbfa8	da la función entre los paréntesis de la llamada: `xs.map(fn(x) = x * 2)`
+af6c12c3	no es un Bool
+afb3a383	el campo `{f}` aparece dos veces en `{}`
+afb40255	`:` y un patrón
+afbe711f	el nombre de un archivo
+afe7b773	`unless` se retiró en Rythme 3.0
+b057714b	una función se escribe `fn nombre(x) = expresión`,\no con su cuerpo en las líneas siguientes, terminado con `end`
+b0ca4ecf	defínelo antes de usarlo: `{name} = ...` o `fn {name}(...) = ...`
+b109d479	`{s}` oculta la función integrada `{s}`
+b11a8184	lee el archivo entero con `read_file(ruta)`, y luego córtalo con `lines(texto)`; las líneas de la entrada estándar son `input_lines()`
+b167697c	`text` escribe 100 decimales como máximo, no {digits}
+b17cb00e	escribe `{name}(...)`
+b1957f90	trata el error con `match`, pásalo con `?`, o da un valor por defecto: `unwrap_or(x por_defecto)`
+b198aedd	campo(s) inesperado(s){at}: {}
+b1c2b2bf	los patrones unidos con `|` no pueden dar nombres (aquí `{s}`)
+b213e985	un bloque `do |x| ... end` se retiró en Rythme 3.0
+b22f6b6f	una repetición no se puede volver a repetir
+b26046d5	Rythme 3.0 tiene una sola forma de escribir cada cosa; `rythme fix` te lo reescribe
+b261c607	el tipo escrito para `{param}`
+b28c89c3	definida como función aquí
+b28e870e	pon cada caso en su propia línea
+b292c356	`exit()` detiene el programa
+b2964911	`{s}` ya está definido
+b2e52d4d	el final de la expresión
+b30ca249	la regex no tiene ningún grupo
+b36a7931	solo un texto puede ir antes de `+` en un patrón
+b42eb082	un tipo se escribe como `Int`, `Text`, `List(Int)`, `[Int]`, `{{nombre: Text}}`, `fn(Int) -> Int` o `Forma`; consulta `rythme help types`
+b42f6255	un número
+b48d740a	La función logística 1 / (1 + e^-x): un escalón suave de 0 a 1, que se lee como una probabilidad. Su pendiente es `sigmoid(x) * (1 - sigmoid(x))`.
+b4d64cdb	Un vector de `rows` ceros, o con `columns`, una matriz llena de ceros.
+b4da8d03	`train_test_split` necesita una proporción de 0 a 1 para la parte de entrenamiento (como 0.8), no {ratio}
+b4f2b73a	`..` espera {expected} aquí, pero recibió {}
+b50be0cc	no es un intervalo
+b5219177	las definiciones se prueban en orden: pon la más general al final
+b521e271	la propiedad falla para {v}: {}
+b55725ce	`$<` debe ir seguido de un nombre de grupo y de `>`
+b5c9050e	para un archivo cuyo nombre empieza por mayúscula, escribe su ruta como texto: `use "Formas.ry" as formas`
+b5eba313	la variable de tipo `{name}` aparece dos veces en `{ty}`
+b6428c35	escribe primero el número más pequeño: {{{max},{min}}}
+b65af95b	el programa se detuvo con exit({code})
+b66a5f5f	Un texto: `"hola"`.
+b66f23bb	con este reemplazo
+b67a48aa	una lista o un conjunto
+b68f1410	"{text}" no es una fecha válida: {why}
+b6e2b6ad	si querías decir `{best}`, escribe ese nombre
+b6f40207	que faltan
+b6fef8c9	de más
+b6ff726c	`{name}` está escrito `{w}`, pero su valor es {what}
+b7772d71	un número decimal es un Float, no un Int: conviértelo con `int(...)`, `round(...)` o `floor(...)`
+b8251e01	fuera de una función, trata el valor con `match` o `unwrap_or`
+b8e7ec02	no se puede usar `{sym}` con {ln}
+b926cfb0	primera diferencia: carácter {at}
+b9afd7e1	un bucle se escribe `while condición do ... end`, o `for x in lista do ... end` para recorrer una lista
+b9e58e0b	¿crece sin fin, en una función que se llama a sí misma? Para un valor aproximado, usa un número decimal (Float), como `2.0 ** 1000`
+ba22dc1d	Diccionarios y conjuntos
+ba4783a9	`?` necesita una Option o un Result, pero recibió {}
+ba6cb796	los campos de un registro se escriben con `:`: `{{{field}: valor}}`
+ba8faeb2	`{s}` se usa antes de definirse
+bad03a01	para cambiar el valor de dentro sin otra comprobación, usa `map(x f)`
+bb0813d7	Rythme no tiene null: usa `None` para «ningún valor» y `Some(x)` para un valor
+bb3d8621	el número `{n}`
+bc082bdc	no existe ninguna función llamada `{shown}`
+bc11fc19	`_` significa «cualquier cosa, ignorada»; da un nombre de verdad al valor para usarlo
+bc4d65f1	el nombre `{n}` se da a dos archivos: `{first}` y `{second}`
+bd9596e6	para el signo `-` en sí, ponlo al final: `[a-]`
+bdb8c8d5	un número después de `..`
+bdf2ef84	Multiplica dos vectores, o dos matrices, de la misma forma, número a número (no es el producto de matrices: ese es `matmul`).
+be1e2d6c	una función
+be62efd2	no se puede sacar la raíz cuadrada de un número negativo ({x})
+bed7bcb9	un `{word}` se escribe: `{word} condición then valor else otro_valor`
+bf02577d	Tangente hiperbólica: un escalón suave de -1 a 1, usado como activación de las neuronas.
+bf3a0a07	dale un primer valor antes de esta línea, por ejemplo:\n  {s} = 0
+bf48bc59	los grupos están anidados demasiado (más de {MAX_DEPTH})
+bfc22f47	una función con nombre no se puede usar dentro de una expresión
+bff2ed67	`..` no válido en este patrón
+c0201e18	una fecha no tiene el campo `{k}`
+c03e1a31	Fechas y horas
+c0526122	El gradiente de f en el punto xs: la lista de las pendientes de f según cada número de xs (ver `derivative`). f toma una lista de números y da un número. Ir en sentido contrario hace bajar f: el corazón del descenso de gradiente.
+c0714d80	para llamar a una función, usa paréntesis: `{name}(...)`
+c09b4218	`{v}` es {a} aquí
+c0b9a921	los argumentos de una llamada sin paréntesis siguen a su nombre, en su línea: `print a b` (o `print a, b`)
+c0d19e8c	`{v}` no puede ser a la vez {a} y {b} en esta llamada a `{f}`
+c1185428	para cambiar los valores de un diccionario, usa `map_values(dic f)`
+c1c3a22a	`shape`: los elementos de esta lista no tienen todos la misma forma: el elemento 0 es {a}, el elemento {i} es {b}
+c211b367	para tomar un elemento, usa corchetes: `x[0]`; entre dos valores, quizá falte una `,`
+c2313927	`{name}` no lleva ningún tipo entre paréntesis
+c236654b	`from_entries` necesita una lista de pares [nombre, valor], pero contiene {}
+c2acddbe	`{f}` necesita un número igual o mayor que 0, no {n}
+c2f175ef	para construir un texto con un valor dentro, usa llaves: "total: {{x}}"\no convierte antes el valor: text(x)
+c317a8ba	`random_choice_weighted` necesita al menos un peso mayor que 0
+c35b07da	no hay permiso para leer el archivo `{shown}`
+c3abf351	una función anónima
+c3ec49e0	este texto sería demasiado grande (más de {mb} MB)
+c4523d18	Un número decimal: `3.14`, `2.0`.
+c4a8b51b	usa los archivos por su nombre, sin comillas, y escribe a cuál te refieres: `use geometria`, y luego `geometria.{s}`
+c4b60e02	un intervalo necesita números enteros, pero recibió {got}
+c4bee954	una rama de este `if` da un valor a un nombre, pero el valor del `if` se usa
+c4f1d179	no es `{w}`
+c532f368	en Rythme, un valor de éxito se escribe `Ok(...)`
+c5501c2f	escribe primero el primer carácter: `{hi}-{lo}`
+c5aca432	el círculo: {}
+c5ad99bb	las funciones se escriben `fn nombre(x) = x * 2`, y las anónimas `fn(x) = x * 2`
+c5fa0f1f	ejemplo: `use {path}`
+c637da7d	`{f}` escribe 100 decimales como máximo, no {d}
+c669ebcd	una fecha es un registro como `{{year: 2024, month: 2, day: 29}}`, con `hour`, `minute`, `second` y `offset` (minutos de adelanto sobre UTC) si hace falta
+c66bc846	`{f}` espera una lista de números como argumento {pos}, pero su elemento {k} es {got}
+c67315e6	añade un `)` donde termina el grupo; {}
+c6c0efe3	escribe un intervalo con `..`: `1..10` es la lista del 1 al 10 (incluido), y `0..10 |> step_by(2)` cuenta de 2 en 2
+c7355e16	la regex termina con un `\\` solo
+c7a331e9	`{m}.{x}?` es una función de `{file}`, pero sin `(` justo después, `?` es el operador: llámala, `{m}.{x}?(...)`, o pásala como `fn(v) = {m}.{x}?(v)`
+c7a3d089	una Option (Some o None)
+c7b1abca	la función debe cumplirse para cada valor del generador: corrige la función, o da al generador un intervalo más pequeño, como `ints(1 100)`
+c7dbba3b	lee un campo con `registro["nombre"]` o `registro.nombre`
+c7f2784c	`in`
+c85468f4	un `\\` va delante de una letra como d, w, s o b, o delante de un signo para el signo en sí, como `\\.`
+c87bad0c	una línea nueva
+c881b859	el reloj del sistema da una fecha fuera de los años 1 a 9999
+c896a72c	{} parámetro(s) aquí
+c8c7ffe6	para una llamada, escribe `{one}`
+c90df5e4	`{f}` necesita un solo carácter, pero "{s}" tiene {}
+c912a4dc	La forma de un vector o de una matriz (de listas anidadas en listas): su longitud en cada nivel, `[3]` para un vector de 3 números, `[2 3]` para 2 filas de 3 números.
+c91df053	no quedan líneas que leer
+c9e7d930	escribe `{s}.` y el nombre de una de sus definiciones, como `{s}.{example}`
+c9eb1b65	`,` o `{closing}`
+ca0da851	sistema: {os} {arch}\nidiomas de los mensajes: {codes} (ahora: {now})\nfunciones integradas: {functions}\ncódigos: {errors} errores ({e_range}), {warnings} advertencias ({w_range})\nsalida JSON (--format json): versión {json}\nprograma: {exe}\n
+ca2de6ce	el valor {} no encaja con este patrón
+caafb5fc	los nombres del bucle
+caba3252	`{name}` siempre falla con {}
+cadef92b	usa `get(registro clave)` para recibir una Option en su lugar
+cb074b25	tipo de grupo desconocido
+cb84eacd	un texto o una función
+cbb5375c	`{c}` no tiene campos
+cc0dacc5	`=` da un nombre a un valor
+cc470aeb	`{shown}` da dos argumentos: un espacio antes de `-`, `[` o `(` empieza un valor nuevo; para uno solo, escribe `{one}`
+cc4c86a5	`=` y un valor
+cc70a8ac	Multiplica cada número de un vector, o de una matriz, por el número k.
+cc8e5d0e	La varianza de una lista de números: la media de los cuadrados de sus distancias a su media (de toda la población: dividida por n).
+cd576fb1	una lista, un diccionario o un conjunto
+cde84e14	primera línea distinta: línea {}\n  obtenido: {}\n  esperado: {}
+ce027c2d	`{f}` necesita una fecha válida: {why}
+ce3b6a0d	Aprendizaje automático: vectores, matrices, estadística
+ce476724	no se puede llamar
+ce57be81	usa `->` en los casos de un `match`; un diccionario se construye con `dict([[clave, valor], ...])`
+ceef75a9	`{f}` espera una matriz de números como argumento {pos}, pero su fila {r} contiene {got} en la posición {k}
+cf3291cd	esta función recibe {}, que nunca encaja con este patrón
+cf4bca5c	el texto JSON sería demasiado grande
+cf846f4f	no definido
+cf893649	los campos de `{c}` son: {}
+cfc29b64	si el texto puede no ser un número, usa `parse_float(t)`, que da `Ok(x)` o `Err(...)`
+cfcc6714	escribe `else if`
+d030a7bf	no es una lista
+d0890d34	no se puede convertir "{s}" en un número decimal
+d0b7ecc3	esta comparación siempre es falsa: {ln} y {rn} nunca son iguales
+d1683508	en Rythme, esto se llama `Some`
+d18c5eea	para obtener una Option en vez de un error, usa `get(x, {n})`
+d1b108ea	para el signo `{c}` en sí, escribe `[{c}]` (en un texto de Rythme: "[\\{c}]")
+d1b78e2e	compara mejor con una condición: `n if n >= bajo and n <= alto -> ...`; un intervalo sigue aceptando los números grandes entre sus extremos, y un extremo decimal como `1.0e30` también funciona
+d1ccf7ae	`check_all` prueba de 1 a {MAX_CASES} valores, no {cases}
+d1df8ce5	llamada en
+d21c2ae8	`=` o una línea nueva
+d23fe75d	para crear tu propio tipo de valor, define un tipo: `type Nombre = {name}(campo) | Otro`
+d24cf953	usa `abs(x) ** p` para la potencia de su valor absoluto
+d28c11ca	Lee una tabla CSV cuya primera línea nombra las columnas: `Ok(lista de registros)`, un registro por cada otra línea, con un campo por cada columna, en su orden, que contiene un texto. `Err(mensaje)` cuando el texto no es CSV válido, cuando una línea no tiene tantos campos como el encabezado, o cuando dos columnas tienen el mismo nombre. Para obtener números, usa `parse_int` o `parse_float` sobre los campos.
+d2a24753	una llamada sin paréntesis, como `{s} [1 2]` o `{s} -1`, solo se lee así cuando el archivo nunca da un valor a `{s}`
+d2bd19b1	una lista o un diccionario no se cambia en su sitio: da a su nombre un valor nuevo, el mismo con otro elemento:\n  {old} = set_at({old} {i} {new})    para una lista\n  {old} = put({old} {i} {new})       para un diccionario
+d2be19db	si el texto puede no ser un número, usa `parse_int(t)`: da `Ok(n)` o `Err(...)`, que puedes comprobar
+d312feee	`{f}`: estas listas están anidadas en más de {MAX_NESTING} niveles: no son ni un vector ni una matriz
+d3a3d7c8	ninguna variante de `{tn}` tiene el campo `{name}`
+d3b64544	escríbelo como `\\u{{e9}}` para é
+d5ffd9ff	para recorrer una lista, escribe `for nombre in nombres do print(nombre) end`; para dar una función, `fn(x) = ...`
+d625c5de	Option y Result
+d63c77c9	Números
+d645ac3f	Cuenta cuántos números caen en cada uno de los `bars` intervalos de igual anchura (10 si no se indica) y los dibuja como barras horizontales de texto, con el intervalo y la cuenta de cada una. Da un texto: `print(histogram(alturas))`.
+d721ce3c	con esta regex
+d7afce98	el campo `{k}` es demasiado grande para una fecha
+d7bee87b	los separadores habituales: "," (por defecto), ";" (hojas de cálculo en francés o en español), "\\t" (un tabulador)
+d7e3c10d	`{s}` aparece dos veces en este patrón
+d850c0d4	esta comparación siempre es verdadera: {ln} y {rn} nunca son iguales
+d86de13d	añade un `"` al final del texto
+d89add9b	`?` no elige entre dos valores
+d89baa9a	un número de veces puede valer como máximo {MAX_COUNT}
+d8c5ec70	la regex no tiene ningún grupo con nombre
+d909adc1	una lista o un texto
+d9eb1d14	aquí en la regex:
+d9ed4557	línea {line}: esta tabla tiene demasiadas filas o campos (más de {MAX_LIST})
+da01f03b	un tipo es uno de los de Rythme (`Int`, `Float`, `Text`, `Bool`, `List`, `Dict`...) o uno definido con `type`
+da47f08b	demasiadas llamadas anidadas ({depth} llamadas en curso)
+da500a48	esta expresión es demasiado larga o está anidada demasiado (más de {MAX_DEPTH} niveles)
+da6eead9	Convierte una lista de puntuaciones en probabilidades: cada una se vuelve e^x dividido por la suma de todas, de modo que estén entre 0 y 1 y sumen 1, y la mayor puntuación conserve la mayor parte.
+da737352	, que son de tipos distintos: {} y {}
+da835497	para insertar un valor en un texto, usa llaves: "total: {{x}}"
+dad226ea	`Ok(valor)` o `Err(error)`: el resultado de lo que puede fallar.
+dae763d5	constructor desconocido `{n}`
+db04a27f	da a cada grupo su propio nombre
+dbc24fe8	`\\{c}` no significa nada en una regex
+dc2e2bd9	pon cada instrucción en su propia línea
+dcdcf4ff	el archivo `{shown}` no es texto en la codificación UTF-8 (byte inesperado en la línea {line})
+dcfa90e1	da nombre a un grupo así: `(?<anio>[0-9]+)`; para grupos sin nombre, usa `captures`
+dd5793c7	usa el operador `//` para una división entera: `7 // 2` es 3
+de2b8ad2	sus grupos con nombre son {}
+de3e7a95	`{v}` es {b} aquí
+de6f58b0	{r} para {v}
+dea56174	`{s}` ya es el nombre del archivo `{file}`
+df4d4bcb	después de `+`, un patrón lleva un nombre o `_`
+df60327c	`|>` va después de los cálculos: pon la cadena entre paréntesis,\ncomo `(x |> f) {sym} 1`, o continúala con una función: `x |> f |> fn(v) = v {sym} 1`
+e0013fa9	`{sig}` da un valor nuevo, y no cambia nada: `{name}` se queda como está.\nPara cambiar `{name}`, dale el valor nuevo:\n  {name} = {call}
+e019636c	una lista (o varios valores)
+e063de7a	un valor de tipo {}
+e130ce30	`..` espera {what} aquí, pero recibió {}
+e16275aa	añade `end` en su propia línea después de la última línea del bloque
+e1b9195b	¿cambia algo en el bucle, para que termine? `while` repite mientras su condición sea verdadera
+e223c71e	los valores son de tipos distintos: {} y {}
+e24425ba	`#{{...}}` se retiró en Rythme 3.0
+e25ef10b	ningún caso de este `match` trata {}
+e2768998	los que existen: \\d (una cifra), \\w (una letra, una cifra o _), \\s (un espacio), \\b (el borde de una palabra),\nsus contrarios \\D, \\W, \\S, \\B, \\n, \\t, y `\\` delante de un signo para el signo en sí, como \\. o \\(
+e2791fdb	escribe el nombre del archivo sin `.ry`
+e2a47ed7	este `(` nunca se cierra
+e2c69e2f	un registro o un diccionario
+e33eef37	`{file}` no define nada que otros archivos puedan usar
+e38b0989	este `-` resta
+e42bb987	dale a cada una su propia letra: `type Par(a b)`
+e451d395	el texto tiene {len} carácter(es)
+e46a1496	en esta línea, `{s}` ya es el nuevo nombre, que todavía no tiene valor
+e4a4908e	Rythme no tiene argumentos con nombre (`nombre=valor`): da los valores en orden, como `round(x 2)` (`rythme help NOMBRE` muestra el orden)
+e565a892	la posición {n} está fuera de rango: {what}
+e65059ae	la regex es demasiado grande una vez escritas sus repeticiones
+e6acc0b5	el minuto debe ir de 0 a 59, no {minute}
+e6ee1d9e	este valor se pierde
+e7066384	`sum` necesita una lista de números, pero contiene {}
+e71d1b30	Archivos
+e764cdf8	el texto está vacío
+e790de0e	`{name}` es un valor, no una función
+e80ec41f	los idiomas: "en" (1,234.5), "fr" (1 234,5), "de", "es", "it", "nl" y "pt" (1.234,5)
+e82a03e2	escribe `if not`
+e82cf78b	escribe cada caso en su propia línea, y luego `end`:\n  match x\n    0 -> "cero"\n    _ -> "otro"\n  end
+e8591b60	escrito como un número negativo
+e8bdba44	`{s}` es un nombre nuevo de este bloque, que termina sin usarlo
+e8f5d4d4	los booleanos se escriben en minúsculas: `false`
+e91cf3f0	`?` saca el valor de `Some(x)` / `Ok(x)`, y devuelve `None` / `Err(e)` desde la función actual
+e92885b7	`{f}` no puede usar {c} como separador: tiene otro significado en CSV
+e94f94c6	archivo usado
+e9861cb6	el texto empieza aquí
+e9b85f6a	en Rythme, escribe `{best}`
+e9c186de	solo una función puede tener un nombre que termine en `?`
+e9f6417a	ponlo después de un carácter o de un grupo, como `a{q}` o `(ab){q}`; {}
+eb5aa59d	línea {line}, columna {column}: una comilla en medio de un campo: pon todo el campo entre comillas, y escribe dos veces cada comilla que contiene ("pantalla 5""")
+eb84b87e	un intervalo en un patrón va de un número a un número
+eba31666	`(?<` debe ir seguido de un nombre y de `>`
+ec0927c0	escribe `{name}` solo
+ec4fb8b9	para restar, escribe `{one}`
+ec57b300	escríbelo como `{example}`
+ec65df95	no se puede usar `{sym}` con {ln} y {rn}
+ec86209f	el tipo escrito aquí
+ecd5204c	este registro no tiene el campo `{name}`
+ed85c2db	Un tipo de Rythme: `rythme help types`
+ee625135	usa el operador `%` para el resto: `7 % 3` es 1
+ee628207	se esperaba {expected}, pero se encontró {found}
+ee6ccd11	un registro
+ee8dfc84	`else` debe seguir a `if condición then valor`; en varias líneas, un `if` se cierra con `end`, después de su `else`
+eed638e6	no existe ese grupo
+ef1a3705	el programa se detuvo aquí
+ef615a44	`{f}` necesita una longitud de 0 a {MAX_LENGTH}, no {n}
+efc82972	La posición del número más pequeño de una lista (el primero si varios son iguales).
+efd85f24	`to_json` no puede escribir {} en JSON
+f0316064	`zip_with` necesita dos listas de la misma longitud, pero recibió {n} y {m} elemento(s)
+f047a4c4	la función dada a `{f}` debe devolver true o false, pero devolvió {got}
+f13ea416	no se puede dar un valor a esto
+f1656915	un texto o una lista
+f17a9ba2	combínalas con `and`: `a < b and b < c`
+f202c4f6	para dar un valor, `if` necesita los dos casos:\n  if edad >= 18 then "adulto" else "menor"
+f25d9f4f	constructor
+f26e0759	para mirar dentro de una Option, usa `match`, `unwrap_or(x por_defecto)` o `is_some(x)`
+f2c08f57	solo se pueden comparar valores del mismo tipo
+f2d32d98	el resultado de `windows` sería demasiado grande
+f2f9b28c	una lista
+f33666cf	añade un caso para este valor, o un último caso `_ -> ...` que trate todo lo demás
+f376162e	y {} llamadas más
+f3eb2901	son dos tipos diferentes llamados `{name}`, definidos en dos archivos: sus valores nunca son iguales
+f41d2da8	nunca encaja
+f41d785f	un nombre de tipo
+f42d47c6	el diccionario tiene la clave {shown}, que no es la misma clave que {key}: escribe `[{shown}]`
+f439012e	{got}
+f4aa33c0	ciérrala con `}}`, o escribe `\\{{` para obtener una llave tal cual: "\\{{"
+f51a023e	`do`
+f5c1fcd7	`Some(valor)` o `None`: un valor que puede faltar.
+f64421d8	el nombre `{s}`
+f650aee2	 ({year} no es un año bisiesto)
+f659c1ed	un texto nunca se cierra: falta `"`
+f6a7ce9d	esta aserción siempre falla: {a} y {b} nunca son iguales
+f6ee8436	escribe solo las llaves
+f7654fae	de {min} a {max} argumentos
+f7a89429	su caso siguiente no se lee
+f7bf8187	TIPOS ESCRITOS EN EL CÓDIGO (opcionales)\n\nRythme encuentra los tipos por sí solo. También puedes escribirlos donde\nayudan a leer el código; `rythme check` los comprueba entonces (E027):\n  fn area(ancho: Int alto: Int) -> Int = ancho * alto\n  total: Float = 0.0\n  type Forma = Circulo(radio: Float) | Rect(ancho: Float, alto: Float)\n  [1 2] |> map(fn(n: Int) = n * 2)\n\nLos tipos\n  Int  Float  Text  Bool  Unit  Symbol\n  List(Int) o [Int]    Set(Text)   Dict(Text Int)\n  Option(Int)   Result(Int Text)\n  {nombre: Text, edad: Int}    un registro con al menos estos campos\n  fn(Int, Int) -> Int          una función\n  Forma                        un tipo definido con `type` (geometria.Forma\n                               para un tipo de `use geometria`)\n  Arbol(Int)                   un tipo definido con parámetros, con sus tipos\n  a                            cualquier tipo: una letra minúscula, el mismo\n                               tipo en toda una definición\n  List, Dict, Set, Option, Result, Record, Function solos: cualquier contenido\n  (Arbol solo también)\n\n  fn primero(xs: List(a)) -> a = xs[0]\n  primero([1 2]) + 1          # el comprobador sabe que es un Int\n\nTipos con parámetros: un tipo puede tomar tipos, como List(Int)\n  type Arbol(a) = Hoja | Nodo(izquierda: Arbol(a) valor: a derecha: Arbol(a))\n  type Par(a b) = Par(primero: a segundo: b)\n\n  fn profundidad(t: Arbol(a)) -> Int = ...   un Arbol de cualquier cosa\n  fn total(t: Arbol(Int)) -> Int = ...       un Arbol de números enteros\n  total(Nodo(Hoja "dos" Hoja))             E027: es un Arbol(Text)\n\nUna variable de tipo es una letra: una palabra en minúsculas, como `int` o\n`string`, se toma por un tipo nombrado como en otro lenguaje, y\n`rythme check` da su nombre en Rythme.\n\nLos tipos escritos nunca son obligatorios y no cambian nada al ejecutar el\nprograma; los editores y `rythme doc` los muestran.
+f7d4299b	para escribir el tipo de `{name}`, pon un espacio después de `:`: `{name}: {ty} = ...`
+f8440ba9	primera diferencia en {path}: se obtuvo {}, se esperaba {}{kinds}
+f89ad94b	este diccionario no tiene la clave {}
+f8a84f6a	`{name}` toma {count} tipos: `{example}`
+f8cb9d28	`{name}` lleva un solo tipo: `{example}`
+f8fb0354	`then`
+f9019008	`_` solo se puede usar en los patrones
+f91c31e1	los valores están anidados demasiado para sangrarlos: escríbelos en una línea, con `to_json(valor)`
+f94fea45	campo desconocido
+f983ab2c	`flatten` necesita una lista de listas, pero contiene {}
+f989dfc1	`input` llegó al final de la entrada
+f9d11865	escribe `{{nombre ..}}` para ignorar los demás campos; para un registro sin algunos campos, usa `remove(registro "nombre")`
+f9e50823	llamadas en curso (la más reciente primero):
+fa30f147	{word} desde [{from}]: {}{dots}
+fa347563	línea {line}: {got} campo(s), pero el encabezado tiene {wanted} columna(s)
+fabbc94c	aserción fallida
+faea4b1f	`nan` (no es un número) no se puede comparar
+fb9415de	demasiado grande
+fba29379	este `end` no cierra nada. Un bucle o un `if` cuyo cuerpo sigue en la misma línea está completo sin `end`:\n  for x in xs do print(x)\nPara darle varias líneas, empiézalas en la línea que sigue a `do` (o a `then`):\n  for x in xs do\n    print(x)\n  end
+fbb08396	conviértelo primero en texto, con `text(x)` o `unwrap_or(x "")`
+fbeb772d	archivo `{shown}` no encontrado
+fbf2efd8	`random_choice_weighted`: el peso {i} vale {w}; un peso es un número de 0 o más
+fc072939	el tipo `{}` ya está definido
+fc3741fa	`\\u` debe ir seguido de 4 cifras hexadecimales
+fc46b739	un conjunto no es una lista: `values(conjunto)` da la lista de sus elementos, en orden
+fe01dec5	el archivo se ejecuta de arriba abajo: mueve esta definición por encima de la línea que la usa (directamente o a través de una función)
+fe5846fc	la instrucción debería terminar antes de esto
+fea48d37	`unwrap` encontró un error: {}
+ff2924c6	todas las filas de una matriz tienen la misma longitud
+ff42bdd5	para dar varias definiciones a una función (una por caso), escríbelas una justo después de la otra
+ff8437a7	Rythme no tiene generadores: construye toda la lista (`map`, `filter`, `1..n`), o pasa una función a la que llamar
+ff87cb92	Rythme no tiene `continue`: pon el resto del bucle en un `if`, en el que no entran los elementos que hay que saltar:\n  for x in xs do\n    if x > 0 then\n      print(x)\n    end\n  end
+ffe26a20	para definir una función, escribe `fn nombre(x) = ...`
+fffac5ca	para el signo `{c}` en sí, escribe `[{c}]`

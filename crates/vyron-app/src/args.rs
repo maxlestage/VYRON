@@ -26,6 +26,13 @@ pub enum Action {
     },
     /// Builds the extension of a folder, and looks at it.
     Build(PathBuf),
+    /// Puts the extension of a folder in a catalog.
+    Publish {
+        /// The folder of the extension.
+        folder: PathBuf,
+        /// That of the catalog.
+        catalog: PathBuf,
+    },
     /// Makes the key of an author of extensions, in this file.
     NewKey(PathBuf),
     /// Signs the extension of a folder, with the key of a file.
@@ -47,6 +54,7 @@ Usage: vyron [PATH]...
        vyron --build-extension FOLDER
        vyron --new-extension-key FILE
        vyron --sign-extension FOLDER FILE
+       vyron --publish-extension FOLDER CATALOG
 
   PATH            a folder to open as the project, or files to open
   -h, --help      print this help
@@ -63,6 +71,9 @@ Usage: vyron [PATH]...
   --new-extension-key FILE      make your key as an author of extensions: keep
                                 this file, and never give it to anyone
   --sign-extension FOLDER FILE  sign the extension of a folder with your key
+  --publish-extension FOLDER CATALOG
+                                put it in a catalog, a folder that any website
+                                can serve as it is; made if it is not there
 
 Settings: the config.toml file in VYRON's settings folder
 (Preferences → Open the file). Log: VYRON_LOG=debug for details.
@@ -110,6 +121,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Action, String>
                         command: next(),
                         file: next().map(PathBuf::from),
                     });
+                }
+                "--publish-extension" => {
+                    let [folder, catalog] = exactly(flag, args)?;
+                    return Ok(Action::Publish { folder, catalog });
                 }
                 "--new-extension-key" => {
                     let [file] = exactly(flag, args)?;
@@ -185,7 +200,13 @@ mod tests {
             key: "nora.key".into(),
         };
         assert_eq!(args(&["--sign-extension", "sort", "nora.key"]), Ok(sign));
+        let publish = Action::Publish {
+            folder: "sort".into(),
+            catalog: "ours".into(),
+        };
+        assert_eq!(args(&["--publish-extension", "sort", "ours"]), Ok(publish));
         for (wrong, given) in [
+            (&["--publish-extension", "sort"][..], "2 path(s), 1 given"),
             (&["--sign-extension", "sort"][..], "2 path(s), 1 given"),
             (&["--new-extension-key"][..], "1 path(s), 0 given"),
             (&["--new-extension-key", "a", "b"][..], "1 path(s), 2 given"),

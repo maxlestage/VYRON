@@ -43,6 +43,10 @@ use sdk::{__alloc, __take};
 /// message then says where.
 const DEPTH: usize = 600;
 
+/// What the language says of a program, in Spanish: only English and French are
+/// in its code. Made by `scripts/rythme-spanish.py`.
+const SPANISH: &str = include_str!("../es.txt");
+
 thread_local! {
     /// The language of the person: its place in the texts of [`said`].
     static LOCALE: Cell<usize> = const { Cell::new(0) };
@@ -560,6 +564,10 @@ pub extern "C" fn vyron_run(ptr: u32, len: u32) -> u64 {
             .unwrap_or(0),
     );
     lang::set(lang::parse(locale).unwrap_or(Lang::En));
+    if locale == "es" {
+        // What is missing from it is said in English.
+        let _ = lang::register(SPANISH);
+    }
     rythme::interp::set_max_depth(DEPTH);
     rythme::interp::set_stack_budget(12 << 20);
     // What the program prints is its log, like what goes wrong in it.
