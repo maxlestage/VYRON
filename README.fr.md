@@ -57,6 +57,7 @@ Un guide court par tâche.
 - [Montrer un panneau depuis une extension](docs/guides/fr/extension-panels.md)
 - [Une extension comme étape d'un enchaînement](docs/guides/fr/extension-checks.md)
 - [Une extension qui parle à un service](docs/guides/fr/extension-services.md)
+- [Signer une extension](docs/guides/fr/sign-an-extension.md)
 
 **Aide et participation**
 

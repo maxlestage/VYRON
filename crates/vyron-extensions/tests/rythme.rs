@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use vyron_extensions::service::{Answer, Ready, Trouble};
 use vyron_extensions::{
     Api, InstallError, Library, Manifest, ManifestError, Outcome, Package, Permission, Pressed,
-    Reach, Request, RunError, Sandbox, Talk, catalog, panel::Item,
+    Reach, Request, RunError, Sandbox, Signer, Talk, catalog, panel::Item,
 };
 
 /// One for all these tests: the interpreter is compiled once.
@@ -220,7 +220,11 @@ fn the_extension_of_the_catalog_runs() {
         .unwrap();
     // The catalog is shown without running it: what it has is checked here.
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/lists");
-    let lists = Package::from_folder(&SANDBOX, &here).unwrap();
+    let mut lists = Package::from_folder(&SANDBOX, &here).unwrap();
+    // The same, but that VYRON answers for the one it comes with.
+    assert_eq!((&lists.signer, lists.vouched), (&Signer::Nobody, false));
+    lists.signer = Signer::Vyron;
+    lists.vouched = true;
     assert_eq!(lists, from_catalog);
 
     let go =

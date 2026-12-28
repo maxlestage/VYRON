@@ -135,6 +135,7 @@ fn the_catalog_published_is_that_of_the_extensions() {
             Some(&entry.manifest),
             Some(&entry.module),
             entry.readme.as_ref(),
+            entry.signature.as_ref(),
         ]
         .into_iter()
         .flatten()

@@ -16,6 +16,8 @@ Each extension runs as WebAssembly in a Wasmtime sandbox: no files, no network, 
 
 One that needs a service on the Internet talks to a single address, written in full in the window that installs it. VYRON makes the requests, refuses any other place, and keeps its key in the keychain: the extension never sees it. The files that keep secrets are not given to it, and each request is in the log of its card ([the details](extension-services.md)).
 
+The window that installs an extension also says whom it comes from: *Not signed*, or *Signed with the key…*, with signs to compare with those its author publishes. After that, an update that is not signed with the same key is refused ([the details](sign-an-extension.md)).
+
 ## Those that run by themselves
 
 An extension may ask to run when you open a file, or when you save it, to tidy a text for instance. It is a permission of its own, asked before installing; an update that adds it asks again. What it changes when you save is saved at once, and *Undo* takes it back. Neither your typing nor your saving ever waits for it: if you write while it works, your text stays as it is.
@@ -28,4 +30,4 @@ An extension can show a panel to the right of the code: a list, a form. It asks 
 
 ## Write one
 
-In Rust, or in Rythme, where there is nothing to build: two files in a folder are enough. [Write an extension](write-an-extension.md) shows an example of each, what it can keep, and how it runs by itself.
+In Rust, or in Rythme, where there is nothing to build: two files in a folder are enough. [Write an extension](write-an-extension.md) shows an example of each, what it can keep, and how it runs by itself; [signing it](sign-an-extension.md) before you give it away takes one command.

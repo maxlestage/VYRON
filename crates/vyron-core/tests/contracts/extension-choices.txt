@@ -1,7 +1,8 @@
-version 1.0
+version 1.1
 Fingerprints.manifest: String
 Fingerprints.module: String
 Fingerprints.rest: toml::Table #[serde(flatten)]
+Fingerprints.signer: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
 State.disabled: Vec<String>
 State.installed: BTreeMap<String,Fingerprints>
 State.rest: toml::Table #[serde(flatten)]

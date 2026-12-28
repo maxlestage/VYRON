@@ -6393,6 +6393,32 @@ pub struct Strings {
     pub nvim_variables: &'static str,
     /// Extensions: Who made it.
     pub ext_by: &'static str,
+    /// Extensions: Signed by its author: the key.
+    pub ext_sign_key: &'static str,
+    /// Extensions: It comes with VYRON, or from its catalog.
+    pub ext_sign_vyron: &'static str,
+    /// Extensions: Nobody signed it.
+    pub ext_sign_none: &'static str,
+    /// Extensions: What a signature proves, before installing.
+    pub ext_sign_key_lead: &'static str,
+    /// Extensions: What no signature means, before installing.
+    pub ext_sign_none_lead: &'static str,
+    /// Extensions: Its files are not those that were signed.
+    pub ext_sign_changed: &'static str,
+    /// Extensions: Its signature cannot be read: why.
+    pub ext_sign_unread: &'static str,
+    /// Extensions: Its signature is for a newer VYRON.
+    pub ext_sign_format: &'static str,
+    /// Extensions: Refused, it is from another author: the name.
+    pub ext_other_title: &'static str,
+    /// Extensions: Why it is refused.
+    pub ext_other_lead: &'static str,
+    /// Extensions: Who answers for the one installed.
+    pub ext_other_there: &'static str,
+    /// Extensions: Who answers for the one refused.
+    pub ext_other_new: &'static str,
+    /// Extensions: How to take it all the same.
+    pub ext_other_how: &'static str,
     /// Extensions: An extension that asks for nothing.
     pub ext_no_permission: &'static str,
     /// Extensions: Asks before installing: the name.

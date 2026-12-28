@@ -65,6 +65,9 @@ fn main() {
         if let (Some(file), Some(readme)) = (&entry.readme, &package.readme) {
             files.push((&file.path, readme.as_bytes()));
         }
+        if let (Some(file), Some(signature)) = (&entry.signature, &package.signature) {
+            files.push((&file.path, signature.as_bytes()));
+        }
         for (path, bytes) in files {
             let to = out.join(path);
             std::fs::create_dir_all(to.parent().expect("a folder")).expect("its folder");

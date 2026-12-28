@@ -14,9 +14,10 @@
 //! fingerprints, is refused before anything is downloaded from it.
 
 use crate::api::{API, Api};
-use crate::library::{InstallError, Package, fingerprint};
-use crate::manifest::MANIFEST;
+use crate::library::{Files, InstallError, Package, fingerprint};
+use crate::manifest::{MANIFEST, Manifest};
 use crate::sandbox::Sandbox;
+use crate::signature::{MOST_SIGNATURE, SIGNATURE};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -87,6 +88,13 @@ pub struct Entry {
     /// Its README, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub readme: Option<File>,
+    /// Its `extension.sig`, if its author signed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<File>,
+    /// Whether the index it was read from is signed by VYRON. Never written:
+    /// an index does not say it of itself.
+    #[serde(skip)]
+    pub vouched: bool,
 }
 
 /// A file of the catalog: where it is, beside the index, and what it must
@@ -182,6 +190,11 @@ impl Index {
                         .readme
                         .as_ref()
                         .map(|r| file(p, "README.md", r.as_bytes())),
+                    signature: p
+                        .signature
+                        .as_ref()
+                        .map(|s| file(p, SIGNATURE, s.as_bytes())),
+                    vouched: false,
                 }
             })
             .collect();
@@ -229,17 +242,22 @@ impl Index {
         required: bool,
     ) -> Result<Index, OnlineError> {
         let bytes = get(url, MOST_FILE).map_err(OnlineError::Network)?;
-        match get(&format!("{url}{SIGNATURE_SUFFIX}"), 4096) {
+        let vouched = match get(&format!("{url}{SIGNATURE_SUFFIX}"), 4096) {
             Ok(signature) => {
                 let signature = String::from_utf8_lossy(&signature);
                 if !vyron_update::verify(&signed(&bytes), &signature, keys) {
                     return Err(OnlineError::Unsigned);
                 }
+                true
             }
             Err(_) if required => return Err(OnlineError::Unsigned),
-            Err(_) => {}
+            Err(_) => false,
+        };
+        let mut index = Index::parse(&bytes)?;
+        for entry in &mut index.extensions {
+            entry.vouched = vouched;
         }
-        Index::parse(&bytes)
+        Ok(index)
     }
 }
 
@@ -296,13 +314,28 @@ impl Entry {
         let manifest = fetch(&self.manifest)?;
         let manifest = String::from_utf8(manifest)
             .map_err(|_| OnlineError::Tampered(self.manifest.path.clone()))?;
+        let main = Manifest::parse(&manifest)
+            .map_err(|e| OnlineError::Install(InstallError::Manifest(e)))?
+            .main;
         let wasm = fetch(&self.module)?;
-        let readme = match &self.readme {
+        let readme = self.readme.as_ref().map(&fetch).transpose()?;
+        let signature = match &self.signature {
+            Some(file) if file.size > MOST_SIGNATURE as u64 => {
+                return Err(OnlineError::TooBig(file.path.clone()));
+            }
             Some(file) => Some(String::from_utf8_lossy(&fetch(file)?).into_owned()),
             None => None,
         };
-        let package =
-            Package::new(sandbox, &manifest, wasm, readme).map_err(OnlineError::Install)?;
+        let files = Files {
+            manifest,
+            main: (main, wasm),
+            readme,
+            signature,
+        };
+        let mut package = files.into_package(sandbox).map_err(OnlineError::Install)?;
+        if self.vouched {
+            package = package.vouched();
+        }
         if package.manifest.id != self.id || package.manifest.version.to_string() != self.version {
             return Err(OnlineError::NotTheOne);
         }

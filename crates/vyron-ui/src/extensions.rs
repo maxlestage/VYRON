@@ -21,8 +21,8 @@ use vyron_core::i18n::{Strings, fill};
 use vyron_core::log::Level;
 use vyron_extensions::api::Side;
 use vyron_extensions::{
-    API, Change, Entry, Index, InstallError, Package, Permission, Pressed, Problem, Reply, Request,
-    RunError, catalog, online,
+    API, Change, Entry, Index, InstallError, OnlineError, Package, Permission, Pressed, Problem,
+    Reply, Request, RunError, Signer, catalog, online,
 };
 use vyron_filesystem::project::Job;
 use vyron_panel::task::{Ended, Task};
@@ -107,11 +107,7 @@ impl Workbench {
         let url = self.app.extensions.online_url.clone();
         let id = entry.id.clone();
         let job = Job::start(
-            move |_| {
-                entry
-                    .download(&sandbox, &url, &online::http_get)
-                    .map_err(|e| e.to_string())
-            },
+            move |_| entry.download(&sandbox, &url, &online::http_get),
             self.waker(),
         );
         self.app.extensions.downloading = Some((id, job));
@@ -142,6 +138,7 @@ impl Workbench {
             self.app.extensions.downloading = None;
             match downloaded {
                 Ok(package) => self.offer_extension(package),
+                Err(OnlineError::Install(e)) => self.not_installed(&e),
                 Err(e) => {
                     let t = self.strings();
                     self.say(Level::Error, fill(t.ext_install_error, &[&e]));
@@ -162,23 +159,39 @@ impl Workbench {
             self.app.extensions.checking = None;
             match checked {
                 Ok(package) => self.offer_extension(package),
-                Err(e) => {
-                    let t = self.strings();
-                    self.say(Level::Error, fill(t.ext_install_error, &[&e]));
-                }
+                Err(e) => self.not_installed(&e),
             }
         }
+    }
+
+    /// Says why an extension was not installed.
+    fn not_installed(&mut self, why: &InstallError) {
+        let t = self.strings();
+        let why = install_reason(why, t);
+        self.say(Level::Error, fill(t.ext_install_error, &[&why]));
+    }
+
+    /// Says that an extension was refused, for the one installed is from
+    /// another, in a window of its own: it may be an attack.
+    fn refuse_extension(&mut self, package: &Package, there: Signer, new: Signer) {
+        let locale = code(self.config.settings.locale());
+        let name = package.manifest.name_in(locale).to_owned();
+        let title = fill(self.strings().ext_other_title, &[&name]);
+        self.say(Level::Warn, title);
+        self.app.extensions.refused = Some(Refused { name, there, new });
     }
 
     /// Installs an extension, once its permissions are granted: asked
     /// for when it wants one it was not given before, or when what is
     /// installed was modified.
     pub(crate) fn offer_extension(&mut self, package: Package) {
-        let there = self
-            .app
-            .extensions
-            .library
-            .as_ref()
+        let library = self.app.extensions.library.as_ref();
+        if let Some(Err(InstallError::Another { there, new })) =
+            library.map(|library| library.may_install(&package))
+        {
+            return self.refuse_extension(&package, there, new);
+        }
+        let there = library
             .and_then(|l| l.get(&package.manifest.id))
             // What a modified extension says it was given is not believed.
             .filter(|e| !e.modified);
@@ -194,7 +207,12 @@ impl Workbench {
             .permissions_sorted()
             .iter()
             .any(|p| !granted.contains(p));
-        if asks_more || elsewhere {
+        // Whose it is, is told once: when it comes, then when it changes.
+        let unknown = !package.vouched
+            && there.is_none_or(|there| {
+                there.signer == Signer::Nobody && package.signer != Signer::Nobody
+            });
+        if asks_more || elsewhere || unknown {
             self.app.extensions.asking = Some(package);
         } else {
             self.install_extension(&package);
@@ -227,7 +245,10 @@ impl Workbench {
                 self.say(Level::Info, text);
             }
             Err(InstallError::Newer) => return self.extensions_newer(),
-            Err(e) => return self.say(Level::Error, fill(t.ext_install_error, &[&e])),
+            Err(InstallError::Another { there, new }) => {
+                return self.refuse_extension(package, there, new);
+            }
+            Err(e) => return self.not_installed(&e),
         }
         self.key_of_installed(before.as_ref(), m);
     }
@@ -613,6 +634,8 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                 let id = &e.manifest.id;
                 card(ui, colors, ("vyron-ext", id), |ui| {
                     header(ui, &e.manifest, locale, colors, t);
+                    let who = RichText::new(signed_by(&e.signer, t)).small();
+                    ui.label(who.color(colors.text_muted));
                     describe(ui, &e.manifest, locale, colors, t);
                     if let Some(lines) = wb.app.extensions.logs.get(id).filter(|l| !l.is_empty())
                         && log(ui, id, lines, colors, t)
@@ -934,6 +957,7 @@ pub(crate) fn windows(
     }
     ask_to_erase(wb, ctx, t, colors);
     key::window(wb, ctx, t, colors);
+    tell_refused(wb, ctx, t, colors);
     let Some(package) = &wb.app.extensions.asking else {
         return;
     };
@@ -949,7 +973,11 @@ pub(crate) fn windows(
                 .small(),
         );
         ui.add_space(6.0);
-        ui.label(m.description_in(locale));
+        if !m.description_in(locale).is_empty() {
+            ui.label(m.description_in(locale));
+        }
+        ui.add_space(8.0);
+        origin(ui, package, colors, t);
         ui.add_space(8.0);
         ui.label(match m.service {
             Some(_) => t.ext_ask_lead_service,
@@ -981,6 +1009,23 @@ pub(crate) fn windows(
         if yes {
             wb.install_extension(&package);
         }
+    }
+}
+
+/// That an extension was refused, for the one installed is from another.
+fn tell_refused(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    let Some(why) = &wb.app.extensions.refused else {
+        return;
+    };
+    let mut closed = false;
+    let modal = crate::modal::ask(ctx, Id::unique("vyron-extension-refused"), |ui| {
+        ui.set_max_width(420.0);
+        crate::modal::is_title(&ui.heading(fill(t.ext_other_title, &[&why.name])));
+        ui.add_space(6.0);
+        closed = refused(ui, why, colors, t);
+    });
+    if closed || modal.should_close() {
+        wb.app.extensions.refused = None;
     }
 }
 

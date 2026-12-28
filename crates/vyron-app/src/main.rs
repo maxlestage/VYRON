@@ -14,6 +14,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 use vyron_core::log::LogBuffer;
 use vyron_core::origin::{self, Origin};
+use vyron_extensions::signature;
 use vyron_settings::Paths;
 use vyron_ui::{Options, Workbench};
 
@@ -82,6 +83,20 @@ fn wall() -> Option<std::path::PathBuf> {
     }
 }
 
+/// Says what a command did, or why it did not.
+fn done(result: Result<String, String>) -> ExitCode {
+    match result {
+        Ok(text) => {
+            println!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     // Before anything else: this may not be the editor, but what puts up the
     // wall around a command of the agent, and becomes that command.
@@ -109,6 +124,18 @@ fn main() -> ExitCode {
         Ok(args::Action::Version) => {
             println!("{} {}", vyron_core::NAME, origin::version());
             return ExitCode::SUCCESS;
+        }
+        Ok(args::Action::NewKey(file)) => {
+            return done(signature::new_key(&file).map(|key| {
+                let file = file.display();
+                format!("your key is in {file}: keep a copy, never give it\nto publish: {key}")
+            }));
+        }
+        Ok(args::Action::Sign { folder, key }) => {
+            return done(
+                signature::sign_folder(&folder, &key)
+                    .map(|(key, file)| format!("{}: signed with the key {key}", file.display())),
+            );
         }
         Err(e) => {
             eprintln!("{e}");

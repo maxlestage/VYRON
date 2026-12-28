@@ -29,7 +29,7 @@ use vyron_agent::semantic::{Semantic, pieces};
 use vyron_ai::Provider;
 use vyron_core::Locale;
 use vyron_deps::{Advisory, Dependency, Ecosystem, Findings};
-use vyron_extensions::{Library, Manifest, Package};
+use vyron_extensions::{Library, Manifest, Package, Signer};
 use vyron_filesystem::copies::{Copies, Did, Doing, Keeper};
 use vyron_filesystem::history::{Origin, record, record_at, versions};
 use vyron_filesystem::{By, Door};
@@ -503,6 +503,9 @@ fn package(manifest: &str) -> Package {
         manifest_text: manifest.into(),
         wasm: MODULE.into(),
         readme: None,
+        signature: None,
+        signer: Signer::Nobody,
+        vouched: false,
     }
 }
 

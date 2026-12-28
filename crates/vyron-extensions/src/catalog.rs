@@ -21,6 +21,12 @@ const ENTRIES: [(&str, &[u8]); 4] = [
     entry!("stats", "extension.wasm"),
 ];
 
+/// Whether these files are those of an extension that comes with VYRON: one
+/// installed before VYRON kept who answers for it is known so.
+pub(crate) fn has(manifest: &str, main: &[u8]) -> bool {
+    ENTRIES.contains(&(manifest, main))
+}
+
 /// The extensions of the catalog, checked; but for the programs in Rythme,
 /// that a test checks: what runs them is not made ready to show a list.
 pub fn catalog(sandbox: &Sandbox) -> Vec<Result<Package, InstallError>> {
@@ -33,7 +39,7 @@ pub fn catalog(sandbox: &Sandbox) -> Vec<Result<Package, InstallError>> {
                     .check(&package.wasm, &package.manifest)
                     .map_err(InstallError::Module)?;
             }
-            Ok(package)
+            Ok(package.vouched())
         })
         .collect()
 }

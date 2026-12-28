@@ -5698,6 +5698,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "vyron-core",
+ "vyron-extensions",
  "vyron-sandbox",
  "vyron-settings",
  "vyron-ssh",

@@ -11,7 +11,8 @@ use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use vyron_core::i18n::{Locale, Strings, fill};
 use vyron_extensions::{
-    Entry, Index, InstallError, Library, Manifest, Package, Permission, Reply, RunError, Service,
+    BadSignature, Entry, Index, InstallError, Library, Manifest, OnlineError, Package, Permission,
+    Reply, RunError, Service, Signer,
 };
 use vyron_filesystem::project::Job;
 use vyron_filesystem::{DocumentId, TextVersion};
@@ -40,6 +41,8 @@ pub struct Extensions {
     pub checking: Option<Job<Result<Package, InstallError>>>,
     /// An extension waiting for its permissions to be granted.
     pub asking: Option<Package>,
+    /// An extension that was refused, for the one installed is from another.
+    pub refused: Option<Refused>,
     /// An extension whose data the person asked to erase, by its id, and
     /// whether it is uninstalled with them: asked before.
     pub erasing: Option<(String, bool)>,
@@ -52,7 +55,7 @@ pub struct Extensions {
     pub online_job: Option<Job<Result<Index, String>>>,
     /// An extension of the catalog online being downloaded and checked,
     /// beside the interface: its id.
-    pub downloading: Option<(String, Job<Result<Package, String>>)>,
+    pub downloading: Option<(String, Job<Result<Package, OnlineError>>)>,
     /// A command running.
     pub running: Option<Running>,
     /// What they do by themselves, when a file is opened or saved.
@@ -64,6 +67,17 @@ pub struct Extensions {
     /// What each extension logged, by its id, the last lines: shown in its
     /// card, whatever came of its commands.
     pub logs: HashMap<String, VecDeque<String>>,
+}
+
+/// An extension refused: whoever made it is not who made the one installed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    /// Its name.
+    pub name: String,
+    /// Who answers for the one installed.
+    pub there: Signer,
+    /// Who answers for the one refused.
+    pub new: Signer,
 }
 
 /// A command of an extension that runs.
@@ -175,6 +189,60 @@ pub fn reason(error: &RunError, t: &Strings) -> String {
         RunError::Modified => t.ext_modified.to_owned(),
         RunError::Api { .. } => fill(t.ext_invalid, &[&error.to_string()]),
     }
+}
+
+/// Why an extension cannot be installed, for people.
+pub fn install_reason(error: &InstallError, t: &Strings) -> String {
+    match error {
+        InstallError::Signature(BadSignature::Changed) => t.ext_sign_changed.to_owned(),
+        InstallError::Signature(BadSignature::Format(_)) => t.ext_sign_format.to_owned(),
+        InstallError::Signature(BadSignature::Unreadable(why)) => fill(t.ext_sign_unread, &[why]),
+        other => other.to_string(),
+    }
+}
+
+/// Who answers for an extension, in a few words.
+pub fn signed_by(signer: &Signer, t: &Strings) -> String {
+    match signer {
+        Signer::Nobody => t.ext_sign_none.to_owned(),
+        Signer::Vyron => t.ext_sign_vyron.to_owned(),
+        Signer::Author(key) => fill(t.ext_sign_key, &[key]),
+    }
+}
+
+/// Who answers for an extension about to be installed, and what it is worth.
+pub fn origin(ui: &mut Ui, package: &Package, colors: &Palette, t: &Strings) {
+    let nobody = package.signer == Signer::Nobody;
+    let (icon, color) = match nobody {
+        true => (icons::WARNING, colors.warning),
+        false => (icons::PASS, colors.text),
+    };
+    let who = format!("{icon} {}", signed_by(&package.signer, t));
+    ui.label(RichText::new(who).color(color));
+    // VYRON answers for what is in its catalog, whoever signed it.
+    let lead = match nobody {
+        true => t.ext_sign_none_lead,
+        false if package.vouched => return,
+        false => t.ext_sign_key_lead,
+    };
+    ui.label(RichText::new(lead).color(colors.text_muted).small());
+}
+
+/// That an extension was refused, for the one installed is from another;
+/// whether it was closed.
+pub fn refused(ui: &mut Ui, refused: &Refused, colors: &Palette, t: &Strings) -> bool {
+    ui.label(t.ext_other_lead);
+    ui.add_space(6.0);
+    for (line, signer) in [
+        (t.ext_other_there, &refused.there),
+        (t.ext_other_new, &refused.new),
+    ] {
+        ui.label(fill(line, &[&signed_by(signer, t)]));
+    }
+    ui.add_space(6.0);
+    ui.label(RichText::new(t.ext_other_how).color(colors.text_muted));
+    ui.add_space(12.0);
+    ui.button(t.close).clicked()
 }
 
 /// What a click in the view asks for.

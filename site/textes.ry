@@ -145,7 +145,7 @@ fr = typographie.francais({
   }
   ext_eyebrow: "Extensions"
   ext_titre: "Un écosystème à lui, isolé par WebAssembly."
-  ext_lead: "Chaque extension tourne dans un bac à sable Wasmtime, avec les permissions que vous lui accordez. Un SDK Rust officiel, ou un seul fichier en Rythme, sert à les écrire ; signer et partager les vôtres viendra plus tard."
+  ext_lead: "Chaque extension tourne dans un bac à sable Wasmtime, avec les permissions que vous lui accordez. Un SDK Rust officiel, ou un seul fichier en Rythme, sert à les écrire ; vous signez les vôtres avec votre clé, et les partager viendra plus tard."
   ext_schema: ["Extension" "Fichier vérifié" "Permissions" "Bac à sable Wasmtime" "API VYRON"]
   ext_points: ["Catalogue signé" "Installer, activer, retirer" "Mises à jour" "Compatibilité par version" "API publique" "Extensions locales"]
   rech_eyebrow: "Recherche globale"
@@ -710,7 +710,7 @@ en = {
   }
   ext_eyebrow: "Extensions"
   ext_titre: "An ecosystem of its own, isolated by WebAssembly."
-  ext_lead: "Each extension runs in a Wasmtime sandbox, with the permissions you grant it. An official Rust SDK, or a single file in Rythme, is there to write them; signing and sharing your own will come later."
+  ext_lead: "Each extension runs in a Wasmtime sandbox, with the permissions you grant it. An official Rust SDK, or a single file in Rythme, is there to write them; you sign your own with your key, and sharing them will come later."
   ext_schema: ["Extension" "Checked file" "Permissions" "Wasmtime sandbox" "VYRON API"]
   ext_points: ["Signed catalog" "Install, enable, remove" "Updates" "Compatibility by version" "Public API" "Local extensions"]
   rech_eyebrow: "Global search"
@@ -1275,7 +1275,7 @@ es = {
   }
   ext_eyebrow: "Extensiones"
   ext_titre: "Un ecosistema propio, aislado por WebAssembly."
-  ext_lead: "Cada extensión se ejecuta en un entorno aislado Wasmtime, con los permisos que le concedes. Un SDK oficial en Rust, o un solo archivo en Rythme, sirve para escribirlas; firmar y compartir las tuyas llegará más adelante."
+  ext_lead: "Cada extensión se ejecuta en un entorno aislado Wasmtime, con los permisos que le concedes. Un SDK oficial en Rust, o un solo archivo en Rythme, sirve para escribirlas; firmas las tuyas con tu clave, y compartirlas llegará más adelante."
   ext_schema: ["Extensión" "Archivo comprobado" "Permisos" "Entorno aislado Wasmtime" "API de VYRON"]
   ext_points: ["Catálogo firmado" "Instalar, activar, quitar" "Actualizaciones" "Compatibilidad por versión" "API pública" "Extensiones locales"]
   rech_eyebrow: "Búsqueda global"

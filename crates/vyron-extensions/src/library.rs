@@ -10,6 +10,7 @@ use crate::kept::{self, Found, Held};
 use crate::manifest::{MANIFEST, Manifest, ManifestError, Permission};
 use crate::sandbox::{Code, Means, Outcome, Reply, Request, RunError, Sandbox};
 use crate::service::Talk;
+use crate::signature::{self, BadSignature, SIGNATURE, Signer};
 use crate::storage::{self, Drawer};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -34,6 +35,76 @@ pub struct Package {
     pub wasm: Vec<u8>,
     /// Its README, if it has one.
     pub readme: Option<String>,
+    /// Its `extension.sig`, as written, if it is signed.
+    pub signature: Option<String>,
+    /// Who answers for it.
+    pub signer: Signer,
+    /// Whether VYRON has it in the catalog it signs, whoever signed it.
+    pub vouched: bool,
+}
+
+/// The files of an extension, before anything is made of them.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Files {
+    /// Its `extension.toml`.
+    pub manifest: String,
+    /// The name of what it runs, and what it is.
+    pub main: (String, Vec<u8>),
+    /// Its README, if it has one.
+    pub readme: Option<Vec<u8>>,
+    /// Its `extension.sig`, if it has one.
+    pub signature: Option<String>,
+}
+
+impl Files {
+    /// The files of the extension in a folder.
+    pub(crate) fn of_folder(folder: &Path) -> Result<Files, InstallError> {
+        let manifest =
+            std::fs::read_to_string(folder.join(MANIFEST)).map_err(|_| InstallError::NoManifest)?;
+        let name = Manifest::parse(&manifest)
+            .map_err(InstallError::Manifest)?
+            .main;
+        let main =
+            std::fs::read(folder.join(&name)).map_err(|_| InstallError::NoModule(name.clone()))?;
+        // One there that cannot be read is not one that is not there.
+        let signature = match std::fs::read_to_string(folder.join(SIGNATURE)) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(BadSignature::Unreadable(e.to_string()).into()),
+        };
+        Ok(Files {
+            manifest,
+            main: (name, main),
+            readme: std::fs::read(folder.join(README)).ok(),
+            signature,
+        })
+    }
+
+    /// Those that are signed, by their names.
+    pub(crate) fn list(&self) -> Vec<(&str, &[u8])> {
+        let (name, main) = &self.main;
+        let mut list: Vec<(&str, &[u8])> = vec![
+            (MANIFEST, self.manifest.as_bytes()),
+            (name.as_str(), main.as_slice()),
+        ];
+        list.extend(self.readme.as_deref().map(|readme| (README, readme)));
+        list
+    }
+
+    /// The extension, checked, with the one who signed it.
+    pub(crate) fn into_package(self, sandbox: &Sandbox) -> Result<Package, InstallError> {
+        // Whose it is comes first: what changed on the way is not looked at.
+        let signer = match &self.signature {
+            Some(text) => signature::check(text, &self.list())?,
+            None => Signer::Nobody,
+        };
+        let readme = self.readme.as_deref().map(String::from_utf8_lossy);
+        let readme = readme.map(std::borrow::Cow::into_owned);
+        let mut package = Package::new(sandbox, &self.manifest, self.main.1, readme)?;
+        package.signature = self.signature;
+        package.signer = signer;
+        Ok(package)
+    }
 }
 
 /// Why an extension cannot be installed.
@@ -51,6 +122,21 @@ pub enum InstallError {
     Disk(String),
     /// A newer VYRON wrote what is turned off: nothing was changed.
     Newer,
+    /// Its signature is not one, or not that of its files: why.
+    Signature(BadSignature),
+    /// The one there is answered for by another: who, and who for this one.
+    Another {
+        /// Who answers for the one installed.
+        there: Signer,
+        /// Who answers for the one refused.
+        new: Signer,
+    },
+}
+
+impl From<BadSignature> for InstallError {
+    fn from(why: BadSignature) -> InstallError {
+        InstallError::Signature(why)
+    }
 }
 
 impl fmt::Display for InstallError {
@@ -62,6 +148,10 @@ impl fmt::Display for InstallError {
             InstallError::Module(e) => e.fmt(f),
             InstallError::Disk(e) => f.write_str(e),
             InstallError::Newer => f.write_str("a newer VYRON wrote the list of the extensions"),
+            InstallError::Signature(why) => why.fmt(f),
+            InstallError::Another { .. } => {
+                f.write_str("it is not from the one who made the version installed")
+            }
         }
     }
 }
@@ -94,19 +184,26 @@ impl Package {
             manifest_text: manifest_text.to_owned(),
             wasm,
             readme,
+            signature: None,
+            signer: Signer::Nobody,
+            vouched: false,
         })
+    }
+
+    /// The same, that VYRON answers for: it comes with it, or is in the
+    /// catalog it signs. Its author still is the one who signed it.
+    pub(crate) fn vouched(mut self) -> Package {
+        self.vouched = true;
+        if self.signer == Signer::Nobody {
+            self.signer = Signer::Vyron;
+        }
+        self
     }
 
     /// The extension in a folder: its `extension.toml` and its module
     /// beside it.
     pub fn from_folder(sandbox: &Sandbox, folder: &Path) -> Result<Package, InstallError> {
-        let text =
-            std::fs::read_to_string(folder.join(MANIFEST)).map_err(|_| InstallError::NoManifest)?;
-        let manifest = Manifest::parse(&text).map_err(InstallError::Manifest)?;
-        let wasm = std::fs::read(folder.join(&manifest.main))
-            .map_err(|_| InstallError::NoModule(manifest.main.clone()))?;
-        let readme = std::fs::read_to_string(folder.join(README)).ok();
-        Package::new(sandbox, &text, wasm, readme)
+        Files::of_folder(folder)?.into_package(sandbox)
     }
 }
 
@@ -127,6 +224,8 @@ pub struct Installed {
     /// The size of what it keeps from one command to the next, in bytes, as
     /// last looked at.
     pub kept: u64,
+    /// Who answers for it, as when it was installed.
+    pub signer: Signer,
     /// What it runs, once ready: its module is compiled the first time.
     module: Arc<OnceLock<Result<Code, RunError>>>,
     /// The fingerprint of its module, as it was installed.
@@ -297,6 +396,10 @@ impl State {
 struct Fingerprints {
     manifest: String,
     module: String,
+    /// Who answers for it: the public key of its author, or `vyron`. None when
+    /// nobody does, or when it was installed before VYRON looked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    signer: Option<String>,
     /// What a newer VYRON keeps here. Nothing is decided on it.
     #[serde(flatten)]
     rest: toml::Table,
@@ -307,6 +410,7 @@ impl Fingerprints {
         Fingerprints {
             manifest: fingerprint(manifest),
             module: fingerprint(module),
+            signer: None,
             rest: toml::Table::new(),
         }
     }
@@ -395,17 +499,21 @@ impl Library {
                 .and_then(|text| Manifest::parse(text).map_err(InstallError::Manifest));
             match manifest {
                 Ok(manifest) if manifest.id == name => {
-                    let now = Fingerprints::of(
-                        text.as_deref().unwrap_or_default().as_bytes(),
-                        &std::fs::read(path.join(&manifest.main)).unwrap_or_default(),
-                    );
+                    let text = text.as_deref().unwrap_or_default();
+                    let main = std::fs::read(path.join(&manifest.main)).unwrap_or_default();
+                    let now = Fingerprints::of(text.as_bytes(), &main);
                     let kept = state.installed.get(&manifest.id);
                     let modified = kept.is_none_or(|kept| !kept.is_of(&now));
+                    let signer = match Signer::from_kept(kept.and_then(|k| k.signer.as_deref())) {
+                        Signer::Nobody if crate::catalog::has(text, &main) => Signer::Vyron,
+                        signer => signer,
+                    };
                     library.list.push(Installed {
                         enabled: !modified && !state.disabled.contains(&manifest.id),
                         modified,
                         readme: std::fs::read_to_string(path.join(README)).ok(),
                         kept: storage::size(folder, &manifest.id),
+                        signer,
                         fingerprint: state
                             .installed
                             .get(&manifest.id)
@@ -451,6 +559,7 @@ impl Library {
     /// beside, then put in place, so that a failure leaves the old one.
     pub fn install(&mut self, package: &Package) -> Result<Change, InstallError> {
         self.may_change()?;
+        self.may_install(package)?;
         let id = &package.manifest.id;
         let disk = |e: std::io::Error| InstallError::Disk(e.to_string());
         let partial = self.folder.join(format!("{id}.partial"));
@@ -461,6 +570,9 @@ impl Library {
             std::fs::write(partial.join(&package.manifest.main), &package.wasm)?;
             if let Some(readme) = &package.readme {
                 std::fs::write(partial.join(README), readme)?;
+            }
+            if let Some(signature) = &package.signature {
+                std::fs::write(partial.join(SIGNATURE), signature)?;
             }
             Ok(())
         })();
@@ -484,7 +596,8 @@ impl Library {
         std::fs::rename(&partial, &folder).map_err(disk)?;
         // What was turned off stays off; what was modified is put back on.
         let enabled = self.get(id).is_none_or(|e| e.enabled || e.modified);
-        let prints = Fingerprints::of(package.manifest_text.as_bytes(), &package.wasm);
+        let mut prints = Fingerprints::of(package.manifest_text.as_bytes(), &package.wasm);
+        prints.signer = package.signer.kept();
         self.list.retain(|e| &e.manifest.id != id);
         self.list.push(Installed {
             manifest: package.manifest.clone(),
@@ -493,6 +606,7 @@ impl Library {
             modified: false,
             readme: package.readme.clone(),
             kept: storage::size(&self.folder, id),
+            signer: package.signer.clone(),
             module: Arc::default(),
             fingerprint: prints.module.clone(),
         });
@@ -504,6 +618,33 @@ impl Library {
             state.turn(id, enabled);
         })?;
         Ok(change)
+    }
+
+    /// Whether an extension may be installed: one that is there is replaced
+    /// only by one of whoever made it.
+    pub fn may_install(&self, package: &Package) -> Result<(), InstallError> {
+        let id = &package.manifest.id;
+        // One removed is forgotten: whoever has the name next is another.
+        if !self.folder.join(id).exists() {
+            return Ok(());
+        }
+        // Another window may have installed it since.
+        let state = match kept::read(&self.folder.join(STATE), parse) {
+            Found::Good(state) | Found::Previous(state) => state.installed,
+            _ => BTreeMap::new(),
+        };
+        let kept = state.get(id).or_else(|| self.installed.get(id));
+        let there = match Signer::from_kept(kept.and_then(|k| k.signer.as_deref())) {
+            Signer::Nobody => self.get(id).map(|e| e.signer.clone()).unwrap_or_default(),
+            signer => signer,
+        };
+        if package.signer.may_replace(package.vouched, &there) {
+            return Ok(());
+        }
+        Err(InstallError::Another {
+            there,
+            new: package.signer.clone(),
+        })
     }
 
     /// Looks again at the size of what an extension keeps: it ran.

@@ -9,8 +9,9 @@
 | `platform-names` | 4.1 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `platform-events` | 1.2 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
 | `extension-api` | 1.6 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Écrire une extension](../guides/fr/write-an-extension.md) |
-| `extension-catalog` | 1.0 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
-| `extension-choices` | 1.0 | Les extensions installées, et ce que vous leur permettez | VYRON | [Le guide des extensions](../guides/fr/extensions.md) |
+| `extension-catalog` | 1.1 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
+| `extension-choices` | 1.1 | Les extensions installées, et ce que vous leur permettez | VYRON | [Le guide des extensions](../guides/fr/extensions.md) |
+| `extension-signature` | 1.0 | `extension.sig`, la signature d'une extension par son auteur | qui signe une extension, et VYRON | [Signer une extension](../guides/fr/sign-an-extension.md#le-fichier) |
 | `extension-data` | 1.0 | `extensions-kept/`, ce que chaque extension garde : un dossier par extension, un fichier pour tous les projets et un par projet | VYRON | [Écrire une extension](../guides/fr/write-an-extension.md#garder-des-données) |
 | `update` | 1.0 | Le fichier signé `vyron-update.json` d'une version | VYRON et la publication | [Ce qu'une version doit passer](../quality/release-criteria.md) |
 | `settings` | 1.6 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
@@ -136,3 +137,6 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `project-workflows` | 1.7 | 28/12/2026 | `extension` d'une étape, avec ses `files` (P4-02d). `FORMAT` reste à 1, pour la même raison |
 | `workflow-history` | 1.5 | 28/12/2026 | `extension` d'une étape, `said` d'un endroit trouvé et la fin `unable` (P4-02d) |
 | `extension-api` | 1.6 | 28/12/2026 | La permission `service` et la table `[service]` : une seule adresse, avec `service_call`, et `get`, `post` et `ask` en Rythme (P4-02e). Une extension faite pour 1.0 à 1.5 marche sans être touchée |
+| `extension-signature` | 1.0 | 28/12/2026 | Première version : la clé de l'auteur, et sa signature de l'empreinte de chaque fichier (P4-04) |
+| `extension-choices` | 1.1 | 28/12/2026 | `signer` : qui répond de l'extension installée, VYRON ou la clé d'un auteur (P4-04). Une extension installée avant n'en a pas, et se dit sans signature |
+| `extension-catalog` | 1.1 | 28/12/2026 | `signature` d'une extension, facultative : son `extension.sig` (P4-04). Un catalogue écrit pour 1.0 se lit sans être touché |

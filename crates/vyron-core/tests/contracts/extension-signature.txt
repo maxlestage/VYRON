@@ -1,0 +1,8 @@
+version 1.0
+Head.format: u32
+Signed.format: u32
+Signed.key: String
+Signed.signature: String
+const SIGNATURE:&str="extension.sig"
+struct Head
+struct Signed

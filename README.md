@@ -57,6 +57,7 @@ One short guide per task.
 - [Show a panel from an extension](docs/guides/en/extension-panels.md)
 - [An extension as a step of a workflow](docs/guides/en/extension-checks.md)
 - [An extension that talks to a service](docs/guides/en/extension-services.md)
+- [Sign an extension](docs/guides/en/sign-an-extension.md)
 
 **Help and take part**
 

@@ -16,6 +16,8 @@ Cada extensión se ejecuta en WebAssembly en una caja de arena Wasmtime: sin arc
 
 La que necesita un servicio de Internet habla con una sola dirección, escrita entera en la ventana que la instala. VYRON hace las peticiones, rechaza cualquier otro lugar y guarda su clave en el llavero: la extensión no la ve nunca. No se le dan los archivos que guardan secretos, y cada petición está en el registro de su tarjeta ([los detalles](extension-services.md)).
 
+La ventana que instala una extensión dice también de quién viene: *Sin firma*, o *Firmada con la clave…*, con signos que comparar con los que publica su autor. Después, una actualización que no está firmada con la misma clave se rechaza ([los detalles](sign-an-extension.md)).
+
 ## Las que se ejecutan solas
 
 Una extensión puede pedir ejecutarse cuando abres un archivo, o cuando lo guardas, para ordenar un texto por ejemplo. Es un permiso aparte, pedido antes de instalar; una actualización que lo añade vuelve a preguntar. Lo que cambia al guardar se guarda enseguida, y *Deshacer* lo recupera. Ni lo que escribes ni lo que guardas la espera nunca: si escribes mientras trabaja, tu texto se queda como está.
@@ -28,4 +30,4 @@ Una extensión puede mostrar un panel a la derecha del código: una lista, un fo
 
 ## Escribir una
 
-En Rust, o en Rythme, donde no hay nada que construir: bastan dos archivos en una carpeta. [Escribir una extensión](write-an-extension.md) muestra un ejemplo de cada una, lo que puede guardar, y cómo se ejecuta sola.
+En Rust, o en Rythme, donde no hay nada que construir: bastan dos archivos en una carpeta. [Escribir una extensión](write-an-extension.md) muestra un ejemplo de cada una, lo que puede guardar, y cómo se ejecuta sola; [firmarla](sign-an-extension.md) antes de darla pide un comando.

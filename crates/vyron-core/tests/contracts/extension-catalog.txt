@@ -1,4 +1,4 @@
-version 1.0
+version 1.1
 Entry.api: Api
 Entry.author: String #[serde(default)]
 Entry.description: String #[serde(default)]
@@ -9,7 +9,9 @@ Entry.module: File
 Entry.name: String
 Entry.names: BTreeMap<String,String> #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
 Entry.readme: Option<File> #[serde(default,skip_serializing_if="Option::is_none")]
+Entry.signature: Option<File> #[serde(default,skip_serializing_if="Option::is_none")]
 Entry.version: String
+Entry.vouched: bool #[serde(skip)]
 File.path: String
 File.sha256: String
 File.size: u64

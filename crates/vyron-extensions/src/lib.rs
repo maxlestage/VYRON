@@ -20,6 +20,7 @@ pub mod panel;
 mod rythme;
 pub mod sandbox;
 pub mod service;
+pub mod signature;
 pub mod storage;
 
 pub use api::{API, Api, Side};
@@ -30,3 +31,4 @@ pub use online::{CATALOG_URL, Entry, Index, OnlineError};
 pub use panel::{Panel, Pressed};
 pub use sandbox::{Outcome, Problem, Reply, Request, RunError, Sandbox, TABLE_ELEMENTS, TIME};
 pub use service::{Reach, Service, Talk};
+pub use signature::{AuthorKey, BadSignature, SIGNATURE, Signer};

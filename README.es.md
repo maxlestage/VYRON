@@ -57,6 +57,7 @@ Una guía corta por tarea.
 - [Mostrar un panel desde una extensión](docs/guides/es/extension-panels.md)
 - [Una extensión como paso de un flujo](docs/guides/es/extension-checks.md)
 - [Una extensión que habla con un servicio](docs/guides/es/extension-services.md)
+- [Firmar una extensión](docs/guides/es/sign-an-extension.md)
 
 **Ayuda y participación**
 
