@@ -53,7 +53,8 @@ Usage: vyron [PATH]...
   -V, --version   print the version, its commit and the date
 
   --new-extension FOLDER        write a first extension in a new folder, in
-                                Rythme; --new-rust-extension, in Rust
+                                Rythme; --new-rust-extension, in Rust;
+                                --new-go-extension, in Go
   --try-extension FOLDER COMMAND FILE
                                 run a command of it on the text of a file, all
                                 selected: its answer is printed, the file is
@@ -80,10 +81,11 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Action, String>
                 "-h" | "--help" => return Ok(Action::Help),
                 "-V" | "--version" => return Ok(Action::Version),
                 "--" => only_paths = true,
-                "--new-extension" | "--new-rust-extension" => {
+                "--new-extension" | "--new-rust-extension" | "--new-go-extension" => {
                     let [folder] = exactly(flag, args)?;
                     let kind = match flag {
                         "--new-extension" => Kind::Rythme,
+                        "--new-go-extension" => Kind::Go,
                         _ => Kind::Rust,
                     };
                     return Ok(Action::NewExtension(folder, kind));
@@ -197,6 +199,7 @@ mod tests {
         let new = |kind| Ok(Action::NewExtension("sort".into(), kind));
         assert_eq!(args(&["--new-extension", "sort"]), new(Kind::Rythme));
         assert_eq!(args(&["--new-rust-extension", "sort"]), new(Kind::Rust));
+        assert_eq!(args(&["--new-go-extension", "sort"]), new(Kind::Go));
         let built = Ok(Action::Build("sort".into()));
         assert_eq!(args(&["--build-extension", "sort"]), built);
         let tried = |command: Option<&str>, file: Option<&str>| {

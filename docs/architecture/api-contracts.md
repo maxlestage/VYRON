@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | `platform-names` | 4.1 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `platform-events` | 1.2 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
-| `extension-api` | 1.7 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Écrire une extension](../guides/fr/write-an-extension.md) |
+| `extension-api` | 1.8 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Écrire une extension](../guides/fr/write-an-extension.md) |
 | `extension-catalog` | 1.2 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-choices` | 1.1 | Les extensions installées, et ce que vous leur permettez | VYRON | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-signature` | 1.0 | `extension.sig`, la signature d'une extension par son auteur | qui signe une extension, et VYRON | [Signer une extension](../guides/fr/sign-an-extension.md#le-fichier) |
@@ -144,3 +144,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `extension-uses` | 1.0 | 28/12/2026 | Première version : pour chaque permission, combien de fois, quand et sur quoi la dernière, et combien de refus (P4-05) |
 | `extension-api` | 1.7 | 28/12/2026 | `[needs]`, les autres extensions dont elle a besoin, et `category` (P4-09). Le module et ce qu'il échange ne changent pas ; une extension faite pour 1.0 à 1.6 marche sans être touchée |
 | `extension-catalog` | 1.2 | 28/12/2026 | `category` d'une extension, facultative : le moteur quand elle n'est pas dite (P4-09). Un catalogue écrit pour 1.0 ou 1.1 se lit sans être touché |
+| `extension-api` | 1.8 | 28/12/2026 | Les modules construits par Go : `_initialize`, et les fonctions de `wasi_snapshot_preview1`, d'un système qui n'a rien (P4-10). Une extension faite pour 1.0 à 1.7 marche sans être touchée |

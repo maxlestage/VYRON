@@ -111,6 +111,15 @@ fn what_cannot_run_says_why_and_goes_on_once_repaired() {
     };
     let mut stage = Stage::<WorkflowsState>::open(host);
     done(&mut stage);
+    // To go on with it, what was kept of it has to be read again.
+    stage.wait(|p| {
+        p.view
+            .kept
+            .runs
+            .first()
+            .is_some_and(|past| past.can_resume())
+    });
+    stage.draw();
     stage.assert_shows(&[
         "Mine: stopped at “Each has a name”",
         "could not check: the extension is not installed",

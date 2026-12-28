@@ -13,6 +13,7 @@
 pub mod api;
 pub mod author;
 pub mod catalog;
+mod go;
 mod kept;
 pub mod library;
 pub mod manifest;

@@ -400,7 +400,7 @@ impl Runner {
 
     /// One text that changes with the module and its rights. None when what it
     /// answers may change without it: it reads the project or what it keeps, it
-    /// talks to a service, or its files were modified.
+    /// talks to a service, it draws by chance, or its files were modified.
     pub fn print(&self) -> Option<String> {
         let may = |permission| self.manifest.may(permission);
         let elsewhere = [
@@ -412,6 +412,9 @@ impl Runner {
             return None;
         }
         let module = self.fingerprint.as_ref()?;
+        if std::fs::read(&self.wasm).is_ok_and(|bytes| crate::go::draws(&bytes)) {
+            return None;
+        }
         let rights = self.manifest.permissions_sorted();
         let rights: Vec<&str> = rights.into_iter().map(Permission::key).collect();
         let Manifest { id, version, .. } = &self.manifest;

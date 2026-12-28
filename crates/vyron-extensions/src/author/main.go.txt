@@ -1,0 +1,21 @@
+package main
+
+import (
+	"strings"
+
+	"github.com/maxlestage/VYRON/sdk/go/vyron"
+)
+
+func init() { vyron.Extension(run) }
+
+// main is never run: VYRON calls the commands.
+func main() {}
+
+// run does what the commands of extension.toml say.
+func run(cx vyron.Context) vyron.Reply {
+	switch cx.Command {
+	case "upper":
+		return vyron.Replace(strings.ToUpper(cx.Selection))
+	}
+	return vyron.Reply{}
+}

@@ -55,6 +55,7 @@ One short guide per task.
 - [Extensions](docs/guides/en/extensions.md)
 - [Your first extension](docs/guides/en/first-extension.md)
 - [Write an extension](docs/guides/en/write-an-extension.md)
+- [An extension in Go](docs/guides/en/extension-in-go.md)
 - [Show a panel from an extension](docs/guides/en/extension-panels.md)
 - [An extension as a step of a workflow](docs/guides/en/extension-checks.md)
 - [An extension that talks to a service](docs/guides/en/extension-services.md)
@@ -69,6 +70,7 @@ One short guide per task.
 
 - `crates/`: VYRON, in Rust (edition 2024), with an interface drawn by egui.
 - `site/`: its website, written in [Rythme](https://github.com/maxlestage/Rythme) with [Facile](https://github.com/maxlestage/Facile).
+- `sdk/`: what an extension in Go is written with.
 - `scripts/`: installers, releases and measures, in shell and in Python.
 - `docs/`: these guides, the [roadmap](docs/feuille-de-route-4.0.md), the [target architecture](docs/architecture-cible.md) and [today's figures](docs/chiffres.md) (in French).
 

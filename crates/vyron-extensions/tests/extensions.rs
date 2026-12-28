@@ -191,19 +191,43 @@ fn a_folder_is_installed_as_it_is_and_checked() {
         Package::from_folder(&sandbox, &dir),
         Err(InstallError::Module(RunError::Invalid(_)))
     ));
-    // A module that asks for the system is refused: VYRON offers none.
-    let wasi = wat::parse_str(format!(
-        r#"(module (import "wasi_snapshot_preview1" "fd_write" (func (param i32 i32 i32 i32) (result i32))) {ALLOC}
-            (func (export "vyron_run") (param i32 i32) (result i64) (i64.const 0)))"#
-    ))
-    .unwrap();
-    std::fs::write(dir.join("extension.wasm"), wasi).unwrap();
-    assert_eq!(
-        Package::from_folder(&sandbox, &dir),
-        Err(InstallError::Module(RunError::Invalid(
-            "unknown import wasi_snapshot_preview1::fd_write".into()
-        )))
-    );
+    // A module that asks for the system is refused: VYRON offers none, but an
+    // empty one to what is built as Go does, for the API that has it.
+    let started = r#"(func (export "_initialize"))"#;
+    let system = "wasi_snapshot_preview1";
+    for (from, name, start, why) in [
+        ("env", "system", "", "unknown import env::system"),
+        (
+            system,
+            "thread_spawn",
+            started,
+            "unknown import wasi_snapshot_preview1::thread_spawn",
+        ),
+        (
+            system,
+            "fd_write",
+            "",
+            "no export _initialize: go build -buildmode=c-shared",
+        ),
+        (
+            system,
+            "fd_write",
+            started,
+            "it is made for a system, as those of Go: that is of extension API 1.8, it says 1.0",
+        ),
+    ] {
+        let module = wat::parse_str(format!(
+            r#"(module (import "{from}" "{name}" (func (param i32 i32 i32 i32) (result i32))) {ALLOC}
+                {start}
+                (func (export "vyron_run") (param i32 i32) (result i64) (i64.const 0)))"#
+        ))
+        .unwrap();
+        std::fs::write(dir.join("extension.wasm"), module).unwrap();
+        assert_eq!(
+            Package::from_folder(&sandbox, &dir),
+            Err(InstallError::Module(RunError::Invalid(why.into())))
+        );
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

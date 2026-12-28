@@ -58,7 +58,8 @@
 //! the interpreter of the language, is given its program with each command
 //! ([`crate::rythme`]), within the same limits and with the same permissions.
 
-use crate::api::{API, Api, FIRST, PANELS, PROBLEMS, SERVICE, STORAGE};
+use crate::api::{API, Api, FIRST, GO, PANELS, PROBLEMS, SERVICE, STORAGE};
+use crate::go;
 use crate::manifest::{Manifest, Permission, api_mismatch};
 use crate::panel::{MOST_PANEL, Panel, Pressed};
 use crate::rythme;
@@ -344,7 +345,7 @@ impl Default for Sandbox {
 }
 
 /// The state of an instance while it runs.
-struct Host {
+pub(crate) struct Host {
     limits: StoreLimits,
     may_read: bool,
     root: Option<PathBuf>,
@@ -364,9 +365,18 @@ struct Host {
     logs: Vec<String>,
     /// What it did with its permissions.
     uses: Uses,
+    /// The system of a module of Go.
+    pub(crate) alone: go::Alone,
 }
 
 impl Host {
+    /// Logs a line, as long as there is room.
+    pub(crate) fn log(&mut self, line: String) {
+        if self.logs.len() < MOST_LOGS {
+            self.logs.push(line);
+        }
+    }
+
     /// The state of an instance with its limits, that may read a project
     /// or not.
     fn confined(project: Option<&Path>, may_read: bool) -> Host {
@@ -390,6 +400,7 @@ impl Host {
             line: None,
             logs: Vec::new(),
             uses: Uses::default(),
+            alone: go::Alone::default(),
         }
     }
 }
@@ -439,13 +450,20 @@ impl Sandbox {
                 && [&OFFERED[..], &KEEPS, &SHOWS, &FINDS, &TALKS]
                     .iter()
                     .any(|names| names.contains(&asked.1));
-            if !ours && !more.contains(&asked) {
+            let of_go = asked.0 == go::WASI && go::offers(asked.1);
+            if !ours && !of_go && !more.contains(&asked) {
                 return Err(RunError::Invalid(format!(
                     "unknown import {}::{}",
                     import.module(),
                     import.name()
                 )));
             }
+        }
+        if go::is_of(&module) && module.get_export(go::STARTS).is_none() {
+            return Err(RunError::Invalid(format!(
+                "no export {}: go build -buildmode=c-shared",
+                go::STARTS
+            )));
         }
         Ok(module)
     }
@@ -461,6 +479,11 @@ impl Sandbox {
                 module: made_for,
                 manifest: manifest.api,
             });
+        }
+        if go::is_of(&module) && made_for < GO {
+            return Err(RunError::Invalid(format!(
+                "it is made for a system, as those of Go: that is of extension API {GO}, it says {made_for}"
+            )));
         }
         // An older VYRON would say it is broken, and not what to update.
         let since = [
@@ -528,9 +551,7 @@ impl Sandbox {
         let mut store = Store::new(&self.engine, Host::confined(None, false));
         store.limiter(|h| &mut h.limits);
         let _clock = self.time(&mut store)?;
-        let instance = linker(&self.engine, false)?
-            .instantiate(&mut store, module)
-            .map_err(|e| failure(&e, &store))?;
+        let instance = begin(&linker(&self.engine, false, module)?, &mut store, module)?;
         let api = instance
             .get_typed_func::<(), u32>(&mut store, "vyron_api")
             .map_err(|e| RunError::Invalid(first_line(&e)))?;
@@ -634,6 +655,7 @@ impl Sandbox {
         let mut store = Store::new(&self.engine, host);
         store.limiter(|h| &mut h.limits);
         let reply = self.answer(&mut store, code, manifest, &request);
+        store.data_mut().whole_line();
         // Before what it keeps is written: a command whose panel is wrong
         // failed.
         let panel = store.data_mut().panel.take();
@@ -695,10 +717,8 @@ impl Sandbox {
     ) -> Result<Reply, RunError> {
         let _clock = self.time(store)?;
         let program = code.program.as_deref();
-        let linker = linker(&self.engine, program.is_some())?;
-        let instance = linker
-            .instantiate(&mut *store, &code.module)
-            .map_err(|e| failure(&e, store))?;
+        let linker = linker(&self.engine, program.is_some(), &code.module)?;
+        let instance = begin(&linker, store, &code.module)?;
         let main = program.map(|_| manifest.main.as_str());
         let input = serde_json::to_vec(&Sent {
             program,
@@ -785,9 +805,31 @@ impl Drop for Clock {
     }
 }
 
-/// What VYRON offers a module; that of Rythme also asks for the time.
-fn linker(engine: &Engine, rythme: bool) -> Result<Linker<Host>, RunError> {
+/// An instance of a module, that is ready to be called.
+fn begin(
+    linker: &Linker<Host>,
+    store: &mut Store<Host>,
+    module: &Module,
+) -> Result<wasmtime::Instance, RunError> {
+    let instance = linker.instantiate(&mut *store, module);
+    let instance = instance.map_err(|e| failure(&e, store))?;
+    if go::is_of(module) {
+        let start = instance.get_typed_func::<(), ()>(&mut *store, go::STARTS);
+        let start = start.map_err(|e| RunError::Invalid(first_line(&e)))?;
+        start
+            .call(&mut *store, ())
+            .map_err(|e| failure(&e, store))?;
+    }
+    Ok(instance)
+}
+
+/// What VYRON offers a module; that of Rythme also asks for the time, and one
+/// of Go for a system.
+fn linker(engine: &Engine, rythme: bool, module: &Module) -> Result<Linker<Host>, RunError> {
     let mut linker = Linker::new(engine);
+    if go::is_of(module) {
+        go::link(&mut linker, module).map_err(|e| RunError::Invalid(first_line(&e)))?;
+    }
     if rythme {
         // No extension has a clock: it is always the same moment.
         let [now, offset] = rythme::CLOCK;
@@ -805,10 +847,9 @@ fn linker(engine: &Engine, rythme: bool) -> Result<Linker<Host>, RunError> {
                 let mut bytes = vec![0; len];
                 if let Some(Extern::Memory(memory)) = caller.get_export("memory")
                     && memory.read(&caller, ptr as usize, &mut bytes).is_ok()
-                    && caller.data().logs.len() < MOST_LOGS
                 {
                     let line = String::from_utf8_lossy(&bytes).into_owned();
-                    caller.data_mut().logs.push(line);
+                    caller.data_mut().log(line);
                 }
             },
         )
@@ -960,7 +1001,7 @@ fn link_problem(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
 }
 
 /// The start of a text of the memory of a module, `most` bytes of it.
-fn some_text(caller: &mut Caller<'_, Host>, ptr: u32, len: u32, most: usize) -> String {
+pub(crate) fn some_text(caller: &mut Caller<'_, Host>, ptr: u32, len: u32, most: usize) -> String {
     let mut bytes = vec![0; (len as usize).min(most)];
     match caller.get_export("memory") {
         Some(Extern::Memory(memory)) if memory.read(&*caller, ptr as usize, &mut bytes).is_ok() => {
@@ -1189,6 +1230,10 @@ fn failure(error: &wasmtime::Error, store: &Store<Host>) -> RunError {
         || text.contains("forcing trap when growing table")
     {
         return RunError::TooMuchMemory;
+    }
+    let unreachable = trap == Some(&Trap::UnreachableCodeReached);
+    if let Some(why) = store.data().alone.why(unreachable) {
+        return RunError::Crashed(why.to_owned());
     }
     // The trap says what happened; the first line, only that there is one.
     RunError::Crashed(trap.map_or_else(|| first_line(error), Trap::to_string))

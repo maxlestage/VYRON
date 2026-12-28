@@ -55,6 +55,7 @@ Una guía corta por tarea.
 - [Las extensiones](docs/guides/es/extensions.md)
 - [Tu primera extensión](docs/guides/es/first-extension.md)
 - [Escribir una extensión](docs/guides/es/write-an-extension.md)
+- [Una extensión en Go](docs/guides/es/extension-in-go.md)
 - [Mostrar un panel desde una extensión](docs/guides/es/extension-panels.md)
 - [Una extensión como paso de un flujo](docs/guides/es/extension-checks.md)
 - [Una extensión que habla con un servicio](docs/guides/es/extension-services.md)
@@ -69,6 +70,7 @@ Una guía corta por tarea.
 
 - `crates/`: VYRON, en Rust (edición 2024), con una interfaz dibujada por egui.
 - `site/`: su sitio web, escrito en [Rythme](https://github.com/maxlestage/Rythme) con [Facile](https://github.com/maxlestage/Facile).
+- `sdk/`: lo necesario para escribir una extensión en Go.
 - `scripts/`: los instaladores, las versiones y las mediciones, en shell y en Python.
 - `docs/`: estas guías, la [hoja de ruta](docs/feuille-de-route-4.0.md), la [arquitectura objetivo](docs/architecture-cible.md) y [las cifras del día](docs/chiffres.md) (en francés).
 

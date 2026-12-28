@@ -14,9 +14,37 @@ use vyron_extensions::panel::Item;
 use vyron_extensions::{Manifest, Package, Panel, Request, SIGNATURE, Sandbox};
 use vyron_platform_core::TaskId;
 
-/// What makes the module of an extension in Rust. What it writes of errors is
-/// for people, what it made is said for programs.
-const CARGO: &str = "cargo build --release --target wasm32-unknown-unknown --message-format=json-render-diagnostics";
+/// What makes the module of an extension, by the file that says so.
+struct Compiler {
+    file: &'static str,
+    name: &'static str,
+    command: &'static str,
+    env: &'static [(&'static str, &'static str)],
+    /// Where it puts the module; Cargo says it itself.
+    module: Option<&'static str>,
+}
+
+/// Cargo writes the errors for people, and what it made for programs.
+const CARGO: Compiler = Compiler {
+    file: "Cargo.toml",
+    name: "Cargo",
+    command: "cargo build --release --target wasm32-unknown-unknown --message-format=json-render-diagnostics",
+    env: &[],
+    module: None,
+};
+
+/// Go is let to add the SDK to go.mod, the first time.
+const GO: Compiler = Compiler {
+    file: "go.mod",
+    name: "Go",
+    command: "go build -buildmode=c-shared -trimpath -ldflags=-s -o build/extension.wasm .",
+    env: &[
+        ("GOOS", "wasip1"),
+        ("GOARCH", "wasm"),
+        ("GOFLAGS", "-mod=mod"),
+    ],
+    module: Some("build/extension.wasm"),
+};
 
 /// A first extension in a folder: what to do next.
 pub fn create(folder: &Path, kind: Kind) -> Result<String, String> {
@@ -25,6 +53,7 @@ pub fn create(folder: &Path, kind: Kind) -> Result<String, String> {
     let (code, command) = match kind {
         Kind::Rythme => ("main.ry", "capitals"),
         Kind::Rust => ("src/lib.rs", "upper"),
+        Kind::Go => ("main.go", "upper"),
     };
     Ok(format!(
         "{shown}: an extension that works, to change.\n\
@@ -39,9 +68,10 @@ pub fn create(folder: &Path, kind: Kind) -> Result<String, String> {
 /// looks at it as when it is installed.
 pub fn build(folder: &Path) -> Result<String, String> {
     let sandbox = Sandbox::new();
-    let package = match folder.join("Cargo.toml").exists() {
-        true => author::take_module(&sandbox, folder, &cargo(folder)?)?,
-        false => author::look(&sandbox, folder)?,
+    let mut by = [&CARGO, &GO].into_iter();
+    let package = match by.find(|by| folder.join(by.file).exists()) {
+        Some(by) => author::take_module(&sandbox, folder, &compile(folder, by)?)?,
+        None => author::look(&sandbox, folder)?,
     };
     let signed = if author::is_badly_signed(&sandbox, folder) {
         "\nits signature is of before: sign it again"
@@ -78,15 +108,18 @@ fn commands(m: &Manifest) -> String {
     format!("its commands:\n{}", lines.join("\n"))
 }
 
-/// Runs Cargo in the folder of an extension, and finds the module it made.
-fn cargo(folder: &Path) -> Result<PathBuf, String> {
+/// Runs a compiler in the folder of an extension, and finds the module it made.
+fn compile(folder: &Path, by: &Compiler) -> Result<PathBuf, String> {
+    let env = by.env.iter();
     let order = Order {
         id: TaskId::random().map_err(|e| e.to_string())?,
-        command: CARGO.into(),
+        command: by.command.into(),
         through: Vec::new(),
         folder: folder.to_path_buf(),
         limit: None,
-        env: Vec::new(),
+        env: env
+            .map(|(name, value)| (name.into(), Some(value.into())))
+            .collect(),
         outputs: Outputs::Together,
         may: &|| true,
     };
@@ -101,13 +134,16 @@ fn cargo(folder: &Path) -> Result<PathBuf, String> {
             }
         }
     });
+    let name = by.name;
     match done.ended() {
-        Ended::Succeeded => {
-            module.ok_or_else(|| "Cargo made no module: crate-type = [\"cdylib\"]?".into())
-        }
-        Ended::NotStarted(why) => Err(format!("Cargo did not start: {why}")),
-        Ended::Failed(_) => Err("Cargo could not build it".into()),
-        Ended::Stopped | Ended::TimedOut | Ended::Lost => Err("Cargo was stopped".into()),
+        Ended::Succeeded => by
+            .module
+            .map(|module| folder.join(module))
+            .or(module)
+            .ok_or_else(|| format!("{name} made no module: crate-type = [\"cdylib\"]?")),
+        Ended::NotStarted(why) => Err(format!("{name} did not start: {why}")),
+        Ended::Failed(_) => Err(format!("{name} could not build it")),
+        Ended::Stopped | Ended::TimedOut | Ended::Lost => Err(format!("{name} was stopped")),
     }
 }
 

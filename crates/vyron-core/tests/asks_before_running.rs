@@ -147,7 +147,7 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-app/src/author.rs",
-        functions: &["cargo"],
+        functions: &["compile"],
         settled: true,
         why: "a person typed `vyron --build-extension` for this folder, in a terminal",
     },

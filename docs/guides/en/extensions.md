@@ -40,7 +40,7 @@ An extension can show a panel to the right of the code: a list, a form. It asks 
 
 ## Write one
 
-In Rust, or in Rythme, where there is nothing to build: two files in a folder are enough. [Write an extension](write-an-extension.md) shows an example of each, what it can keep, and how it runs by itself; [signing it](sign-an-extension.md) before you give it away takes one command.
+In Rust, [in Go](extension-in-go.md), or in Rythme, where there is nothing to build: two files in a folder are enough. [Write an extension](write-an-extension.md) shows an example of each, what it can keep, and how it runs by itself; [signing it](sign-an-extension.md) before you give it away takes one command.
 
 To need another one, or to choose its category, its `extension.toml` says so:
 

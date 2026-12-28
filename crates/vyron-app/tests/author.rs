@@ -205,3 +205,37 @@ fn an_extension_in_rust_is_built_and_tried() {
     assert!(!done && wrong.contains("mismatched types"), "{wrong}");
     assert!(here.0.join("shout/extension.wasm").exists());
 }
+
+/// The same in Go, with the SDK of these sources.
+#[test]
+#[ignore = "needs Go"]
+fn an_extension_in_go_is_built_and_tried() {
+    let here = Folder::new("go");
+    here.write("a.txt", "nora");
+    assert!(here.vyron(&["--new-go-extension", "shout"]).0);
+    // What was written is what is built, but for where the SDK is.
+    let sdk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/go/vyron");
+    let sdk = sdk.canonicalize().unwrap();
+    let name = "github.com/maxlestage/VYRON/sdk/go/vyron";
+    let module = std::fs::read_to_string(here.0.join("shout/go.mod")).unwrap();
+    let here_too = format!("{module}\nreplace {name} => {}\n", sdk.display());
+    here.write("shout/go.mod", &here_too);
+
+    let (done, said, wrong) = here.vyron(&["--build-extension", "shout"]);
+    assert!(done, "{wrong}");
+    let expected = "Shout 0.1.0 (me.shout), extension API 1.8: ready, extension.wasm";
+    assert!(said.starts_with(expected), "{said}");
+    let (done, said, wrong) = here.vyron(&["--try-extension", "shout", "upper", "a.txt"]);
+    assert!(done, "{wrong}");
+    assert_eq!(said, "NORA");
+    let (_, answer) = installed(&here.0.join("shout"), &here.0.join("e"), "upper", "ada");
+    assert_eq!(answer, "ADA");
+
+    // An error of the compiler is said as it says it.
+    here.write(
+        "shout/main.go",
+        "package main\n\nfunc main() { nobody() }\n",
+    );
+    let (done, _, wrong) = here.vyron(&["--build-extension", "shout"]);
+    assert!(!done && wrong.contains("undefined: nobody"), "{wrong}");
+}

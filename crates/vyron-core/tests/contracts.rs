@@ -83,6 +83,7 @@ const CONTRACTS: &[Contract] = &[
             ("vyron-extensions/src/panel.rs", Look::Limits),
             ("vyron-extensions/src/service.rs", Look::Limits),
             ("vyron-extensions/src/sandbox.rs", Look::Limits),
+            ("vyron-extensions/src/go.rs", Look::Limits),
         ],
     },
     Contract {

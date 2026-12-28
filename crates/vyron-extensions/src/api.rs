@@ -8,7 +8,8 @@
 //! itself ([`MOMENTS`]); 1.4, what it shows beside the code ([`PANELS`]);
 //! 1.5, what it finds wrong in a file ([`PROBLEMS`]); 1.6, the one service it
 //! talks to ([`SERVICE`]); 1.7, the other extensions it needs, and the
-//! category the catalog puts it in ([`NEEDS`]). The SDK writes for [`MODULE`] unless it is told
+//! category the catalog puts it in ([`NEEDS`]); 1.8, the extensions written in
+//! Go ([`GO`]). The SDK writes for [`MODULE`] unless it is told
 //! another, so that what does not need more runs on an older VYRON too. The
 //! rules:
 //!
@@ -32,7 +33,7 @@ pub struct Api {
 }
 
 /// The version of the interface this VYRON offers.
-pub const API: Api = Api { major: 1, minor: 7 };
+pub const API: Api = Api { major: 1, minor: 8 };
 
 /// The version the SDK writes for when it is told none: the first, that every
 /// VYRON of the same major version runs.
@@ -65,6 +66,10 @@ pub const SERVICE: Api = Api { major: 1, minor: 6 };
 /// its category: `[needs]` and `category` in the manifest. A module exports
 /// and imports nothing more.
 pub const NEEDS: Api = Api { major: 1, minor: 7 };
+
+/// The first version an extension may be written in Go for: a module that asks
+/// for the system Go builds for, WASI, and is given an empty one.
+pub const GO: Api = Api { major: 1, minor: 8 };
 
 /// The version an extension that does not say is made for: the first.
 pub const FIRST: Api = Api { major: 1, minor: 0 };
@@ -167,13 +172,13 @@ mod tests {
         ] {
             assert_eq!(Api::parse(bad), None, "{bad}");
         }
-        assert_eq!(API.to_string(), "1.7");
+        assert_eq!(API.to_string(), "1.8");
         let api = Api {
             major: 3,
             minor: 65_535,
         };
         assert_eq!(Api::unpacked(api.packed()), api);
-        assert_eq!(API.packed(), 0x0001_0007);
+        assert_eq!(API.packed(), 0x0001_0008);
     }
 
     #[test]

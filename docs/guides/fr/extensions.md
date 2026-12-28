@@ -40,7 +40,7 @@ Une extension peut montrer un panneau à droite du code : une liste, un formulai
 
 ## En écrire une
 
-En Rust, ou en Rythme, où il n'y a rien à construire : deux fichiers dans un dossier suffisent. [Écrire une extension](write-an-extension.md) montre un exemple de chaque, ce qu'elle peut garder, et comment elle se lance toute seule ; [la signer](sign-an-extension.md) avant de la donner demande une commande.
+En Rust, [en Go](extension-in-go.md), ou en Rythme, où il n'y a rien à construire : deux fichiers dans un dossier suffisent. [Écrire une extension](write-an-extension.md) montre un exemple de chaque, ce qu'elle peut garder, et comment elle se lance toute seule ; [la signer](sign-an-extension.md) avant de la donner demande une commande.
 
 Pour en demander une autre, ou choisir sa catégorie, son `extension.toml` le dit :
 

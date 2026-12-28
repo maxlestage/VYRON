@@ -18,6 +18,8 @@ pub enum Kind {
     Rythme,
     /// A crate, with the SDK.
     Rust,
+    /// A module of Go, with the SDK.
+    Go,
 }
 
 /// The files of a first extension, by their names.
@@ -26,10 +28,16 @@ const RYTHME: [(&str, &str); 2] = [
     ("main.ry", include_str!("author/main.ry")),
 ];
 const RUST: [(&str, &str); 4] = [
-    (MANIFEST, include_str!("author/rust.toml")),
+    (MANIFEST, include_str!("author/module.toml")),
     ("Cargo.toml", include_str!("author/Cargo.toml.txt")),
     ("src/lib.rs", include_str!("author/lib.rs.txt")),
     (".gitignore", "/target\n"),
+];
+const GO: [(&str, &str); 4] = [
+    (MANIFEST, include_str!("author/module.toml")),
+    ("go.mod", "module {crate}\n\ngo 1.27\n"),
+    ("main.go", include_str!("author/main.go.txt")),
+    (".gitignore", "/build\n"),
 ];
 
 /// Writes a first extension in this folder, made if it is not there; nothing
@@ -56,6 +64,7 @@ pub fn create(folder: &Path, kind: Kind) -> Result<(), String> {
     let (files, api) = match kind {
         Kind::Rythme => (&RYTHME[..], crate::api::RYTHME),
         Kind::Rust => (&RUST[..], crate::api::MODULE),
+        Kind::Go => (&GO[..], crate::api::GO),
     };
     for (path, text) in files {
         let text = text

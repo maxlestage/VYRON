@@ -21,7 +21,7 @@ VYRON writes two files in a new folder, and nothing if something is there alread
 - `extension.toml` says what it is, its commands and its permissions. First change `id`, `name` and `author`: `id` must be yours alone, as `nora.words`.
 - `main.ry` is its program, in Rythme. There is nothing more to install.
 
-To start in Rust, `vyron --new-rust-extension my-words`. You then need [Rust](https://rustup.rs) 1.100 or later, and once `rustup target add wasm32-unknown-unknown`. The SDK comes from the repository of VYRON, on GitHub.
+To start in Rust, `vyron --new-rust-extension my-words`. You then need [Rust](https://rustup.rs) 1.100 or later, and once `rustup target add wasm32-unknown-unknown`. The SDK comes from the repository of VYRON, on GitHub. In Go, `vyron --new-go-extension my-words`: see [An extension in Go](extension-in-go.md).
 
 ## Build and check it
 
@@ -29,7 +29,7 @@ To start in Rust, `vyron --new-rust-extension my-words`. You then need [Rust](ht
 vyron --build-extension my-words
 ```
 
-The extension is read as if VYRON installed it: its permissions and its commands are shown, or the error, with its line. In Rust, Cargo builds it first, and its module is put in its place, `extension.wasm`.
+The extension is read as if VYRON installed it: its permissions and its commands are shown, or the error, with its line. In Rust and in Go, it is built first, and its module is put in its place, `extension.wasm`.
 
 ## Try it
 

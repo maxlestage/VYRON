@@ -21,7 +21,7 @@ VYRON escribe dos archivos en una carpeta nueva, y nada si ya hay algo en ella. 
 - `extension.toml` dice lo que es, sus comandos y sus permisos. Cambia primero `id`, `name` y `author`: `id` debe ser solo tuyo, como `nora.palabras`.
 - `main.ry` es su programa, en Rythme. No hay nada más que instalar.
 
-Para empezar en Rust, `vyron --new-rust-extension mis-palabras`. Entonces necesitas [Rust](https://rustup.rs) 1.100 o posterior, y una vez `rustup target add wasm32-unknown-unknown`. El SDK viene del repositorio de VYRON, en GitHub.
+Para empezar en Rust, `vyron --new-rust-extension mis-palabras`. Entonces necesitas [Rust](https://rustup.rs) 1.100 o posterior, y una vez `rustup target add wasm32-unknown-unknown`. El SDK viene del repositorio de VYRON, en GitHub. En Go, `vyron --new-go-extension mis-palabras`: mira [Una extensión en Go](extension-in-go.md).
 
 ## Construirla y comprobarla
 
@@ -29,7 +29,7 @@ Para empezar en Rust, `vyron --new-rust-extension mis-palabras`. Entonces necesi
 vyron --build-extension mis-palabras
 ```
 
-La extensión se lee como si VYRON la instalara: se muestran sus permisos y sus comandos, o el error, con su línea. En Rust, Cargo la construye antes, y su módulo se pone en su sitio, `extension.wasm`.
+La extensión se lee como si VYRON la instalara: se muestran sus permisos y sus comandos, o el error, con su línea. En Rust y en Go, se construye antes, y su módulo se pone en su sitio, `extension.wasm`.
 
 ## Probarla
 
