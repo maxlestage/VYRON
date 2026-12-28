@@ -478,6 +478,35 @@ fn the_explorer_creates_renames_and_trashes_files() {
     assert!(h.query_by_label("core.rs").is_none());
 }
 
+/// A build or Git writes files while the menu of a row is open: the menu stays,
+/// and stays that of the same file.
+#[test]
+fn a_menu_of_the_explorer_stays_with_its_file() {
+    let dir = project();
+    let main = std::fs::canonicalize(dir.join("src/main.rs")).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir)]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.get_by_label("▸ src").click();
+    settle(&mut h);
+    h.get_by_role_and_label(Role::Button, "main.rs")
+        .click_secondary();
+    h.run();
+    h.get_by_label("Rename…");
+
+    // Above it in the list.
+    std::fs::write(main.with_file_name("before.rs"), "").unwrap();
+    h.state_mut().run(CommandId::RefreshExplorer);
+    // While the folders are read again, what they held stays shown.
+    h.step();
+    h.get_by_role_and_label(Role::Button, "main.rs");
+    settle(&mut h);
+    h.get_by_role_and_label(Role::Button, "before.rs");
+    h.get_by_label("Rename…").click();
+    h.run();
+    h.get_by_label(&format!("Rename {}", native("src/main.rs")));
+}
+
 #[test]
 fn format_on_save_never_holds_a_save_back() {
     // No language server for a text file: saved at once, as it is.

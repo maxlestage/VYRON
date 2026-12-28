@@ -99,7 +99,7 @@ fn natural_key(name: &str) -> Vec<(u8, String)> {
 /// The state of a folder in the explorer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Folder {
-    /// Being read.
+    /// Being read for the first time.
     Loading,
     /// Read.
     Loaded(Vec<Entry>),
@@ -112,6 +112,9 @@ pub enum Folder {
 pub struct FileTree {
     root: PathBuf,
     folders: HashMap<PathBuf, Folder>,
+    /// Those being read. One that was read before still says what it held:
+    /// its rows, and a menu open on one of them, do not go away meanwhile.
+    reading: HashSet<PathBuf>,
     open: HashSet<PathBuf>,
     /// Files whose nested children are shown the other way round from the default.
     flipped: HashSet<PathBuf>,
@@ -128,6 +131,7 @@ impl FileTree {
         FileTree {
             root,
             folders: HashMap::new(),
+            reading: HashSet::new(),
             open,
             flipped: HashSet::new(),
             cascading: HashSet::new(),
@@ -290,6 +294,7 @@ impl FileTree {
     pub fn needs_reading(&mut self, dir: &Path) -> Option<PathBuf> {
         if self.open.contains(dir) && !self.folders.contains_key(dir) {
             self.folders.insert(dir.to_path_buf(), Folder::Loading);
+            self.reading.insert(dir.to_path_buf());
             return Some(dir.to_path_buf());
         }
         None
@@ -298,10 +303,11 @@ impl FileTree {
     /// The open folders, to read them again (refresh).
     pub fn refresh(&mut self) -> Vec<PathBuf> {
         let open: Vec<PathBuf> = self.open.iter().cloned().collect();
-        self.folders.clear();
+        self.folders.retain(|dir, _| self.open.contains(dir));
         for dir in &open {
-            self.folders.insert(dir.clone(), Folder::Loading);
+            self.folders.entry(dir.clone()).or_insert(Folder::Loading);
         }
+        self.reading = self.open.clone();
         open
     }
 
@@ -312,18 +318,19 @@ impl FileTree {
 
     /// Whether a folder is being read.
     pub fn is_loading(&self) -> bool {
-        self.folders.values().any(|f| *f == Folder::Loading)
+        !self.reading.is_empty()
     }
 
     /// A folder to read again (its content changed), if it was read.
     pub fn reload(&mut self, dir: &Path) -> Option<PathBuf> {
-        let folder = self.folders.get_mut(dir)?;
-        *folder = Folder::Loading;
+        self.folders.get(dir)?;
+        self.reading.insert(dir.to_path_buf());
         Some(dir.to_path_buf())
     }
 
     /// Stores what a folder holds, read by the worker.
     pub fn set_folder(&mut self, dir: PathBuf, result: Result<Vec<Entry>, String>) {
+        self.reading.remove(&dir);
         self.folders.insert(
             dir,
             match result {
@@ -486,5 +493,35 @@ mod tests {
         tree.set_folder(root.join("a"), Ok(vec![]));
         assert_eq!(tree.reload(&root.join("a")), Some(root.join("a")));
         assert_eq!(tree.reload(&root.join("never")), None);
+    }
+
+    #[test]
+    fn a_folder_read_again_still_says_what_it_held() {
+        let root = PathBuf::from("/p");
+        let (src, lib) = (root.join("src"), root.join("lib"));
+        let mut tree = FileTree::new(root.clone());
+        tree.set_folder(root.clone(), Ok(vec![dir_entry(&lib), dir_entry(&src)]));
+        assert_eq!(tree.toggle(&lib), Some(lib.clone()));
+        tree.set_folder(lib.clone(), Ok(vec![]));
+        assert_eq!(tree.toggle(&lib), None);
+        assert_eq!(tree.toggle(&src), Some(src.clone()));
+        assert_eq!(tree.folder(&src), Some(&Folder::Loading), "never read");
+
+        // Refreshed: the open ones, those closed are read when they open.
+        let mut read = tree.refresh();
+        read.sort();
+        assert_eq!(read, [root.clone(), src.clone()]);
+        assert!(tree.is_loading() && tree.entry(&src).is_some());
+        assert_eq!(tree.folder(&lib), None);
+        tree.set_folder(root.clone(), Ok(vec![dir_entry(&src)]));
+        assert!(tree.is_loading() && tree.entry(&lib).is_none());
+        tree.set_folder(src.clone(), Ok(vec![]));
+        assert!(!tree.is_loading());
+
+        // One of them.
+        assert_eq!(tree.reload(&root), Some(root.clone()));
+        assert!(tree.is_loading() && tree.entry(&src).is_some());
+        tree.set_folder(root.clone(), Err("gone".into()));
+        assert!(!tree.is_loading() && tree.entry(&src).is_none());
     }
 }

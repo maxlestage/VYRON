@@ -125,6 +125,7 @@ pub(super) fn entry_rows(
     };
     let selected = cx.active == Some(path);
     let row = Row {
+        path,
         depth,
         name: &name,
         kind: if entry.is_dir {
@@ -299,6 +300,8 @@ pub(super) fn dragged_label(ctx: &egui::Context, t: &Strings, colors: &Palette) 
 
 /// One row of the explorer.
 pub(super) struct Row<'a> {
+    /// What it is a row of.
+    pub(super) path: &'a Path,
     pub(super) depth: usize,
     pub(super) name: &'a str,
     pub(super) kind: RowKind,
@@ -445,11 +448,12 @@ pub(super) const TREE_ROW: f32 = 24.0;
 
 pub(super) fn tree_row(ui: &mut Ui, row: &Row, colors: &Palette) -> (egui::Response, bool) {
     let height = TREE_ROW;
+    // Known by its path, not by its place: a file that comes above it leaves
+    // its menu, open, that of the same file.
+    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), height));
+    let id = ui.scope_id().with(row.path);
     // Dragged, it moves to a folder.
-    let (rect, r) = ui.allocate_exact_size(
-        vec2(ui.available_width(), height),
-        egui::Sense::click_and_drag(),
-    );
+    let r = ui.interact(rect, id, egui::Sense::click_and_drag());
     let label = match row.kind {
         RowKind::Folder { open } => format!("{} {}", if open { "▾" } else { "▸" }, row.name),
         _ => row.name.to_owned(),

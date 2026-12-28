@@ -686,16 +686,16 @@ fn the_card_of_a_breakpoint_says_when_it_stops() {
 fn a_program_held_goes_on_and_is_let_go() {
     for scenario in ["held", "held-late"] {
         let (dir, mut h) = project_of(Kind::Gdb, scenario, Duration::from_secs(20));
-        let mut program = std::process::Command::new(std::env::current_exe().unwrap())
+        let file = std::env::current_exe().unwrap();
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        let mut program = std::process::Command::new(&file)
             .arg(fake::RUNNING)
             .spawn()
             .unwrap();
         let pid = program.id().to_string();
         h.state_mut().run(CommandId::AttachDebugger);
-        h.step();
-        until(&mut h, "the list", |h| {
-            !shows(h, "Looking for the running programs")
-        });
+        // Before the list is read, there is nothing to choose.
+        until(&mut h, "the program in the list", |h| shows(h, &name));
         h.event(Event::Text(pid.clone()));
         settle(&mut h, 100);
         h.key_press(Key::Enter);
