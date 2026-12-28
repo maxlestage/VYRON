@@ -3833,6 +3833,55 @@ pub struct Strings {
     pub po_stopped: &'static str,
     /// The run failed: its exit code.
     pub po_failed: &'static str,
+    /// A run of several: its number, how many there are, how long it lasts,
+    /// the command.
+    pub po_series: &'static str,
+    /// The button that runs the command several times: how many.
+    pub po_measure: &'static str,
+    /// What it is for: how many.
+    pub po_measure_help: &'static str,
+    /// What one run took.
+    pub po_this_run: &'static str,
+    /// What the runs took from one state of the code to the next.
+    pub po_over_time: &'static str,
+    /// A state of the code takes more time than another: the state, by how
+    /// many hundredths, the other one, the time, the time of the other.
+    pub po_slower: &'static str,
+    /// It takes less time.
+    pub po_faster: &'static str,
+    /// It takes more memory.
+    pub po_heavier: &'static str,
+    /// It takes less memory.
+    pub po_lighter: &'static str,
+    /// Two states take the same time: both.
+    pub po_alike: &'static str,
+    /// Only one state was measured: which one.
+    pub po_alone: &'static str,
+    /// A state did not run enough to be compared: which one, how many runs
+    /// are missing.
+    pub po_too_few: &'static str,
+    /// The state of the code cannot be told: nothing is compared.
+    pub po_no_state: &'static str,
+    /// A commit with changes that no commit holds: the commit.
+    pub po_uncommitted: &'static str,
+    /// The button that says a slowdown is meant.
+    pub po_meant: &'static str,
+    /// What it does.
+    pub po_meant_help: &'static str,
+    /// In the status bar: the command, by how many hundredths it is slower,
+    /// since which state.
+    pub po_slowed: &'static str,
+    /// In the status bar: the command, by how many hundredths it takes more
+    /// memory, since which state.
+    pub po_grown: &'static str,
+    /// The states of the code, above their names.
+    pub po_state: &'static str,
+    /// How many runs, above their numbers.
+    pub po_counted: &'static str,
+    /// The time in the middle, above the times.
+    pub po_middle: &'static str,
+    /// The shortest and the longest time.
+    pub po_spread: &'static str,
     /// In the status bar, a command measured succeeded: the command, how long
     /// it took.
     pub run_done: &'static str,

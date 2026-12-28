@@ -1,4 +1,4 @@
-version 1.6
+version 1.7
 Advisory.aliases: Vec<String>
 Advisory.fixed: Vec<String>
 Advisory.id: String
@@ -79,6 +79,12 @@ Spot.authors: usize
 Spot.commits: usize
 Spot.file: String
 Spot.lines: usize
+Taken.at: i64
+Taken.command: String
+Taken.meant: bool #[serde(default,skip_serializing_if="std::ops::Not::not")]
+Taken.memory: u64 #[serde(default)]
+Taken.state: String #[serde(default,skip_serializing_if="String::is_empty")]
+Taken.time: u64
 TestResult.message: String #[serde(default,skip_serializing_if="String::is_empty")]
 TestResult.ms: Option<u64> #[serde(default,skip_serializing_if="Option::is_none")]
 TestResult.name: String
@@ -107,5 +113,6 @@ struct Lines
 struct Problem
 struct Run
 struct Spot
+struct Taken
 struct TestResult
 struct Written

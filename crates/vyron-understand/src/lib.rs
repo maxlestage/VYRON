@@ -68,6 +68,7 @@ pub mod radar;
 pub mod release;
 pub mod repo_weight;
 pub mod runs;
+pub mod speeds;
 pub mod symbols;
 pub mod test_radar;
 pub mod tours;

@@ -58,6 +58,7 @@ const STARTS: &[&str] = &[
     // What looks at the versions, from the window.
     "question.look(",
     "measured::measure(",
+    "measured::watched(",
     "vyron_workflow::run(",
     "vyron_workflow::go_on(",
     "= go(workflow",
@@ -246,7 +247,7 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-tools/src/measured.rs",
-        functions: &["measure"],
+        functions: &["watched"],
         settled: false,
         why: "measures a command for two windows, in the background: they ask just before",
     },

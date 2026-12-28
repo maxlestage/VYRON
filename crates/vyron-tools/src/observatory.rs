@@ -1,15 +1,18 @@
 //! Performance Observatory: a command of the project run under watch — the
 //! processor and the memory it takes moment by moment, drawn, what it read
 //! and wrote, the processes that cost the most — and each run compared
-//! with the one before it (`vyron_understand::observatory`).
+//! with the one before it (`vyron_understand::observatory`). What the runs
+//! took is kept with the state of the code, and what became slower from one
+//! state to the next is told (`vyron_understand::speeds`).
 
-use crate::measured::{self, AWAY, Away, Figures, Measured};
+use crate::measured::{self, AWAY, Away, Figures};
 use egui::{
     Align, Color32, FontId, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, Shape,
     Stroke, TextEdit, Ui, Widget, pos2, vec2,
 };
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -19,9 +22,14 @@ use vyron_filesystem::tasks::{self, Task};
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
-use vyron_panel::task::Ended;
+use vyron_panel::task::{Ended, Task as Work};
 use vyron_panel::tool::Tool;
 use vyron_understand::observatory::{self, Event, Sample, Summary, change, duration};
+use vyron_understand::speeds::{self, Change, Compared, NEEDED, State, Taken, What};
+
+mod over_time;
+
+use over_time::Compare;
 
 /// The lines of output kept.
 const OUTPUT: usize = 400;
@@ -44,10 +52,52 @@ pub struct Record {
     pub beside: Vec<Who>,
 }
 
+/// A command going on, and what is kept of it at its end.
+type Observed = Work<(Figures, Kept), Vec<Event>>;
+
+/// What is kept of a run.
+#[derive(Default)]
+struct Kept {
+    /// What it took, when it can be compared with others.
+    taken: Option<Taken>,
+    /// The state of the code when it started.
+    state: Option<String>,
+    /// What its commit says it does.
+    subjects: HashMap<String, String>,
+    /// Why it could not be kept.
+    unkept: Option<String>,
+}
+
+/// What the status bar tells of a run that is over.
+type Say<'a> = &'a mut dyn FnMut(&Summary, Kept) -> Option<(Level, String)>;
+
+/// Several runs in a row, in one state of the code.
+#[derive(Clone)]
+struct Series {
+    /// The number of the run going on, from 1.
+    at: usize,
+    of: usize,
+    /// The state of the code when the first one started.
+    state: Option<String>,
+}
+
+/// What was read of the runs kept: what they took, and what the commits they
+/// ran in say they do.
+type Read = io::Result<(Vec<Taken>, HashMap<String, String>)>;
+
+/// What is shown under the command.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Shown {
+    #[default]
+    Run,
+    OverTime,
+}
+
 /// The run going on.
 struct Live {
     command: String,
-    run: Measured,
+    run: Observed,
+    series: Option<Series>,
     samples: Vec<Sample>,
     output: VecDeque<String>,
     started: Instant,
@@ -67,7 +117,7 @@ struct Waits {
 
 impl Waits {
     /// What goes on in this project.
-    fn away<'a>(&'a self, project: &'a PathBuf) -> Option<Away<'a>> {
+    fn away<'a>(&'a self, project: &'a PathBuf) -> Option<Away<'a, (Figures, Kept)>> {
         let (live, since) = self.live.as_ref()?;
         Some(Away {
             project,
@@ -101,6 +151,16 @@ pub struct ObservatoryState {
     pub focus: bool,
     root: Option<PathBuf>,
     live: Option<Live>,
+    /// What the runs kept took, whatever their command, oldest first.
+    taken: Vec<Taken>,
+    /// What the commits they ran in say they do, by their short name.
+    subjects: HashMap<String, String>,
+    reading: Option<Work<Read>>,
+    /// They are being changed: forgotten, or one of them said to be meant.
+    writing: Option<Work<io::Result<()>>>,
+    clearing: bool,
+    view: Shown,
+    compare: Compare,
 }
 
 impl ObservatoryState {
@@ -158,11 +218,83 @@ impl ObservatoryState {
             {
                 state.command = task.line();
             }
+            state.read_kept(host, root);
+        }
+    }
+
+    fn read_kept(&mut self, host: &mut dyn Host, root: &Path) {
+        let (dir, project) = (host.kept_file("speeds"), host.project_now(root));
+        let root = root.to_path_buf();
+        self.reading = Some(Work::spawn("vyron-speeds", &host.repaint(), move |_| {
+            let Some((dir, project)) = dir.zip(project.wait()) else {
+                return Ok(Default::default());
+            };
+            let taken = speeds::History::of(&dir, &project).read()?;
+            let subjects = speeds::subjects(&root, &taken);
+            Ok((taken, subjects))
+        }));
+    }
+
+    /// Changes the runs kept.
+    fn write_kept(
+        &mut self,
+        host: &mut dyn Host,
+        change: impl FnOnce(speeds::History) -> io::Result<()> + Send + 'static,
+    ) {
+        let Some(root) = &self.root else {
+            return;
+        };
+        let (dir, project) = (host.kept_file("speeds"), host.project_now(root));
+        let work = move |_: &_| match dir.zip(project.wait()) {
+            Some((dir, project)) => change(speeds::History::of(&dir, &project)),
+            None => Ok(()),
+        };
+        self.writing = Some(Work::spawn("vyron-speeds-kept", &host.repaint(), work));
+    }
+
+    /// Takes what was read of the runs kept, and why they could not be.
+    fn poll_kept(&mut self) {
+        match self.reading.as_mut().and_then(Work::poll) {
+            Some(Ended::Done(Ok((kept, subjects)))) => {
+                // Those that ended meanwhile may not be in it.
+                let mine = std::mem::replace(&mut self.taken, kept);
+                let mine = mine.into_iter().filter(|run| !self.taken.contains(run));
+                let mine: Vec<Taken> = mine.collect();
+                self.taken.extend(mine);
+                self.subjects.extend(subjects);
+                self.reading = None;
+            }
+            Some(Ended::Done(Err(e))) => {
+                self.error = Some(e.to_string());
+                self.reading = None;
+            }
+            Some(Ended::Lost) => self.reading = None,
+            None => {}
+        }
+        if let Some(ended) = self.writing.as_mut().and_then(Work::poll) {
+            self.writing = None;
+            if let Ended::Done(Err(e)) = ended {
+                self.error = Some(e.to_string());
+            }
         }
     }
 
     /// Runs the command under watch.
     pub fn observe(&mut self, host: &mut dyn Host) {
+        self.start(host, None);
+    }
+
+    /// Runs it enough times to compare this state of the code with others.
+    fn measure(&mut self, host: &mut dyn Host) {
+        let first = Series {
+            at: 1,
+            of: NEEDED + 1,
+            state: None,
+        };
+        self.start(host, Some(first));
+    }
+
+    fn start(&mut self, host: &mut dyn Host, series: Option<Series>) {
         let t = host.strings();
         let state = &mut *self;
         let command = state.command.trim().to_owned();
@@ -182,8 +314,43 @@ impl ObservatoryState {
         }
         state.error = None;
         let place = host.runs().enter(Who::Observatory, &root);
+        let (dir, project) = (host.kept_file("speeds"), host.project_now(&root));
+        let (line, known) = (
+            command.clone(),
+            series.as_ref().and_then(|s| s.state.clone()),
+        );
+        let run = Work::spawn("vyron-observe", &host.repaint(), move |w| {
+            let before = known.or_else(|| speeds::state(&root));
+            let figures = measured::watched(&line, &root, &place, w);
+            let mut kept = Kept {
+                state: before,
+                ..Kept::default()
+            };
+            // One that failed, or that shared the computer, says nothing.
+            let alone = figures
+                .as_ref()
+                .ok()
+                .filter(|(_, beside)| beside.is_empty());
+            let Some((summary, _)) = alone.filter(|(s, _)| s.ok() && !s.stopped) else {
+                return (figures, kept);
+            };
+            // Nor does one during which the code changed.
+            let still = |before: &String| {
+                speeds::state(&root).is_some_and(|now| speeds::same_code(before, &now))
+            };
+            let state = kept.state.clone().filter(still);
+            let taken = Taken::new(&line, state, summary);
+            kept.subjects = speeds::subjects(&root, std::slice::from_ref(&taken));
+            if let Some((dir, project)) = dir.zip(project.wait()) {
+                let added = speeds::History::of(&dir, &project).add(taken.clone());
+                kept.unkept = added.err().map(|e| e.to_string());
+            }
+            kept.taken = Some(taken);
+            (figures, kept)
+        });
         state.live = Some(Live {
-            run: measured::measure(&command, &root, &host.repaint(), place),
+            run,
+            series,
             command,
             samples: Vec::new(),
             output: VecDeque::new(),
@@ -196,13 +363,42 @@ impl ObservatoryState {
     fn observatory_poll(&mut self, host: &mut dyn Host) {
         let ended = self.live.as_mut().and_then(Live::listen);
         if let Some((ended, live)) = ended.and_then(|ended| Some((ended, self.live.take()?))) {
-            let root = self.root.clone().unwrap_or_default();
-            match live.over(ended, &mut self.runs, &root, host) {
-                Some(why) => self.error = Some(why),
-                None => self.shown = None,
-            }
+            self.over(live, ended, host);
         }
         self.poll_away(host, AWAY);
+        self.poll_kept();
+    }
+
+    /// A run of the project shown is over: the next one of its series starts,
+    /// or what is known of the command now is said.
+    fn over(&mut self, live: Live, ended: Ended<(Figures, Kept)>, host: &mut dyn Host) {
+        let t = host.strings();
+        let root = self.root.clone().unwrap_or_default();
+        let (command, series) = (live.command.clone(), live.series.clone());
+        let mut next = None;
+        let (taken, subjects) = (&mut self.taken, &mut self.subjects);
+        let mut said = |summary: &Summary, kept: Kept| {
+            taken.extend(kept.taken);
+            subjects.extend(kept.subjects);
+            let left = series.as_ref().filter(|s| s.at < s.of && summary.ok());
+            if let Some(series) = left.filter(|_| !summary.stopped) {
+                next = Some(Series {
+                    at: series.at + 1,
+                    of: series.of,
+                    state: kept.state,
+                });
+                return None;
+            }
+            over_time::slowed(&command, taken, subjects, t)
+                .or_else(|| measured::said(&command, summary, t))
+        };
+        match live.over(ended, &mut self.runs, &root, host, &mut said) {
+            Some(why) => self.error = Some(why),
+            None => self.shown = None,
+        }
+        if next.is_some() {
+            self.start(host, next);
+        }
     }
 
     /// Takes what goes on in the projects left, and stops it after `most`.
@@ -215,7 +411,9 @@ impl ObservatoryState {
             }
             let ended = waits.live.as_mut().and_then(|(live, _)| live.listen());
             if let Some((ended, (live, _))) = ended.and_then(|e| Some((e, waits.live.take()?))) {
-                let why = live.over(ended, &mut waits.runs, project, host);
+                let command = live.command.clone();
+                let mut said = |summary: &Summary, _| measured::said(&command, summary, t);
+                let why = live.over(ended, &mut waits.runs, project, host, &mut said);
                 waits.error = why.or(waits.error.take());
             }
         }
@@ -224,7 +422,7 @@ impl ObservatoryState {
 
 impl Live {
     /// Takes what it sent; how it ended, if it did.
-    fn listen(&mut self) -> Option<Ended<Figures>> {
+    fn listen(&mut self) -> Option<Ended<(Figures, Kept)>> {
         let ended = self.run.poll();
         for event in self.run.items().into_iter().flatten() {
             match event {
@@ -241,17 +439,23 @@ impl Live {
     }
 
     /// It ended: it goes to the runs of its project, or why there is none.
+    /// `say` is what the status bar tells of it.
     fn over(
         self,
-        ended: Ended<Figures>,
+        ended: Ended<(Figures, Kept)>,
         runs: &mut Vec<Record>,
-        root: &std::path::Path,
+        root: &Path,
         host: &mut dyn Host,
+        say: Say,
     ) -> Option<String> {
         let t = host.strings();
         match ended {
-            Ended::Done(Ok((summary, beside))) => {
-                host.run_over(root, measured::said(&self.command, &summary, t));
+            Ended::Done((Ok((summary, beside)), mut kept)) => {
+                let unkept = kept.unkept.take();
+                host.run_over(root, say(&summary, kept));
+                if let Some(why) = unkept {
+                    host.say(Level::Error, why);
+                }
                 if runs.len() == RUNS {
                     runs.remove(0);
                 }
@@ -264,7 +468,7 @@ impl Live {
                 });
                 None
             }
-            Ended::Done(Err(e)) => Some(fill(t.po_error, &[&t.plain(&e)])),
+            Ended::Done((Err(e), _)) => Some(fill(t.po_error, &[&t.plain(&e)])),
             Ended::Lost => {
                 let lost = fill(t.task_lost, &[&t.po_title]);
                 // Its window may be closed.
@@ -297,6 +501,11 @@ impl ObservatoryState {
         self.shown = None;
         self.tasks.clear();
         self.error = None;
+        self.taken.clear();
+        self.subjects.clear();
+        self.reading = None;
+        self.clearing = false;
+        self.view = Shown::Run;
     }
 }
 
@@ -383,10 +592,13 @@ fn window(
     }
     let state = &mut *me;
     let subtitle = match (&state.live, state.shown()) {
-        (Some(live), _) => fill(
-            t.po_running,
-            &[&duration(t, live.started.elapsed()), &live.command],
-        ),
+        (Some(live), _) => {
+            let since = duration(t, live.started.elapsed());
+            match &live.series {
+                Some(s) => fill(t.po_series, &[&s.at, &s.of, &since, &live.command]),
+                None => fill(t.po_running, &[&since, &live.command]),
+            }
+        }
         (None, Some((i, _))) => {
             let r = &state.runs[i];
             format!(
@@ -410,6 +622,20 @@ fn window(
     );
     match action {
         Some(Action::Observe) => me.observe(host),
+        Some(Action::Measure) => me.measure(host),
+        Some(Action::Meant) => {
+            let command = me.compare.command.clone();
+            if let Some(last) = speeds::last_of(&mut me.taken, &command) {
+                last.meant = true;
+                me.compare = Compare::default();
+            }
+            me.write_kept(host, move |history| history.meant(&command));
+        }
+        Some(Action::Clear) => {
+            me.taken.clear();
+            me.view = Shown::Run;
+            me.write_kept(host, |history| history.clear());
+        }
         Some(Action::Stop) => {
             if let Some(live) = &me.live {
                 live.run.stop();
@@ -425,7 +651,13 @@ fn window(
 
 enum Action {
     Observe,
+    /// Several times.
+    Measure,
     Stop,
+    /// How the command is now is meant.
+    Meant,
+    /// What the runs took is forgotten.
+    Clear,
 }
 
 fn contents(
@@ -445,7 +677,7 @@ fn contents(
         let field = TextEdit::singleline(&mut state.command)
             .font(FontId::monospace(13.0))
             .hint_text(t.po_hint)
-            .desired_width(ui.available_width() - button_w - 8.0)
+            .desired_width(ui.available_width() - 2.0 * (button_w + 16.0))
             .margin(Margin::symmetric(8, 5))
             .interactive(!running)
             .ui(ui);
@@ -474,6 +706,17 @@ fn contents(
             } else {
                 Action::Observe
             });
+        }
+        let times = NEEDED + 1;
+        let several = egui::Button::new(RichText::new(fill(t.po_measure, &[&times])).size(13.0))
+            .corner_radius(8)
+            .min_size(vec2(button_w, 28.0));
+        let several = ui.add_enabled(enabled && !running, several);
+        if several
+            .on_hover_text(fill(t.po_measure_help, &[&times]))
+            .clicked()
+        {
+            action = Some(Action::Measure);
         }
     });
     // The tasks of the project.
@@ -507,6 +750,34 @@ fn contents(
         ui.label(RichText::new(e).size(12.0).color(colors.error));
     }
     ui.add_space(8.0);
+    let command = match (&state.live, state.shown()) {
+        (Some(live), _) => &live.command,
+        (None, Some((i, _))) => &state.runs[i].command,
+        (None, None) => &state.command,
+    };
+    state.compare.of(command.trim(), &state.taken);
+    let nothing = state.live.is_none() && state.runs.is_empty();
+    if state.live.is_none()
+        && let Some(said) = over_time::verdict(ui, state, t, colors)
+    {
+        action = Some(said);
+    }
+    let many = !state.compare.states.is_empty();
+    if many && !nothing {
+        ui.horizontal(|ui| {
+            for (view, label) in [
+                (Shown::Run, t.po_this_run),
+                (Shown::OverTime, t.po_over_time),
+            ] {
+                let label = RichText::new(label).size(12.0);
+                ui.selectable_value(&mut state.view, view, label);
+            }
+        });
+        ui.add_space(4.0);
+    }
+    if many && (nothing || state.view == Shown::OverTime) {
+        return over_time::show(ui, state, t, colors).or(action);
+    }
     // What is shown: the run going on, or one that ended.
     let shown = state.shown();
     let (samples, output, summary, before, live_wall) = match (&state.live, shown) {
@@ -561,7 +832,9 @@ fn contents(
     ui.add_space(8.0);
     let history_h = if state.runs.len() > 1 { 34.0 } else { 0.0 };
     let height = (ui.available_height() - history_h).max(80.0);
-    ui.horizontal_top(|ui| {
+    // As high as that and no more: the line between them would take it all.
+    let both = Layout::left_to_right(Align::Min);
+    ui.allocate_ui_with_layout(vec2(width, height), both, |ui| {
         ui.allocate_ui_with_layout(
             vec2(width * 0.56, height),
             Layout::top_down(Align::Min),
@@ -631,17 +904,13 @@ fn tile(
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(value).size(17.0).strong());
                     if let Some(d) = delta {
-                        // Less is better: for time, processor, memory.
-                        let color = if d < 0.0 {
-                            colors.success
-                        } else {
-                            colors.error
-                        };
+                        // One run against another proves nothing: no color
+                        // says that it is good or bad.
                         let sign = if d < 0.0 { "−" } else { "+" };
                         ui.label(
                             RichText::new(format!("{sign}{:.0} %", d.abs()))
                                 .size(11.0)
-                                .color(color),
+                                .color(colors.text_muted),
                         )
                         .on_hover_text(t.po_vs_previous);
                     }
@@ -1112,7 +1381,8 @@ mod tests {
         let mut stage = Stage::<ObservatoryState>::open(Fake::on(&folder.0));
         stage.view().live = Some(Live {
             command: "make".to_owned(),
-            run: Measured::spawn("vyron-test-lost", &Default::default(), |_| {
+            series: None,
+            run: Observed::spawn("vyron-test-lost", &Default::default(), |_| {
                 panic!("a bug in the work")
             }),
             samples: Vec::new(),
@@ -1466,5 +1736,136 @@ mod tests {
             assert!(why.is_none_or(|why| why.contains("You had left its project")));
             assert!(stage.view().runs[0].summary.stopped);
         }
+    }
+
+    /// The runs of a state of the code, in milliseconds.
+    fn ran(state: &str, times: [u64; NEEDED + 1]) -> impl Iterator<Item = Taken> {
+        let state = format!("{state}:{:016x}", vyron_understand::test_radar::fnv(&[]));
+        times.into_iter().enumerate().map(move |(at, time)| Taken {
+            at: at as i64,
+            command: "make".into(),
+            state: state.clone(),
+            time: time * 1000,
+            ..Taken::default()
+        })
+    }
+
+    fn with_runs(kept: &Folder, folder: &Folder, runs: &[Taken]) -> Stage<ObservatoryState> {
+        let project = vyron_panel::fake::project_in(&kept.0, &folder.0);
+        let history = speeds::History::of(&kept.0.join("speeds"), &project);
+        runs.iter()
+            .for_each(|run| history.add(run.clone()).unwrap());
+        let host = Fake {
+            kept: Some(kept.0.clone()),
+            project: Some(vyron_filesystem::projects::Known::at_once(Some(project))),
+            ..Fake::on(&folder.0)
+        };
+        let mut stage = Stage::<ObservatoryState>::open(host);
+        stage.view().command = "make".into();
+        stage.wait(|p| p.view.reading.is_none());
+        stage
+    }
+
+    #[test]
+    fn what_became_slower_is_said_from_one_session_to_the_next() {
+        let (folder, kept) = (Folder::with(&[]), Folder::with(&[]));
+        let runs = ran("0123456789ab", [900, 100, 101, 102, 100, 99, 103, 101]);
+        let runs = runs.chain(ran(
+            "fedcba987654",
+            [900, 151, 149, 150, 152, 150, 400, 148],
+        ));
+        let runs: Vec<Taken> = runs.collect();
+        let mut stage = with_runs(&kept, &folder, &runs);
+        // Nothing ran in this session: the times are there at once.
+        let slower = "fedcba9 takes 49 % more time than 0123456: 150 ms instead of 101 ms.";
+        stage.assert_shows(&[slower, "State of the code", "101 ms", "150 ms"]);
+        // It is meant: it is not said again, now nor after a restart.
+        stage.click("This is meant");
+        stage.wait(|p| p.view.writing.is_none());
+        let alone = "fedcba9 is measured";
+        stage.assert_shows(&[alone]);
+        stage.assert_hides(&[slower, "0123456"]);
+        let mut stage = with_runs(&kept, &folder, &[]);
+        stage.assert_shows(&[alone]);
+        // Another command says nothing of this one.
+        stage.view().command = "make all".into();
+        stage.draw();
+        stage.assert_hides(&[alone, "State of the code"]);
+        stage.view().command = "make".into();
+        stage.draw();
+        // Forgotten, for good.
+        stage.click("Forget the history");
+        stage.click("Sure? Click again");
+        stage.wait(|p| p.view.writing.is_none());
+        stage.assert_hides(&[alone, "State of the code"]);
+        with_runs(&kept, &folder, &[]).assert_hides(&[alone]);
+    }
+
+    #[test]
+    fn a_state_that_ran_too_little_or_as_before_raises_no_alarm() {
+        let (folder, kept) = (Folder::with(&[]), Folder::with(&[]));
+        let runs = ran("0123456789ab", [900, 100, 101, 102, 100, 99, 103, 101]);
+        let slow = ran("fedcba987654", [900, 151, 149, 150, 152, 150, 400, 148]);
+        let runs: Vec<Taken> = runs.chain(slow.take(4)).collect();
+        let stage = with_runs(&kept, &folder, &runs);
+        stage.assert_shows(&[
+            "whether fedcba9 made the command slower",
+            "still to be made: 4.",
+        ]);
+        stage.assert_hides(&["more time", "This is meant"]);
+        let kept = Folder::with(&[]);
+        let runs = ran("0123456789ab", [900, 100, 101, 102, 100, 99, 103, 101]);
+        let same = ran("fedcba987654", [90, 104, 101, 103, 300, 99, 105, 102]);
+        let runs: Vec<Taken> = runs.chain(same).collect();
+        let stage = with_runs(&kept, &folder, &runs);
+        stage.assert_shows(&["fedcba9 is neither slower nor faster than 0123456"]);
+        stage.assert_hides(&["This is meant"]);
+    }
+
+    /// The whole of it, with a repository and a program that sleeps more.
+    #[cfg(unix)]
+    #[test]
+    fn a_slowdown_put_in_the_code_is_found() {
+        let (folder, kept) = (
+            Folder::with(&[("work.sh", "sleep 0.05\n")]),
+            Folder::with(&[]),
+        );
+        let git = |args: &[&str]| {
+            let mut git = vyron_git::command(&folder.0).unwrap();
+            let who = [
+                "-c",
+                "user.name=Nora Petit",
+                "-c",
+                "user.email=nora@example.com",
+            ];
+            let done = git.args(who).args(args).output().unwrap();
+            assert!(done.status.success(), "{done:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "Work well"]);
+        let mut stage = with_runs(&kept, &folder, &[]);
+        stage.view().command = "sh work.sh".into();
+        let measure = |stage: &mut Stage<ObservatoryState>, runs: usize| {
+            stage.draw();
+            stage.click("Measure 8 times");
+            stage.wait(|p| p.view.runs.len() == runs && !p.view.running());
+        };
+        measure(&mut stage, 8);
+        stage.assert_shows(&["(Work well) is measured"]);
+        std::fs::write(folder.0.join("work.sh"), "sleep 0.15\n").unwrap();
+        stage.host().said.clear();
+        measure(&mut stage, 16);
+        stage.assert_shows(&["(Work well) and your changes takes", "This is meant"]);
+        // Said once, at the end.
+        let said = std::mem::take(&mut stage.host().said);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].1.starts_with("sh work.sh: "), "{said:?}");
+        stage.click("As the code changes");
+        stage.assert_shows(&["State of the code"]);
+        // One that fails ends its series.
+        std::fs::write(folder.0.join("work.sh"), "exit 3\n").unwrap();
+        measure(&mut stage, 17);
+        assert_eq!(stage.view().taken.len(), 16);
     }
 }

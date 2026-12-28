@@ -10,7 +10,7 @@ use vyron_core::log::Level;
 use vyron_core::paths::name_of;
 use vyron_core::process::{Place, Who};
 use vyron_panel::look::Palette;
-use vyron_panel::task::{Repaint, Task};
+use vyron_panel::task::{Repaint, Task, Worker};
 use vyron_understand::observatory::{self, Event, Summary, duration};
 
 /// How often what a command says is given to the window: drawing it at each
@@ -31,22 +31,32 @@ pub(crate) type Figures = Result<(Summary, Vec<Who>), String>;
 pub(crate) fn measure(command: &str, root: &Path, repaint: &Repaint, place: Place) -> Measured {
     let (command, root) = (command.to_owned(), root.to_path_buf());
     Task::spawn("vyron-observe", repaint, move |w| {
-        let mut events = Vec::new();
-        let mut given = Instant::now();
-        let mut say = |event| {
-            if place.told_to_stop() {
-                w.stop_flag().store(true, Ordering::Relaxed);
-            }
-            events.push(event);
-            if given.elapsed() >= EVERY {
-                w.send(std::mem::take(&mut events));
-                given = Instant::now();
-            }
-        };
-        let done = observatory::observe(&command, &root, &|| true, w.stop_flag(), &mut say);
-        w.send(events);
-        done.map(|summary| (summary, place.beside()))
+        watched(&command, &root, &place, w)
     })
+}
+
+/// The same, on the thread of `w`.
+pub(crate) fn watched(
+    command: &str,
+    root: &Path,
+    place: &Place,
+    w: &Worker<Vec<Event>>,
+) -> Figures {
+    let mut events = Vec::new();
+    let mut given = Instant::now();
+    let mut say = |event| {
+        if place.told_to_stop() {
+            w.stop_flag().store(true, Ordering::Relaxed);
+        }
+        events.push(event);
+        if given.elapsed() >= EVERY {
+            w.send(std::mem::take(&mut events));
+            given = Instant::now();
+        }
+    };
+    let done = observatory::observe(command, root, &|| true, w.stop_flag(), &mut say);
+    w.send(events);
+    done.map(|summary| (summary, place.beside()))
 }
 
 /// How long a command goes on once its project is left: one that never ends, a
