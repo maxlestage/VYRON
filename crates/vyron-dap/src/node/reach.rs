@@ -25,6 +25,23 @@ const ANSWER: Duration = Duration::from_secs(2);
 /// Has the program whose number is given open its inspector.
 const OPENS: &str = "process._debugProcess(Number(process.argv[1]))";
 
+/// Tells the number of the program, and what becomes of its inspector. One
+/// that was about to close, after a session of VYRON, stays open for the next.
+const WHOSE: &str = "(() => { const closes = globalThis.__vyronCloses; \
+    if (closes !== 'now') clearTimeout(closes); \
+    return `${process.pid} ${closes === 'now' ? 'leaves' : closes ? 'closes' : 'stays'}`; })()";
+
+/// What becomes of an inspector that was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Becomes {
+    /// The person opened it.
+    Stays,
+    /// A session of VYRON had it opened, and was about to close it.
+    Closes,
+    /// It closes right now: nothing more is to be asked of it.
+    Leaves,
+}
+
 /// The port its command line asks for.
 fn port(command: &[String]) -> u16 {
     let mut found = USUAL;
@@ -81,23 +98,36 @@ fn address(answer: &str) -> Option<String> {
     socket::place(url).is_some().then(|| url.to_owned())
 }
 
-/// The number of the program behind an inspector.
-fn behind(url: &str) -> Option<u32> {
+/// The program behind an inspector.
+fn behind(url: &str) -> Option<(u32, Becomes)> {
     let (mut reader, mut writer) = socket::connect_within(url, ANSWER).ok()?;
     let asked = json!({
-        "id": 1, "method": "Runtime.evaluate", "params": { "expression": "process.pid" },
+        "id": 1, "method": "Runtime.evaluate", "params": { "expression": WHOSE },
     });
     writer.say(&asked.to_string()).ok()?;
-    let mut pid = None;
+    let mut whose = None;
     while let Some(text) = reader.next() {
         let answer: Value = serde_json::from_str(&text).unwrap_or_default();
         if answer["id"] == 1 {
-            pid = answer["result"]["result"]["value"].as_u64();
+            whose = answer["result"]["result"]["value"]
+                .as_str()
+                .and_then(whose_is);
             break;
         }
     }
     writer.close();
-    pid.and_then(|pid| u32::try_from(pid).ok())
+    whose
+}
+
+/// What [`WHOSE`] answers.
+fn whose_is(answer: &str) -> Option<(u32, Becomes)> {
+    let (pid, becomes) = answer.split_once(' ')?;
+    let becomes = match becomes {
+        "closes" => Becomes::Closes,
+        "leaves" => Becomes::Leaves,
+        _ => Becomes::Stays,
+    };
+    Some((pid.parse().ok()?, becomes))
 }
 
 /// Gets ready to debug a program that Node runs.
@@ -106,19 +136,31 @@ pub(crate) fn reach(target: &Target, cwd: &Path) -> Result<Plan, Problem> {
     // Asked once of each: Node writes in the terminal of its program that
     // someone came.
     let mut asked: Option<(bool, String)> = None;
+    let mut closes = false;
     let mut its = || {
         let url = listens(port)?;
         if asked.as_ref().is_none_or(|(_, known)| *known != url) {
-            asked = Some((behind(&url)? == target.pid, url));
+            let (pid, becomes) = behind(&url)?;
+            let its = pid == target.pid;
+            if its && becomes == Becomes::Leaves {
+                return None;
+            }
+            closes |= its && becomes == Becomes::Closes;
+            asked = Some((its, url));
         }
         asked.clone()
     };
     let first = its();
     // Closed again once the session is over, when it was VYRON that had it
     // opened: whoever reaches it can have the program run anything.
-    let opened = !matches!(first, Some((true, _)));
+    let there = matches!(first, Some((true, _)));
     let mut found = first;
-    if opened {
+    if !there {
+        // Node opens none as long as the one before is not closed.
+        let until = Instant::now() + ANSWER;
+        while found.is_none() && listens(port).is_some() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
         open(target)?;
         // The port of someone else is not given back.
         let taken = found.is_some();
@@ -134,7 +176,7 @@ pub(crate) fn reach(target: &Target, cwd: &Path) -> Result<Plan, Problem> {
     }
     match found {
         Some((true, url)) => Ok(Plan {
-            launch: json!({ "inspector": url, "closes": opened }),
+            launch: json!({ "inspector": url, "closes": !there || closes, "processId": target.pid }),
             adapter: Adapter {
                 kind: Kind::Node,
                 program: target.program.clone(),
@@ -187,6 +229,15 @@ mod tests {
         assert_eq!(of("node --inspect-port=9233 server.js"), 9233);
         // It is for the program.
         assert_eq!(of("node server.js --inspect=9234"), USUAL);
+    }
+
+    #[test]
+    fn the_program_tells_who_it_is() {
+        assert_eq!(whose_is("41 stays"), Some((41, Becomes::Stays)));
+        assert_eq!(whose_is("41 closes"), Some((41, Becomes::Closes)));
+        assert_eq!(whose_is("41 leaves"), Some((41, Becomes::Leaves)));
+        assert_eq!(whose_is("41"), None);
+        assert_eq!(whose_is("x stays"), None);
     }
 
     #[test]

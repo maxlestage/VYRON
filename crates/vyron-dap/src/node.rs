@@ -52,9 +52,12 @@ const GO: &str = "Runtime.runIfWaitingForDebugger";
 const AGAIN: Duration = Duration::from_millis(100);
 
 /// Closes the inspector that VYRON had opened, once nobody speaks to it: it
-/// waits for that, and the program with it.
-const LAST: &str = "setTimeout(() => \
-    process.getBuiltinModule?.('inspector').close(), 200).unref()";
+/// waits for that, and the program with it. A session that comes before it
+/// is closed keeps it open: see [`reach`].
+const LAST: &str = "globalThis.__vyronCloses = setTimeout(() => {\
+    globalThis.__vyronCloses = 'now';\
+    process.getBuiltinModule?.('inspector').close();\
+    delete globalThis.__vyronCloses; }, 200).unref()";
 
 /// The function by which the breakpoints speak, among what the program can
 /// name.
@@ -347,7 +350,7 @@ fn join(
     pass_on(asked, say.clone())?;
     let cwd = plan.cwd.clone();
     let closes = plan.launch["closes"] == true;
-    let held = Held::new();
+    let held = Held::of(plan);
     thread("vyron-node", move || {
         let real = real(&cwd);
         let mut bridge = Bridge::new(&mut tell, (cwd, real), false);

@@ -6,27 +6,72 @@ use crate::adapters::{self, Adapter, Kind, Plan, Problem};
 use serde_json::{Value, json};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use vyron_core::Language;
 
-/// How many programs a debugger holds.
-static HELD: AtomicUsize = AtomicUsize::new(0);
+/// The numbers of the programs a debugger holds.
+static HELD: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+fn held() -> MutexGuard<'static, Vec<u32>> {
+    HELD.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// How long the session before may take to say goodbye.
+const GOODBYE: Duration = Duration::from_secs(2);
+
+/// The programs of Python that were let go lately, and when: see [`SETTLES`].
+static LEFT: Mutex<Vec<(u32, Instant)>> = Mutex::new(Vec::new());
+
+/// How long debugpy may take to leave a program once its session is over:
+/// half a second for what it still has to say, as much for its threads.
+/// Whoever comes back before that is taken for the session that ends: it
+/// never gets an answer, and nothing tells it why.
+const SETTLES: Duration = Duration::from_millis(1500);
 
 /// A program held by a debugger, until this is dropped.
-pub(crate) struct Held(());
+pub(crate) struct Held {
+    pid: u32,
+    /// It is a program of Python.
+    python: bool,
+}
 
 impl Held {
-    pub(crate) fn new() -> Held {
-        HELD.fetch_add(1, Ordering::Relaxed);
-        Held(())
+    /// From what its session was asked.
+    pub(crate) fn of(plan: &Plan) -> Held {
+        let number = |name: &str| plan.launch[name].as_u64();
+        let pid = number("processId").or_else(|| number("pid"));
+        let pid = pid.and_then(|pid| u32::try_from(pid).ok());
+        let pid = pid.unwrap_or_default();
+        held().push(pid);
+        Held {
+            pid,
+            python: plan.adapter.kind == Kind::Debugpy,
+        }
     }
 }
 
 impl Drop for Held {
     fn drop(&mut self) {
-        HELD.fetch_sub(1, Ordering::Relaxed);
+        if self.python {
+            let mut left = LEFT.lock().unwrap_or_else(PoisonError::into_inner);
+            left.retain(|(_, when)| when.elapsed() < SETTLES);
+            left.push((self.pid, Instant::now()));
+        }
+        let mut held = held();
+        if let Some(at) = held.iter().position(|pid| *pid == self.pid) {
+            held.swap_remove(at);
+        }
     }
+}
+
+/// How long until the last session has left the program `pid`.
+fn still_leaving(pid: u32) -> Duration {
+    let left = LEFT.lock().unwrap_or_else(PoisonError::into_inner);
+    let last = left.iter().rev().find(|(its, _)| *its == pid);
+    last.map_or(Duration::ZERO, |(_, when)| {
+        SETTLES.saturating_sub(when.elapsed())
+    })
 }
 
 /// VYRON closes, its sessions are over: waits until the programs that ran
@@ -34,7 +79,7 @@ impl Drop for Held {
 /// takes with it the program it holds.
 pub fn let_go(most: Duration) {
     let until = Instant::now() + most;
-    while HELD.load(Ordering::Relaxed) > 0 && Instant::now() < until {
+    while !held().is_empty() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -170,6 +215,10 @@ pub fn prepare(target: &Target, top: Option<&Path>) -> Result<Plan, Problem> {
     let folder = target.cwd.clone().or_else(|| top.map(Path::to_path_buf));
     let folder = folder.unwrap_or_else(std::env::temp_dir);
     let cwd = top.map_or_else(|| folder.clone(), Path::to_path_buf);
+    let until = Instant::now() + GOODBYE;
+    while held().contains(&target.pid) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let (adapter, launch) = match target.runner() {
         Runner::Node => return crate::node::reach::reach(target, &cwd),
         Runner::Python => python(target, top.unwrap_or(&folder))?,
@@ -207,6 +256,7 @@ fn python(target: &Target, top: &Path) -> Result<(Adapter, Value), Problem> {
     let main = target.main();
     let folder = main.parent().filter(|p| p.starts_with(top)).unwrap_or(top);
     let (adapter, _) = adapters::debugpy(folder, top)?;
+    std::thread::sleep(still_leaving(target.pid));
     let asked = json!({
         "processId": target.pid, "justMyCode": true, "redirectOutput": true,
         "subProcess": false,
@@ -261,6 +311,35 @@ mod tests {
         for other in ["pythonic", "nodemon", "shop", ""] {
             assert_eq!(of(other), Runner::Nothing, "{other}");
         }
+    }
+
+    #[test]
+    fn a_program_of_python_is_left_in_peace_after_its_session() {
+        let plan = |kind, asked| Plan {
+            launch: asked,
+            adapter: Adapter {
+                kind,
+                program: "x".into(),
+                args: Vec::new(),
+            },
+            cwd: PathBuf::new(),
+            built: None,
+            attached: true,
+        };
+        let python = plan(Kind::Debugpy, json!({ "processId": 4_000_000_001_u32 }));
+        let held = Held::of(&python);
+        assert_eq!(still_leaving(4_000_000_001), Duration::ZERO);
+        drop(held);
+        let wait = still_leaving(4_000_000_001);
+        assert!(
+            wait > SETTLES / 2 && wait <= SETTLES,
+            "{wait:?} right after it"
+        );
+        assert_eq!(still_leaving(4_000_000_002), Duration::ZERO);
+        // The others leave at once.
+        let go = plan(Kind::Delve, json!({ "processId": 4_000_000_003_u32 }));
+        drop(Held::of(&go));
+        assert_eq!(still_leaving(4_000_000_003), Duration::ZERO);
     }
 
     #[test]

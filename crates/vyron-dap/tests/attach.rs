@@ -182,7 +182,7 @@ fn is_debugged(counts: &Counts, file: &str, line: i64, kind: Option<Kind>) {
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(counts.lines.try_iter().count(), 0, "it is stopped");
         drop(session);
-        attach::let_go(Duration::from_secs(20));
+        let_go();
         counts.goes_on();
     }
 }
@@ -265,18 +265,53 @@ fn of_node(name: &str, args: &[&str]) -> Counts {
     Counts::start(dir, &node, &args)
 }
 
+/// Waits until the program is let go, before the time VYRON leaves for it.
+fn let_go() {
+    let (start, most) = (Instant::now(), Duration::from_secs(20));
+    attach::let_go(most);
+    assert!(start.elapsed() < most, "still held");
+}
+
+/// Waits until nothing listens on `port` any more.
+fn closes(port: u16) {
+    let start = Instant::now();
+    while std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+        assert!(start.elapsed() < Duration::from_secs(10), "still open");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// Its inspector is opened for the session, and closed after it.
 #[test]
 #[ignore = "needs Node"]
 fn a_javascript_program_that_runs_is_debugged() {
     let counts = of_node("node", &["--inspect-port=9341"]);
     is_debugged(&counts, "count.js", 3, None);
-    let closed = || std::net::TcpStream::connect(("127.0.0.1", 9341)).is_err();
-    let start = Instant::now();
-    while !closed() {
-        assert!(start.elapsed() < Duration::from_secs(10), "still open");
-        std::thread::sleep(Duration::from_millis(50));
+    closes(9341);
+    counts.goes_on();
+}
+
+/// One that computes for long closes its inspector late: whoever comes back at
+/// once does not take the one that is about to close.
+#[test]
+#[ignore = "needs Node"]
+fn a_busy_javascript_program_is_debugged_again_at_once() {
+    let text = JS.replace(
+        "=> console.log(turn(i++))",
+        "=> {\n  console.log(turn(i++));\n  const end = Date.now() + 300;\n  \
+         while (Date.now() < end);\n}",
+    );
+    let dir = folder("node-busy", &[("count.js", &text)]);
+    let node = vyron_core::process::which("node").unwrap();
+    let counts = Counts::start(dir, &node, &["--inspect-port=9344", "count.js"]);
+    let file = counts.dir.join("count.js");
+    for _ in 0..4 {
+        let plan = attach::prepare(&counts.target, None).unwrap_or_else(|p| panic!("{p:?}"));
+        assert_eq!(plan.launch["closes"], true, "it is a new one");
+        drop(stopped(&plan, &file, 3));
     }
+    let_go();
+    closes(9344);
     counts.goes_on();
 }
 

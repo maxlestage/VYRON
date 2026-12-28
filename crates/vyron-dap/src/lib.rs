@@ -208,7 +208,7 @@ impl Session {
             plan.attached,
             Arc::new(wake),
         )?;
-        session.held = plan.attached.then(attach::Held::new);
+        session.held = plan.attached.then(|| attach::Held::of(plan));
         Ok(session)
     }
 
