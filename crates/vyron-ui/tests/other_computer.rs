@@ -317,6 +317,15 @@ fn shows(h: &Window, text: &str) -> bool {
 fn click(h: &mut Window, name: &str) {
     settle(h, 100);
     let is_button = |n: &egui_kittest::Node<'_>| n.accesskit_node().role() == Role::Button;
+    // A slow computer may still search, or read, before it draws it.
+    let start = Instant::now();
+    let shown = |h: &Window| {
+        h.query_all(by().label_contains(name))
+            .any(|n| is_button(&n))
+    };
+    while !shown(h) && start.elapsed() < Duration::from_secs(30) {
+        settle(h, 50);
+    }
     let button = h
         .query_all(by().label_contains(name))
         .rfind(is_button)
