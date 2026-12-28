@@ -2,6 +2,7 @@
 
 use crate::ai_job::{AboutFile, AiJob};
 use crate::look::Palette;
+use crate::servers::Server;
 use crate::unread::Unread;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -124,6 +125,12 @@ pub trait Host {
     fn copies_dir(&self) -> Option<PathBuf>;
     /// The folder of the journal of what the AI did, when VYRON keeps files.
     fn ai_journal_dir(&self) -> Option<PathBuf>;
+    /// The server where `remote`, the address Git has of the project, is;
+    /// none when it is not one on the web. The token of the account VYRON has
+    /// there goes to this server only.
+    fn server_of(&self, remote: &str) -> Option<Server>;
+    /// Opens the window where the person connects their account of `server`.
+    fn connect_account(&mut self, server: &Server);
     /// The part of the keychain that holds the keys of the workflows.
     fn workflow_keys(&self) -> vyron_settings::Drawer;
     /// Where the person wants a file of this name saved, from the project

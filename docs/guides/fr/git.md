@@ -55,8 +55,8 @@ Pour ouvrir un projet par son adresse, VYRON utilise ce que Git utilise déjà, 
 
 | Serveur | Droits du jeton |
 | --- | --- |
-| GitHub | *Fine-grained token*, les projets que VYRON peut voir, *Contents* en lecture et écriture ; *Metadata* en lecture vient avec (*Workflows* aussi pour changer les fichiers de GitHub Actions) |
-| GitLab | `read_api` et `write_repository` (`read_api` et `read_repository` pour lire seulement) ; `write_repository` seul ouvre un projet par son adresse, mais ne permet pas de voir la liste |
+| GitHub | *Fine-grained token*, les projets que VYRON peut voir, *Contents* en lecture et écriture ; *Metadata* en lecture vient avec (*Workflows* aussi pour changer les fichiers de GitHub Actions ; *Actions* en lecture pour suivre la CI d'un projet privé, en écriture pour la relancer) |
+| GitLab | `read_api` et `write_repository` (`read_api` et `read_repository` pour lire seulement) ; `write_repository` seul ouvre un projet par son adresse, mais ne permet pas de voir la liste ; `api` pour relancer la CI |
 | Gitea, Forgejo | `read:user` et `write:repository` (`read:user` et `read:repository` pour lire seulement) |
 | Bitbucket (bitbucket.org) | un jeton d'API *with scopes*, pour l'application Bitbucket : `read:user:bitbucket`, `read:workspace:bitbucket`, `read:repository:bitbucket` et `write:repository:bitbucket` (sans le dernier pour lire seulement). Un mot de passe d'application ne convient pas |
 | Bitbucket Data Center | *HTTP access token* de votre compte : *Project read* et *Repository write* (*Project read* et *Repository read* pour lire seulement) |

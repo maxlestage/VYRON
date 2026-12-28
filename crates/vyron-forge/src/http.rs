@@ -1,17 +1,27 @@
 //! The requests: the only place where the token is read.
 
+use crate::lfs::{MAX_REDIRECTS, Place};
+use crate::runs::Log;
 use crate::{Address, Fault, Kind, Why};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::de::DeserializeOwned;
 use std::fmt;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use ureq::http::{HeaderMap, HeaderValue};
+use ureq::http::{HeaderMap, HeaderValue, Response};
+use ureq::{Body, RequestBuilder};
 use vyron_net::{Client, Wait};
 
 /// The largest answer read. A page of a hundred projects takes under 1 MB.
 const MAX_BODY: u64 = 8 * 1024 * 1024;
+
+/// How much of the end of a log is kept: that of a job of an hour is under
+/// 2 MB, and what went wrong is at its end.
+const MAX_KEPT: usize = 4 * 1024 * 1024;
+
+/// The longest log read to get to its end.
+const MAX_LOG: u64 = 512 * 1024 * 1024;
 
 /// The longest token accepted: signed ones are long, a file pasted by
 /// mistake is longer.
@@ -124,6 +134,15 @@ impl Api {
         })
     }
 
+    /// The API of this server, for what anyone can see.
+    pub(crate) fn open(kind: Kind, address: &Address) -> Result<Api, Fault> {
+        let api = Api::new(kind.api(address), address, None)?;
+        Ok(Api {
+            headers: kind.headers(address),
+            ..api
+        })
+    }
+
     /// The same, signed in the same way, at `base`, on the same server under
     /// `address`.
     pub(crate) fn at(&self, base: String, address: &Address) -> Result<Api, Fault> {
@@ -133,17 +152,26 @@ impl Api {
 
     /// Asks for `path`, that starts with `/`, and gives any answer.
     pub(crate) fn ask(&self, path: &str) -> Result<Answer, Fault> {
-        let mut request = self
-            .agent
-            .get(format!("{}{path}", self.base))
-            .header("Accept", "application/json");
+        let request = self.agent.get(format!("{}{path}", self.base));
+        let request = self.signed(request, "application/json");
+        self.answer(request.call())
+    }
+
+    /// The headers of every request: the account of the person among them.
+    fn signed<B>(&self, request: RequestBuilder<B>, accept: &str) -> RequestBuilder<B> {
+        let mut request = request.header("Accept", accept);
         for (name, value) in self.headers {
             request = request.header(*name, *value);
         }
         if let Some(account) = &self.account {
             request = request.header("Authorization", account.header.clone());
         }
-        let mut response = request.call().map_err(|error| fault(error, self.proxied))?;
+        request
+    }
+
+    /// Reads what came back.
+    fn answer(&self, response: Result<Response<Body>, ureq::Error>) -> Result<Answer, Fault> {
+        let mut response = response.map_err(|error| fault(error, self.proxied))?;
         let body = response
             .body_mut()
             .with_config()
@@ -162,6 +190,86 @@ impl Api {
     pub(crate) fn get(&self, path: &str, needs: Option<&'static str>) -> Result<Answer, Fault> {
         let answer = self.ask(path)?;
         self.good(answer, needs)
+    }
+
+    /// Asks for something to be done at `path`: once, and nothing is followed
+    /// nor tried again. `refused` tells an answer that says no for a reason
+    /// of its own, and not for a missing right.
+    pub(crate) fn post(
+        &self,
+        path: &str,
+        needs: Option<&'static str>,
+        refused: &dyn Fn(&Answer) -> bool,
+    ) -> Result<(), Fault> {
+        let request = self.agent.post(format!("{}{path}", self.base));
+        let request = self.signed(request, "application/json");
+        let answer = self.answer(request.send_empty())?;
+        match answer.status {
+            200..=204 => Ok(()),
+            400 | 409 | 422 => Err(Fault::NotNow),
+            _ if refused(&answer) => Err(Fault::NotNow),
+            _ => self.good(answer, needs).map(|_| ()),
+        }
+    }
+
+    /// Asks for the text at `path`, that can be long, and keeps its end.
+    ///
+    /// The server can answer with an address: it is asked in turn, without
+    /// anything of the person. It is signed most of the time: whoever has it
+    /// has the text, and no fault has it.
+    pub(crate) fn text(
+        &self,
+        path: &str,
+        needs: Option<&'static str>,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<Log, Fault> {
+        let client = || Client::new(Wait::DownloadOf(MAX_LOG)).no_redirects();
+        let here = format!("{}{path}", self.base);
+        let agent = client().direct(self.address.loopback()).agent();
+        let request = self.signed(agent.get(&here), "*/*");
+        let mut response = request.call().map_err(|error| fault(error, self.proxied))?;
+        let first = response.status().as_u16();
+        if !matches!(first, 200 | 300..=399 | 404 | 410) {
+            let answer = self.answer(Ok(response))?;
+            return self.good(answer, needs).and(Err(Fault::Unreadable));
+        }
+        let host = self.address.host();
+        let clear = self.address.loopback();
+        let read = |text: &str| Place::read(text, clear, host).map_err(|_| Fault::Unreadable);
+        let mut place = read(&here)?;
+        let mut proxied = self.proxied;
+        for _ in 0..=MAX_REDIRECTS {
+            match response.status().as_u16() {
+                200 => {
+                    let kind = response.headers().get("content-type");
+                    if kind.is_some_and(|kind| kind.as_bytes().starts_with(b"text/html")) {
+                        // The page where one signs in, most often.
+                        return Err(Fault::Moved { to: None });
+                    }
+                    return end_of(response.body_mut().as_reader(), proxied, go_on);
+                }
+                300..=399 => {}
+                // A signed address that is over is refused in these ways.
+                400 | 403 | 404 | 410 => return Err(Fault::NoLog),
+                status => return Err(Fault::Status(status)),
+            }
+            if !go_on() {
+                return Err(Fault::Stopped);
+            }
+            let to = response.headers().get("location");
+            let to = to
+                .and_then(|to| to.to_str().ok())
+                .ok_or(Fault::Unreadable)?;
+            place = read(&place.towards(to))?;
+            let agent = client().direct(place.is_here()).agent();
+            let next = place.text();
+            proxied = self::proxied(&agent, &next);
+            response = agent
+                .get(next)
+                .call()
+                .map_err(|error| fault(error, proxied))?;
+        }
+        Err(Fault::Moved { to: None })
     }
 
     /// This answer, when it is a good one; see [`Api::get`].
@@ -202,6 +310,44 @@ impl Api {
                 || sent.is_some_and(|(_, sent)| has_secret(text, sent))
         })
     }
+}
+
+/// Reads a text to its end, and keeps the last of it, from the start of a
+/// line.
+fn end_of(mut text: impl Read, proxied: bool, go_on: &dyn Fn() -> bool) -> Result<Log, Fault> {
+    let mut kept: Vec<u8> = Vec::new();
+    let mut part = vec![0; 64 * 1024];
+    let (mut all, mut cut) = (0u64, false);
+    loop {
+        if !go_on() {
+            return Err(Fault::Stopped);
+        }
+        let got = text
+            .read(&mut part)
+            .map_err(|error| fault(error.into(), proxied))?;
+        if got == 0 {
+            break;
+        }
+        all += got as u64;
+        if all > MAX_LOG {
+            return Err(Fault::Unreadable);
+        }
+        kept.extend_from_slice(&part[..got]);
+        if kept.len() > 2 * MAX_KEPT {
+            kept.drain(..kept.len() - MAX_KEPT);
+            cut = true;
+        }
+    }
+    if kept.len() > MAX_KEPT {
+        kept.drain(..kept.len() - MAX_KEPT);
+        cut = true;
+    }
+    if cut {
+        let line = kept.iter().position(|b| *b == b'\n').map_or(0, |at| at + 1);
+        kept.drain(..line);
+    }
+    let text = String::from_utf8_lossy(&kept).into_owned();
+    Ok(Log { text, cut })
 }
 
 /// Whether this address has the secret in it: letters are small there, and

@@ -27,7 +27,7 @@
 //! - [`journal`]: what was done each day, kept on this computer (Work
 //!   Journal).
 //! - [`pipeline`]: the jobs of its continuous integration (Visual Pipeline),
-//!   and [`runs`]: how they went the last time they ran on GitHub.
+//!   and [`pipeline::log`]: what one of them said on its server.
 //! - [`ci`]: the files of every service of continuous integration, in one
 //!   list: those Visual Pipeline reads, those the agent asks about.
 //! - [`builds`]: its builds in any language: what each one said is wrong and
@@ -68,7 +68,6 @@ pub mod pipeline;
 pub mod radar;
 pub mod release;
 pub mod repo_weight;
-pub mod runs;
 pub mod speeds;
 pub mod symbols;
 pub mod test_radar;

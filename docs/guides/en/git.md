@@ -55,8 +55,8 @@ To open a project by its address, VYRON uses what Git already uses, or an access
 
 | Server | Rights of the token |
 | --- | --- |
-| GitHub | *Fine-grained token*, the projects VYRON may see, *Contents* in read and write; *Metadata* in read comes with it (*Workflows* too, to change the files of GitHub Actions) |
-| GitLab | `read_api` and `write_repository` (`read_api` and `read_repository` to read only); `write_repository` alone opens a project by its address, but does not allow seeing the list |
+| GitHub | *Fine-grained token*, the projects VYRON may see, *Contents* in read and write; *Metadata* in read comes with it (*Workflows* too, to change the files of GitHub Actions; *Actions* in read to follow the CI of a private project, in write to run it again) |
+| GitLab | `read_api` and `write_repository` (`read_api` and `read_repository` to read only); `write_repository` alone opens a project by its address, but does not allow seeing the list; `api` to run the CI again |
 | Gitea, Forgejo | `read:user` and `write:repository` (`read:user` and `read:repository` to read only) |
 | Bitbucket (bitbucket.org) | an API token *with scopes*, for the app Bitbucket: `read:user:bitbucket`, `read:workspace:bitbucket`, `read:repository:bitbucket` and `write:repository:bitbucket` (without the last one to read only). An app password does not work |
 | Bitbucket Data Center | *HTTP access token* of your account: *Project read* and *Repository write* (*Project read* and *Repository read* to read only) |

@@ -49,7 +49,7 @@ Rename or move the folder of a project: VYRON finds its health curve, its past t
 ## Dependencies and builds
 
 - *Dependency Guardian* (`Ctrl+Alt+G`): each dependency, its latest version and its known flaws; *Export the SBOM* writes a CycloneDX file.
-- *Visual Pipeline* (*Tools*): the CI of the project drawn as a graph, with its last run on GitHub.
+- *Visual Pipeline* (*Tools*): the CI of the project drawn as a graph, with its last twenty runs on GitHub, GitLab, Gitea or Forgejo, their logs and their errors. *Run again* takes a connected account, then your agreement.
 - *Changelog Writer* (*Tools*, `Ctrl+Alt+Y`): the commits since the last tag, sorted into a changelog.
 
 ## Share what you know

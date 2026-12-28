@@ -195,6 +195,14 @@ impl Host for Workbench {
         self.identity_now(root)
     }
 
+    fn server_of(&self, remote: &str) -> Option<vyron_panel::servers::Server> {
+        self.online_server(remote)
+    }
+
+    fn connect_account(&mut self, server: &vyron_panel::servers::Server) {
+        self.online_connect_server(server);
+    }
+
     fn workflow_keys(&self) -> vyron_settings::Drawer {
         self.config.keys.drawer("workflow")
     }

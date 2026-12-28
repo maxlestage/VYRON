@@ -49,7 +49,7 @@ Renommez ou déplacez le dossier d'un projet : VYRON retrouve sa courbe de sant�
 ## Dépendances et compilations
 
 - *Dependency Guardian* (`Ctrl+Alt+G`) : chaque dépendance, sa dernière version et ses failles connues ; *Exporter le SBOM* écrit un fichier CycloneDX.
-- *Visual Pipeline* (*Outils*) : la CI du projet dessinée en graphe, avec son dernier passage sur GitHub.
+- *Visual Pipeline* (*Outils*) : la CI du projet dessinée en graphe, avec ses vingt dernières exécutions sur GitHub, GitLab, Gitea ou Forgejo, leurs journaux et leurs erreurs. *Relancer* demande un compte relié, puis votre accord.
 - *Changelog Writer* (*Outils*, `Ctrl+Alt+Y`) : les commits depuis la dernière étiquette, rangés en journal des modifications.
 
 ## Partager ce que vous savez

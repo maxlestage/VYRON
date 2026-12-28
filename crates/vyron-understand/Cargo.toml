@@ -26,7 +26,6 @@ jiff.workspace = true
 yaml-rust2.workspace = true
 quick-xml.workspace = true
 sysinfo.workspace = true
-ureq.workspace = true
 
 [lints]
 workspace = true

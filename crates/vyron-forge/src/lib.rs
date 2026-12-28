@@ -23,8 +23,9 @@
 //! another server, by an address in its answer. [`lfs`] has rules of its own
 //! for that, and the token does not go there either.
 //!
-//! Nothing here writes on a server. The calls wait for the answer: they are
-//! made in a background task.
+//! What a service runs for a project is followed in [`runs`]: asking for one
+//! more run is the only thing here that changes something on a server. The
+//! calls wait for the answer: they are made in a background task.
 
 mod address;
 mod azure;
@@ -39,6 +40,7 @@ mod kind;
 pub mod lfs;
 mod page;
 mod project;
+pub mod runs;
 
 pub use address::Address;
 pub use fault::{Fault, Why};

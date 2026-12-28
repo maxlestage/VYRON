@@ -36,6 +36,14 @@ pub enum Fault {
     },
     /// What was asked is not there, or the server hides that it is.
     NotFound,
+    /// The server has not this log: its job is not over, or the log is too
+    /// old and was erased.
+    NoLog,
+    /// The server does not run this once more: it is not over, is being run
+    /// again, or is too old.
+    NotNow,
+    /// The person stopped waiting.
+    Stopped,
     /// The server sends to another address. It was not followed.
     Moved {
         /// The server it leads to, when it is another one, in HTTPS.
@@ -90,6 +98,9 @@ impl fmt::Display for Fault {
                 write!(f, "too many requests: try again in {} s", wait.as_secs())
             }
             Fault::NotFound => f.write_str("the server does not find this"),
+            Fault::NoLog => f.write_str("the server has no such log"),
+            Fault::NotNow => f.write_str("the server does not run this again"),
+            Fault::Stopped => f.write_str("it was stopped"),
             Fault::Moved { to: Some(to) } => write!(f, "the server sends to {to}"),
             Fault::Moved { to: None } => f.write_str("the server sends to another address"),
             Fault::Unreachable(why) => write!(f, "the server cannot be reached: {why}"),

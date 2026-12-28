@@ -15,6 +15,7 @@ pub mod kept;
 pub mod kind;
 pub mod look;
 pub mod modal;
+pub mod servers;
 pub mod spinner;
 pub mod task;
 pub mod tool;

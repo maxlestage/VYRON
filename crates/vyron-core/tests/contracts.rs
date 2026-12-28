@@ -253,6 +253,9 @@ const OTHERS: &[(&str, &str)] = &[
     ("vyron-forge/src/github.rs", "what a site answers"),
     ("vyron-forge/src/gitlab.rs", "what a site answers"),
     ("vyron-forge/src/lfs.rs", "a protocol written by others"),
+    ("vyron-forge/src/runs/gitea.rs", "what a site answers"),
+    ("vyron-forge/src/runs/github.rs", "what a site answers"),
+    ("vyron-forge/src/runs/gitlab.rs", "what a site answers"),
     ("vyron-ui/src/spell.rs", "a word on each line"),
     ("vyron-understand/src/build_flow.rs", "what Cargo writes"),
     (

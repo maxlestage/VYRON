@@ -3478,10 +3478,6 @@ pub struct Strings {
     pub vp_run_loading: &'static str,
     /// Visual Pipeline: the workflow never ran on the branch.
     pub vp_run_never: &'static str,
-    /// Visual Pipeline: the last run cannot be read; why.
-    pub vp_run_error: &'static str,
-    /// Visual Pipeline: how to read the runs of a private repository.
-    pub vp_run_token: &'static str,
     /// Visual Pipeline: the runs of the chosen job in the last run.
     pub vp_runs: &'static str,
     /// Visual Pipeline: the link to the log of a job.
@@ -3532,6 +3528,58 @@ pub struct Strings {
     pub vp_pick: &'static str,
     /// Visual Pipeline: the stage of a job of GitLab.
     pub vp_stage: &'static str,
+    /// How a run is named beside its job; `{}` is its number.
+    pub vp_run_short: &'static str,
+    /// The hint of the list of the runs.
+    pub vp_run_pick: &'static str,
+    /// No run at all, on any branch.
+    pub vp_run_never_any: &'static str,
+    /// The box that shows the runs of every branch.
+    pub vp_every: &'static str,
+    /// The server shows it to an account only; `{}` is its name.
+    pub vp_sign_in: &'static str,
+    /// The account does not see the project; `{}` is the server.
+    pub vp_f_not_shown: &'static str,
+    /// The button that connects an account.
+    pub vp_connect: &'static str,
+    /// The software of the server is not known; `{}` is its name.
+    pub vp_unknown_site: &'static str,
+    /// Before the jobs of the run that the file does not have.
+    pub vp_others: &'static str,
+    /// The button that runs the failed jobs again.
+    pub vp_again_failed: &'static str,
+    /// The button that runs the whole again.
+    pub vp_again_all: &'static str,
+    /// The question before: the number of the run, the server.
+    pub vp_again_ask_failed: &'static str,
+    /// The same, for all the jobs.
+    pub vp_again_ask_all: &'static str,
+    /// The answer that does it.
+    pub vp_again_yes: &'static str,
+    /// It was asked: the server, the number of the run.
+    pub vp_again_done: &'static str,
+    /// Leaves the log for the graph.
+    pub vp_log_back: &'static str,
+    /// The log is being read.
+    pub vp_log_loading: &'static str,
+    /// The log has nothing in it.
+    pub vp_log_empty: &'static str,
+    /// Which error is shown, of how many.
+    pub vp_log_error: &'static str,
+    /// Goes to the next error.
+    pub vp_log_next: &'static str,
+    /// Opens the log in a document.
+    pub vp_log_editor: &'static str,
+    /// Copies the log.
+    pub vp_log_copy: &'static str,
+    /// The beginning of the log was left out.
+    pub vp_log_cut: &'static str,
+    /// Before the places of the project the log speaks of.
+    pub vp_log_places: &'static str,
+    /// The server has no log of this job.
+    pub vp_f_no_log: &'static str,
+    /// The server refuses to run it again; `{}` is its name.
+    pub vp_f_not_now: &'static str,
     /// The title of Regex Lab.
     pub rx_title: &'static str,
     /// The placeholder of the field of the pattern.

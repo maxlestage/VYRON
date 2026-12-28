@@ -443,11 +443,14 @@ fn a_tool_that_reads_git_reads_again_once_the_folder_is_trusted() {
     assert!(git(&two.shop, &["remote", "add", "origin", url]));
     let mut wb = two.window(true);
     wb.run(CommandId::ShowPipeline);
-    assert_eq!(wb.understand.pipeline.branch, None);
+    assert_eq!(wb.understand.pipeline.follow.branch, None);
     wb.trust_folder();
     images(&mut wb);
     assert!(wb.understand.pipeline.open);
-    assert_eq!(wb.understand.pipeline.branch.as_deref(), Some("main"));
+    assert_eq!(
+        wb.understand.pipeline.follow.branch.as_deref(),
+        Some("main")
+    );
 }
 
 /// What the person was writing in the journal waits in its project.

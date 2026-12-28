@@ -1121,7 +1121,8 @@ fn visual_pipeline_draws_the_jobs_of_the_ci_and_what_they_wait_for() {
 
 #[test]
 fn visual_pipeline_shows_how_the_last_run_went() {
-    use vyron_understand::runs::{Run, RunJob, State};
+    use vyron_forge::runs::{Run, RunJob, State};
+    use vyron_panel::servers::Server;
     let dir = temp("pipeline-run");
     std::fs::create_dir_all(dir.join(".github/workflows")).unwrap();
     std::fs::write(
@@ -1136,16 +1137,17 @@ fn visual_pipeline_shows_how_the_last_run_went() {
     h.run();
     // As if read on GitHub.
     let job = |name: &str, state, seconds| RunJob {
+        id: 0,
         name: name.into(),
         state,
-        url: String::new(),
+        page: None,
         seconds,
     };
     let run = Run {
         id: 1,
         number: 7,
         state: State::Failure,
-        url: String::new(),
+        page: None,
         branch: "main".into(),
         sha: "0123456789".into(),
         event: "push".into(),
@@ -1157,14 +1159,17 @@ fn visual_pipeline_shows_how_the_last_run_went() {
         ],
     };
     {
-        let p = &mut h.state_mut().understand.pipeline;
-        p.github = Some(("acme".into(), "app".into()));
-        p.runs.insert(
+        let follow = &mut h.state_mut().understand.pipeline.follow;
+        follow.server = Some(Server {
+            kind: Some(vyron_forge::Kind::GitHub),
+            address: vyron_forge::Address::parse("https://github.com").unwrap(),
+            path: "acme/app".into(),
+            login: None,
+            token: std::sync::Arc::new(|| Ok(None)),
+        });
+        follow.read.insert(
             std::path::PathBuf::from(".github/workflows/ci.yml"),
-            (
-                vyron_ui::pipeline::Last::Found(run),
-                std::time::Instant::now(),
-            ),
+            vyron_ui::pipeline::follow::Read::now(vec![run]),
         );
     }
     h.run();

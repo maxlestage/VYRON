@@ -3,6 +3,8 @@
 //! write them the same way) and `.gitlab-ci.yml` — as jobs that wait for
 //! each other, to be drawn as a graph.
 
+pub mod log;
+
 use crate::ci::SERVICES;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

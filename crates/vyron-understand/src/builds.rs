@@ -65,7 +65,8 @@ impl Problem {
     /// Its file on the disk, when it is one of the project.
     pub fn path(&self, root: &Path) -> Option<PathBuf> {
         let file = Path::new(&self.file);
-        let inside = !self.file.is_empty() && self.line > 0 && !file.has_root();
+        let names = |part| matches!(part, std::path::Component::Normal(_));
+        let inside = !self.file.is_empty() && self.line > 0 && file.components().all(names);
         let path = root.join(file);
         (inside && path.is_file()).then_some(path)
     }

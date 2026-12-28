@@ -4,6 +4,7 @@
 use crate::ai_job::{AboutFile, AiJob};
 use crate::host::{AnswerView, AtWork, CodeView, Host, MarkdownView};
 use crate::look::Palette;
+use crate::servers::Server;
 use crate::unread::Unread;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -44,6 +45,10 @@ pub struct Fake {
     pub wall: Option<PathBuf>,
     /// The keychain of the system, if there is one.
     pub vault: Option<Arc<vyron_settings::MemoryVault>>,
+    /// The server the project is on.
+    pub server: Option<Server>,
+    /// The servers whose account it asked for.
+    pub connected: Vec<String>,
     /// What is known of the project; when it is none, it is looked for at
     /// once in the files kept.
     pub project: Option<Known>,
@@ -179,6 +184,12 @@ impl Host for Fake {
     }
     fn kept_file(&self, name: &str) -> Option<PathBuf> {
         Some(self.kept.as_ref()?.join(name))
+    }
+    fn server_of(&self, _: &str) -> Option<Server> {
+        self.server.clone()
+    }
+    fn connect_account(&mut self, server: &Server) {
+        self.connected.push(server.address.web());
     }
     fn workflow_keys(&self) -> vyron_settings::Drawer {
         let none = Path::new("no/such/keys.toml");

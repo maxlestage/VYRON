@@ -10,6 +10,7 @@ pub(crate) mod accounts;
 pub(crate) mod folders;
 pub(crate) mod parts;
 pub mod publish;
+mod server;
 pub(crate) mod shelf;
 pub(crate) mod take;
 mod vault;

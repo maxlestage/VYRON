@@ -54,7 +54,7 @@ const MAX_ANSWER: u64 = 1024 * 1024;
 /// few. The HTTP client could not hold many thousands.
 const MAX_HEADERS: usize = 64;
 /// How many times the storage may send elsewhere.
-const MAX_REDIRECTS: usize = 5;
+pub(crate) const MAX_REDIRECTS: usize = 5;
 /// How often the person is asked whether to go on.
 const BEAT: Duration = Duration::from_millis(100);
 /// How long a server may say nothing.
@@ -500,7 +500,7 @@ fn told(fault: Answered, host: &str) -> Fault {
 
 /// An address that may be asked, in its parts. It can be signed: it has no
 /// `Debug`.
-struct Place {
+pub(crate) struct Place {
     secure: bool,
     host: String,
     port: Option<u16>,
@@ -511,7 +511,7 @@ struct Place {
 impl Place {
     /// Reads an address a server gave. `in_clear`: whether this computer may
     /// be asked in clear. An error names `host`, the one of the project.
-    fn read(text: &str, in_clear: bool, host: &str) -> Result<Place, Fault> {
+    pub(crate) fn read(text: &str, in_clear: bool, host: &str) -> Result<Place, Fault> {
         let unreadable = || Fault::Unreadable(host.to_owned());
         let sound = |b: u8| b.is_ascii_graphic() && b != b'\\';
         let (scheme, rest) = text.split_once("://").ok_or_else(unreadable)?;
@@ -544,12 +544,12 @@ impl Place {
         format!("{scheme}://{}{port}", self.host)
     }
 
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         format!("{}{}", self.origin(), self.rest)
     }
 
     /// Whether it is this computer: no proxy is between.
-    fn is_here(&self) -> bool {
+    pub(crate) fn is_here(&self) -> bool {
         is_loopback(&self.host)
     }
 
@@ -559,7 +559,7 @@ impl Place {
     }
 
     /// The address a redirect from here leads to.
-    fn towards(&self, location: &str) -> String {
+    pub(crate) fn towards(&self, location: &str) -> String {
         let path = self.rest.split('?').next().unwrap_or_default();
         let scheme = |text: &str| text.bytes().all(|b| b.is_ascii_alphanumeric());
         match location {

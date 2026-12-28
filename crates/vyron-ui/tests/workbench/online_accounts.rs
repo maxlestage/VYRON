@@ -12,6 +12,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use vyron_core::CommandId;
 use vyron_forge::Kind;
+use vyron_panel::host::Host as _;
 use vyron_settings::{GitAccount, State, git_id};
 
 #[path = "../../../vyron-forge/tests/fake/mod.rs"]
@@ -2817,4 +2818,178 @@ fn two_servers_of_bitbucket_keep_their_tokens_apart() {
     let signed = |asked: &Asked| signed(Kind::BitbucketServer, asked);
     assert!(site.asked().iter().all(signed));
     assert_eq!(site.vault.holds().len(), 2);
+}
+
+/// A project of this computer, whose `origin` is `remote`.
+fn project_at(site: &Site, remote: &str) -> std::path::PathBuf {
+    // Beside VYRON's own folders: Git is not asked anything inside them.
+    let state = site.bench.paths().state;
+    let place = state.ancestors().nth(2).unwrap();
+    let dir = place.join("shop");
+    let (file, text) = match site.kind {
+        Kind::GitLab => (".gitlab-ci.yml", "test:\n  script: [make]\n"),
+        _ => (
+            ".github/workflows/ci.yml",
+            "jobs:\n  test:\n    steps: []\n",
+        ),
+    };
+    let file = dir.join(file);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, text).unwrap();
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["remote", "add", "origin", remote],
+    ] {
+        let mut git = std::process::Command::new("git");
+        vyron_core::process::no_window(&mut git);
+        assert!(git.current_dir(&dir).args(args).status().unwrap().success());
+    }
+    dir
+}
+
+/// The account of a server follows what runs there, whatever its software,
+/// and stops with it.
+#[test]
+fn the_account_follows_the_pipelines_of_its_server_and_no_other() {
+    if !can_serve() {
+        return;
+    }
+    for kind in [Kind::GitHub, Kind::GitLab, Kind::Gitea] {
+        let site = Site::new(kind, "pipelines");
+        let mut h = site.connected();
+        site.instead(move |asked| {
+            let runs = asked.path.ends_with("/runs") || asked.path.ends_with("/pipelines");
+            if !runs && !asked.path.ends_with("/jobs") {
+                return None;
+            }
+            if !signed(kind, asked) {
+                return Some(Reply::new(404, "{}"));
+            }
+            assert!(asked.path.contains("nora/app") || asked.path.contains("nora%2Fapp"));
+            let run = r#""id":9,"run_number":42,"iid":42,"status":"success",
+                "head_branch":"main","ref":"main","path":"ci.yml@refs/heads/main""#;
+            Some(Reply::new(
+                200,
+                match (runs, kind) {
+                    (true, Kind::GitLab) => format!("[{{{run}}}]"),
+                    (true, _) => format!(r#"{{"workflow_runs":[{{{run}}}]}}"#),
+                    (false, Kind::GitLab) => "[]".to_owned(),
+                    (false, _) => r#"{"jobs":[]}"#.to_owned(),
+                },
+            ))
+        });
+        // Git may have been given a name and a password with the address.
+        let remote = site.server.url("nora/app.git");
+        let dir = project_at(&site, &remote.replace("://", "://someone@"));
+        close(&mut h);
+        h.state_mut().open_folder(dir);
+        settle(&mut h);
+        // Nothing is asked for a project that is not trusted yet.
+        h.state_mut().run(CommandId::ShowPipeline);
+        settle(&mut h);
+        assert!(h.state().understand.pipeline.follow.server.is_none());
+        h.state_mut().understand.pipeline.open = false;
+        h.state_mut().run(CommandId::TrustFolder);
+        settle(&mut h);
+        h.state_mut().run(CommandId::ShowPipeline);
+        until(&mut h, "the last run", |h| {
+            h.understand.pipeline.run().is_some()
+        });
+        assert_eq!(h.state().understand.pipeline.run().unwrap().number, 42);
+        h.run_steps(3);
+        assert!(sees(&h, "passed"), "{kind:?}: {}", all(&h));
+
+        // Another server has nothing of it, on the same computer or not.
+        let (other, _) = server_of(kind, &site.bench.host);
+        for elsewhere in [
+            other.url("nora/app.git"),
+            "https://example.com/nora/app".into(),
+        ] {
+            let server = h.state().server_of(&elsewhere).unwrap();
+            assert!(!server.is_signed(), "{elsewhere}");
+            assert!((server.token)().unwrap().is_none());
+        }
+
+        // Once it is forgotten, nothing it saw stays.
+        h.state_mut().understand.pipeline.open = false;
+        open(&mut h);
+        click(&mut h, "Accounts…");
+        click(&mut h, "Forget this account");
+        click(&mut h, "Forget this account");
+        h.state_mut().run(CommandId::ShowPipeline);
+        h.run_steps(3);
+        // Only the account told which software it is.
+        assert!(
+            sees(&h, "VYRON does not know which software runs"),
+            "{}",
+            all(&h)
+        );
+        assert!(!sees(&h, "passed"));
+        let pipeline = &h.state().understand.pipeline;
+        assert!(pipeline.run().is_none() && pipeline.follow.read.is_empty());
+        assert!(!pipeline.follow.server.as_ref().unwrap().is_signed());
+    }
+}
+
+/// The address Git has tells the server and the project, whatever it looks
+/// like.
+#[test]
+fn the_address_of_git_leads_to_the_server() {
+    let site = Site::new(Kind::Gitea, "address");
+    let h = site.bench.window();
+    let at = |remote: &str| {
+        let server = h.state().server_of(remote)?;
+        Some((server.kind, server.address.web(), server.path))
+    };
+    let github = Some((
+        Some(Kind::GitHub),
+        "https://github.com".to_owned(),
+        "nora/shop".to_owned(),
+    ));
+    for remote in [
+        "https://github.com/nora/shop.git",
+        "https://github.com/nora/shop",
+        "git@github.com:nora/shop.git",
+        "ssh://git@github.com/nora/shop.git",
+    ] {
+        assert_eq!(at(remote), github, "{remote}");
+    }
+    let (kind, web, path) = at("git@gitlab.com:team/web/shop.git").unwrap();
+    assert_eq!((kind, &*path), (Some(Kind::GitLab), "team/web/shop"));
+    assert_eq!(web, "https://gitlab.com");
+    // One nobody told about.
+    let (kind, _, path) = at("https://git.example.com/nora/shop.git").unwrap();
+    assert_eq!((kind, &*path), (None, "nora/shop"));
+    for not_online in ["/srv/git/shop.git", "../shop", "", "file:///srv/shop"] {
+        assert_eq!(at(not_online), None, "{not_online}");
+    }
+}
+
+/// The software can be in a folder of its host, that the path of the project
+/// does not have there.
+#[test]
+fn a_server_in_a_folder_keeps_the_path_of_the_project() {
+    let site = Site::new(Kind::Gitea, "in-folder");
+    let mut state = State::default();
+    let account = GitAccount {
+        kind: "gitea".to_owned(),
+        web: "https://example.com/git".to_owned(),
+        login: "nora".to_owned(),
+        ..GitAccount::default()
+    };
+    state
+        .git_accounts
+        .insert("https://example.com".to_owned(), account);
+    state.save(&site.bench.paths().state).unwrap();
+    let h = site.bench.window();
+    for remote in [
+        "https://example.com/git/nora/shop.git",
+        // SSH does not go through it.
+        "git@example.com:nora/shop.git",
+    ] {
+        let server = h.state().server_of(remote).unwrap();
+        assert_eq!(server.path, "nora/shop", "{remote}");
+        assert_eq!(server.address.web(), "https://example.com/git");
+        assert_eq!(server.kind, Some(Kind::Gitea));
+    }
 }

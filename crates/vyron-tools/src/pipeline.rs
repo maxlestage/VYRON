@@ -1,24 +1,26 @@
 //! Visual Pipeline: the continuous integration of the project, drawn as a
 //! graph of its jobs (`vyron-understand`).
 
+pub mod follow;
+pub mod log;
+
 use egui::epaint::CubicBezierShape;
 use egui::{
     Align2, Color32, FontId, Frame, Margin, Rect, RichText, Role, ScrollArea, Sense, Stroke, Ui,
     WidgetInfo, pos2, vec2,
 };
-use std::collections::HashMap;
+use follow::{Follow, Question, Read, Refused, others, runs_of};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use vyron_core::Language;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_forge::runs::{Again, Run, RunJob, State};
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
-use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 use vyron_panel::unread::Unread;
 use vyron_understand::pipeline::{Job, Provider, Workflow};
-use vyron_understand::runs::{Run, RunJob, State};
 
 /// The width of a card.
 const CARD_W: f32 = 210.0;
@@ -32,24 +34,6 @@ const GAP_Y: f32 = 18.0;
 const PAD: f32 = 16.0;
 /// The width of the panel of the chosen job.
 const SIDE: f32 = 320.0;
-/// How often a run that is going is read again.
-const AGAIN: Duration = Duration::from_secs(30);
-
-/// What is known of the last run of a workflow on GitHub.
-#[derive(Debug, Clone)]
-pub enum Last {
-    /// Being read.
-    Loading,
-    /// It never ran on the branch.
-    Never,
-    /// The run.
-    Found(Run),
-    /// It could not be read: why.
-    Failed(String),
-}
-
-type Fetch = (PathBuf, Task<Result<Option<Run>, String>>);
-
 /// The Visual Pipeline window.
 #[derive(Default)]
 pub struct PipelineState {
@@ -63,34 +47,19 @@ pub struct PipelineState {
     pub chosen: usize,
     /// The job chosen in it.
     pub selected: Option<usize>,
-    /// The repository of GitHub of the project: owner, name.
-    pub github: Option<(String, String)>,
-    /// The branch checked out.
-    pub branch: Option<String>,
-    /// The last runs, by file of workflow, and when they were read.
-    pub runs: HashMap<PathBuf, (Last, Instant)>,
-    fetch: Option<Fetch>,
+    /// What it does on its server.
+    pub follow: Follow,
     /// What the last reading of the project left out.
     unread: Unread,
 }
 
 impl PipelineState {
-    /// The last run of the workflow shown, if it was read.
+    /// The run looked at of the workflow shown, if it was read.
     pub fn run(&self) -> Option<&Run> {
         let w = self.workflows.get(self.chosen)?;
-        match self.runs.get(&w.file) {
-            Some((Last::Found(run), _)) => Some(run),
-            _ => None,
-        }
+        self.follow.read.get(&w.file)?.run()
     }
-}
 
-/// Whether the runs of a workflow can be read on GitHub.
-fn on_github(w: &Workflow) -> bool {
-    w.provider == Provider::Actions && w.file.starts_with(".github") && w.error.is_none()
-}
-
-impl PipelineState {
     /// Opens Visual Pipeline and reads the files of the CI again.
     fn show_pipeline(&mut self, host: &mut dyn Host) {
         let root = host.root();
@@ -115,85 +84,19 @@ impl PipelineState {
                 .get(state.chosen)
                 .is_some_and(|w| i < w.jobs.len())
         });
-        let repo = root.as_deref().and_then(vyron_git::Repo::discover);
-        state.github = repo
-            .as_ref()
-            .and_then(|r| r.remote_url("origin"))
-            .and_then(|u| vyron_understand::runs::github_repo(&u));
-        state.branch = repo.as_ref().and_then(vyron_git::Repo::current_branch);
+        state.follow.open(host, root.as_deref());
         state.root = root;
-        self.pipeline_fetch(host, true);
+        if let Some(w) = state.workflows.get(state.chosen) {
+            state.follow.fetch(host, w);
+        }
     }
 
-    /// Reads the last run of the workflow shown, on GitHub, unless it was
-    /// read a moment ago or is being read.
-    fn pipeline_fetch(&mut self, host: &mut dyn Host, force: bool) {
-        let state = &mut *self;
-        let (Some(w), Some((owner, repo))) = (state.workflows.get(state.chosen), &state.github)
-        else {
-            return;
-        };
-        if !on_github(w) || state.fetch.is_some() {
-            return;
-        }
-        if !force && state.runs.contains_key(&w.file) {
-            return;
-        }
-        let file = w.file.clone();
-        let name = file
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let (owner, repo, branch) = (owner.clone(), repo.clone(), state.branch.clone());
-        let job = Task::spawn("vyron-pipeline-runs", &host.repaint(), move |_| {
-            let token = vyron_understand::runs::token();
-            vyron_understand::runs::latest(
-                (&owner, &repo),
-                &name,
-                branch.as_deref(),
-                token.as_deref(),
-            )
-        });
-        state
-            .runs
-            .entry(file.clone())
-            .or_insert((Last::Loading, Instant::now()));
-        state.fetch = Some((file, job));
-    }
-
-    /// Takes the run read; reads it again while it is going.
+    /// Takes the runs read; reads them again while one is going.
     fn pipeline_poll(&mut self, host: &mut dyn Host) {
-        if let Some((file, job)) = &mut self.fetch
-            && let Some(ended) = job.poll()
-        {
-            let t = host.strings();
-            let last = match task::done_or(ended, &fill(t.task_lost, &[&t.vp_title])) {
-                Ok(Some(run)) => Last::Found(run),
-                Ok(None) => Last::Never,
-                Err(e) => Last::Failed(e),
-            };
-            let file = file.clone();
-            self.fetch = None;
-            self.runs.insert(file, (last, Instant::now()));
-        }
-        if !self.open {
-            return;
-        }
-        let state = &*self;
-        let again =
-            state
-                .workflows
-                .get(state.chosen)
-                .is_some_and(|w| match state.runs.get(&w.file) {
-                    None => true,
-                    Some((Last::Found(run), at)) => {
-                        (run.state.going() || run.jobs.iter().any(|j| j.state.going()))
-                            && at.elapsed() >= AGAIN
-                    }
-                    _ => false,
-                });
-        if again {
-            self.pipeline_fetch(host, true);
+        let w = self.workflows.get(self.chosen);
+        self.follow.poll(host, w, self.open);
+        if let Some(w) = w {
+            self.follow.renew_log(w);
         }
     }
 }
@@ -203,14 +106,11 @@ impl PipelineState {
     fn forget(&mut self) {
         // Said late, the last run of the project would be read as that of the
         // next one: their files have the same names.
-        self.fetch = None;
-        self.runs.clear();
+        self.follow = Follow::default();
         self.root = None;
         self.workflows.clear();
         self.chosen = 0;
         self.selected = None;
-        self.github = None;
-        self.branch = None;
         self.unread = Unread::default();
     }
 }
@@ -279,7 +179,7 @@ fn look_of(
 /// How a job went in a run: the worst of its runs (a matrix), and the
 /// longest of them.
 fn job_state(job: &Job, run: Option<&Run>) -> Option<(State, Option<i64>)> {
-    let runs = vyron_understand::runs::runs_of(job, &run?.jobs);
+    let runs = runs_of(job, &run?.jobs);
     let first = runs.first()?;
     let state = runs.iter().fold(first.state, |s, r| s.worst(r.state));
     let longest = runs.iter().filter_map(|r| r.seconds).max();
@@ -292,6 +192,16 @@ fn duration(secs: i64) -> String {
         s if s < 60 => format!("{s}s"),
         s if s < 3600 => format!("{}m {:02}s", s / 60, s % 60),
         s => format!("{}h {:02}m", s / 3600, s % 3600 / 60),
+    }
+}
+
+/// How a run goes: GitHub says that it waits as soon as one of its jobs does,
+/// the others being done.
+fn state_of(run: &Run) -> State {
+    let began = |job: &RunJob| !matches!(job.state, State::Queued | State::Skipped);
+    match run.state {
+        State::Queued if run.jobs.iter().any(began) => State::Running,
+        state => state,
     }
 }
 
@@ -345,7 +255,26 @@ fn short(text: &str, most: usize) -> String {
 
 /// What is asked in the window, done once it is drawn.
 enum Ask {
+    /// This file, at this line.
     Open(PathBuf, usize),
+    /// A place a log speaks of: its line and its column.
+    Place(PathBuf, usize, usize),
+    /// A text, in a document of its own.
+    Text(String),
+    /// Another workflow of the project.
+    Workflow(usize),
+    /// Another run.
+    Run(u64),
+    /// The runs of every branch, or of this one.
+    Every(bool),
+    /// The person is asked before this is run again; none: they said no.
+    Question(Option<Question>),
+    /// They said yes.
+    Again,
+    /// The log of a job, by its number.
+    Log(u64),
+    /// Their account on this server.
+    Connect,
 }
 
 /// The window of Visual Pipeline.
@@ -385,6 +314,17 @@ fn window(
                 ui.label(RichText::new(t.vp_none).color(colors.text_muted));
                 return;
             }
+            if let Some(log) = &mut state.follow.log {
+                let server = state.follow.server.as_ref();
+                if !log::show(ui, log, server, &mut ask, t, colors) {
+                    state.follow.log = None;
+                }
+                let w = state.workflows.get(state.chosen);
+                if let Some(after) = w.and_then(|w| state.follow.wakes(w)) {
+                    ui.ctx().request_repaint_after(after);
+                }
+                return;
+            }
             // The workflows.
             ui.horizontal_wrapped(|ui| {
                 for (i, w) in state.workflows.iter().enumerate() {
@@ -405,8 +345,7 @@ fn window(
                     );
                     if r.on_hover_text(w.file.display().to_string()).clicked() && i != state.chosen
                     {
-                        state.chosen = i;
-                        state.selected = None;
+                        ask = Some(Ask::Workflow(i));
                     }
                 }
             });
@@ -434,23 +373,24 @@ fn window(
                     });
                 }
             });
-            if on_github(w) && state.github.is_some() {
-                let last = state.runs.get(&w.file).map(|(last, _)| last);
-                run_line(
-                    ui,
-                    last,
-                    state.fetch.is_some(),
-                    state.branch.as_deref(),
-                    t,
-                    colors,
-                );
+            let known = state.follow.read.get(&w.file);
+            let run = known.and_then(Read::run);
+            if state.follow.server_for(w).is_some() {
+                run_line(ui, &state.follow, known, &mut ask, t, colors);
+                if let Some(run) = run {
+                    extra(ui, w, run, &mut ask, t, colors);
+                }
+            } else if let Some(server) = state.follow.server.as_ref()
+                && server.kind.is_none()
+                && w.error.is_none()
+            {
+                let host = server.address.host();
+                let text = fill(t.vp_unknown_site, &[&host]);
+                let sign_in = true;
+                refusal(ui, &Refused { text, sign_in }, &mut ask, t, colors);
             }
-            let run = match state.runs.get(&w.file) {
-                Some((Last::Found(run), _)) => Some(run),
-                _ => None,
-            };
-            if run.is_some_and(|r| r.state.going() || r.jobs.iter().any(|j| j.state.going())) {
-                ui.ctx().request_repaint_after(Duration::from_secs(5));
+            if let Some(after) = state.follow.wakes(w) {
+                ui.ctx().request_repaint_after(after);
             }
             ui.separator();
             if let Some(e) = &w.error {
@@ -483,83 +423,233 @@ fn window(
     if header.refresh {
         me.show_pipeline(host);
     }
-    if let Some(Ask::Open(file, line)) = ask {
-        let root = me.root.clone().unwrap_or_default();
-        me.open = false;
-        host.open_file(root.join(file), line.saturating_sub(1), 0);
-    } else if header.close {
+    if header.close {
         me.open = false;
         closed = true;
+    }
+    if let Some(ask) = ask {
+        me.answer(host, ask);
     }
     closed
 }
 
-/// The line of the last run: how it went, when, a link to it.
-fn run_line(
+impl PipelineState {
+    /// Does what was asked in the window.
+    fn answer(&mut self, host: &mut dyn Host, ask: Ask) {
+        let root = self.root.clone().unwrap_or_default();
+        let w = self.workflows.get(self.chosen);
+        match (ask, w) {
+            (Ask::Open(file, line), _) => {
+                self.open = false;
+                host.open_file(root.join(file), line.saturating_sub(1), 0);
+            }
+            (Ask::Place(file, line, column), _) => {
+                self.open = false;
+                let (line, column) = (line.saturating_sub(1), column.saturating_sub(1));
+                host.open_file(root.join(file), line, column);
+            }
+            (Ask::Text(text), _) => {
+                self.open = false;
+                host.open_scratch(&text, Language::PlainText);
+            }
+            (Ask::Workflow(i), _) => {
+                self.chosen = i;
+                self.selected = None;
+                self.follow.question = None;
+                self.follow.said = None;
+                // That of the other one is not waited for.
+                self.follow.fetch = None;
+            }
+            (Ask::Run(run), Some(w)) => self.follow.choose(host, w, run),
+            (Ask::Every(every), Some(w)) => self.follow.every(host, w, every),
+            (Ask::Question(question), _) => {
+                self.follow.question = question;
+                self.follow.said = None;
+            }
+            (Ask::Again, _) => self.follow.run_again(host),
+            (Ask::Log(job), Some(_)) => {
+                let Some(run) = self.run().cloned() else {
+                    return;
+                };
+                if let Some(job) = run.jobs.iter().find(|j| j.id == job) {
+                    self.follow.show_log(host, &run, job);
+                }
+            }
+            (Ask::Connect, _) => {
+                if let Some(server) = self.follow.server.clone() {
+                    self.open = false;
+                    host.connect_account(&server);
+                }
+            }
+            (Ask::Run(_) | Ask::Every(_) | Ask::Log(_), None) => {}
+        }
+    }
+}
+
+/// What a server refused, and the way to another account when it helps.
+fn refusal(
     ui: &mut Ui,
-    last: Option<&Last>,
-    fetching: bool,
-    branch: Option<&str>,
+    why: &Refused,
+    ask: &mut Option<Ask>,
     t: &'static Strings,
     colors: &Palette,
 ) {
     ui.horizontal_wrapped(|ui| {
-        match last {
-            None | Some(Last::Loading) => {
-                ui.label(
-                    RichText::new(t.vp_run_loading)
-                        .size(12.0)
-                        .color(colors.text_muted),
-                );
-            }
-            Some(Last::Never) => {
-                ui.label(
-                    RichText::new(fill(t.vp_run_never, &[&branch.unwrap_or("HEAD")]))
-                        .size(12.0)
-                        .color(colors.text_muted),
-                );
-            }
-            Some(Last::Failed(e)) => {
-                ui.label(
-                    RichText::new(fill(t.vp_run_error, &[&t.plain(e)]))
-                        .size(12.0)
-                        .color(colors.error),
-                );
-                if vyron_understand::runs::token().is_none() {
-                    ui.label(
-                        RichText::new(t.vp_run_token)
-                            .size(12.0)
-                            .color(colors.text_muted),
-                    );
-                }
-            }
-            Some(Last::Found(run)) => {
-                let (icon, color, word) = look_of(run.state, t, colors);
+        let text = RichText::new(&why.text).size(12.0).color(colors.warning);
+        ui.label(text);
+        if why.sign_in && ui.button(t.vp_connect).clicked() {
+            *ask = Some(Ask::Connect);
+        }
+    });
+}
+
+/// A run in a few words: its number, its branch, when.
+fn told(run: &Run, t: &'static Strings) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let ago = vyron_panel::ago(t, (now - run.started).max(0));
+    fill(t.vp_run, &[&run.number, &short(&run.branch, 40), &ago])
+}
+
+/// The line of the runs: the one looked at, the others to choose from, and
+/// what can be done again.
+fn run_line(
+    ui: &mut Ui,
+    follow: &Follow,
+    known: Option<&Read>,
+    ask: &mut Option<Ask>,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    let host = follow.server.as_ref().map_or("", |s| s.address.host());
+    let muted = |ui: &mut Ui, text: &str| {
+        ui.label(RichText::new(text).size(12.0).color(colors.text_muted));
+    };
+    let runs = known.and_then(|known| known.runs.as_deref());
+    let run = known.and_then(Read::run);
+    ui.horizontal_wrapped(|ui| {
+        match (runs, run) {
+            (Some(runs), Some(run)) => {
+                let (icon, color, word) = look_of(state_of(run), t, colors);
                 ui.label(RichText::new(icon).size(14.0).color(color));
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_secs() as i64);
-                let ago = vyron_panel::ago(t, (now - run.started).max(0));
-                ui.label(
-                    RichText::new(fill(t.vp_run, &[&run.number, &run.branch, &ago])).size(12.0),
-                );
+                egui::ComboBox::from_id_salt("vyron-pipeline-run")
+                    .selected_text(RichText::new(told(run, t)).size(12.0))
+                    .width(260.0)
+                    .show_ui(ui, |ui| {
+                        for one in runs {
+                            let (icon, color, word) = look_of(one.state, t, colors);
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(icon).color(color))
+                                    .on_hover_text(word);
+                                if ui
+                                    .selectable_label(one.id == run.id, told(one, t))
+                                    .clicked()
+                                {
+                                    *ask = Some(Ask::Run(one.id));
+                                }
+                            });
+                        }
+                    })
+                    .response
+                    .on_hover_text(t.vp_run_pick);
                 chip(ui, word, color, colors);
                 if !run.sha.is_empty() {
                     let sha: String = run.sha.chars().take(7).collect();
-                    ui.label(
-                        RichText::new(sha)
-                            .monospace()
-                            .size(11.0)
-                            .color(colors.text_muted),
-                    );
+                    let sha = RichText::new(sha).monospace().size(11.0);
+                    ui.label(sha.color(colors.text_muted));
                 }
-                if ui.link(RichText::new(t.vp_run_open).size(12.0)).clicked() {
-                    ui.ctx().open_url(egui::OpenUrl::new_tab(&run.url));
+                if let Some(page) = &run.page {
+                    let text = fill(t.vp_run_open, &[&host]);
+                    if ui.link(RichText::new(text).size(12.0)).clicked() {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(page));
+                    }
                 }
             }
+            (Some(_), None) if follow.every => muted(ui, t.vp_run_never_any),
+            (Some(_), None) => {
+                let branch = follow.branch.as_deref().unwrap_or("HEAD");
+                muted(ui, &fill(t.vp_run_never, &[&branch]));
+            }
+            (None, _) if known.is_some_and(|known| known.trouble.is_some()) => {}
+            (None, _) => muted(ui, &fill(t.vp_run_loading, &[&host])),
         }
-        if fetching {
+        if runs.is_some() && follow.branch.is_some() {
+            let mut every = follow.every;
+            if ui.checkbox(&mut every, t.vp_every).changed() {
+                *ask = Some(Ask::Every(every));
+            }
+        }
+        for what in run.map(|run| follow.offers(run)).unwrap_or_default() {
+            let text = match what {
+                Again::Failed => t.vp_again_failed,
+                Again::All => t.vp_again_all,
+            };
+            let free = follow.again.is_none();
+            if ui.add_enabled(free, egui::Button::new(text)).clicked()
+                && let Some(run) = run
+            {
+                *ask = Some(Ask::Question(Some(Question {
+                    run: run.id,
+                    number: run.number,
+                    what,
+                })));
+            }
+        }
+        if follow.is_busy() {
             vyron_panel::spinner::spinner(ui);
+        }
+    });
+    if let Some(question) = &follow.question {
+        ui.horizontal_wrapped(|ui| {
+            let text = match question.what {
+                Again::Failed => t.vp_again_ask_failed,
+                Again::All => t.vp_again_ask_all,
+            };
+            ui.label(fill(text, &[&question.number, &host]));
+            if ui.button(t.vp_again_yes).clicked() {
+                *ask = Some(Ask::Again);
+            }
+            if ui.button(t.cancel).clicked() {
+                *ask = Some(Ask::Question(None));
+            }
+        });
+    }
+    match &follow.said {
+        Some(Ok(text)) => {
+            ui.label(RichText::new(text).size(12.0).color(colors.success));
+        }
+        Some(Err(why)) => refusal(ui, why, ask, t, colors),
+        None => {}
+    }
+    if let Some(why) = known.and_then(|known| known.trouble.as_ref()) {
+        refusal(ui, why, ask, t, colors);
+    }
+}
+
+/// The jobs of the run that the file does not have.
+fn extra(
+    ui: &mut Ui,
+    w: &Workflow,
+    run: &Run,
+    ask: &mut Option<Ask>,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    let others = others(w, run);
+    if others.is_empty() {
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        let text = RichText::new(t.vp_others).size(12.0);
+        ui.label(text.color(colors.text_muted));
+        for job in others {
+            let (icon, color, word) = look_of(job.state, t, colors);
+            let name = format!("{icon} {}", short(&job.name, 40));
+            let one = ui.button(RichText::new(name).size(12.0).color(color));
+            if one.on_hover_text(word).clicked() {
+                *ask = Some(Ask::Log(job.id));
+            }
         }
     });
 }
@@ -717,13 +807,19 @@ fn card(
         bar,
     );
     let left = rect.min.x + 14.0;
-    painter.text(
-        pos2(left, rect.min.y + 10.0),
-        Align2::LEFT_TOP,
-        short(&job.name, 26),
+    // What is written on the right of the name.
+    let marks = 10.0
+        + if went.is_some() { 22.0 } else { 0.0 }
+        + if job.condition.is_some() { 18.0 } else { 0.0 };
+    let mut name = egui::text::LayoutJob::simple_singleline(
+        pretty(&job.name),
         FontId::proportional(13.0),
         colors.text,
     );
+    let room = rect.max.x - marks - left;
+    name.wrap = egui::text::TextWrapping::truncate_at_width(room);
+    let name = painter.layout_job(name);
+    painter.galley(pos2(left, rect.min.y + 10.0), name, colors.text);
     let mut second = if job.runs_on.is_empty() {
         String::new()
     } else {
@@ -822,9 +918,7 @@ fn side(
                 *ask = Some(Ask::Open(w.file.clone(), job.line));
             }
             ui.add_space(6.0);
-            let runs: Vec<&RunJob> = run
-                .map(|r| vyron_understand::runs::runs_of(job, &r.jobs))
-                .unwrap_or_default();
+            let runs: Vec<&RunJob> = run.map(|r| runs_of(job, &r.jobs)).unwrap_or_default();
             if !runs.is_empty() {
                 ui.label(RichText::new(t.vp_runs).size(11.0).color(colors.text_muted));
                 for r in runs {
@@ -834,10 +928,11 @@ fn side(
                             .on_hover_text(word);
                         ui.add(egui::Label::new(RichText::new(&r.name).size(12.0)).truncate());
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if !r.url.is_empty()
+                            // One that was not run has none.
+                            if r.state != State::Skipped
                                 && ui.link(RichText::new(t.vp_log).size(12.0)).clicked()
                             {
-                                ui.ctx().open_url(egui::OpenUrl::new_tab(&r.url));
+                                *ask = Some(Ask::Log(r.id));
                             }
                             if let Some(secs) = r.seconds {
                                 ui.label(
@@ -967,219 +1062,4 @@ fn side(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::stage::{self, Folder, Stage};
-    use vyron_panel::fake::Fake;
-
-    #[test]
-    fn cards_go_in_columns_without_overlapping() {
-        let source = "jobs:\n  a:\n    steps: []\n  b:\n    steps: []\n  c:\n    needs: [a, b]\n    steps: []\n";
-        let w = vyron_understand::pipeline::actions(source, PathBuf::from("ci.yml"));
-        let p = places(&w);
-        assert_eq!(p.len(), 3);
-        assert_eq!(p[0].min.x, p[1].min.x, "a and b in the first column");
-        assert!(p[1].min.y >= p[0].max.y, "one under the other");
-        assert!(p[2].min.x > p[0].max.x, "c after them");
-        assert_eq!(short("abcdef", 4), "abc…");
-        assert_eq!(
-            pretty("Build ${{ matrix.name }} on ${{matrix.os}}"),
-            "Build ‹matrix.name› on ‹matrix.os›"
-        );
-        assert_eq!(pretty("${{ broken"), "${{ broken");
-        assert_eq!(duration(45), "45s");
-        assert_eq!(duration(150), "2m 30s");
-        assert_eq!(duration(3900), "1h 05m");
-    }
-
-    const CI: &str = "\
-name: Shop checks
-on: [push, pull_request]
-jobs:
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Check the style
-        run: cargo fmt --check
-  test:
-    name: Unit tests
-    needs: lint
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    steps:
-      - run: cargo test --workspace
-  release:
-    needs: [lint, test]
-    if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/publish.yml
-";
-
-    const GITLAB: &str = "\
-stages: [build, ship]
-compile:
-  stage: build
-  image: rust:1.90
-  script:
-    - cargo build --release
-deliver:
-  stage: ship
-  script:
-    - ./deliver.sh
-";
-
-    /// A project with a workflow of GitHub and a pipeline of GitLab.
-    fn shop() -> (Folder, Stage<PipelineState>) {
-        let folder = Folder::with(&[(".github/workflows/ci.yml", CI), (".gitlab-ci.yml", GITLAB)]);
-        let stage = Stage::open(Fake::on(&folder.0));
-        (folder, stage)
-    }
-
-    #[test]
-    fn the_jobs_are_drawn_and_a_job_leads_to_its_line() {
-        let (folder, mut stage) = shop();
-        stage.assert_shows(&[
-            "2 workflows · 5 jobs",
-            "Shop checks",
-            "push",
-            "pull_request",
-        ]);
-        // The cards: where each runs, how many times, its steps.
-        stage.assert_shows(&["2 steps", "‹matrix.os›  ×3", "1 step"]);
-        stage.assert_shows(&["→ ./.github/workflows/publi…"]);
-        stage.click("Unit tests");
-        stage.assert_shows(&["3 runs (matrix)", "Waits for", "Steps (1)"]);
-        // On its card, and at the top of the panel.
-        let named = |stage: &Stage<PipelineState>| {
-            let texts = stage.texts().into_iter();
-            texts.filter(|text| text == "Unit tests").count()
-        };
-        assert_eq!(named(&stage), 2);
-        stage.assert_shows(&["cargo test --workspace"]);
-        stage.assert_hides(&["Check the style"]);
-        // The job it waits for, in the panel: drawn after the cards.
-        let placed = stage.placed();
-        let need = placed.iter().rfind(|(text, _)| text == "lint");
-        stage.click_at(need.expect("the job it waits for").1.center());
-        stage.assert_shows(&["Steps (2)", "Check the style", "cargo fmt --check"]);
-        stage.assert_hides(&["3 runs (matrix)"]);
-        stage.click("Open in the file");
-        let file = folder.0.join(".github").join("workflows").join("ci.yml");
-        assert_eq!(stage.host().places, [(file, 3, 0)]);
-        assert!(!stage.view().open);
-    }
-
-    /// One being written: its name is there, its jobs are not yet.
-    #[test]
-    fn a_workflow_without_a_job_says_so() {
-        let begun = (
-            ".github/workflows/begun.yml",
-            "name: Begun\non: push\njobs:\n",
-        );
-        let folder = Folder::with(&[begun, (".github/workflows/ci.yml", CI)]);
-        let mut stage = Stage::<PipelineState>::open(Fake::on(&folder.0));
-        let said = "Nothing to draw: this file has no job yet.";
-        stage.assert_shows(&["Begun", said]);
-        stage.click("Shop checks");
-        stage.assert_hides(&[said]);
-        stage.assert_shows(&["Unit tests"]);
-    }
-
-    #[test]
-    fn a_pipeline_of_gitlab_shows_its_stages() {
-        let (folder, mut stage) = shop();
-        stage.click("GitLab CI");
-        stage.assert_shows(&["STAGE · BUILD", "STAGE · SHIP", "compile", "rust:1.90"]);
-        stage.assert_hides(&["Unit tests"]);
-        stage.click("deliver");
-        stage.assert_shows(&["./deliver.sh", "Waits for"]);
-        stage.click("Open in the file");
-        let file = folder.0.join(".gitlab-ci.yml");
-        assert_eq!(stage.host().places, [(file, 6, 0)]);
-    }
-
-    #[test]
-    fn the_last_run_tells_the_job_that_failed() {
-        let (_folder, mut stage) = shop();
-        let went = |name: &str, state: State, seconds: i64| RunJob {
-            name: name.to_owned(),
-            state,
-            url: String::new(),
-            seconds: Some(seconds),
-        };
-        let run = Run {
-            id: 1,
-            number: 42,
-            state: State::Failure,
-            url: "https://github.com/nora/shop/actions/runs/1".into(),
-            branch: "main".into(),
-            sha: "0123456789abcdef".into(),
-            event: "push".into(),
-            started: jiff::Timestamp::now().as_second() - 2 * 3600 - 60,
-            jobs: vec![
-                went("lint", State::Success, 12),
-                went("Unit tests (ubuntu-latest)", State::Success, 95),
-                went("Unit tests (macos-latest)", State::Failure, 150),
-            ],
-        };
-        // As once read on GitHub.
-        let view = stage.view();
-        view.github = Some(("nora".into(), "shop".into()));
-        let file = view.workflows[0].file.clone();
-        view.runs.insert(file, (Last::Found(run), Instant::now()));
-        stage.draw();
-        let t = vyron_core::i18n::Locale::En.strings();
-        let ago = vyron_panel::ago(t, 2 * 3600 + 60);
-        stage.assert_shows(&[&format!("Run #42 on main · {ago}"), "failed", "0123456"]);
-        // The matrix is as its worst run, and as long as its longest.
-        stage.assert_shows(&["12s", "2m 30s"]);
-        stage.assert_hides(&["1m 35s"]);
-        let texts = stage.texts();
-        let count = |icon: &str| texts.iter().filter(|text| *text == icon).count();
-        assert_eq!(count(vyron_panel::icons::ERROR), 2, "the run, and one job");
-        assert_eq!(count(vyron_panel::icons::PASS_FILLED), 1, "lint");
-        stage.click("Unit tests");
-        stage.assert_shows(&["Unit tests (ubuntu-latest)", "1m 35s"]);
-        stage.assert_shows(&["Unit tests (macos-latest)"]);
-    }
-
-    #[test]
-    fn the_run_of_a_project_is_not_that_of_the_next_one() {
-        // The same file in both, of two repositories.
-        let project = || {
-            let folder = Folder::with(&[(".github/workflows/ci.yml", CI)]);
-            let done = std::process::Command::new("git")
-                .current_dir(vyron_core::process::plain(&folder.0))
-                .args(["init", "-q"])
-                .status();
-            assert!(done.unwrap().success());
-            folder
-        };
-        let (first, second) = (project(), project());
-        let mut stage = Stage::<PipelineState>::open(Fake::on(&first.0));
-        let file = stage.view().workflows[0].file.clone();
-        let (job, held) = stage::held(Ok(Some(Run {
-            id: 7,
-            number: 7,
-            state: State::Failure,
-            url: String::new(),
-            branch: "main".into(),
-            sha: String::new(),
-            event: "push".into(),
-            started: 0,
-            jobs: Vec::new(),
-        })));
-        stage.view().fetch = Some((file, job));
-        stage.goes_to(Some(&second.0));
-        // Its own can be asked for.
-        assert!(stage.view().fetch.is_none());
-        held.go();
-        stage.draw();
-        assert!(stage.view().run().is_none());
-        // No folder.
-        stage.goes_to(None);
-        stage.assert_hides(&["Shop checks", "Unit tests"]);
-    }
-}
+mod tests;
