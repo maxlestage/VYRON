@@ -13,6 +13,7 @@
 | `extension-choices` | 1.1 | Les extensions installées, et ce que vous leur permettez | VYRON | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-signature` | 1.0 | `extension.sig`, la signature d'une extension par son auteur | qui signe une extension, et VYRON | [Signer une extension](../guides/fr/sign-an-extension.md#le-fichier) |
 | `extension-data` | 1.0 | `extensions-kept/`, ce que chaque extension garde : un dossier par extension, un fichier pour tous les projets et un par projet | VYRON | [Écrire une extension](../guides/fr/write-an-extension.md#garder-des-données) |
+| `extension-uses` | 1.0 | `extensions-used/`, ce que chaque extension a fait de ses permissions : un dossier par extension, un fichier dedans | VYRON | [Le guide des extensions](../guides/fr/extensions.md#ce-quelle-a-fait-de-ses-droits) |
 | `update` | 1.0 | Le fichier signé `vyron-update.json` d'une version | VYRON et la publication | [Ce qu'une version doit passer](../quality/release-criteria.md) |
 | `settings` | 1.6 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
@@ -140,3 +141,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `extension-signature` | 1.0 | 28/12/2026 | Première version : la clé de l'auteur, et sa signature de l'empreinte de chaque fichier (P4-04) |
 | `extension-choices` | 1.1 | 28/12/2026 | `signer` : qui répond de l'extension installée, VYRON ou la clé d'un auteur (P4-04). Une extension installée avant n'en a pas, et se dit sans signature |
 | `extension-catalog` | 1.1 | 28/12/2026 | `signature` d'une extension, facultative : son `extension.sig` (P4-04). Un catalogue écrit pour 1.0 se lit sans être touché |
+| `extension-uses` | 1.0 | 28/12/2026 | Première version : pour chaque permission, combien de fois, quand et sur quoi la dernière, et combien de refus (P4-05) |

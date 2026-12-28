@@ -634,7 +634,9 @@ impl Workbench {
             ("the workspaces", self.project.workspaces.working()),
             ("the links of Markdown", self.editing.md_links.following()),
             ("the extensions", self.app.extensions.compiling()),
+            ("a command of theirs", self.app.extensions.is_running()),
             ("what they do", self.app.extensions.alone.is_busy()),
+            ("their keys", self.app.extensions.services.is_busy()),
             ("the agent", self.agent_writes()),
         ];
         let busy = parts.into_iter().filter(|(_, busy)| *busy);

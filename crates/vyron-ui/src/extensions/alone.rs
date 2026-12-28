@@ -86,7 +86,9 @@ impl Workbench {
         let target = (doc.id, doc.buffer.version(), whole.clone());
         let saved = !doc.is_dirty();
         let request = self.extension_request(&call.command, Some((doc, whole)));
-        let Some((name, answer)) = self.start_extension(&call.extension, request, false) else {
+        let Some((name, answer)) =
+            self.start_extension(&call.extension, request, Some(call.moment))
+        else {
             return;
         };
         self.app.extensions.alone.now = Some(Now {
@@ -270,6 +272,15 @@ end
         assert_eq!(wb.docs[0].buffer.selection().head, 4);
         // Its own change did not run it again.
         assert_eq!(log(&wb), ["saved a.py"]);
+        // Its card says that nobody asked for it.
+        let used = |permission| {
+            let library = wb.app.extensions.library.as_ref().unwrap();
+            let used = library.get("nora.loud").unwrap().used.of(permission);
+            used.map(|used| (used.times, used.last.clone()))
+        };
+        let once = Some((1, "a.py".to_owned()));
+        assert_eq!(used(vyron_extensions::Permission::OnSave), once);
+        assert_eq!(used(vyron_extensions::Permission::OnOpen), None);
         wb.docs[0].buffer.undo();
         assert_eq!(wb.docs[0].buffer.text(), "one!\n");
 

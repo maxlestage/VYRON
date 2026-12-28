@@ -67,6 +67,7 @@ use crate::storage::{
     Drawer, KEPT_BAD_NAME, KEPT_FULL, KEPT_NO_PROJECT, KEPT_NOTHING, KEPT_REFUSED, MOST_KEPT,
     MOST_NAME, Place, Unkept, Visit,
 };
+use crate::used::Uses;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
@@ -301,6 +302,26 @@ pub(crate) struct Means {
     pub drawer: Option<Drawer>,
     /// How it talks to its service: nothing leaves without it.
     pub talk: Option<Talk>,
+    /// Whether it only looks: what it would change is not changed.
+    pub looks: bool,
+}
+
+/// What came of a command that ran.
+pub(crate) struct Ran {
+    pub reply: Result<Reply, RunError>,
+    pub logs: Vec<String>,
+    /// What it did with its permissions, even when it failed.
+    pub uses: Uses,
+}
+
+impl Ran {
+    pub(crate) fn failed(why: RunError) -> Ran {
+        Ran {
+            reply: Err(why),
+            logs: Vec::new(),
+            uses: Uses::default(),
+        }
+    }
 }
 
 /// What an extension runs: its module; or that of Rythme, and its program.
@@ -341,6 +362,8 @@ struct Host {
     /// reads for another time.
     line: Option<Line>,
     logs: Vec<String>,
+    /// What it did with its permissions.
+    uses: Uses,
 }
 
 impl Host {
@@ -366,6 +389,7 @@ impl Host {
             problems: Vec::new(),
             line: None,
             logs: Vec::new(),
+            uses: Uses::default(),
         }
     }
 }
@@ -488,8 +512,8 @@ impl Sandbox {
                 locale: self.locale.clone(),
                 ..Request::default()
             };
-            let (checked, _) = self.run_code(&code, manifest, None, Means::default(), request);
-            checked?;
+            let means = Means::default();
+            self.run_code(&code, manifest, None, means, request).reply?;
         }
         Ok(())
     }
@@ -568,7 +592,8 @@ impl Sandbox {
             module: module.clone(),
             program: None,
         };
-        self.run_code(&code, manifest, project, Means::default(), request)
+        let ran = self.run_code(&code, manifest, project, Means::default(), request);
+        (ran.reply, ran.logs)
     }
 
     /// Runs a command of what [`Sandbox::load`] made ready, as
@@ -580,7 +605,8 @@ impl Sandbox {
         project: Option<&Path>,
         means: Means,
         mut request: Request,
-    ) -> (Result<Reply, RunError>, Vec<String>) {
+    ) -> Ran {
+        let document = request.path.clone().unwrap_or_default();
         if !manifest.may(Permission::EditorRead) {
             request.selection = None;
             request.text = None;
@@ -588,7 +614,9 @@ impl Sandbox {
         }
         let path = request.path.as_deref();
         if manifest.service.is_some() && path.is_some_and(|path| is_secret(project, path)) {
-            return (Err(RunError::Secret), Vec::new());
+            let mut ran = Ran::failed(RunError::Secret);
+            ran.uses.refuse(Permission::EditorRead);
+            return ran;
         }
         let mut host = Host::confined(project, manifest.may(Permission::ProjectRead));
         host.line = (manifest.service.clone())
@@ -597,6 +625,12 @@ impl Sandbox {
         host.kept = means.drawer.filter(|_| host.may_keep).map(Visit::new);
         host.may_show = manifest.may(Permission::Panel);
         host.pressed = request.pressed.take();
+        if [&request.selection, &request.text, &request.path]
+            .iter()
+            .any(|given| given.as_ref().is_some_and(|given| !given.is_empty()))
+        {
+            host.uses.did(Permission::EditorRead, &document);
+        }
         let mut store = Store::new(&self.engine, host);
         store.limiter(|h| &mut h.limits);
         let reply = self.answer(&mut store, code, manifest, &request);
@@ -632,7 +666,23 @@ impl Sandbox {
         if let Some(kept) = &mut store.data_mut().kept {
             logs.append(&mut kept.notes);
         }
-        (reply, logs)
+        let mut uses = std::mem::take(&mut store.data_mut().uses);
+        match &reply {
+            Ok(reply) => {
+                if reply.replace_selection.is_some() && !means.looks {
+                    uses.did(Permission::EditorWrite, &document);
+                }
+                if reply.notify.is_some() {
+                    uses.did(Permission::Notify, "");
+                }
+                if reply.panel.is_some() && !means.looks {
+                    uses.did(Permission::Panel, "");
+                }
+            }
+            Err(RunError::Refused(permission)) => uses.refuse(*permission),
+            Err(_) => {}
+        }
+        Ran { reply, logs, uses }
     }
 
     /// What a command answers, in a store of its own.
@@ -769,6 +819,7 @@ fn linker(engine: &Engine, rythme: bool) -> Result<Linker<Host>, RunError> {
             "read_file",
             |mut caller: Caller<'_, Host>, ptr: u32, len: u32| -> wasmtime::Result<i64> {
                 if !caller.data().may_read {
+                    caller.data_mut().uses.refuse(Permission::ProjectRead);
                     return Ok(READ_REFUSED);
                 }
                 let Some(Extern::Memory(memory)) = caller.get_export("memory") else {
@@ -789,6 +840,7 @@ fn linker(engine: &Engine, rythme: bool) -> Result<Linker<Host>, RunError> {
                 };
                 let host = caller.data();
                 if host.line.is_some() && is_secret(host.root.as_deref(), &asked) {
+                    caller.data_mut().uses.refuse(Permission::ProjectRead);
                     return Ok(READ_REFUSED);
                 }
                 match std::fs::metadata(&file) {
@@ -801,6 +853,7 @@ fn linker(engine: &Engine, rythme: bool) -> Result<Linker<Host>, RunError> {
                 let Ok(content) = std::fs::read(&file) else {
                     return Ok(READ_NOT_FOUND);
                 };
+                caller.data_mut().uses.did(Permission::ProjectRead, &asked);
                 Ok(hand(&mut caller, &content)?.unwrap_or(READ_NOT_FOUND))
             },
         )
@@ -838,6 +891,7 @@ fn link_service(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
         "service_call",
         |mut caller: Caller<'_, Host>, ptr: u32, len: u32| -> wasmtime::Result<i64> {
             if caller.data().line.is_none() {
+                caller.data_mut().uses.refuse(Permission::Service);
                 return Ok(SERVICE_REFUSED);
             }
             if len as usize > MOST_CALL {
@@ -852,10 +906,16 @@ fn link_service(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                 Ok(call) => line.call(call),
                 Err(why) => (Err(format!("not a request: {why}")), None),
             };
-            if let Some(said) = said
-                && host.logs.len() < MOST_LOGS
-            {
-                host.logs.push(said);
+            match said {
+                Some(said) => {
+                    let shown = said.split(' ').nth(1).unwrap_or_default();
+                    let shown = shown.trim_end_matches(':');
+                    host.uses.did(Permission::Service, shown);
+                    if host.logs.len() < MOST_LOGS {
+                        host.logs.push(said);
+                    }
+                }
+                None => host.uses.refuse(Permission::Service),
             }
             let answer = match answer {
                 Ok(answer) => Told::Answer(answer),
@@ -917,6 +977,7 @@ fn link_panel(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
         "panel_show",
         |mut caller: Caller<'_, Host>, ptr: u32, len: u32| -> i64 {
             if !caller.data().may_show {
+                caller.data_mut().uses.refuse(Permission::Panel);
                 return PANEL_REFUSED;
             }
             if len as usize > MOST_PANEL {
@@ -1033,12 +1094,17 @@ fn visit<T>(
 ) -> wasmtime::Result<Result<T, i64>> {
     let host = caller.data_mut();
     if !host.may_keep {
+        host.uses.refuse(Permission::Storage);
         return Ok(Err(KEPT_REFUSED));
     }
     let (Some(kept), Some(place)) = (host.kept.as_mut(), Place::of(place)) else {
         return Ok(Err(KEPT_NO_PROJECT));
     };
-    Ok(with(kept, place)?)
+    let done = with(kept, place)?;
+    if done.is_ok() {
+        host.uses.did(Permission::Storage, "");
+    }
+    Ok(done)
 }
 
 /// A text of the memory of a module, of `most` bytes at most.

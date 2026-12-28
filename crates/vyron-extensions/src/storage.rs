@@ -345,7 +345,7 @@ fn read(file: &Path) -> Result<(Kept, bool), Unkept> {
 
 /// Makes the folder: the texts of the person may be in it, which are for them
 /// alone.
-fn create(folder: &Path) -> std::io::Result<()> {
+pub(crate) fn create(folder: &Path) -> std::io::Result<()> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

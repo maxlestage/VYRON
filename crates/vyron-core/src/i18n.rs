@@ -6491,6 +6491,24 @@ pub struct Strings {
     pub ext_aside_resume: &'static str,
     /// Extensions: In the question before it is installed: it changes what is being saved.
     pub ext_saves_alone: &'static str,
+    /// Extensions: The title, folded, of what an extension did with each permission.
+    pub ext_used: &'static str,
+    /// Extensions: The same, with how many requests were refused: how many.
+    pub ext_used_refused: &'static str,
+    /// Extensions: What the count is: when it began, as in “3 days ago”.
+    pub ext_used_lead: &'static str,
+    /// Extensions: It used none of its permissions so far.
+    pub ext_used_none: &'static str,
+    /// Extensions: A permission was never used.
+    pub ext_used_never: &'static str,
+    /// Extensions: A permission was used once: when, as in “3 days ago”.
+    pub ext_used_once: &'static str,
+    /// Extensions: A permission was used: how many times, and when the last was.
+    pub ext_used_times: &'static str,
+    /// Extensions: One request without the permission, or for what is never given.
+    pub ext_used_no_once: &'static str,
+    /// Extensions: The same: how many times.
+    pub ext_used_no: &'static str,
     /// Extensions: The size of what an extension keeps: a size.
     pub ext_kept: &'static str,
     /// Extensions: The button that erases what an extension keeps.

@@ -11,8 +11,8 @@ use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use vyron_core::i18n::{Locale, Strings, fill};
 use vyron_extensions::{
-    BadSignature, Entry, Index, InstallError, Library, Manifest, OnlineError, Package, Permission,
-    Reply, RunError, Service, Signer,
+    BadSignature, Entry, Index, InstallError, Installed, Library, Manifest, OnlineError, Package,
+    Permission, Reply, RunError, Service, Signer, Use,
 };
 use vyron_filesystem::project::Job;
 use vyron_filesystem::{DocumentId, TextVersion};
@@ -67,6 +67,9 @@ pub struct Extensions {
     /// What each extension logged, by its id, the last lines: shown in its
     /// card, whatever came of its commands.
     pub logs: HashMap<String, VecDeque<String>>,
+    /// When what they keep and did was last looked at, and the frame that last
+    /// showed them.
+    pub looked: Option<(std::time::Instant, u64)>,
 }
 
 /// An extension refused: whoever made it is not who made the one installed.
@@ -121,6 +124,22 @@ impl Extensions {
             library: folder.map(Library::open),
             ..Extensions::default()
         }
+    }
+
+    /// Looks at what they keep and did when they come to be shown, and now and
+    /// then after: a workflow, or another window, runs them too.
+    pub fn look(&mut self, frame: u64) {
+        let fresh = self.looked.filter(|(at, last)| {
+            frame.saturating_sub(*last) <= 1 && at.elapsed() < std::time::Duration::from_secs(5)
+        });
+        let at = match (fresh, &mut self.library) {
+            (Some((at, _)), _) => at,
+            (None, library) => {
+                library.iter_mut().for_each(Library::look_at_all);
+                std::time::Instant::now()
+            }
+        };
+        self.looked = Some((at, frame));
     }
 
     /// Whether a command runs.
@@ -305,6 +324,55 @@ pub fn kept(ui: &mut Ui, size: u64, may_erase: bool, colors: &Palette, t: &Strin
         may_erase && ui.small_button(t.ext_kept_erase).clicked()
     })
     .inner
+}
+
+/// What an extension did with each of its permissions, folded; `now` in seconds
+/// since 1970.
+pub fn used(ui: &mut Ui, e: &Installed, now: u64, colors: &Palette, t: &Strings) {
+    let refused = e.used.refused();
+    let (title, color) = match refused {
+        0 => (t.ext_used.to_owned(), colors.text_muted),
+        n => (fill(t.ext_used_refused, &[&n]), colors.warning),
+    };
+    ui.add_space(4.0);
+    egui::CollapsingHeader::new(RichText::new(title).color(color).small())
+        .id_salt(("vyron-ext-used", &e.manifest.id))
+        .show(ui, |ui| {
+            let small = |text: String, color| RichText::new(text).color(color).small();
+            let ago = |at: u64| vyron_panel::ago(t, now.saturating_sub(at) as i64);
+            let lead = match e.used.since {
+                0 => t.ext_used_none.to_owned(),
+                since => fill(t.ext_used_lead, &[&ago(since)]),
+            };
+            ui.label(small(lead, colors.text_muted));
+            for permission in Permission::ALL {
+                let done = e.used.of(permission).cloned().unwrap_or_default();
+                let may = e.manifest.may(permission);
+                // What it never had and never tried says nothing.
+                if e.used.since == 0 || (!may && done == Use::default()) {
+                    continue;
+                }
+                ui.add_space(4.0);
+                let right = t.ext_permissions[permission.index()];
+                ui.label(small(right.to_owned(), colors.text));
+                let times = match done.times {
+                    0 => t.ext_used_never.to_owned(),
+                    1 => fill(t.ext_used_once, &[&ago(done.at)]),
+                    n => fill(t.ext_used_times, &[&t.count(n as usize), &ago(done.at)]),
+                };
+                let text = match done.last.as_str() {
+                    "" => times,
+                    last => format!("{times} · {last}"),
+                };
+                ui.add(egui::Label::new(small(text, colors.text_muted)).wrap());
+                let no = match done.refused {
+                    0 => continue,
+                    1 => t.ext_used_no_once.to_owned(),
+                    n => fill(t.ext_used_no, &[&t.count(n as usize)]),
+                };
+                ui.label(small(format!("{} {no}", icons::WARNING), colors.warning));
+            }
+        });
 }
 
 /// That an extension no longer runs by itself, and why; whether it was asked
@@ -530,6 +598,53 @@ mod tests {
         stage.click("Enabled");
         stage.assert_hides(&["Compter les mots"]);
         assert!(!Library::open(&data.0).list[0].enabled);
+    }
+
+    #[test]
+    fn a_card_says_what_was_done_with_each_permission() {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/stats");
+        let package = Package::from_folder(&Sandbox::new(), &source).expect("the extension");
+        let data = Folder::with(&[]);
+        let extensions = data.0.join("extensions");
+        let mut library = Library::open(&extensions);
+        library.install(&package).expect("installed");
+        let now = vyron_extensions::used::now();
+        let view = (library, now, Locale::En);
+        let mut stage = Stage::with(Fake::default(), view, |ui, v, _, _, colors| {
+            let id = "vyron.text-stats";
+            v.0.look_at_all();
+            used(ui, v.0.get(id).expect("it"), v.1, colors, v.2.strings());
+            false
+        });
+        stage.assert_hides(&["It has not used them yet"]);
+        stage.click("What it did with its permissions");
+        stage.assert_shows(&["It has not used them yet."]);
+        stage.assert_hides(&["Never", "Read the text"]);
+
+        // As VYRON writes it, an hour ago.
+        let at = now - 3600;
+        let text = format!(
+            "since = {at}\n[permissions.\"editor.read\"]\ntimes = 12\nat = {at}\n\
+             last = \"src/main.rs\"\n[permissions.\"project.read\"]\nrefused = 2\n"
+        );
+        let folder = data.0.join("extensions-used/vyron.text-stats");
+        std::fs::create_dir_all(&folder).expect("a folder");
+        std::fs::write(folder.join("used.toml"), text).expect("written");
+        stage.draw();
+        stage.assert_shows(&[
+            "refused: 2",
+            "Read the text of the editor",
+            "12 times, the last one 1 h ago · src/main.rs",
+            "Show messages",
+            "Never",
+            // Asked for without the permission.
+            "Read the files of the project",
+            "Refused 2 times",
+        ]);
+        stage.assert_hides(&["Change the text", "It has not used"]);
+        stage.view().2 = Locale::Fr;
+        stage.draw();
+        stage.assert_shows(&["12 fois, la dernière il y a 1 h", "Refusé 2 fois", "Jamais"]);
     }
 
     #[test]

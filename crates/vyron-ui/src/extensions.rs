@@ -21,8 +21,8 @@ use vyron_core::i18n::{Strings, fill};
 use vyron_core::log::Level;
 use vyron_extensions::api::Side;
 use vyron_extensions::{
-    API, Change, Entry, Index, InstallError, OnlineError, Package, Permission, Pressed, Problem,
-    Reply, Request, RunError, Signer, catalog, online,
+    API, Change, Entry, Index, InstallError, Moment, OnlineError, Package, Permission, Pressed,
+    Problem, Reply, Request, RunError, Signer, catalog, online,
 };
 use vyron_filesystem::project::Job;
 use vyron_panel::task::{Ended, Task};
@@ -376,7 +376,7 @@ impl Workbench {
         let mut request = self.extension_request(command, given);
         let from_panel = pressed.is_some();
         request.pressed = pressed;
-        let Some((name, answer)) = self.start_extension(id, request, true) else {
+        let Some((name, answer)) = self.start_extension(id, request, None) else {
             return;
         };
         self.app.extensions.running = Some(Running {
@@ -426,18 +426,23 @@ impl Workbench {
 
     /// Starts a command of an extension beside the interface, if it is
     /// installed and turned on: its name, and the work. Nothing leaves from one
-    /// that nobody `asked` for.
+    /// that runs by itself.
     fn start_extension(
         &mut self,
         id: &str,
         request: Request,
-        asked: bool,
+        alone: Option<Moment>,
     ) -> Option<(String, Work)> {
         let library = self.app.extensions.library.as_ref()?;
         let installed = library.get(id).filter(|e| e.enabled)?;
         let runner = installed.runner(&library.sandbox);
         let services = &self.app.extensions.services;
-        let caller = asked
+        let runner = match alone {
+            Some(moment) => runner.alone(moment),
+            None => runner,
+        };
+        let caller = alone
+            .is_none()
             .then_some(&installed.manifest)
             .and_then(|m| services.caller(m, || self.extension_keys()));
         let name = installed
@@ -607,9 +612,11 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
         return;
     }
     wb.read_catalog();
+    wb.app.extensions.look(ui.ctx().cumulative_frame_nr());
     let Some(library) = wb.app.extensions.library.as_ref() else {
         return;
     };
+    let now = vyron_extensions::used::now();
     let checking = wb.app.extensions.checking.is_some();
     let reading = wb.app.extensions.catalog_job.is_some();
     egui::ScrollArea::vertical()
@@ -637,6 +644,7 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                     let who = RichText::new(signed_by(&e.signer, t)).small();
                     ui.label(who.color(colors.text_muted));
                     describe(ui, &e.manifest, locale, colors, t);
+                    used(ui, e, now, colors, t);
                     if let Some(lines) = wb.app.extensions.logs.get(id).filter(|l| !l.is_empty())
                         && log(ui, id, lines, colors, t)
                     {

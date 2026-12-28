@@ -143,6 +143,14 @@ fn what_it_would_change_is_found_and_never_written() {
     assert_eq!(done, Checked::Over([problem("a.py", 1, what)].into()));
     let a = std::fs::read_to_string(place.0.join("shop/a.py")).unwrap();
     assert_eq!(a, "one\nTWO\nthree\n");
+    // Its card says what it read, and not that it changed something.
+    drop(checks);
+    let library = wb.app.extensions.library.as_mut().unwrap();
+    library.look_at_all();
+    let used = &library.get("nora.checker").unwrap().used;
+    let read = used.of(Permission::EditorRead).unwrap();
+    assert_eq!((read.times, read.last.as_str()), (2, "b/c.py"));
+    assert_eq!(used.of(Permission::EditorWrite), None);
 }
 
 #[test]

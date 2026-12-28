@@ -18,6 +18,10 @@ La que necesita un servicio de Internet habla con una sola dirección, escrita e
 
 La ventana que instala una extensión dice también de quién viene: *Sin firma*, o *Firmada con la clave…*, con signos que comparar con los que publica su autor. Después, una actualización que no está firmada con la misma clave se rechaza ([los detalles](sign-an-extension.md)).
 
+## Lo que hizo con sus permisos
+
+Su tarjeta lo dice, permiso por permiso: nunca, o cuántas veces, cuándo y sobre qué fue la última. Un comando lanzado por ti, solo o por un flujo cuenta igual. Si pide lo que no puede tener, se rechaza, y la tarjeta lo muestra sin que la abras. Cuenta VYRON, no la extensión; no guarda lo que leyó, ni lo que escribió o envió, y al quitarla se borra la cuenta.
+
 ## Las que se ejecutan solas
 
 Una extensión puede pedir ejecutarse cuando abres un archivo, o cuando lo guardas, para ordenar un texto por ejemplo. Es un permiso aparte, pedido antes de instalar; una actualización que lo añade vuelve a preguntar. Lo que cambia al guardar se guarda enseguida, y *Deshacer* lo recupera. Ni lo que escribes ni lo que guardas la espera nunca: si escribes mientras trabaja, tu texto se queda como está.

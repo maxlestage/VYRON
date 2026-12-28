@@ -18,6 +18,10 @@ One that needs a service on the Internet talks to a single address, written in f
 
 The window that installs an extension also says whom it comes from: *Not signed*, or *Signed with the key…*, with signs to compare with those its author publishes. After that, an update that is not signed with the same key is refused ([the details](sign-an-extension.md)).
 
+## What it did with its permissions
+
+Its card says so, permission by permission: never, or how many times, when and on what the last one was. A command run by you, by itself or by a workflow counts the same. If it asks for what it may not have, that is refused, and the card shows it without being opened. VYRON counts, not the extension; it keeps neither what the extension read nor what it wrote or sent, and removing the extension erases the count.
+
 ## Those that run by themselves
 
 An extension may ask to run when you open a file, or when you save it, to tidy a text for instance. It is a permission of its own, asked before installing; an update that adds it asks again. What it changes when you save is saved at once, and *Undo* takes it back. Neither your typing nor your saving ever waits for it: if you write while it works, your text stays as it is.

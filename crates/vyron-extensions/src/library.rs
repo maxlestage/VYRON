@@ -7,11 +7,12 @@
 //! turned off and runs no more until it is installed again.
 
 use crate::kept::{self, Found, Held};
-use crate::manifest::{MANIFEST, Manifest, ManifestError, Permission};
-use crate::sandbox::{Code, Means, Outcome, Reply, Request, RunError, Sandbox};
+use crate::manifest::{MANIFEST, Manifest, ManifestError, Moment, Permission};
+use crate::sandbox::{Code, Means, Outcome, Ran, Reply, Request, RunError, Sandbox};
 use crate::service::Talk;
 use crate::signature::{self, BadSignature, SIGNATURE, Signer};
 use crate::storage::{self, Drawer};
+use crate::used::{self, Ledger, Uses};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -224,6 +225,8 @@ pub struct Installed {
     /// The size of what it keeps from one command to the next, in bytes, as
     /// last looked at.
     pub kept: u64,
+    /// What it did with its permissions, as last looked at.
+    pub used: Uses,
     /// Who answers for it, as when it was installed.
     pub signer: Signer,
     /// What it runs, once ready: its module is compiled the first time.
@@ -233,6 +236,12 @@ pub struct Installed {
 }
 
 impl Installed {
+    /// Looks at what it keeps and what it did, under the folder of them all.
+    fn look(&mut self, extensions: &Path) {
+        self.kept = storage::size(extensions, &self.manifest.id);
+        self.used = used::read(extensions, &self.manifest.id);
+    }
+
     /// What runs its commands, on another thread if need be.
     pub fn runner(&self, sandbox: &Sandbox) -> Runner {
         Runner {
@@ -246,6 +255,12 @@ impl Installed {
                 .parent()
                 .map(|extensions| Drawer::of(extensions, &self.folder, &self.manifest.id)),
             talk: None,
+            looks: false,
+            alone: None,
+            ledger: self.folder.parent().map(|extensions| {
+                let id = &self.manifest.id;
+                Arc::new(Ledger::of(extensions, &self.folder, id))
+            }),
         }
     }
 }
@@ -263,6 +278,12 @@ pub struct Runner {
     drawer: Option<Drawer>,
     /// How it talks to its service.
     talk: Option<Talk>,
+    /// Whether it only looks: what it would change is not changed.
+    looks: bool,
+    /// What made it run, when nobody asked for it.
+    alone: Option<Moment>,
+    /// Where what it does is counted.
+    ledger: Option<Arc<Ledger>>,
 }
 
 impl Runner {
@@ -277,6 +298,19 @@ impl Runner {
     /// for its command. Without this, nothing leaves.
     pub fn talking(mut self, talk: Talk) -> Runner {
         self.talk = Some(talk);
+        self
+    }
+
+    /// The same, that only looks: whoever runs it does not write what it
+    /// answers, nor shows its panel.
+    pub fn looking(mut self) -> Runner {
+        self.looks = true;
+        self
+    }
+
+    /// The same, for a command that runs by itself: what made it run.
+    pub fn alone(mut self, moment: Moment) -> Runner {
+        self.alone = Some(moment);
         self
     }
 
@@ -303,17 +337,28 @@ impl Runner {
             }
             self.sandbox.load(bytes, &self.manifest)
         });
-        match module {
+        let mut ran = match module {
             Ok(code) => {
                 let means = Means {
                     drawer: self.drawer.clone(),
                     talk: self.talk.clone(),
+                    looks: self.looks,
                 };
-                self.sandbox
-                    .run_code(code, &self.manifest, project, means, request)
+                let document = request.path.clone().unwrap_or_default();
+                let ran_alone = |ran: &Ran| ran.reply != Err(RunError::Secret);
+                let mut ran =
+                    (self.sandbox).run_code(code, &self.manifest, project, means, request);
+                if let Some(moment) = self.alone.filter(|_| ran_alone(&ran)) {
+                    ran.uses.did(moment.permission(), &document);
+                }
+                ran
             }
-            Err(e) => (Err(e.clone()), Vec::new()),
+            Err(e) => Ran::failed(e.clone()),
+        };
+        if let Some(ledger) = &self.ledger {
+            ledger.add(std::mem::take(&mut ran.uses));
         }
+        (ran.reply, ran.logs)
     }
 
     /// One text that changes with the module and its rights. None when what it
@@ -513,6 +558,7 @@ impl Library {
                         modified,
                         readme: std::fs::read_to_string(path.join(README)).ok(),
                         kept: storage::size(folder, &manifest.id),
+                        used: used::read(folder, &manifest.id),
                         signer,
                         fingerprint: state
                             .installed
@@ -583,6 +629,7 @@ impl Library {
         // What another of this name kept, removed without VYRON, is not for it.
         if self.get(id).is_none() && !self.broken.iter().any(|(name, _)| name == id) {
             storage::erase(&self.folder, id).map_err(disk)?;
+            used::erase(&self.folder, id).map_err(disk)?;
         }
         let folder = self.folder.join(id);
         let change = match self.get(id) {
@@ -606,6 +653,7 @@ impl Library {
             modified: false,
             readme: package.readme.clone(),
             kept: storage::size(&self.folder, id),
+            used: used::read(&self.folder, id),
             signer: package.signer.clone(),
             module: Arc::default(),
             fingerprint: prints.module.clone(),
@@ -647,10 +695,18 @@ impl Library {
         })
     }
 
-    /// Looks again at the size of what an extension keeps: it ran.
+    /// Looks again at the size of what an extension keeps and at what it did
+    /// with its permissions: it ran.
     pub fn look_at_kept(&mut self, id: &str) {
-        if let Some(e) = self.list.iter_mut().find(|e| e.manifest.id == id) {
-            e.kept = storage::size(&self.folder, id);
+        for e in self.list.iter_mut().filter(|e| e.manifest.id == id) {
+            e.look(&self.folder);
+        }
+    }
+
+    /// Looks again at each of them, as [`Library::look_at_kept`] does.
+    pub fn look_at_all(&mut self) {
+        for e in &mut self.list {
+            e.look(&self.folder);
         }
     }
 
@@ -669,7 +725,7 @@ impl Library {
         };
         std::fs::remove_dir_all(&self.list[at].folder)
             .map_err(|e| InstallError::Disk(e.to_string()))?;
-        let erased = storage::erase(&self.folder, id);
+        let erased = storage::erase(&self.folder, id).and(used::erase(&self.folder, id));
         self.list.remove(at);
         self.installed.remove(id);
         self.save_state(|state| {

@@ -115,8 +115,15 @@ impl Services {
         self.leaving.push(task);
     }
 
+    /// Whether the keychain has still to answer.
+    pub fn is_busy(&self) -> bool {
+        let asked = self.asking.as_ref().is_some_and(|a| a.job.is_some());
+        asked || !self.leaving.is_empty()
+    }
+
     /// Takes what the keychain answered: something to tell the person.
     pub fn poll(&mut self) -> Option<News> {
+        self.leaving.retain_mut(|task| task.poll().is_none());
         let asking = self.asking.as_mut()?;
         let name = asking.name.clone();
         match asking.job.as_mut()? {

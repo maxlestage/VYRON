@@ -22,6 +22,7 @@ pub mod sandbox;
 pub mod service;
 pub mod signature;
 pub mod storage;
+pub mod used;
 
 pub use api::{API, Api, Side};
 pub use catalog::catalog;
@@ -32,3 +33,4 @@ pub use panel::{Panel, Pressed};
 pub use sandbox::{Outcome, Problem, Reply, Request, RunError, Sandbox, TABLE_ELEMENTS, TIME};
 pub use service::{Reach, Service, Talk};
 pub use signature::{AuthorKey, BadSignature, SIGNATURE, Signer};
+pub use used::{Use, Uses};

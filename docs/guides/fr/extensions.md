@@ -18,6 +18,10 @@ Celle qui a besoin d'un service sur Internet parle à une seule adresse, écrite
 
 La fenêtre qui installe une extension dit aussi de qui elle vient : *Sans signature*, ou *Signée avec la clé…*, avec des signes à comparer à ceux que publie son auteur. Ensuite, une mise à jour qui n'est pas signée par la même clé est refusée ([les détails](sign-an-extension.md)).
 
+## Ce qu'elle a fait de ses droits
+
+Sa carte le dit, droit par droit : jamais, ou combien de fois, quand et sur quoi la dernière. Une commande lancée par vous, seule ou par un enchaînement compte pareil. Si elle demande ce qu'elle n'a pas le droit d'avoir, c'est refusé, et la carte le montre sans que vous l'ouvriez. C'est VYRON qui compte, pas l'extension ; il ne garde ni ce qu'elle a lu, ni ce qu'elle a écrit ou envoyé, et la retirer efface le compte.
+
 ## Celles qui se lancent toutes seules
 
 Une extension peut demander à se lancer quand vous ouvrez un fichier, ou quand vous l'enregistrez, pour ranger un texte par exemple. C'est une permission à part, demandée avant l'installation ; une mise à jour qui l'ajoute repose la question. Ce qu'elle change à l'enregistrement est enregistré aussitôt, et *Annuler* le reprend. Votre frappe et vos enregistrements ne l'attendent jamais : si vous écrivez pendant qu'elle travaille, votre texte reste tel quel.

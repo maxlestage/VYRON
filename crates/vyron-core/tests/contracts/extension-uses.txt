@@ -1,0 +1,10 @@
+version 1.0
+Use.at: u64
+Use.last: String
+Use.refused: u64
+Use.times: u64
+Uses.permissions: BTreeMap<String,Use>
+Uses.rest: toml::Table #[serde(flatten)]
+Uses.since: u64
+struct Use #[serde(default)]
+struct Uses #[serde(default)]

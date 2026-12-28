@@ -190,7 +190,7 @@ impl Checks for Step {
         }
         let known = self.project.clone().filter(|_| may(Permission::Storage));
         let known = known.and_then(|known| known.wait());
-        let runner = extension.runner.clone();
+        let runner = extension.runner.clone().looking();
         let runner = runner.in_project(known.map(|project| project.id.to_string()));
         let runner = match extension.caller.clone() {
             Some(caller) => runner.talking(caller.talk()),
