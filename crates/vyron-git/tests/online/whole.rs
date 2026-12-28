@@ -11,6 +11,16 @@ fn projects(bench: &Bench) -> PathBuf {
     folder
 }
 
+/// A file of a clone, its lines ended as in the project: the Git of Windows
+/// ends them as its person set it.
+fn written(folder: &Path, name: &str) -> String {
+    let text = std::fs::read_to_string(folder.join(name)).unwrap();
+    match cfg!(windows) {
+        true => text.replace("\r\n", "\n"),
+        false => text,
+    }
+}
+
 fn cloned(bench: &Bench, branch: &str) -> Result<PathBuf, Fault> {
     let address = bench.address();
     clone_in(&projects(bench), &address, branch, &Access::Own, &mut on)
@@ -53,11 +63,8 @@ fn a_clone_is_an_ordinary_folder_with_everything() {
     assert!(steps.contains(&Step::Asking));
     assert_eq!(there(&bench), ["app"], "nothing beside it");
     assert_eq!(folder.file_name().unwrap(), "app");
-    let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
-    assert_eq!(
-        (read("a.txt"), read("login.txt")),
-        ("two\n".into(), "here\n".into())
-    );
+    assert_eq!(written(&folder, "a.txt"), "two\n");
+    assert_eq!(written(&folder, "login.txt"), "here\n");
     let git = |args: &[&str]| told(&bench.host.home.0, &folder, args);
     assert_eq!(git(&["branch", "--show-current"]), "fix/login");
     assert_eq!(git(&["rev-parse", "--is-shallow-repository"]), "false");
@@ -127,7 +134,7 @@ fn a_private_project_is_cloned_without_the_token_in_it() {
     }
     assert!(there(&bench).is_empty());
     let folder = clone_in(&projects(&bench), &address, "main", &access, &mut on).unwrap();
-    assert_eq!(std::fs::read(folder.join("a.txt")).unwrap(), b"one\n");
+    assert_eq!(written(&folder, "a.txt"), "one\n");
     no_token_in(&projects(&bench));
     let url = told(
         &bench.host.home.0,

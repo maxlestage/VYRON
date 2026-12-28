@@ -560,9 +560,10 @@ fn answer(shared: &Shared, mut stream: TcpStream) -> std::io::Result<()> {
         let (first, rest) = body.split_at(body.len() / 2);
         stream.write_all(first)?;
         wait(shared, &Mood::Stalls);
-        return stream.write_all(rest);
+        stream.write_all(rest)?;
+    } else {
+        stream.write_all(body)?;
     }
-    stream.write_all(body)?;
     // Closed at once, Windows can drop what is still on its way: the one that
     // asked closes first.
     stream.shutdown(std::net::Shutdown::Write)?;

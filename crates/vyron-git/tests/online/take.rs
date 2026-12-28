@@ -1290,8 +1290,11 @@ fn stopped_while_it_comes_the_next_time_works() {
     let before = state(&bench, &copy);
     server.set(Mood::Stalls);
     let start = std::time::Instant::now();
-    let answer = copy.look(None, &access, &mut |p| {
-        p.step != Step::Receiving || start.elapsed().as_secs() < 2
+    // Git does not always tell that it receives so few files: what the host
+    // gave does, and the time.
+    let given = server.given();
+    let answer = copy.look(None, &access, &mut |_| {
+        server.given() < given + 50_000 || start.elapsed().as_secs() < 2
     });
     assert_eq!(answer, Err(Fault::Cancelled));
     server.set(Mood::Good);
