@@ -162,17 +162,21 @@ macos() {
     codesign --force --deep --sign - "$app"
     ln -s /Applications "$work/dmg/Applications"
     local dmg=$out/VYRON-${LABEL}-${arch}.dmg
-    # hdiutil sometimes finds the disk still busy: it is tried again, then
-    # asked for an image it makes without opening a disk. It says why.
-    local attempt
-    for attempt in 1 2 3; do
-        hdiutil create -volname VYRON -srcfolder "$work/dmg" -ov -format UDZO "$dmg" && return
+    # Told how big the disk is: the size hdiutil guesses is sometimes too small
+    # for what it holds ("No space left on device"). What stays empty takes
+    # nothing once compressed. It is tried again, bigger, as it also finds the
+    # system busy at times. Never `makehybrid`: its files no longer match their
+    # seal.
+    local attempt size
+    size=$(du -sm "$work/dmg" | cut -f1)
+    for attempt in 1 2 3 4; do
+        hdiutil create -volname VYRON -srcfolder "$work/dmg" -fs HFS+ \
+            -size "$((size * (attempt + 1) + 32))m" -ov -format UDZO "$dmg" && return
         echo "hdiutil could not make $dmg (attempt $attempt)" >&2
         sleep 5
     done
     df -h "$work" >&2
-    hdiutil makehybrid -hfs -hfs-volume-name VYRON -o "$work/plain.dmg" "$work/dmg"
-    hdiutil convert "$work/plain.dmg" -ov -format UDZO -o "$dmg"
+    return 1
 }
 
 windows() {
