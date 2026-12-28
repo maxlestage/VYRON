@@ -18,10 +18,13 @@ pub struct Elsewhere {
 }
 
 impl Elsewhere {
-    /// One for this project; `beside` is a folder that is not in it.
+    /// One for this project; `beside` is a folder that is not in it, where
+    /// `there` is made, unless the project is a link to it.
     pub fn of(root: &Path, beside: &Path) -> Elsewhere {
         let there = beside.join("there");
-        symlink(root, &there).unwrap();
+        if !there.exists() {
+            symlink(root, &there).unwrap();
+        }
         Elsewhere {
             root: root.to_path_buf(),
             there: there.to_string_lossy().into_owned(),

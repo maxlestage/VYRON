@@ -3,8 +3,7 @@
 
 use super::*;
 use vyron_container::Joined;
-use vyron_core::process::Room;
-use vyron_lsp::Place;
+use vyron_core::process::{Room, Sides};
 
 /// The server of a language in the container of a project.
 pub(super) enum There {
@@ -13,7 +12,7 @@ pub(super) enum There {
     /// Its container is asked.
     Looking,
     /// This one.
-    Found(&'static Spec, Arc<Place>),
+    Found(&'static Spec, Arc<Sides>),
 }
 
 impl Workbench {
@@ -83,9 +82,9 @@ impl Workbench {
         }
     }
 
-    /// The servers of this container, all in the same place: the sources of
-    /// the libraries they lead to are brought once.
-    fn lsp_place_of(&mut self, joined: &Arc<Joined>) -> Option<Arc<Place>> {
+    /// The two sides of this container, for its servers and its debugger: the
+    /// sources of the libraries they lead to are brought once.
+    pub(crate) fn lsp_place_of(&mut self, joined: &Arc<Joined>) -> Option<Arc<Sides>> {
         let name = Room::name(&**joined);
         let places = &mut self.language.lsp.there.places;
         if let Some(place) = places.get(&name) {
@@ -95,7 +94,7 @@ impl Workbench {
         // Open documents have the real names of their files.
         let folder = std::env::temp_dir().canonicalize().ok()?;
         let shelf = folder.join(format!("vyron-there-{own}"));
-        let place = Arc::new(Place::new(joined.clone(), shelf));
+        let place = Arc::new(Sides::new(joined.clone(), shelf));
         places.insert(name, place.clone());
         Some(place)
     }
@@ -137,7 +136,7 @@ impl Workbench {
 pub(super) fn start_in_place(
     spec: &Spec,
     program: &Path,
-    place: Option<&Arc<Place>>,
+    place: Option<&Arc<Sides>>,
     root: &Path,
     wake: impl Fn(std::time::Duration) + Send + std::marker::Sync + 'static,
 ) -> std::io::Result<Client> {

@@ -1,6 +1,10 @@
 //! Sessions with the real debuggers of the machine. Ignored by default:
 //! `cargo test -p vyron-dap --test real -- --ignored`.
 
+#[cfg(unix)]
+#[path = "../../vyron-core/tests/elsewhere/mod.rs"]
+mod elsewhere;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vyron_core::Language;
@@ -343,6 +347,86 @@ fn the_tests_of_a_python_subproject_are_debugged_from_its_folder() {
     ];
     let plan = debug_tests("subproject", &files, "stock/tests/test_cart.py", 7);
     assert!(plan.cwd.ends_with("stock"), "{:?}", plan.cwd);
+}
+
+/// A file debugged in the container of its project, made up here: what is
+/// needed is asked there, and nothing it says is a name of there.
+#[cfg(unix)]
+fn debug_elsewhere(name: &str, files: &[(&str, &str)], file: &str, line: usize) -> adapters::Plan {
+    use std::sync::Arc;
+    let base = std::env::temp_dir().join(format!("vyron-dap-there-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    // A program there knows its folder by its name of there alone.
+    let there = base.join("there");
+    for (file, text) in files {
+        let file = there.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let base = std::fs::canonicalize(&base).unwrap();
+    std::os::unix::fs::symlink(base.join("there"), base.join("shop")).unwrap();
+    let (dir, file) = (base.join("shop"), base.join("shop").join(file));
+    let room = Arc::new(elsewhere::Elsewhere::of(&dir, &base));
+    let sides = vyron_core::process::Sides::new(room.clone(), base.join("shelf"));
+    let mut said = String::new();
+    let plan = adapters::prepare_there(
+        &file,
+        Language::from_path(&file),
+        Some(&dir),
+        &[],
+        Arc::new(sides),
+        &mut |l| said += &(l + "\n"),
+        &Default::default(),
+    )
+    .unwrap_or_else(|p| panic!("{p:?}"));
+    stops_and_shows_total(plan.clone(), &file, line);
+    let asked = room.asked.lock().unwrap().len();
+    assert!(asked >= 2, "{asked}");
+    let _ = std::fs::remove_dir_all(&base);
+    plan
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs lldb-dap or gdb, and a C compiler"]
+fn a_c_program_is_debugged_in_the_container_of_its_project() {
+    let text = "#include <stdio.h>\n\nint main(void) {\n    int total = 10;\n    \
+                printf(\"%d\\n\", total);\n    return 0;\n}\n";
+    debug_elsewhere("c", &[("till.c", text)], "till.c", 5);
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs lldb-dap or gdb"]
+fn a_rust_program_is_debugged_in_the_container_of_its_project() {
+    let text = "fn main() {\n    let total: i32 = (1..=4).sum();\n    let seen = total;\n    println!(\"{seen}\");\n}\n";
+    debug_elsewhere(
+        "rust",
+        &[RUST_SHOP, ("src/main.rs", text)],
+        "src/main.rs",
+        3,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs Python with debugpy"]
+fn a_python_program_is_debugged_in_the_container_of_its_project() {
+    let text = "total = sum([1, 2, 3, 4])\nprint(total)\n";
+    // An environment of this computer, which does not start there.
+    let files = [("till.py", text), (".venv/pyvenv.cfg", "")];
+    let plan = debug_elsewhere("python", &files, "till.py", 2);
+    assert_eq!(plan.launch["python"], json!(["python3"]));
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs Python with debugpy"]
+fn the_tests_of_python_are_debugged_in_the_container_of_their_project() {
+    let test = "import unittest\n\nclass Cart(unittest.TestCase):\n    def test_four_items(self):\n        \
+                total = sum([1, 2, 3, 4])\n        self.assertEqual(total, 10)\n";
+    let files = [("tests/test_cart.py", test)];
+    debug_elsewhere("unittest", &files, "tests/test_cart.py", 6);
 }
 
 /// The arguments given to the programs that stop on an error: a space,

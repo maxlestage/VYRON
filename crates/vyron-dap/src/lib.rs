@@ -3,14 +3,15 @@
 //! The Debug Adapter Protocol (DAP) lets one editor drive the debugger of
 //! every language: lldb-dap or gdb for Rust, C and C++, debugpy for Python,
 //! `rythme dap` for Rythme, Delve for Go. Node, for JavaScript and
-//! TypeScript, speaks another protocol: `node` stands in between. A [`Session`] starts an adapter, writes to it and reads
-//! from it on threads of their own, and hands what came to the interface,
-//! which asks again each frame. [`attach`] debugs a program that already runs.
-//! [`adapters`] knows which adapter goes with
-//! which language, how to start it, and how to build the program to debug;
-//! [`arguments`] cuts what the person types for that program,
-//! [`points`] says when a breakpoint stops, and [`faults`] which error the
-//! program stopped on.
+//! TypeScript, speaks another protocol: `node` stands in between.
+//!
+//! A [`Session`] starts an adapter, writes to it and reads from it on threads
+//! of their own, and hands what came to the interface, which asks again each
+//! frame. [`attach`] debugs a program that already runs. [`adapters`] knows
+//! which adapter goes with which language, how to start it, and how to build
+//! the program to debug; [`arguments`] cuts what the person types for that
+//! program, [`points`] says when a breakpoint stops, and [`faults`] which
+//! error the program stopped on.
 //!
 //! The messages are framed as those of the language servers: a
 //! `Content-Length` header, then JSON.
@@ -22,10 +23,13 @@ mod call;
 pub mod faults;
 pub mod folder;
 mod go;
+mod names;
 mod node;
 pub mod points;
+mod there;
 
 pub use serde_json::{Value, json};
+pub use there::{debugs_here_only, debugs_there};
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -36,7 +40,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use vyron_core::messages::{frame, read_message};
-use vyron_core::process::{self, Tie};
+use vyron_core::process::{self, Sides, Tie};
+use vyron_platform_core::TaskId;
 
 /// What came from an adapter.
 #[derive(Debug, Clone, PartialEq)]
@@ -157,6 +162,16 @@ pub struct Session {
     debugged: Arc<AtomicU32>,
     /// The program ran before the session, and goes on after it.
     held: Option<attach::Held>,
+    /// Where the debugger runs, when it is not this computer, and its mark
+    /// there.
+    there: Option<(Arc<Sides>, String)>,
+}
+
+/// An adapter of this computer.
+fn command(program: &Path, args: &[String], cwd: &Path) -> Command {
+    let mut command = Command::new(program);
+    command.args(args).current_dir(process::plain(cwd));
+    command
 }
 
 /// Follows the program debugged, from what the debugger tells of it.
@@ -183,7 +198,13 @@ impl Session {
         cwd: &Path,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> std::io::Result<Session> {
-        Self::begin(program, args, cwd, None, false, Arc::new(wake))
+        Self::begin(
+            command(program, args, cwd),
+            None,
+            None,
+            false,
+            Arc::new(wake),
+        )
     }
 
     /// Starts the debugger of a plan, the way it speaks.
@@ -199,15 +220,18 @@ impl Session {
         if *kind == adapters::Kind::Node {
             return Self::with_node(plan, wake);
         }
+        if let Some(sides) = &plan.there {
+            let mark = TaskId::random().map_err(std::io::Error::other)?.to_string();
+            let program = program.to_string_lossy();
+            let words = std::iter::once(&*program).chain(args.iter().map(String::as_str));
+            let words = words.map(there::word).collect::<Vec<_>>().join(" ");
+            let command = sides.command(&format!("exec {words}"), &plan.cwd, &[], &mark)?;
+            let there = Some((sides.clone(), mark));
+            return Self::begin(command, None, there, false, Arc::new(wake));
+        }
         let line = kind.calls().then(call::Line::open).transpose()?;
-        let mut session = Self::begin(
-            program,
-            args,
-            &plan.cwd,
-            line,
-            plan.attached,
-            Arc::new(wake),
-        )?;
+        let command = command(program, args, &plan.cwd);
+        let mut session = Self::begin(command, line, None, plan.attached, Arc::new(wake))?;
         session.held = plan.attached.then(|| attach::Held::of(plan));
         Ok(session)
     }
@@ -234,23 +258,21 @@ impl Session {
             over: Arc::default(),
             debugged: Arc::default(),
             held: None,
+            there: None,
         })
     }
 
     /// Starts an adapter that speaks on its standard streams, or that calls
-    /// on `line`; `attached`, its program is not its own.
+    /// on `line`; `there`, it runs in another place, under this mark;
+    /// `attached`, its program is not its own.
     fn begin(
-        program: &Path,
-        args: &[String],
-        cwd: &Path,
+        mut command: Command,
         line: Option<call::Line>,
+        there: Option<(Arc<Sides>, String)>,
         attached: bool,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> std::io::Result<Session> {
-        let mut command = Command::new(program);
         command
-            .args(args)
-            .current_dir(process::plain(cwd))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -270,6 +292,7 @@ impl Session {
         let (over, debugged) = (Arc::new(AtomicBool::new(false)), Arc::default());
 
         let (writer, to_write) = channel::<Value>();
+        let sides = there.as_ref().map(|(sides, _)| sides.clone());
         // Where to write comes once the debugger called.
         let (called, end) = channel::<Box<dyn Write + Send>>();
         std::thread::Builder::new()
@@ -279,7 +302,10 @@ impl Session {
                     return;
                 };
                 for message in to_write {
-                    let bytes = frame(&message);
+                    let bytes = match &sides {
+                        Some(sides) => frame(&names::to_there(sides, message)),
+                        None => frame(&message),
+                    };
                     if end.write_all(&bytes).and_then(|_| end.flush()).is_err() {
                         break;
                     }
@@ -307,6 +333,7 @@ impl Session {
         let (sender, incoming) = channel();
         let (waited, followed) = (over.clone(), Arc::clone(&debugged));
         let follows = line.is_some() && !attached;
+        let sides = there.as_ref().map(|(sides, _)| sides.clone());
         std::thread::Builder::new()
             .name("vyron-dap-read".into())
             .spawn(move || {
@@ -324,6 +351,10 @@ impl Session {
                 };
                 let mut reader = BufReader::new(from);
                 while let Some(message) = read_message(&mut reader) {
+                    let message = match &sides {
+                        Some(sides) => names::to_here(sides, message),
+                        None => message,
+                    };
                     if let Some(m) = classify(&message) {
                         if follows {
                             follow(&m, &followed);
@@ -355,6 +386,7 @@ impl Session {
             over,
             debugged,
             held: None,
+            there,
         })
     }
 
@@ -480,6 +512,7 @@ impl Drop for Session {
         };
         let debugged = Arc::clone(&self.debugged);
         let held = self.held.take();
+        let there = self.there.take();
         let grace = if held.is_some() { LETS_GO } else { GRACE };
         process::let_go_then(child, tie, grace, move |well| {
             drop(held);
@@ -488,6 +521,10 @@ impl Drop for Session {
             match debugged.swap(0, Ordering::Relaxed) {
                 pid if pid != 0 && !well => process::kill_group(pid),
                 _ => {}
+            }
+            // What is there can outlive what was started here for it.
+            if let Some((sides, mark)) = there {
+                sides.room().end(&mark);
             }
         });
     }

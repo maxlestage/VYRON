@@ -8172,6 +8172,12 @@ pub struct Strings {
     pub dbg_unsupported: &'static str,
     /// The debugger.
     pub dbg_missing: &'static str,
+    /// What the container of the project does not have, and what installs it.
+    pub dbg_missing_there: &'static str,
+    /// Where what is debugged runs, with a container.
+    pub dbg_there: &'static str,
+    /// The same, for a language whose debugger does not follow.
+    pub dbg_only_here: &'static str,
     /// The debugger.
     pub dbg_build_failed: &'static str,
     /// The debugger.

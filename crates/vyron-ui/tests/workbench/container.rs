@@ -264,3 +264,68 @@ fn the_language_server_is_that_of_the_container() {
     drop(h);
     assert!(!brought.exists());
 }
+
+/// The debugger of the container runs the program there and speaks of its
+/// files: the window shows those of here, and the source of a library where
+/// the program stops, only to be read.
+#[test]
+fn the_debugger_is_that_of_the_container() {
+    let (root, docker) = shop("container-debugger");
+    let till = root.join("till.py");
+    std::fs::write(&till, "import json\njson.loads()\n").unwrap();
+    std::fs::write(root.join("till.go"), "package main\n\nfunc main() {}\n").unwrap();
+    let there = docker.with_file_name("there");
+    std::fs::create_dir(&there).unwrap();
+    let library = root.with_file_name("json.py");
+    std::fs::write(&library, "def loads(): ...\n").unwrap();
+    std::fs::write(there.join("library"), library.to_str().unwrap()).unwrap();
+    let python = there.join("python3");
+    std::fs::write(&python, include_str!("container_debugger.py")).unwrap();
+    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let mut h = window(&root, docker.clone());
+    start(&mut h);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    h.state_mut().open_path(till.clone());
+    settle(&mut h);
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.set_caret(14, false);
+    h.state_mut().run(CommandId::ToggleBreakpoint);
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "the source of the library", |wb| {
+        let doc = wb.active_document().unwrap();
+        doc.path.as_ref().is_some_and(|p| p.ends_with("json.py"))
+    });
+    settle(&mut h);
+    h.get_by_label_contains("The program and its debugger run in the container");
+    h.get_by_label_contains(&format!("container yes, {}", till.display()));
+    // What the program holds stays as it is there.
+    h.query_all_by_label_contains("/workspaces/shop/till.py")
+        .next()
+        .unwrap();
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.buffer.text(), "def loads(): ...\n");
+    let brought = doc.path.clone().unwrap();
+    assert_ne!(brought, library);
+    h.state_mut().run(CommandId::StopDebugging);
+    settle(&mut h);
+
+    // A container without a debugger says how to have one.
+    std::fs::write(&python, "#!/bin/sh\nexit 3\n").unwrap();
+    std::fs::copy(&python, there.join("python")).unwrap();
+    h.state_mut().open_path(till);
+    settle(&mut h);
+    h.state_mut().run(CommandId::StartDebugging);
+    wait_for(&mut h, "python3 -m pip install debugpy");
+    h.get_by_label_contains("debugpy is not in the container of the project");
+
+    // What VYRON cannot debug there yet is said.
+    h.state_mut().open_path(root.join("till.go"));
+    settle(&mut h);
+    h.state_mut().run(CommandId::StartDebugging);
+    wait_for(&mut h, "Go is debugged with the tools of your computer");
+    h.state_mut().run(CommandId::StopDebugging);
+    drop(h);
+    assert!(!brought.exists());
+}

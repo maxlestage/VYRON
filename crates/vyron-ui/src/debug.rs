@@ -20,8 +20,11 @@ use egui::{
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use vyron_core::Language;
 use vyron_core::i18n::fill;
+use vyron_core::process::Sides;
 use vyron_core::{CommandId, Strings};
 use vyron_dap::adapters::{self, Kind, Plan, Problem};
 use vyron_dap::{Incoming, Session, Value, json};
@@ -418,6 +421,10 @@ impl Workbench {
                 let language = run.language;
                 let args = run.args.clone();
                 let target = run.target.clone();
+                let away = match target {
+                    None => self.debug_away(&file, language),
+                    Some(_) => None,
+                };
                 let prep = Work::spawn("vyron-debug-prepare", &repaint, move |w| {
                     let mut say = |line: String| w.send(line);
                     let result = match (chosen, target) {
@@ -427,23 +434,28 @@ impl Workbench {
                             cwd,
                             built: None,
                             attached: target.is_some(),
+                            there: None,
                         }),
                         (None, Some(target)) => attach::prepare(&target, top.as_deref()),
-                        (None, None) => adapters::prepare(
-                            &file,
-                            language,
-                            top.as_deref(),
-                            &args,
-                            &mut say,
-                            w.stop_flag(),
-                        ),
+                        (None, None) => {
+                            let (top, stop) = (top.as_deref(), w.stop_flag());
+                            let say = &mut say;
+                            match away {
+                                Some(sides) => adapters::prepare_there(
+                                    &file, language, top, &args, sides, say, stop,
+                                ),
+                                None => adapters::prepare(&file, language, top, &args, say, stop),
+                            }
+                        }
                     };
                     match result {
                         Ok(plan) => Prep::Ready(Box::new(plan)),
                         Err(p) => Prep::Failed(p),
                     }
                 });
-                run.prep = Some(prep);
+                if let Some(run) = self.running.debug.run.as_mut() {
+                    run.prep = Some(prep);
+                }
             }
             Phase::Building => self.debug_poll_build(),
             _ => self.debug_poll_session(),
@@ -451,6 +463,26 @@ impl Workbench {
         if std::mem::take(&mut self.running.debug.values_dirty) {
             self.update_inline_values();
         }
+    }
+
+    /// The container where a file is debugged, when its project runs in one;
+    /// the console says where it is.
+    fn debug_away(&mut self, file: &Path, language: Language) -> Option<Arc<Sides>> {
+        let joined = self.running.rooms.of(file)?;
+        if self.is_held(&joined.root) {
+            return None;
+        }
+        let t = self.strings();
+        if vyron_dap::debugs_there(language) {
+            let sides = self.lsp_place_of(&joined)?;
+            self.running.debug.say(Voice::Info, t.dbg_there);
+            return Some(sides);
+        }
+        if vyron_dap::debugs_here_only(language) {
+            let said = fill(t.dbg_only_here, &[&language.name()]);
+            self.running.debug.say(Voice::Info, said);
+        }
+        None
     }
 
     /// Writes the values of the variables at the end of the lines that use

@@ -314,6 +314,7 @@ pub(crate) fn prepare(
         cwd: cwd.to_path_buf(),
         built: Some(Arc::new(built)),
         attached: false,
+        there: None,
     })
 }
 

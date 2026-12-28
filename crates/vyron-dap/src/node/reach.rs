@@ -185,6 +185,7 @@ pub(crate) fn reach(target: &Target, cwd: &Path) -> Result<Plan, Problem> {
             cwd: cwd.to_path_buf(),
             built: None,
             attached: true,
+            there: None,
         }),
         Some((false, _)) => Err(Problem::PortTaken(port)),
         None => Err(Problem::Other(format!(

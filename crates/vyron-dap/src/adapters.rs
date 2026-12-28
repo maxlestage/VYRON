@@ -4,6 +4,7 @@
 //! is for Python and Rythme.
 
 use crate::folder::Folder;
+use crate::there::There;
 use crate::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -13,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 use vyron_core::Language;
-use vyron_core::process::{self, kill_tree, no_window, plain, unmarked, which};
+use vyron_core::process::{self, Sides, kill_tree, no_window, plain, unmarked, which};
 use vyron_core::python;
 use vyron_core::rust::{self, Target};
 
@@ -135,6 +136,13 @@ pub enum Problem {
         /// The command that installs it.
         install: String,
     },
+    /// The same, in the container where the project runs.
+    MissingThere {
+        /// The debugger, or what builds the program.
+        adapter: &'static str,
+        /// The command that installs it there.
+        install: String,
+    },
     /// The virtual environment of the project no longer starts: its folder,
     /// and the command that makes it again.
     Environment {
@@ -212,6 +220,9 @@ pub struct Plan {
     /// The program ran before the session, and goes on after it: `launch`
     /// holds the arguments of `attach`.
     pub attached: bool,
+    /// Where the debugger runs, with the program, when it is not this
+    /// computer: `launch` still names the files of here.
+    pub there: Option<Arc<Sides>>,
 }
 
 /// The arguments of `initialize`.
@@ -351,19 +362,23 @@ fn gdb_version(line: &str) -> Option<u32> {
     last.split('.').next()?.parse().ok()
 }
 
-/// Whether a GDB speaks the protocol of the debuggers: since version 14.
+/// Whether a GDB that says this of itself speaks the protocol of the
+/// debuggers: since version 14. One written another way is tried.
+pub(crate) fn gdb_is_new(said: &str) -> bool {
+    gdb_version(said).is_none_or(|v| v >= 14)
+}
+
+/// The same, asked to the program.
 fn gdb_speaks(program: &Path) -> bool {
     let said = no_window(&mut Command::new(program))
         .arg("--version")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output();
-    let version = said.ok().and_then(|out| {
+    said.is_ok_and(|out| {
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
-        gdb_version(text.lines().next()?)
-    });
-    // A version written another way: it is tried.
-    version.is_none_or(|v| v >= 14)
+        gdb_is_new(text.lines().next().unwrap_or_default())
+    })
 }
 
 /// The debugger of compiled programs: lldb-dap, else GDB.
@@ -401,7 +416,7 @@ pub fn native() -> Result<Adapter, Problem> {
 
 /// What a Python says when it is asked for a package.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Asked {
+pub(crate) enum Asked {
     /// It has it.
     Here,
     /// It does not.
@@ -410,6 +425,18 @@ enum Asked {
     Managed,
     /// It does not start.
     Broken,
+}
+
+impl Asked {
+    /// What [`QUESTION`] answers, by the code it ends with.
+    pub(crate) fn of(code: Option<i32>) -> Asked {
+        match code {
+            Some(0) => Asked::Here,
+            Some(3) => Asked::Missing,
+            Some(4) => Asked::Managed,
+            _ => Asked::Broken,
+        }
+    }
 }
 
 /// Runs the adapter of debugpy, as `-m debugpy.adapter` does, but without
@@ -423,10 +450,18 @@ import runpy
 runpy.run_module('debugpy.adapter', run_name='__main__', alter_sys=True)
 ";
 
-/// Asks a Python whether it has a package: `debugpy`, `pytest`.
-fn ask_for(python: &Path, package: &str) -> Asked {
-    // Not in the folder VYRON runs in either (see `DEBUGPY_ADAPTER`).
-    const QUESTION: &str = "\
+/// The debugger of Python, run by this one.
+pub(crate) fn debugpy_with(python: PathBuf) -> Adapter {
+    Adapter {
+        kind: Kind::Debugpy,
+        program: python,
+        args: vec!["-c".into(), DEBUGPY_ADAPTER.into()],
+    }
+}
+
+/// Asks a Python whether it has the package named after it: not in the
+/// folder it runs in either (see `DEBUGPY_ADAPTER`).
+pub(crate) const QUESTION: &str = "\
 import sys
 sys.path = [p for p in sys.path if p]
 import importlib.util, os, sysconfig
@@ -435,6 +470,9 @@ if importlib.util.find_spec(sys.argv[1]):
 mark = os.path.join(sysconfig.get_path('stdlib'), 'EXTERNALLY-MANAGED')
 sys.exit(4 if sys.prefix == sys.base_prefix and os.path.exists(mark) else 3)
 ";
+
+/// Asks a Python whether it has a package: `debugpy`, `pytest`.
+fn ask_for(python: &Path, package: &str) -> Asked {
     let code = no_window(&mut Command::new(python))
         .args(["-c", QUESTION, package])
         .stdin(Stdio::null())
@@ -443,12 +481,7 @@ sys.exit(4 if sys.prefix == sys.base_prefix and os.path.exists(mark) else 3)
         .status()
         .ok()
         .and_then(|status| status.code());
-    match code {
-        Some(0) => Asked::Here,
-        Some(3) => Asked::Missing,
-        Some(4) => Asked::Managed,
-        _ => Asked::Broken,
-    }
+    Asked::of(code)
 }
 
 /// A path to type in a terminal open in `top`: shorter when it is there,
@@ -492,7 +525,8 @@ fn add_to(environment: &Path, top: &Path, package: &str) -> String {
 /// What debugs the tests of a file of Python: the arguments of `launch` that
 /// take the place of the program. pytest runs them, else `unittest` when it
 /// can: it comes with Python. They run from `project`, the folder of the
-/// project of the file; the terminal opens in `top`.
+/// project of the file; the terminal opens in `top`, and `there` is where
+/// Python runs, when it is not this computer.
 fn python_tests(
     file: &Path,
     text: &str,
@@ -500,13 +534,21 @@ fn python_tests(
     project: &Path,
     top: &Path,
     args: &[String],
+    there: Option<&There>,
 ) -> Result<(&'static str, Vec<String>), Problem> {
     let folder = file.parent().unwrap_or(top);
     let given = args.iter().cloned();
     let mut runner = python::runner(project, text);
     if runner == python::Tests::Pytest {
-        let asked = ask_for(python, "pytest");
+        let of_there = python.to_string_lossy();
+        let asked = match there {
+            Some(there) => there.ask_for(&of_there, "pytest", project)?,
+            None => ask_for(python, "pytest"),
+        };
         if asked != Asked::Here && !python::of_unittest(text) {
+            if let Some(there) = there {
+                return Err(there.lacks(&of_there, "pytest", asked));
+            }
             return Err(Problem::Missing {
                 adapter: "pytest",
                 install: match python::environment_for(folder, top) {
@@ -544,11 +586,7 @@ fn python_tests(
 /// the environment.
 pub fn debugpy(folder: &Path, top: &Path) -> Result<(Adapter, PathBuf), Problem> {
     let environment = python::environment_for(folder, top);
-    let adapter = |program: PathBuf| Adapter {
-        kind: Kind::Debugpy,
-        program,
-        args: vec!["-c".into(), DEBUGPY_ADAPTER.into()],
-    };
+    let adapter = debugpy_with;
     let missing = |install: String| Problem::Missing {
         adapter: "debugpy",
         install,
@@ -593,6 +631,10 @@ pub fn debugpy(folder: &Path, top: &Path) -> Result<(Adapter, PathBuf), Problem>
     }
 }
 
+/// What installs Rythme, but on Windows.
+pub(crate) const RYTHME_FOR_UNIX: &str =
+    "curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh";
+
 /// The debugger of Rythme: the language brings its own.
 pub fn rythme() -> Result<Adapter, Problem> {
     let Some(program) = which("rythme") else {
@@ -601,7 +643,7 @@ pub fn rythme() -> Result<Adapter, Problem> {
             install: if cfg!(windows) {
                 "powershell -c \"irm https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.ps1 | iex\""
             } else {
-                "curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh"
+                RYTHME_FOR_UNIX
             }
             .to_owned(),
         });
@@ -672,10 +714,10 @@ pub fn program_of(file: &Path, language: Language, top: Option<&Path>) -> PathBu
     if main.is_file() { main } else { root }
 }
 
-/// Gets ready to debug a file, whose program is given `args`: finds the debugger and builds what must be
-/// built, telling on `say` what the build writes. Blocks: run it on a
-/// thread of its own. When `cancel` becomes true, the build is stopped
-/// and [`Problem::Cancelled`] comes back.
+/// Gets ready to debug a file, whose program is given `args`: finds the
+/// debugger and builds what must be built, telling on `say` what the build
+/// writes. Blocks: run it on a thread of its own. When `cancel` becomes true,
+/// the build is stopped and [`Problem::Cancelled`] comes back.
 pub fn prepare(
     file: &Path,
     language: Language,
@@ -684,14 +726,52 @@ pub fn prepare(
     say: &mut dyn FnMut(String),
     cancel: &AtomicBool,
 ) -> Result<Plan, Problem> {
+    ready(file, language, top, args, None, say, cancel)
+}
+
+/// The same for a project that runs in another place, for a language that
+/// [`debugs_there`](crate::there::debugs_there): the debugger, what builds
+/// the program and the program itself are those of there.
+pub fn prepare_there(
+    file: &Path,
+    language: Language,
+    top: Option<&Path>,
+    args: &[String],
+    sides: Arc<Sides>,
+    say: &mut dyn FnMut(String),
+    cancel: &AtomicBool,
+) -> Result<Plan, Problem> {
+    let there = There {
+        sides: &sides,
+        cancel,
+    };
+    let mut plan = ready(file, language, top, args, Some(&there), say, cancel)?;
+    if plan.adapter.kind == Kind::Lldb {
+        // A container does not let it: LLDB would not start the program.
+        plan.launch["disableASLR"] = json!(false);
+        plan.launch["initCommands"] = json!([NO_DOWNLOAD]);
+    }
+    plan.there = Some(sides);
+    Ok(plan)
+}
+
+fn ready(
+    file: &Path,
+    language: Language,
+    top: Option<&Path>,
+    args: &[String],
+    there: Option<&There>,
+    say: &mut dyn FnMut(String),
+    cancel: &AtomicBool,
+) -> Result<Plan, Problem> {
     let folder = file.parent().unwrap_or(file).to_path_buf();
     match language {
         Language::Rust => {
-            let adapter = native()?;
+            let adapter = there.map_or_else(native, |there| there.native(&folder))?;
             let root = root_with(file, "Cargo.toml", top).unwrap_or(folder);
             let place = rust::place(file, top);
             let what = rust_what(file, place.as_ref());
-            let program = cargo_build(&root, file, &what, say, cancel)?;
+            let program = cargo_build(&root, file, &what, there, say, cancel)?;
             // Tests run in the folder of their package, as `cargo test` has
             // them do, one after the other: a stop in one is not mixed with
             // the others. What they write is shown as they run.
@@ -720,23 +800,35 @@ pub fn prepare(
                 cwd,
                 built: None,
                 attached: false,
+                there: None,
             })
         }
         Language::C | Language::Cpp => {
-            let adapter = native()?;
-            let program = compile(file, language == Language::Cpp, say, cancel)?;
+            let adapter = there.map_or_else(native, |there| there.native(&folder))?;
+            let cpp = language == Language::Cpp;
+            let program = match there {
+                Some(there) => there.compile(file, cpp, say)?,
+                None => compile(file, cpp, say, cancel)?,
+            };
             Ok(Plan {
                 launch: launch_arguments(adapter.kind, &program, args, &folder),
                 adapter,
                 cwd: folder,
                 built: None,
                 attached: false,
+                there: None,
             })
         }
         Language::Rythme if in_facile(file, top) => Err(Problem::Facile),
         Language::Python => {
             let top = top.map_or_else(|| folder.clone(), Path::to_path_buf);
-            let (adapter, python) = debugpy(&folder, &top)?;
+            let (adapter, python) = match there {
+                Some(there) => {
+                    let (adapter, python) = there.debugpy(&folder, &top)?;
+                    (adapter, PathBuf::from(python))
+                }
+                None => debugpy(&folder, &top)?,
+            };
             let text = match python::is_test_file(file) {
                 true => std::fs::read_to_string(file).unwrap_or_default(),
                 false => String::new(),
@@ -749,7 +841,7 @@ pub fn prepare(
             };
             let mut launch = launch_arguments(adapter.kind, file, args, &cwd);
             if tests {
-                let (module, args) = python_tests(file, &text, &python, &cwd, &top, args)?;
+                let (module, args) = python_tests(file, &text, &python, &cwd, &top, args, there)?;
                 launch["module"] = json!(module);
                 launch["args"] = json!(args);
                 if let Some(launch) = launch.as_object_mut() {
@@ -763,6 +855,7 @@ pub fn prepare(
                 cwd,
                 built: None,
                 attached: false,
+                there: None,
             })
         }
         Language::Rythme => {
@@ -771,7 +864,7 @@ pub fn prepare(
                 let file = typed(file, top.unwrap_or(&folder));
                 return Err(Problem::RythmeTests(format!("rythme test {file}")));
             }
-            let adapter = rythme()?;
+            let adapter = there.map_or_else(rythme, |there| there.rythme(&folder))?;
             let cwd = top.map_or(folder, Path::to_path_buf);
             Ok(Plan {
                 launch: launch_arguments(adapter.kind, file, args, &cwd),
@@ -779,6 +872,7 @@ pub fn prepare(
                 cwd,
                 built: None,
                 attached: false,
+                there: None,
             })
         }
         Language::Go => crate::go::prepare(file, top, args, say, cancel),
@@ -928,27 +1022,33 @@ fn cargo_build(
     root: &Path,
     file: &Path,
     what: &RustWhat,
+    there: Option<&There>,
     say: &mut dyn FnMut(String),
     cancel: &AtomicBool,
 ) -> Result<PathBuf, Problem> {
-    let cargo = which("cargo").ok_or(Problem::Missing {
-        adapter: "cargo",
-        install: "https://rustup.rs".to_owned(),
-    })?;
-    let mut command = Command::new(cargo);
-    match what {
-        RustWhat::Program => command.arg("build"),
-        RustWhat::Example(name) => command.args(["build", "--example", name]),
-        RustWhat::Tests { build, .. } => command.args(["test", "--no-run"]).args(build),
+    let mut words = match what {
+        RustWhat::Program => vec!["build"],
+        RustWhat::Example(name) => vec!["build", "--example", name],
+        RustWhat::Tests { build, .. } => {
+            let build = build.iter().map(String::as_str);
+            ["test", "--no-run"].into_iter().chain(build).collect()
+        }
     };
-    command
-        .arg("--message-format=json-render-diagnostics")
-        .current_dir(plain(root));
-    let lines = run_build(command, say, cancel)?;
-    let messages: Vec<Value> = lines
-        .iter()
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .collect();
+    words.push("--message-format=json-render-diagnostics");
+    let messages: Vec<Value> = match there {
+        Some(there) => there.cargo(&words, root, say)?,
+        None => {
+            let cargo = which("cargo").ok_or(Problem::Missing {
+                adapter: "cargo",
+                install: "https://rustup.rs".to_owned(),
+            })?;
+            let mut command = Command::new(cargo);
+            command.args(&words).current_dir(plain(root));
+            let lines = run_build(command, say, cancel)?;
+            let read = lines.iter().map(|l| serde_json::from_str(l));
+            read.filter_map(Result::ok).collect()
+        }
+    };
     match what {
         RustWhat::Program => pick_executable(&messages, file),
         // Only what was asked has a program: a library has none, and the
@@ -1005,6 +1105,15 @@ pub fn pick_executable(messages: &[Value], file: &Path) -> Option<PathBuf> {
         .map(|(exe, _, _)| exe.clone())
 }
 
+/// The name of the folder of what a file is compiled to: two files of the
+/// same name never meet.
+pub(crate) fn own_name(file: &Path) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    file.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
 /// Compiles a C or C++ file for debugging, into a folder of VYRON.
 fn compile(
     file: &Path,
@@ -1032,16 +1141,9 @@ fn compile(
             }
             .to_owned(),
         })?;
-    // A folder for each file: two files of the same name never meet.
-    let key = {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        file.hash(&mut h);
-        h.finish()
-    };
     let folder = std::env::temp_dir()
         .join("vyron-debug")
-        .join(format!("{key:016x}"));
+        .join(own_name(file));
     std::fs::create_dir_all(&folder).map_err(|e| Problem::Other(e.to_string()))?;
     let stem = file
         .file_stem()

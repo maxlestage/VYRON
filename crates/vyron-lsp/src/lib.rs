@@ -8,11 +8,10 @@
 //! which language and how to install it; [`proto`] writes and reads the
 //! messages.
 
-mod place;
+mod names;
 pub mod proto;
 pub mod servers;
 
-pub use place::Place;
 pub use serde_json::{Value, json};
 
 use std::collections::{HashMap, VecDeque};
@@ -25,7 +24,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use vyron_core::messages::{Frame, frame, read_frame, write_frame};
-use vyron_core::process::{self, Tie};
+use vyron_core::process::{self, Sides, Tie};
 use vyron_platform_core::TaskId;
 
 /// How the error of a request that ran out of time begins.
@@ -138,7 +137,7 @@ fn command(program: &Path, root: &Path) -> Command {
 
 /// The same for one that runs in another place, there known by this mark.
 fn command_there(
-    place: &Place,
+    place: &Sides,
     program: &str,
     args: &[&str],
     root: &Path,
@@ -146,18 +145,7 @@ fn command_there(
 ) -> std::io::Result<Command> {
     let line = [&["exec", program], args].concat().join(" ");
     let env = [("RUSTUP_AUTO_INSTALL".into(), Some("0".into()))];
-    let entered = place.room().enter(&line, root, &env, mark);
-    let entered = entered.map_err(std::io::Error::other)?;
-    let mut words = entered.words.into_iter();
-    let mut command = Command::new(words.next().unwrap_or_default());
-    command.args(words).current_dir(process::plain(root));
-    for (name, value) in entered.env {
-        match value {
-            Some(value) => command.env(name, value),
-            None => command.env_remove(name),
-        };
-    }
-    Ok(command)
+    place.command(&line, root, &env, mark)
 }
 
 /// Whether the program of a server runs in a project: it says its version
@@ -169,7 +157,7 @@ pub fn starts(program: &Path, root: &Path) -> bool {
 }
 
 /// The same for one that runs in another place.
-pub fn starts_there(place: &Place, program: &str, root: &Path) -> bool {
+pub fn starts_there(place: &Sides, program: &str, root: &Path) -> bool {
     let Ok(mark) = TaskId::random() else {
         return false;
     };
@@ -210,7 +198,7 @@ const GRACE: Duration = Duration::from_secs(1);
 pub struct Client {
     child: Option<(Child, Tie)>,
     /// Where it runs, when it is not this computer, and its mark there.
-    there: Option<(Arc<Place>, String)>,
+    there: Option<(Arc<Sides>, String)>,
     writer: Sender<Out>,
     /// The messages given and not written yet.
     backlog: Arc<AtomicUsize>,
@@ -254,7 +242,7 @@ impl Client {
     /// Starts one in the other place where the project runs. What it says is
     /// in names of here, and so is what it is told.
     pub fn start_there(
-        place: Arc<Place>,
+        place: Arc<Sides>,
         program: &str,
         args: &[&str],
         root: &Path,
@@ -267,7 +255,7 @@ impl Client {
 
     fn run(
         mut command: Command,
-        there: Option<(Arc<Place>, String)>,
+        there: Option<(Arc<Sides>, String)>,
         wake: impl Fn(Duration) + Send + Sync + 'static,
     ) -> std::io::Result<Client> {
         command
@@ -305,7 +293,7 @@ impl Client {
                         Out::Ready(bytes) => stdin.write_all(&bytes).and_then(|_| stdin.flush()),
                         Out::Build(build) => {
                             let message = match &place {
-                                Some(place) => place.to_there(build()),
+                                Some(place) => names::to_there(place, build()),
                                 None => build(),
                             };
                             write_frame(&mut stdin, &message)
@@ -346,7 +334,7 @@ impl Client {
                 loop {
                     let m = match read_frame(&mut reader) {
                         Frame::Message(message) => classify(match &place {
-                            Some(place) => place.to_here(message),
+                            Some(place) => names::to_here(place, message),
                             None => message,
                         }),
                         // A broken answer still answers its request.

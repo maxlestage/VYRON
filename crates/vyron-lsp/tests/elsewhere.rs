@@ -16,7 +16,8 @@ mod unix {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
     use vyron_core::messages::{read_message, write_frame};
-    use vyron_lsp::{Client, Incoming, Place, Value, json, proto};
+    use vyron_core::process::Sides;
+    use vyron_lsp::{Client, Incoming, Value, json, proto};
 
     pub const ROLE: &str = "--server";
 
@@ -59,7 +60,7 @@ mod unix {
             let base = base.canonicalize().unwrap();
             let root = base.join("the shop");
             let room = Arc::new(Elsewhere::of(&root, &base));
-            let place = Arc::new(Place::new(room.clone(), base.join("shelf")));
+            let place = Arc::new(Sides::new(room.clone(), base.join("shelf")));
             let me = std::env::current_exe().unwrap();
             let me = me.to_str().unwrap();
             let client = Client::start_there(place, me, &[ROLE], &root, |_| {}).unwrap();

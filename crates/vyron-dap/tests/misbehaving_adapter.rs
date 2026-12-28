@@ -109,6 +109,7 @@ fn called_by(scenario: &str) -> Session {
         cwd: std::env::temp_dir(),
         built: None,
         attached: false,
+        there: None,
     };
     Session::start_for(&plan, || {}).unwrap()
 }

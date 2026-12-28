@@ -5752,6 +5752,7 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "vyron-core",
+ "vyron-platform-core",
 ]
 
 [[package]]

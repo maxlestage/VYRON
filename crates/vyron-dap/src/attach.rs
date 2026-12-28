@@ -241,6 +241,7 @@ pub fn prepare(target: &Target, top: Option<&Path>) -> Result<Plan, Problem> {
         cwd,
         built: None,
         attached: true,
+        there: None,
     })
 }
 
@@ -325,6 +326,7 @@ mod tests {
             cwd: PathBuf::new(),
             built: None,
             attached: true,
+            there: None,
         };
         let python = plan(Kind::Debugpy, json!({ "processId": 4_000_000_001_u32 }));
         let held = Held::of(&python);

@@ -519,6 +519,9 @@ pub fn problem_text(t: &Strings, problem: &Problem) -> String {
     match problem {
         Problem::Unsupported(language) => fill(t.dbg_unsupported, &[&language.name()]),
         Problem::Missing { adapter, install } => fill(t.dbg_missing, &[adapter, install]),
+        Problem::MissingThere { adapter, install } => {
+            fill(t.dbg_missing_there, &[adapter, install])
+        }
         Problem::Environment { folder, remake } => fill(t.dbg_environment, &[folder, remake]),
         Problem::Build(_) => t.dbg_build_failed.to_owned(),
         Problem::Facile => t.dbg_facile.to_owned(),

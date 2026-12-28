@@ -7,14 +7,15 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vyron_core::i18n::fill;
+use vyron_core::process::Sides;
 use vyron_core::{Language, Strings};
 use vyron_editor::{Rope, TextVersion};
 use vyron_filesystem::{DocumentAt, DocumentId};
+use vyron_lsp::Client;
 use vyron_lsp::proto::{
     self, Block, Capabilities, Completion, Diagnostic, Encoding, Position, Severity, TextEdit,
 };
 use vyron_lsp::servers::{self, Server as Spec};
-use vyron_lsp::{Client, Place};
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
 /// A problem of the server, placed in the text of a document.
@@ -128,7 +129,7 @@ pub struct Server {
     /// The program, to start it again.
     pub program: PathBuf,
     /// The container where it runs, when it is not this computer.
-    pub place: Option<Arc<Place>>,
+    pub place: Option<Arc<Sides>>,
     /// When it stopped and was started again, in the last minutes.
     pub restarts: Vec<std::time::Instant>,
 }
@@ -622,7 +623,7 @@ pub struct Installing {
     /// already and only says that the server is missing: it is run to know.
     pub try_in: Option<(PathBuf, PathBuf)>,
     /// Where it runs, when it is not this computer.
-    pub place: Option<Arc<Place>>,
+    pub place: Option<Arc<Sides>>,
 }
 
 /// The server to offer for a language in a container, where nothing is known
@@ -671,7 +672,7 @@ pub struct InPlaces {
     /// The containers joined and left when this was looked for.
     pub seen: u64,
     /// Where their servers run.
-    pub places: HashMap<String, Arc<Place>>,
+    pub places: HashMap<String, Arc<Sides>>,
     /// The server each has for a language, once looked for.
     pub found: HashMap<(String, Language), Option<&'static Spec>>,
     /// The containers being asked for one.
