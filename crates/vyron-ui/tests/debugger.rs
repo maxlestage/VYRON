@@ -382,3 +382,119 @@ fn a_running_cpp_program_stops_on_the_errors_it_catches_once_asked() {
     });
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A program that counts for ever, started outside VYRON.
+struct Counts(std::process::Child, std::sync::mpsc::Receiver<String>);
+
+impl Drop for Counts {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Counts {
+    fn start(program: &std::path::Path, args: &[&str], dir: &std::path::Path) -> Counts {
+        use std::io::{BufRead, BufReader};
+        let mut child = std::process::Command::new(program)
+            .args(args)
+            .current_dir(dir)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (to, lines) = std::sync::mpsc::channel();
+        let from = BufReader::new(child.stdout.take().unwrap());
+        std::thread::spawn(move || {
+            for line in from.lines().map_while(Result::ok) {
+                let _ = to.send(line);
+            }
+        });
+        let counts = Counts(child, lines);
+        counts.goes_on();
+        counts
+    }
+
+    fn goes_on(&self) {
+        let _ = self.1.try_iter().count();
+        for _ in 0..3 {
+            let line = self.1.recv_timeout(Duration::from_secs(20));
+            assert!(line.is_ok(), "it no longer counts");
+        }
+    }
+}
+
+/// Chosen in the list of the programs that run, it stops at a breakpoint,
+/// and goes on once the session is stopped.
+fn attaches(dir: PathBuf, file: &str, line: usize, shown: &str, counts: Counts) {
+    let mut h = harness_on(&dir, file);
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.breakpoints.set(line, Default::default());
+    h.state_mut().run(CommandId::AttachDebugger);
+    // The field of the list takes the keyboard.
+    h.run();
+    until(&mut h, "the list", |h| {
+        h.query_all(by().label_contains(shown)).next().is_some()
+            && h.query(by().label_contains("Looking for the running"))
+                .is_none()
+    });
+    // By its number: another of the same name may run.
+    h.event(Event::Text(counts.0.id().to_string()));
+    h.run();
+    h.key_press(Key::Enter);
+    until(&mut h, "the stop", |h| {
+        h.query(by().label_contains("Paused: breakpoint")).is_some()
+            && h.query_all(by().label_contains("twice = "))
+                .next()
+                .is_some()
+    });
+    assert_eq!(caret_line(&h), line);
+    assert!(
+        h.query_all(by().label_contains(&format!("(number {})", counts.0.id())))
+            .next()
+            .is_some()
+    );
+    // Not started here, it is not started again.
+    h.state_mut().run(CommandId::RestartDebugging);
+    h.step();
+    assert!(h.query(by().label_contains("Paused: breakpoint")).is_some());
+    h.key_press_modifiers(Modifiers::SHIFT, Key::F5);
+    until(&mut h, "the end", |h| {
+        h.query_all(by().label_contains("Detached: "))
+            .next()
+            .is_some()
+    });
+    vyron_ui::debug::let_go(Duration::from_secs(20));
+    counts.goes_on();
+    drop(counts);
+    drop(h);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs a C compiler and lldb-dap or gdb, on Linux or macOS"]
+fn a_c_program_that_runs_is_debugged() {
+    let dir = folder("attach-c");
+    let text = "#include <stdio.h>\n#include <time.h>\n\nint main(void) {\n  struct timespec \
+        pause = {0, 50000000};\n  for (int i = 0;; i++) {\n    int twice = i * 2;\n    \
+        printf(\"%d\\n\", twice);\n    fflush(stdout);\n    nanosleep(&pause, 0);\n  }\n}\n";
+    std::fs::write(dir.join("turn.c"), text).unwrap();
+    let made = std::process::Command::new("cc")
+        .args(["-g", "-O0", "turn.c", "-o", "turn"])
+        .current_dir(&dir)
+        .status();
+    assert!(made.unwrap().success());
+    let counts = Counts::start(&dir.join("turn"), &[], &dir);
+    attaches(dir, "turn.c", 7, "turn", counts);
+}
+
+#[test]
+#[ignore = "needs Node"]
+fn a_javascript_program_that_runs_is_debugged() {
+    let dir = folder("attach-js");
+    let text = "let i = 0;\nsetInterval(() => {\n  const twice = i * 2;\n  console.log(twice);\n  \
+        i += 1;\n}, 50);\n";
+    std::fs::write(dir.join("turn.js"), text).unwrap();
+    let node = vyron_core::process::which("node").unwrap();
+    let counts = Counts::start(&node, &["--inspect-port=9351", "turn.js"], &dir);
+    attaches(dir, "turn.js", 3, "turn.js", counts);
+}

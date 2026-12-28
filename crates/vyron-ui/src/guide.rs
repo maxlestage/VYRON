@@ -248,6 +248,7 @@ const TOPICS: &[Topic] = &[
         commands: &[
             C::ToggleBreakpoint,
             C::EditBreakpoint,
+            C::AttachDebugger,
             C::StartDebugging,
             C::StepOver,
             C::StepInto,

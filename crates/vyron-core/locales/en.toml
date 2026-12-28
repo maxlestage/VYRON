@@ -250,6 +250,7 @@ commands = [
     "Step Out",
     "Toggle Breakpoint",
     "Breakpoint with a Condition…",
+    "Attach to a Running Program…",
     "Remove All Breakpoints",
     "Show Debugger",
     "Refresh Explorer",
@@ -4366,7 +4367,7 @@ dbg_variables = "Variables"
 dbg_breakpoints = "Breakpoints"
 dbg_evaluate = "Evaluate an expression…  (Enter)"
 gt_debug = "Debugging"
-gi_debug = "A click in the margin puts a breakpoint; a right click says when it stops: if a condition is true, from a given pass, or to write a message without stopping. F5 builds and starts the active file (Rust with Cargo, C and C++ with the compiler, Python with debugpy, Go with Delve, Rythme with its own debugger, JavaScript and TypeScript with Node.js, tests of Jest, Vitest and Mocha included); the program stops at the breakpoints and where it crashes, the line lights up in the editor, and the bottom panel shows the call stack, the variables and a console to evaluate expressions."
+gi_debug = "A click in the margin puts a breakpoint; a right click says when it stops: if a condition is true, from a given pass, or to write a message without stopping. F5 builds and starts the active file (Rust with Cargo, C and C++ with the compiler, Python with debugpy, Go with Delve, Rythme with its own debugger, JavaScript and TypeScript with Node.js, tests of Jest, Vitest and Mocha included); the program stops at the breakpoints and where it crashes, the line lights up in the editor, and the bottom panel shows the call stack, the variables and a console to evaluate expressions. “Attach to a Running Program” debugs one already started, and lets it go on afterwards."
 breakpoint_help = "Click: put or take away a breakpoint. Right click: a condition"
 dbg_point_title = "Breakpoint, line {}"
 dbg_point_if = "Stop only when"
@@ -4401,6 +4402,14 @@ dbg_next_launch = "at the next start"
 dbg_every_error = "Also stop on the errors the program catches"
 dbg_every_unknown = "This debugger cannot stop on the errors the program catches."
 dbg_quote_open = "A {} quote is missing in the arguments of the program."
+dbg_attach_hint = "A running program: its file, its command or its number"
+dbg_attach_reading = "Looking for the running programs…"
+dbg_attach_none = "No program that can be debugged is running. Start yours, then open this list again."
+dbg_attach_here = "This project"
+dbg_attached = "Attached to {} (number {}). What it writes stays in its terminal, and stopping the debugging lets it go on."
+dbg_detached = "Detached: {} goes on."
+dbg_port_taken = "Node.js cannot open port {}: another program is already debugged there. Start yours again with “--inspect-port” and another number."
+dbg_forbidden = "Linux may keep a debugger from attaching to a program it did not start. To allow it until the next restart: {}"
 br_intro = "VYRON sends nothing by itself: the report opens as a new issue on GitHub, in your browser, where you read it again before sending it. No text of your files is in it."
 br_what = "What happened?"
 br_hint = "What were you doing, what happened, what did you expect?"

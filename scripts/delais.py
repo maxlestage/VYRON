@@ -139,13 +139,17 @@ def first(found):
     return found[1][0] if len(found) > 1 else None
 
 
-def whole(found):
+def whole(found, least=1):
     """When (nearly) all that was to change had: a list, a window. Its
-    ground does not count, it comes first and fills most of it."""
+    ground does not count, it comes first and fills most of it. None when
+    fewer points than `least` changed: a cursor that blinks, a line lit under
+    the pointer are not what was waited for."""
     if len(found) < 2:
         return None
     before, last = screens.pixels(found[0][1]), screens.pixels(found[-1][1])
     moved = [i for i, p in enumerate(last) if p != before[i]]
+    if len(moved) < least:
+        return None
     ground = Counter(last[i] for i in moved).most_common(1)[0][0]
     moved = [i for i in moved if last[i] != ground] or moved
     for at, picture in found[1:]:
@@ -310,6 +314,10 @@ def to_graph(vyron, keys, folder):
     settled(vyron.screen, longest=60.0, still=2.0)
 
 
+# The points a card changes, at the least.
+CARD = 5000
+
+
 def card(vyron, keys, times, folder):
     """A function found, clicked: its code, its past, its tests, its links."""
     to_graph(vyron, keys, folder)
@@ -319,9 +327,9 @@ def card(vyron, keys, times, folder):
     settled(vyron.screen, still=0.5)
     found = []
     for i in range(times):
-        found.append(whole(pictures(vyron.screen, keys.click(960, 204 + 21 * (i % 7)), 3.0)))
+        found.append(whole(pictures(vyron.screen, keys.click(960, 238 + 21 * (i % 7)), 3.0), CARD))
         # Back to what was found.
-        keys.click(1060, 223)
+        keys.click(1060, 256)
         settled(vyron.screen, still=0.3)
     return found
 

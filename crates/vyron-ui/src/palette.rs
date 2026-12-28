@@ -129,6 +129,8 @@ pub enum Mode {
     EncodeAs,
     /// The value to write at each caret.
     InsertValue,
+    /// The programs that run, to debug one.
+    Attach,
 }
 
 /// The best files for a query, being looked for by a task.

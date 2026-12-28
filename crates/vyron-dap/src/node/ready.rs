@@ -33,6 +33,7 @@ pub(crate) fn prepare(file: &Path, top: Option<&Path>, args: &[String]) -> Resul
         },
         cwd,
         built: None,
+        attached: false,
     };
     if let Some((tool, runner)) = tests_with(file, top) {
         // As in a terminal of the package.

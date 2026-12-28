@@ -57,6 +57,8 @@ pub(super) enum Choice {
     EncodeAs(vyron_security::decoder::Step),
     /// A value to write at each caret.
     InsertValue(crate::insert_value::Value),
+    /// A program that runs, to debug it: its number.
+    Attach(u32),
     /// A command of an extension: the extension, the command.
     Extension(String, String),
 }
@@ -138,6 +140,7 @@ pub(super) fn palette(
         Mode::LineEnding => t.eol_hint,
         Mode::EncodeAs => t.enc_as_hint,
         Mode::InsertValue => t.iv_hint,
+        Mode::Attach => t.dbg_attach_hint,
     };
     let mut chosen = None;
     let mut keep = true;
@@ -266,6 +269,7 @@ pub(super) fn palette(
         t.symbols_loading,
         t.files_loading,
         t.git_reading,
+        t.dbg_attach_reading,
     ];
     let awaited = found.is_empty() && note.as_deref().is_some_and(|n| loading.contains(&n));
     if enter && !awaited {
@@ -360,12 +364,16 @@ fn palette_row(
     x += w + 8.0;
     if !item.detail.is_empty() {
         let room = rect.right() - x - 12.0;
-        let detail = painter.layout(
+        // On its line, cut where the row ends.
+        let mut detail = egui::text::LayoutJob::simple(
             item.detail.clone(),
             FontId::proportional(12.0),
             colors.text_muted,
             room.max(10.0),
         );
+        detail.wrap.max_rows = 1;
+        detail.wrap.break_anywhere = true;
+        let detail = painter.layout_job(detail);
         let row = detail.rows.first().map_or(0.0, |r| r.height());
         let clip = Rect::from_min_max(pos2(x, rect.top()), pos2(rect.right() - 8.0, rect.bottom()));
         painter.with_clip_rect(clip).galley(
@@ -430,6 +438,7 @@ fn palette_choose(wb: &mut Workbench, mode: Mode, choice: Choice) {
         Choice::LineEnding(e) => wb.set_line_ending(e),
         Choice::EncodeAs(step) => wb.encode_selection(step),
         Choice::InsertValue(v) => wb.insert_value(v),
+        Choice::Attach(pid) => wb.attach_to(pid),
         Choice::Extension(id, command) => wb.run_extension(&id, &command),
         Choice::Task(i) => {
             if let Some(task) = wb.running.tasks.list.get(i).cloned() {

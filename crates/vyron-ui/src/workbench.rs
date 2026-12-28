@@ -2013,6 +2013,7 @@ impl Workbench {
         self.git_history_poll();
         self.ai_poll();
         self.debug_poll();
+        self.programs_poll();
         self.kits_poll();
         self.lens_poll();
         self.lsp_written();

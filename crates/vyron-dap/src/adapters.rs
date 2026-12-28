@@ -188,6 +188,9 @@ pub enum Problem {
         /// The command.
         install: String,
     },
+    /// Another program is debugged on the port where Node would let the one
+    /// asked for be.
+    PortTaken(u16),
     /// Something else went wrong, in a sentence.
     Other(String),
     /// The session was stopped while it got ready: the build was stopped.
@@ -206,6 +209,9 @@ pub struct Plan {
     /// The folder of what was built for this session alone: it goes with
     /// the last one that holds it.
     pub built: Option<Arc<Folder>>,
+    /// The program ran before the session, and goes on after it: `launch`
+    /// holds the arguments of `attach`.
+    pub attached: bool,
 }
 
 /// The arguments of `initialize`.
@@ -253,7 +259,7 @@ fn first_commands(system: &str, servers: &str, own: &str) -> Vec<&'static str> {
 }
 
 /// The same, on this computer.
-fn first_commands_here() -> Vec<&'static str> {
+pub(crate) fn first_commands_here() -> Vec<&'static str> {
     let read = |path: PathBuf| std::fs::read_to_string(path).unwrap_or_default();
     let system = read("/etc/lldb/lldbinit".into());
     let servers = std::env::var("DEBUGINFOD_URLS").unwrap_or_default();
@@ -292,6 +298,12 @@ pub fn launch_arguments(kind: Kind, program: &Path, args: &[String], cwd: &Path)
         }),
         Kind::Node => json!({ "program": program, "args": args, "cwd": cwd }),
     }
+}
+
+/// Whether a stop is that of a program just held, before anything else: GDB
+/// leaves it so, and the others have it go on by themselves.
+pub fn holds_first(kind: Kind, stop: &Value) -> bool {
+    kind == Kind::Gdb && stop["reason"] == "attach"
 }
 
 /// What the debugger needs, from the words with which it refuses to start
@@ -707,6 +719,7 @@ pub fn prepare(
                 adapter,
                 cwd,
                 built: None,
+                attached: false,
             })
         }
         Language::C | Language::Cpp => {
@@ -717,6 +730,7 @@ pub fn prepare(
                 adapter,
                 cwd: folder,
                 built: None,
+                attached: false,
             })
         }
         Language::Rythme if in_facile(file, top) => Err(Problem::Facile),
@@ -748,6 +762,7 @@ pub fn prepare(
                 adapter,
                 cwd,
                 built: None,
+                attached: false,
             })
         }
         Language::Rythme => {
@@ -763,6 +778,7 @@ pub fn prepare(
                 adapter,
                 cwd,
                 built: None,
+                attached: false,
             })
         }
         Language::Go => crate::go::prepare(file, top, args, say, cancel),

@@ -76,6 +76,7 @@ run = "cargo build --release"
 2. `F5` compila e inicia el programa bajo el depurador (lldb-dap o GDB para Rust, C y C++, debugpy para Python, Delve para Go, el del propio Rythme para Rythme, Node.js para JavaScript y TypeScript). No espera los símbolos que el sistema querría descargar de Internet con LLDB; para tenerlos, nombra su servidor en tu `~/.lldbinit`.
 3. Cuando se detiene, el panel *Depuración* muestra las variables, la pila de llamadas y una consola; los valores también se escriben al final de las líneas.
 4. `F10`, `F11`, `Mayús+F11` pasan por encima, entran, salen; `F6` pausa, `Mayús+F5` detiene.
+5. ¿Ya hay un programa en marcha? *Depuración › Conectarse a un programa en marcha* muestra los del ordenador, primero los del proyecto. Se detiene entonces en tus puntos de interrupción sin iniciarse de nuevo, y sigue cuando detienes la depuración o cierras VYRON. Lo que escribe se queda en su terminal. Rust, C, C++, Go, Python y Node.js; Python necesita GDB en Linux. Si Linux lo impide, VYRON da el comando que lo permite.
 
 ### Cuando el programa falla
 

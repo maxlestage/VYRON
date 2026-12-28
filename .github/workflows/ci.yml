@@ -298,8 +298,10 @@ jobs:
           # The Python that has debugpy, pytest and ruff, and the Go of Delve and
           # gopls, before those of the system.
           export PATH="$RUNNER_TEMP/debugpy/bin:$RUNNER_TEMP/golang:$RUNNER_TEMP/golang/go/bin:$PATH"
+          # A debugger may hold a program that it did not start.
+          sudo sysctl kernel.yama.ptrace_scope=0
           cargo test --locked --no-fail-fast -p vyron-ui --test language_servers --test debugger -- --ignored --test-threads=1
-          VYRON_TEST_NODE_TOOLS="$RUNNER_TEMP/node-tools" cargo test --locked -p vyron-dap --test real -- --ignored --test-threads=1
+          VYRON_TEST_NODE_TOOLS="$RUNNER_TEMP/node-tools" cargo test --locked -p vyron-dap --test real --test attach -- --ignored --test-threads=1
           cargo test --locked -p vyron-core --lib ruff -- --ignored
           # What VYRON proposes to build and test a project of each language,
           # with the tools this machine has: it says which it has not.

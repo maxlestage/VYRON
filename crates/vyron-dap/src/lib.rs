@@ -5,7 +5,8 @@
 //! `rythme dap` for Rythme, Delve for Go. Node, for JavaScript and
 //! TypeScript, speaks another protocol: `node` stands in between. A [`Session`] starts an adapter, writes to it and reads
 //! from it on threads of their own, and hands what came to the interface,
-//! which asks again each frame. [`adapters`] knows which adapter goes with
+//! which asks again each frame. [`attach`] debugs a program that already runs.
+//! [`adapters`] knows which adapter goes with
 //! which language, how to start it, and how to build the program to debug;
 //! [`arguments`] cuts what the person types for that program,
 //! [`points`] says when a breakpoint stops, and [`faults`] which error the
@@ -16,6 +17,7 @@
 
 pub mod adapters;
 pub mod arguments;
+pub mod attach;
 mod call;
 pub mod faults;
 pub mod folder;
@@ -134,6 +136,10 @@ pub fn classify(v: &Value) -> Option<Incoming> {
 /// are stopped.
 const GRACE: Duration = Duration::from_secs(2);
 
+/// The same, when the program goes on without it: stopped short, a debugger
+/// takes with it the program it holds.
+const LETS_GO: Duration = Duration::from_secs(15);
+
 /// An adapter running.
 pub struct Session {
     child: Option<(Child, Tie)>,
@@ -149,6 +155,8 @@ pub struct Session {
     /// The program debugged, while it runs, when a debugger that is killed
     /// would leave it running; else 0.
     debugged: Arc<AtomicU32>,
+    /// The program ran before the session, and goes on after it.
+    held: Option<attach::Held>,
 }
 
 /// Follows the program debugged, from what the debugger tells of it.
@@ -175,7 +183,7 @@ impl Session {
         cwd: &Path,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> std::io::Result<Session> {
-        Self::begin(program, args, cwd, None, Arc::new(wake))
+        Self::begin(program, args, cwd, None, false, Arc::new(wake))
     }
 
     /// Starts the debugger of a plan, the way it speaks.
@@ -192,7 +200,16 @@ impl Session {
             return Self::with_node(plan, wake);
         }
         let line = kind.calls().then(call::Line::open).transpose()?;
-        Self::begin(program, args, &plan.cwd, line, Arc::new(wake))
+        let mut session = Self::begin(
+            program,
+            args,
+            &plan.cwd,
+            line,
+            plan.attached,
+            Arc::new(wake),
+        )?;
+        session.held = plan.attached.then(attach::Held::new);
+        Ok(session)
     }
 
     /// Starts Node, and speaks to its inspector: what stands in between holds
@@ -216,16 +233,18 @@ impl Session {
             timeout: None,
             over: Arc::default(),
             debugged: Arc::default(),
+            held: None,
         })
     }
 
     /// Starts an adapter that speaks on its standard streams, or that calls
-    /// on `line`.
+    /// on `line`; `attached`, its program is not its own.
     fn begin(
         program: &Path,
         args: &[String],
         cwd: &Path,
         line: Option<call::Line>,
+        attached: bool,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> std::io::Result<Session> {
         let mut command = Command::new(program);
@@ -287,7 +306,7 @@ impl Session {
 
         let (sender, incoming) = channel();
         let (waited, followed) = (over.clone(), Arc::clone(&debugged));
-        let follows = line.is_some();
+        let follows = line.is_some() && !attached;
         std::thread::Builder::new()
             .name("vyron-dap-read".into())
             .spawn(move || {
@@ -335,6 +354,7 @@ impl Session {
             timeout: None,
             over,
             debugged,
+            held: None,
         })
     }
 
@@ -451,7 +471,7 @@ impl Drop for Session {
         // Politely, then firmly: the program debugged goes with it.
         let message = json!({
             "seq": self.next_seq, "type": "request", "command": "disconnect",
-            "arguments": { "terminateDebuggee": true },
+            "arguments": { "terminateDebuggee": self.held.is_none() },
         });
         let _ = self.writer.send(message);
         self.over.store(true, Ordering::Relaxed);
@@ -459,7 +479,10 @@ impl Drop for Session {
             return;
         };
         let debugged = Arc::clone(&self.debugged);
-        process::let_go_then(child, tie, GRACE, move |well| {
+        let held = self.held.take();
+        let grace = if held.is_some() { LETS_GO } else { GRACE };
+        process::let_go_then(child, tie, grace, move |well| {
+            drop(held);
             // The debugger ended its program, unless it was itself stopped
             // short.
             match debugged.swap(0, Ordering::Relaxed) {

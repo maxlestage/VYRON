@@ -76,6 +76,7 @@ run = "cargo build --release"
 2. `F5` compile et démarre le programme sous le débogueur (lldb-dap ou GDB pour Rust, C et C++, debugpy pour Python, Delve pour Go, celui de Rythme pour Rythme, Node.js pour JavaScript et TypeScript). Il n'attend pas les symboles que le système voudrait télécharger d'Internet avec LLDB ; pour les avoir, nommez leur serveur dans votre `~/.lldbinit`.
 3. Quand il s'arrête, le panneau *Débogage* montre les variables, la pile d'appels et une console ; les valeurs s'écrivent aussi au bout des lignes.
 4. `F10`, `F11`, `Maj+F11` passent par-dessus, entrent, sortent ; `F6` met en pause, `Maj+F5` arrête.
+5. Un programme tourne déjà ? *Débogage › Se brancher sur un programme en cours* montre ceux de l'ordinateur, ceux du projet d'abord. Il s'arrête alors à vos points d'arrêt sans être relancé, et continue quand vous arrêtez le débogage ou fermez VYRON. Ce qu'il écrit reste dans son terminal. Rust, C, C++, Go, Python et Node.js ; Python demande GDB sur Linux. Si Linux refuse, VYRON donne la commande qui le permet.
 
 ### Quand le programme plante
 

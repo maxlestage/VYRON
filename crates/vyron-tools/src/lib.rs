@@ -37,6 +37,7 @@ pub mod pipeline;
 pub mod playground;
 pub mod port_monitor;
 pub mod ports;
+pub mod processes;
 pub mod project_graph;
 pub mod regex_lab;
 pub mod repo_weight;

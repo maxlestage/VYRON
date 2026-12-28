@@ -14,6 +14,7 @@ mod ai_journal;
 mod ai_private;
 pub mod ai_tools;
 mod align;
+mod attach;
 pub(crate) mod autosave;
 mod bookmarks;
 mod breakpoint;

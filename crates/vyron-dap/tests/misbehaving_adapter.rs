@@ -108,6 +108,7 @@ fn called_by(scenario: &str) -> Session {
         launch: json!({}),
         cwd: std::env::temp_dir(),
         built: None,
+        attached: false,
     };
     Session::start_for(&plan, || {}).unwrap()
 }

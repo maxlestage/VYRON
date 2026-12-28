@@ -152,6 +152,11 @@ fn ask_version(go: &Path) -> Option<String> {
     Some(version.trim_start_matches("go").to_owned())
 }
 
+/// Delve, or what is missing.
+pub(crate) fn delve() -> Result<Adapter, Problem> {
+    tools().map(|(_, adapter)| adapter)
+}
+
 /// Go and Delve, or what is missing.
 fn tools() -> Result<(PathBuf, Adapter), Problem> {
     let go = which("go").ok_or_else(|| Problem::Missing {
@@ -308,6 +313,7 @@ pub(crate) fn prepare(
         adapter,
         cwd: cwd.to_path_buf(),
         built: Some(Arc::new(built)),
+        attached: false,
     })
 }
 

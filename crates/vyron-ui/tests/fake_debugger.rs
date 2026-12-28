@@ -675,9 +675,46 @@ fn the_card_of_a_breakpoint_says_when_it_stops() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A program that ran before its session, left stopped by its debugger: it
+/// goes on once the debugger knows the breakpoints, and is let go, not ended.
+fn a_program_held_goes_on_and_is_let_go() {
+    for scenario in ["held", "held-late"] {
+        let (dir, mut h) = project_of(Kind::Gdb, scenario, Duration::from_secs(5));
+        let mut program = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg(fake::RUNNING)
+            .spawn()
+            .unwrap();
+        let pid = program.id().to_string();
+        h.state_mut().run(CommandId::AttachDebugger);
+        h.step();
+        until(&mut h, "the list", |h| {
+            !shows(h, "Looking for the running programs")
+        });
+        h.event(Event::Text(pid.clone()));
+        settle(&mut h, 100);
+        h.key_press(Key::Enter);
+        until(&mut h, "the breakpoint", |h| shows(h, "Paused: breakpoint"));
+        assert!(shows(&h, &format!("(number {pid})")), "{scenario}");
+        h.state_mut().run(CommandId::StopDebugging);
+        until(&mut h, "the end", |h| shows(h, "Detached: "));
+        vyron_ui::debug::let_go(Duration::from_secs(10));
+        let asked = std::fs::read_to_string(dir.join("let-go.txt")).unwrap();
+        assert!(asked.contains("\"terminateDebuggee\":false"), "{asked}");
+        assert!(program.try_wait().unwrap().is_none(), "it still runs");
+        let _ = program.kill();
+        let _ = program.wait();
+        drop(h);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 25] = [
+    let tests: [(&str, fn()); 26] = [
+        (
+            "a_program_held_goes_on_and_is_let_go",
+            a_program_held_goes_on_and_is_let_go,
+        ),
         (
             "a_debugger_without_conditions_stops_only_when_asked",
             a_debugger_without_conditions_stops_only_when_asked,

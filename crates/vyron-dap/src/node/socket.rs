@@ -43,10 +43,17 @@ fn any() -> u64 {
 
 /// Connects to the inspector.
 pub(super) fn connect(url: &str) -> Result<(Reader, Writer)> {
+    let (reader, writer) = connect_within(url, WITHIN)?;
+    writer.0.set_read_timeout(None)?;
+    Ok((reader, writer))
+}
+
+/// The same, where each message that is read must come `within` this time.
+pub(super) fn connect_within(url: &str, within: Duration) -> Result<(Reader, Writer)> {
     let (at, path) = place(url).ok_or_else(|| invalid("not an address of this computer"))?;
-    let mut stream = TcpStream::connect_timeout(&at, WITHIN)?;
+    let mut stream = TcpStream::connect_timeout(&at, within)?;
     stream.set_nodelay(true)?;
-    stream.set_read_timeout(Some(WITHIN))?;
+    stream.set_read_timeout(Some(within))?;
     // Sixteen bytes in base64: any letters do, the last one for two bits.
     let key = format!("{:016x}{:05x}A==", any(), any() & 0xf_ffff);
     write!(
@@ -70,7 +77,6 @@ pub(super) fn connect(url: &str) -> Result<(Reader, Writer)> {
             break;
         }
     }
-    stream.set_read_timeout(None)?;
     let to = stream.try_clone()?;
     Ok((Reader { from, to }, Writer(stream)))
 }

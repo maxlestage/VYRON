@@ -515,6 +515,7 @@ fn tools_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
 fn debug_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
     for c in [
         CommandId::StartDebugging,
+        CommandId::AttachDebugger,
         CommandId::PauseDebugging,
         CommandId::StopDebugging,
         CommandId::RestartDebugging,

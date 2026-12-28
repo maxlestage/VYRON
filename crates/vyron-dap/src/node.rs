@@ -12,6 +12,7 @@
 //! calls are those of the file the person wrote.
 
 mod maps;
+pub(crate) mod reach;
 mod ready;
 mod socket;
 mod values;
@@ -20,6 +21,7 @@ pub(crate) use ready::prepare;
 
 use crate::Incoming;
 use crate::adapters::Plan;
+use crate::attach::Held;
 use maps::Map;
 use serde_json::{Map as Fields, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -48,6 +50,11 @@ const GO: &str = "Runtime.runIfWaitingForDebugger";
 
 /// How long Node has to start it before it is told again.
 const AGAIN: Duration = Duration::from_millis(100);
+
+/// Closes the inspector that VYRON had opened, once nobody speaks to it: it
+/// waits for that, and the program with it.
+const LAST: &str = "setTimeout(() => \
+    process.getBuiltinModule?.('inspector').close(), 200).unref()";
 
 /// The function by which the breakpoints speak, among what the program can
 /// name.
@@ -274,6 +281,9 @@ struct Bridge<T: FnMut(Incoming)> {
     over: bool,
     /// The person ends it.
     ends: bool,
+    /// The program ran before the session, and goes on after it: whether its
+    /// inspector is then closed.
+    attached: Option<bool>,
 }
 
 /// Starts Node and what stands between it and VYRON. `asked` gives the
@@ -284,6 +294,9 @@ pub(crate) fn start(
     asked: Receiver<Value>,
     mut tell: impl FnMut(Incoming) + Send + 'static,
 ) -> std::io::Result<()> {
+    if let Some(url) = plan.launch["inspector"].as_str() {
+        return join(plan, url.to_owned(), asked, tell);
+    }
     let texts = |list: &Value| -> Vec<String> {
         let list = list.as_array().into_iter().flatten();
         list.filter_map(Value::as_str).map(str::to_owned).collect()
@@ -307,15 +320,7 @@ pub(crate) fn start(
         let stderr = child.stderr.take().ok_or_else(none)?;
         read_output(stdout, say.clone())?;
         read_errors(stderr, say.clone())?;
-        let to = say.clone();
-        thread("vyron-node-asked", move || {
-            for request in asked {
-                if to.send(Said::Asked(request)).is_err() {
-                    return;
-                }
-            }
-            let _ = to.send(Said::Over);
-        })
+        pass_on(asked, say.clone())
     })();
     if let Err(e) = read {
         process::let_go(child, tie, Duration::ZERO);
@@ -328,6 +333,42 @@ pub(crate) fn start(
         let bridge = Bridge::new(&mut tell, (cwd, real), beside);
         bridge.run(&said, &say, child, tie);
         tell(Incoming::Closed(String::new()));
+    })
+}
+
+/// The same with a program that runs, whose inspector is at `url`.
+fn join(
+    plan: &Plan,
+    url: String,
+    asked: Receiver<Value>,
+    mut tell: impl FnMut(Incoming) + Send + 'static,
+) -> std::io::Result<()> {
+    let (say, said) = channel();
+    pass_on(asked, say.clone())?;
+    let cwd = plan.cwd.clone();
+    let closes = plan.launch["closes"] == true;
+    let held = Held::new();
+    thread("vyron-node", move || {
+        let real = real(&cwd);
+        let mut bridge = Bridge::new(&mut tell, (cwd, real), false);
+        bridge.attached = Some(closes);
+        // It is past what Node does first.
+        bridge.began = true;
+        bridge.follow(&url, &said, &say);
+        drop(held);
+        tell(Incoming::Closed(String::new()));
+    })
+}
+
+/// Hands on what VYRON asks, until it asks nothing more.
+fn pass_on(asked: Receiver<Value>, to: Sender<Said>) -> std::io::Result<()> {
+    thread("vyron-node-asked", move || {
+        for request in asked {
+            if to.send(Said::Asked(request)).is_err() {
+                return;
+            }
+        }
+        let _ = to.send(Said::Over);
     })
 }
 
@@ -432,6 +473,7 @@ impl<T: FnMut(Incoming)> Bridge<T> {
             began: false,
             over: false,
             ends: false,
+            attached: None,
         }
     }
 
@@ -479,6 +521,24 @@ impl<T: FnMut(Incoming)> Bridge<T> {
             }
         }
         drop(tie);
+    }
+
+    /// Goes on until the program that ran before is let go, or gone.
+    fn follow(mut self, url: &str, said: &Receiver<Said>, say: &Sender<Said>) {
+        self.connect(url, say);
+        while self.to.is_some() {
+            match said.recv() {
+                Ok(Said::Asked(request)) => self.asked(request),
+                Ok(Said::Node(message)) => self.heard(message),
+                Ok(Said::HungUp) => self.to = None,
+                Ok(Said::Over) | Err(_) => self.hang_up(),
+                Ok(_) => {}
+            }
+        }
+        for request in std::mem::take(&mut self.early) {
+            self.refuse(&request, "Node left");
+        }
+        self.event("terminated", json!({}));
     }
 
     /// Node forgets that it was told to go when it was not waiting yet, and
@@ -596,6 +656,15 @@ impl<T: FnMut(Incoming)> Bridge<T> {
     /// Node ends its program once nobody listens to its inspector.
     fn hang_up(&mut self) {
         self.over = true;
+        if let Some(closes) = self.attached {
+            // Nothing of VYRON stays in it.
+            let mut last = format!("delete globalThis.{SAYS};");
+            if closes {
+                last.push_str(LAST);
+            }
+            let last = json!({ "expression": last, "silent": true });
+            self.call("Runtime.evaluate", last, For::Nothing);
+        }
         if let Some(mut to) = self.to.take() {
             to.close();
         }

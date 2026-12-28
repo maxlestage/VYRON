@@ -76,6 +76,7 @@ run = "cargo build --release"
 2. `F5` builds and starts the program under the debugger (lldb-dap or GDB for Rust, C and C++, debugpy for Python, Delve for Go, Rythme’s own for Rythme, Node.js for JavaScript and TypeScript). It does not wait for the symbols that the system would download from the Internet with LLDB; to have them, name their server in your `~/.lldbinit`.
 3. When it stops, the *Debug* panel shows the variables, the call stack and a console; the values are also written at the end of the lines.
 4. `F10`, `F11`, `Shift+F11` step over, into, out; `F6` pauses, `Shift+F5` stops.
+5. A program already runs? *Debug › Attach to a Running Program* shows those of the computer, the project's first. It then stops at your breakpoints without being started again, and goes on when you stop debugging or close VYRON. What it writes stays in its terminal. Rust, C, C++, Go, Python and Node.js; Python needs GDB on Linux. If Linux refuses, VYRON gives the command that allows it.
 
 ### When the program crashes
 

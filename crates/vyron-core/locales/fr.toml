@@ -250,6 +250,7 @@ commands = [
     "Pas à pas sortant",
     "Basculer le point d'arrêt",
     "Point d'arrêt avec condition…",
+    "Se brancher sur un programme en cours…",
     "Retirer tous les points d'arrêt",
     "Afficher le débogueur",
     "Actualiser l'explorateur",
@@ -4366,7 +4367,7 @@ dbg_variables = "Variables"
 dbg_breakpoints = "Points d'arrêt"
 dbg_evaluate = "Évaluer une expression…  (Entrée)"
 gt_debug = "Débogage"
-gi_debug = "Un clic dans la marge pose un point d'arrêt ; un clic droit dit quand il s'arrête : si une condition est vraie, à partir d'un certain passage, ou pour écrire un message sans s'arrêter. F5 compile et lance le fichier actif (Rust avec Cargo, C et C++ avec le compilateur, Python avec debugpy, Go avec Delve, Rythme avec son propre débogueur, JavaScript et TypeScript avec Node.js, tests de Jest, Vitest et Mocha compris) ; le programme s'arrête aux points d'arrêt et là où il plante, la ligne s'allume dans l'éditeur, et le panneau du bas montre la pile d'appels, les variables et une console où évaluer des expressions."
+gi_debug = "Un clic dans la marge pose un point d'arrêt ; un clic droit dit quand il s'arrête : si une condition est vraie, à partir d'un certain passage, ou pour écrire un message sans s'arrêter. F5 compile et lance le fichier actif (Rust avec Cargo, C et C++ avec le compilateur, Python avec debugpy, Go avec Delve, Rythme avec son propre débogueur, JavaScript et TypeScript avec Node.js, tests de Jest, Vitest et Mocha compris) ; le programme s'arrête aux points d'arrêt et là où il plante, la ligne s'allume dans l'éditeur, et le panneau du bas montre la pile d'appels, les variables et une console où évaluer des expressions. « Se brancher sur un programme en cours » débogue un programme déjà lancé, et le laisse continuer ensuite."
 breakpoint_help = "Clic : poser ou retirer un point d'arrêt. Clic droit : une condition"
 dbg_point_title = "Point d'arrêt, ligne {}"
 dbg_point_if = "S'arrêter seulement si"
@@ -4401,6 +4402,14 @@ dbg_next_launch = "au prochain lancement"
 dbg_every_error = "S'arrêter aussi sur les erreurs que le programme rattrape"
 dbg_every_unknown = "Ce débogueur ne sait pas s'arrêter sur les erreurs que le programme rattrape."
 dbg_quote_open = "Il manque un guillemet {} dans les arguments du programme."
+dbg_attach_hint = "Un programme en cours : son fichier, sa commande ou son numéro"
+dbg_attach_reading = "Recherche des programmes en cours…"
+dbg_attach_none = "Aucun programme à déboguer n'est en cours. Lancez le vôtre, puis rouvrez cette liste."
+dbg_attach_here = "Ce projet"
+dbg_attached = "Branché sur {} (numéro {}). Ce qu'il écrit reste dans son terminal, et arrêter le débogage le laisse continuer."
+dbg_detached = "Débranché : {} continue."
+dbg_port_taken = "Node.js ne peut pas ouvrir le port {} : un autre programme y est déjà débogué. Relancez le vôtre avec « --inspect-port » et un autre numéro."
+dbg_forbidden = "Linux empêche peut-être un débogueur de se brancher sur un programme qu'il n'a pas lancé. Pour le permettre jusqu'au prochain redémarrage : {}"
 br_intro = "VYRON n'envoie rien de lui-même : le rapport s'ouvre comme un nouveau ticket sur GitHub, dans votre navigateur, où vous le relisez avant de l'envoyer. Aucun texte de vos fichiers n'y figure."
 br_what = "Que s'est-il passé ?"
 br_hint = "Que faisiez-vous, que s'est-il passé, qu'attendiez-vous ?"

@@ -45,6 +45,9 @@
 //! - `go-too-old`: Delve refuses to launch what this Go made;
 //! - `no-call`: leaves without a word, but one on its error output;
 //!   `no-call-old` with what a Delve that cannot call as asked says;
+//! - `held`: as GDB asked to hold a program that runs: it is stopped before
+//!   the configuration is done, and stays so until `continue`; `held-late`
+//!   says so after it. What `disconnect` asks is written in `let-go.txt`;
 //! - `left-hanging`, `left-dead`: the program debugged runs, then the
 //!   debugger hears nothing more, or is gone; the program writes the file
 //!   named by its argument after a while.
@@ -66,6 +69,10 @@ pub const THREAD: i64 = 7;
 /// The argument that makes the test program one that is debugged: it writes
 /// the file named after it, once it ran for a while.
 pub const DEBUGGED: &str = "--fake-debugged";
+
+/// The argument that makes the test program one that runs, to be debugged: it
+/// does nothing for a minute.
+pub const RUNNING: &str = "--fake-running";
 
 /// How long the program debugged runs before it writes.
 pub const RUNS: std::time::Duration = std::time::Duration::from_secs(5);
@@ -89,6 +96,10 @@ fn call(at: &str) -> std::io::Result<Ends> {
 /// Runs as an adapter when asked to, and then exits; otherwise returns.
 pub fn serve_if_asked() {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == RUNNING) {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        std::process::exit(0);
+    }
     if let Some(at) = args.iter().position(|a| a == DEBUGGED) {
         std::thread::sleep(RUNS);
         std::fs::write(&args[at + 1], "still runs").unwrap();
@@ -201,6 +212,7 @@ fn serve(scenario: &str, (from, to): Ends) {
     let mut input = BufReader::new(from);
     let mut out = Out { seq: 0, to };
     let mut stops = 0;
+    let mut configured = false;
     let mut held: Option<Value> = None;
     // "gdb", "gdb-14": the launch asked, answered once the configuration is done.
     let mut launch: Option<Value> = None;
@@ -500,6 +512,29 @@ fn serve(scenario: &str, (from, to): Ends) {
                         "source": { "path": file },
                     }], "totalFrames": 1 }),
                 );
+            }
+            "attach" if scenario == "held" => {
+                out.answer(&request, json!({}));
+                out.stopped("attach");
+            }
+            "configurationDone" if scenario == "held" => {
+                out.answer(&request, json!({}));
+                configured = true;
+            }
+            "configurationDone" if scenario == "held-late" => {
+                out.answer(&request, json!({}));
+                configured = true;
+                out.stopped("attach");
+            }
+            "continue" if scenario.starts_with("held") && configured => {
+                out.answer(&request, json!({ "allThreadsContinued": true }));
+                stops += 1;
+                out.stopped("breakpoint");
+            }
+            "disconnect" if scenario.starts_with("held") => {
+                out.answer(&request, json!({}));
+                let _ = std::fs::write("let-go.txt", request["arguments"].to_string());
+                return;
             }
             "configurationDone" => {
                 out.answer(&request, json!({}));

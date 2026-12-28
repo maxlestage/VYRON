@@ -16,6 +16,8 @@ pub struct Running {
     pub(crate) kits: crate::kits::Kits,
     /// The debugger.
     pub(crate) debug: crate::debug::Debugger,
+    /// The programs that run already, to debug one.
+    pub(crate) programs: crate::attach::Programs,
     /// The HTTP client.
     pub http: crate::http::HttpState,
 }
@@ -51,6 +53,7 @@ impl Workbench {
             | CommandId::StepOut
             | CommandId::ToggleBreakpoint
             | CommandId::EditBreakpoint
+            | CommandId::AttachDebugger
             | CommandId::RemoveAllBreakpoints
             | CommandId::ShowDebugger => self.debug_command(command),
             CommandId::SendHttpRequest => self.send_http_at_caret(),

@@ -25,7 +25,7 @@ use vyron_core::i18n::fill;
 use vyron_core::{CommandId, Strings};
 use vyron_dap::adapters::{self, Kind, Plan, Problem};
 use vyron_dap::{Incoming, Session, Value, json};
-use vyron_dap::{arguments, faults, points};
+use vyron_dap::{arguments, attach, faults, points};
 pub use vyron_editor_view::debug::{Breakpoints, Mark, Moved, When, moved_lines};
 use vyron_panel::task::{Ended, Task as Work};
 pub use vyron_panels::debug::*;
@@ -39,6 +39,12 @@ const REASON: Duration = Duration::from_secs(2);
 /// Waits at most `most` for that program to stop.
 pub fn finish(most: Duration) {
     vyron_dap::folder::finish(most);
+}
+
+/// VYRON closes: waits until the programs that ran before their session are
+/// let go, at most `most`.
+pub fn let_go(most: Duration) {
+    attach::let_go(most);
 }
 
 /// The thread that stopped; when none is told (all stopped), the last one
@@ -89,7 +95,12 @@ impl Workbench {
             }
             CommandId::StopDebugging => self.stop_debugging(),
             CommandId::RestartDebugging => {
-                let file = self.running.debug.run.as_ref().map(|r| r.file.clone());
+                let run = self.running.debug.run.as_ref();
+                // One that was not started here is not started again.
+                if run.is_some_and(|r| r.target.is_some()) {
+                    return;
+                }
+                let file = run.map(|r| r.file.clone());
                 self.stop_debugging();
                 if let Some(file) = file {
                     self.start_debugging_file(file);
@@ -124,6 +135,7 @@ impl Workbench {
                 }
             }
             CommandId::EditBreakpoint => self.edit_breakpoint(),
+            CommandId::AttachDebugger => self.list_programs(),
             CommandId::RemoveAllBreakpoints => {
                 for d in &mut self.docs {
                     if !d.breakpoints.marks.is_empty() {
@@ -346,9 +358,17 @@ impl Workbench {
     /// Ends the session.
     pub(crate) fn stop_debugging(&mut self) {
         self.running.debug.values_dirty = true;
-        if self.running.debug.run.take().is_some() {
+        if let Some(run) = self.running.debug.run.take() {
             let t = self.strings();
-            self.running.debug.say(Voice::Info, t.dbg_ended);
+            // Held: it goes on.
+            let said = match run.target.is_some() && run.configured {
+                true => {
+                    let name = run.file.file_name().unwrap_or(run.file.as_os_str());
+                    fill(t.dbg_detached, &[&name.to_string_lossy()])
+                }
+                false => t.dbg_ended.to_owned(),
+            };
+            self.running.debug.say(Voice::Info, said);
         }
         self.running.debug.location = None;
     }
@@ -397,16 +417,19 @@ impl Workbench {
                 let file = run.file.clone();
                 let language = run.language;
                 let args = run.args.clone();
+                let target = run.target.clone();
                 let prep = Work::spawn("vyron-debug-prepare", &repaint, move |w| {
                     let mut say = |line: String| w.send(line);
-                    let result = match chosen {
-                        Some((adapter, cwd, _)) => Ok(Plan {
+                    let result = match (chosen, target) {
+                        (Some((adapter, cwd, _)), target) => Ok(Plan {
                             launch: adapters::launch_arguments(adapter.kind, &file, &args, &cwd),
                             adapter,
                             cwd,
                             built: None,
+                            attached: target.is_some(),
                         }),
-                        None => adapters::prepare(
+                        (None, Some(target)) => attach::prepare(&target, top.as_deref()),
+                        (None, None) => adapters::prepare(
                             &file,
                             language,
                             top.as_deref(),
@@ -512,6 +535,9 @@ impl Workbench {
                             session.set_timeout(within);
                         }
                         let kind = plan.adapter.kind;
+                        if let Some(target) = &run.target {
+                            run.language = attach::language(target, &plan);
+                        }
                         let label = format!(
                             "{} · {}",
                             run.file
@@ -533,9 +559,11 @@ impl Workbench {
                             adapters::initialize_arguments(kind, locale),
                             Pending::Initialize,
                         );
-                        self.running
-                            .debug
-                            .say(Voice::Info, fill(t.dbg_starting, &[&label]));
+                        // One that runs already is told once it is held.
+                        if run.target.is_none() {
+                            let said = fill(t.dbg_starting, &[&label]);
+                            self.running.debug.say(Voice::Info, said);
+                        }
                     }
                     Err(e) => {
                         self.running.debug.run = None;
@@ -606,7 +634,11 @@ impl Workbench {
             .as_ref()
             .map(|p| p.launch.clone())
             .unwrap_or_default();
-        run.ask("launch", arguments, Pending::Launch);
+        let command = match run.target {
+            Some(_) => "attach",
+            None => "launch",
+        };
+        run.ask(command, arguments, Pending::Launch);
     }
 
     fn configure(&mut self) {
@@ -627,9 +659,8 @@ impl Workbench {
                 Pending::Other,
             );
         }
-        let first = run
-            .kind()
-            .is_some_and(|kind| kind.configures_first(&run.capabilities));
+        let first = run.target.is_none()
+            && (run.kind()).is_some_and(|kind| kind.configures_first(&run.capabilities));
         self.ask_for_errors();
         if !first {
             self.launch();
@@ -760,6 +791,11 @@ impl Workbench {
                                     |problem| problem_text(t, &problem),
                                 );
                                 self.running.debug.say(Voice::Problem, said);
+                                self.say_forbidden();
+                                // Never held: it is not let go.
+                                if let Some(run) = self.running.debug.run.as_mut() {
+                                    run.target = None;
+                                }
                                 self.stop_debugging();
                                 return;
                             }
@@ -942,6 +978,7 @@ impl Workbench {
                     .debug
                     .run
                     .as_ref()
+                    .filter(|run| run.target.is_none())
                     .and_then(Run::kind)
                     .is_some_and(Kind::launches_last);
                 if !launches_last {
@@ -956,9 +993,14 @@ impl Workbench {
                     // Asked while it started, and refused.
                     self.pause_to_tell();
                 }
+                self.say_attached();
             }
             Pending::Configured => {
                 self.launch_at_last(false);
+                if let Some(run) = self.running.debug.run.as_mut() {
+                    run.ready = true;
+                }
+                self.go_on_held();
             }
             Pending::Errors | Pending::Pause | Pending::Other => {}
             Pending::Judge(stop) => self.judge(stop, &body),
@@ -1279,6 +1321,11 @@ impl Workbench {
                 };
                 let thread = stopped_thread(run, kind, &body);
                 run.thread_seen(thread);
+                if adapters::holds_first(kind, &body) {
+                    run.held = Some(thread);
+                    self.go_on_held();
+                    return;
+                }
                 let reason = faults::reason(kind, &body);
                 // The pause VYRON asked for: it tells the debugger what it
                 // had to, and the program goes on. Stopped for another
@@ -1358,7 +1405,13 @@ impl Workbench {
                     .debug
                     .say(Voice::Info, fill(t.dbg_exited, &[&code]));
             }
-            "terminated" => self.stop_debugging(),
+            "terminated" => {
+                // Gone, or let go by someone else.
+                if let Some(run) = self.running.debug.run.as_mut() {
+                    run.target = None;
+                }
+                self.stop_debugging();
+            }
             _ => {}
         }
     }
@@ -1442,6 +1495,7 @@ fn toolbar(
     let stopped = matches!(phase, Some(Phase::Stopped(..)));
     let running = matches!(phase, Some(Phase::Running));
     let active = phase.is_some();
+    let attached = (wb.running.debug.run.as_ref()).is_some_and(|r| r.target.is_some());
     let on_error = wb
         .running
         .debug
@@ -1473,7 +1527,7 @@ fn toolbar(
             ui,
             icons::DEBUG_RESTART,
             CommandId::RestartDebugging,
-            active,
+            active && !attached,
         );
         button(ui, icons::STOP, CommandId::StopDebugging, active);
         ui.add_space(10.0);
@@ -1529,6 +1583,11 @@ fn state_view(
                     None => {
                         launch_view(wb, ui, t, colors);
                         ui.label(RichText::new(t.dbg_idle).color(colors.text_muted));
+                        ui.add_space(6.0);
+                        let attach = CommandId::AttachDebugger;
+                        if ui.button(t.command(attach)).clicked() {
+                            actions.push(Action::Command(attach));
+                        }
                     }
                 }
                 breakpoints_list(wb, ui, t, colors);
@@ -1577,7 +1636,12 @@ fn state_view(
 /// What is asked of the program of the session, or of the file shown: its
 /// arguments, and whether it stops at the errors it catches.
 fn launch_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    let running = wb.running.debug.run.as_ref().map(|r| r.file.clone());
+    let run = wb.running.debug.run.as_ref();
+    // Not started here: nothing is asked of it.
+    if run.is_some_and(|r| r.target.is_some()) {
+        return;
+    }
+    let running = run.map(|r| r.file.clone());
     let file = running.clone().or_else(|| {
         let doc = wb.active.and_then(|i| wb.docs.get(i))?;
         doc.path.clone()

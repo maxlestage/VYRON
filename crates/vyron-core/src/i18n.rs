@@ -129,7 +129,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 405],
+    pub commands: [&'static str; 406],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -7665,6 +7665,23 @@ pub struct Strings {
     pub dbg_every_unknown: &'static str,
     /// A quote is missing in the arguments: which.
     pub dbg_quote_open: &'static str,
+    /// What the list of the programs that run asks for.
+    pub dbg_attach_hint: &'static str,
+    /// They are being looked for.
+    pub dbg_attach_reading: &'static str,
+    /// None runs that could be debugged.
+    pub dbg_attach_none: &'static str,
+    /// Before a program of the project.
+    pub dbg_attach_here: &'static str,
+    /// A program that ran before is held: its name, its number.
+    pub dbg_attached: &'static str,
+    /// It is let go: its name.
+    pub dbg_detached: &'static str,
+    /// Another program is debugged on the port of Node.
+    pub dbg_port_taken: &'static str,
+    /// The system keeps a debugger from holding a program: the command that
+    /// lets it.
+    pub dbg_forbidden: &'static str,
     /// Bug report: what the window says first.
     pub br_intro: &'static str,
     /// Bug report: the field of the description.

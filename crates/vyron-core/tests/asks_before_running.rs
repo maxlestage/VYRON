@@ -45,6 +45,9 @@ const STARTS: &[&str] = &[
     "adapters::debugpy",
     "adapters::native",
     "adapters::run_build",
+    "attach::prepare",
+    "go::delve",
+    "reach::reach",
     "vyron_lsp::starts",
     "builds::build",
     "test_radar::run",
@@ -153,6 +156,18 @@ const KNOWN: &[Known] = &[
         functions: &["ask_version", "build"],
         settled: false,
         why: "builds what is debugged: `start_debugging_file` asks",
+    },
+    Known {
+        file: "vyron-dap/src/attach.rs",
+        functions: &["prepare", "python"],
+        settled: false,
+        why: "chooses the debugger of a program that runs: `debug_running` asks",
+    },
+    Known {
+        file: "vyron-dap/src/node/reach.rs",
+        functions: &["open"],
+        settled: false,
+        why: "asks the Node of a program that runs to be debugged: `debug_running` asks",
     },
     Known {
         file: "vyron-dap/src/node.rs",

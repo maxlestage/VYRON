@@ -123,6 +123,9 @@ class Delays(unittest.TestCase):
         self.assertEqual(self.tool.first(found), 0.1)
         self.assertEqual(self.tool.whole(found), 0.3)
         self.assertIsNone(self.tool.whole(found[:1]))
+        # A line lit under the pointer is not the card that was waited for.
+        self.assertEqual(self.tool.whole(found, 400), 0.3)
+        self.assertIsNone(self.tool.whole([found[0], (0.1, picture(300, 1))], 400))
 
     def test_only_a_cursor_that_blinks_is_no_change(self):
         def picture(changed):

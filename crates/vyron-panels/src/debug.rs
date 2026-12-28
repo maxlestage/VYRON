@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use vyron_core::i18n::fill;
 use vyron_core::{CommandId, Strings};
 use vyron_dap::adapters::{self, Kind, Plan, Problem};
+use vyron_dap::attach::Target;
 use vyron_dap::faults::{self, Cause, Fault};
 use vyron_dap::{Session, Value, json};
 use vyron_editor::Rope;
@@ -198,6 +199,14 @@ pub struct Run {
     pub session: Option<Session>,
     /// The requests sent and not answered, by id.
     pub pending: HashMap<i64, Pending>,
+    /// The program debugged, when it ran before the session: it goes on
+    /// after it.
+    pub target: Option<Target>,
+    /// The thread of that program, which the debugger leaves stopped once
+    /// it holds it.
+    pub held: Option<i64>,
+    /// The debugger knows all it must: that program may go on.
+    pub ready: bool,
     /// The program was asked to start.
     pub launched: bool,
     /// The breakpoints were sent: the program may run.
@@ -258,6 +267,9 @@ impl Run {
             plan: None,
             session: None,
             pending: HashMap::new(),
+            target: None,
+            held: None,
+            ready: false,
             launched: false,
             configured: false,
             refused: None,
@@ -522,6 +534,7 @@ pub fn problem_text(t: &Strings, problem: &Problem) -> String {
         Problem::OldDelve { go: None, install } => fill(t.dbg_delve_ancient, &[install]),
         Problem::OldNode { has, needs } => fill(t.dbg_node_old, &[has, needs]),
         Problem::NodeNeeds { tool, install } => fill(t.dbg_node_needs, &[tool, install]),
+        Problem::PortTaken(port) => fill(t.dbg_port_taken, &[port]),
         Problem::Other(e) => e.clone(),
         Problem::Cancelled => t.dbg_ended.to_owned(),
     }

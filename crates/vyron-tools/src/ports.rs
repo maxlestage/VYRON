@@ -8,7 +8,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 use std::time::Duration;
-use vyron_core::process::{no_window, unmarked};
+use vyron_core::process::no_window;
+
+pub use crate::processes::Process;
+use crate::processes::{belongs, processes};
 
 /// A socket listening, as the system tells it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,23 +22,6 @@ pub struct Socket {
     pub address: String,
     /// The process, when the system says (another user's may not be).
     pub pid: Option<u32>,
-}
-
-/// A process holding a port.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Process {
-    /// Its id.
-    pub pid: u32,
-    /// Its name.
-    pub name: String,
-    /// Its command line.
-    pub command: String,
-    /// The folder it runs in.
-    pub cwd: Option<PathBuf>,
-    /// Since when it runs, in seconds since 1970.
-    pub started: u64,
-    /// The memory it uses, in bytes.
-    pub memory: u64,
 }
 
 /// What answered an HTTP request on a port.
@@ -304,76 +290,6 @@ fn linux_sockets() -> Vec<Socket> {
             s
         })
         .collect()
-}
-
-/// The processes of this computer, by id, and who started each.
-fn processes() -> (HashMap<u32, Process>, HashMap<u32, u32>) {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-    let mut all = HashMap::new();
-    let mut parents = HashMap::new();
-    let Ok(mut sys) = System::new() else {
-        return (all, parents);
-    };
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing()
-            .with_memory()
-            .with_cwd(UpdateKind::Always)
-            .with_cmd(UpdateKind::Always),
-    );
-    for (pid, p) in sys.processes() {
-        let pid = pid.as_u32();
-        if let Some(parent) = p.parent() {
-            parents.insert(pid, parent.as_u32());
-        }
-        all.insert(
-            pid,
-            Process {
-                pid,
-                name: p.name().to_string_lossy().into_owned(),
-                command: p
-                    .cmd()
-                    .iter()
-                    .map(|a| a.to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join(" "),
-                cwd: p.cwd().map(Path::to_path_buf),
-                started: p.start_time(),
-                memory: p.memory(),
-            },
-        );
-    }
-    (all, parents)
-}
-
-/// Whether `pid` descends from `ancestor`.
-fn descends(pid: u32, ancestor: u32, parents: &HashMap<u32, u32>) -> bool {
-    let mut at = pid;
-    for _ in 0..64 {
-        match parents.get(&at) {
-            Some(&p) if p == ancestor => return true,
-            Some(&p) if p != at => at = p,
-            _ => return false,
-        }
-    }
-    false
-}
-
-/// Whether a process belongs to the project.
-fn belongs(p: &Process, root: Option<&Path>, parents: &HashMap<u32, u32>) -> bool {
-    let me = std::process::id();
-    if p.pid == me || descends(p.pid, me, parents) {
-        return true;
-    }
-    let Some(root) = root else {
-        return false;
-    };
-    // On Windows the disk writes the root `\\?\C:\shop`, a process does not.
-    [root, &unmarked(root)].iter().any(|root| {
-        p.cwd.as_deref().is_some_and(|c| c.starts_with(root))
-            || p.command.contains(&*root.to_string_lossy())
-    })
 }
 
 /// The ports listening, gathered by port, the project's first, then by
@@ -742,11 +658,6 @@ mod tests {
         assert_eq!(ports[2].addresses, vec!["127.0.0.1", "::1"]);
         assert!(!ports[2].mine && !ports[2].open);
         assert_eq!(ports[0].url(), "http://localhost:5173/");
-        let mut parents = HashMap::new();
-        parents.insert(30, 31);
-        parents.insert(31, 40);
-        assert!(descends(30, 40, &parents));
-        assert!(!descends(30, 99, &parents));
     }
 
     /// Windows writes the folder of the project `\\?\C:\shop`, and that of a

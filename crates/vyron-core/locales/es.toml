@@ -250,6 +250,7 @@ commands = [
     "Salir del procedimiento",
     "Alternar punto de interrupción",
     "Punto de interrupción con condición…",
+    "Conectarse a un programa en marcha…",
     "Quitar todos los puntos de interrupción",
     "Mostrar el depurador",
     "Actualizar el explorador",
@@ -4366,7 +4367,7 @@ dbg_variables = "Variables"
 dbg_breakpoints = "Puntos de interrupción"
 dbg_evaluate = "Evaluar una expresión…  (Intro)"
 gt_debug = "Depuración"
-gi_debug = "Un clic en el margen pone un punto de interrupción; un clic derecho dice cuándo se detiene: si una condición es verdadera, a partir de una pasada, o para escribir un mensaje sin parar. F5 compila e inicia el archivo activo (Rust con Cargo, C y C++ con el compilador, Python con debugpy, Go con Delve, Rythme con su propio depurador, JavaScript y TypeScript con Node.js, incluidas las pruebas de Jest, Vitest y Mocha); el programa se detiene en los puntos de interrupción y donde falla, la línea se ilumina en el editor y el panel inferior muestra la pila de llamadas, las variables y una consola para evaluar expresiones."
+gi_debug = "Un clic en el margen pone un punto de interrupción; un clic derecho dice cuándo se detiene: si una condición es verdadera, a partir de una pasada, o para escribir un mensaje sin parar. F5 compila e inicia el archivo activo (Rust con Cargo, C y C++ con el compilador, Python con debugpy, Go con Delve, Rythme con su propio depurador, JavaScript y TypeScript con Node.js, incluidas las pruebas de Jest, Vitest y Mocha); el programa se detiene en los puntos de interrupción y donde falla, la línea se ilumina en el editor y el panel inferior muestra la pila de llamadas, las variables y una consola para evaluar expresiones. «Conectarse a un programa en marcha» depura uno ya iniciado, y después lo deja seguir."
 breakpoint_help = "Clic: poner o quitar un punto de interrupción. Clic derecho: una condición"
 dbg_point_title = "Punto de interrupción, línea {}"
 dbg_point_if = "Parar solo si"
@@ -4401,6 +4402,14 @@ dbg_next_launch = "en el próximo inicio"
 dbg_every_error = "Detenerse también en los errores que el programa captura"
 dbg_every_unknown = "Este depurador no sabe detenerse en los errores que el programa captura."
 dbg_quote_open = "Falta una comilla {} en los argumentos del programa."
+dbg_attach_hint = "Un programa en marcha: su archivo, su comando o su número"
+dbg_attach_reading = "Buscando los programas en marcha…"
+dbg_attach_none = "No hay ningún programa en marcha que se pueda depurar. Inicia el tuyo y vuelve a abrir esta lista."
+dbg_attach_here = "Este proyecto"
+dbg_attached = "Conectado a {} (número {}). Lo que escribe se queda en su terminal, y detener la depuración lo deja seguir."
+dbg_detached = "Desconectado: {} sigue."
+dbg_port_taken = "Node.js no puede abrir el puerto {}: ya se depura otro programa en él. Inicia el tuyo de nuevo con «--inspect-port» y otro número."
+dbg_forbidden = "Linux quizá impide que un depurador se conecte a un programa que no ha iniciado. Para permitirlo hasta el próximo reinicio: {}"
 br_intro = "VYRON no envía nada por sí solo: el informe se abre como una nueva incidencia en GitHub, en tu navegador, donde lo relees antes de enviarlo. No contiene ningún texto de tus archivos."
 br_what = "¿Qué ha pasado?"
 br_hint = "¿Qué estabas haciendo, qué pasó, qué esperabas?"

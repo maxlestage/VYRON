@@ -25,6 +25,7 @@ pub(super) fn palette_items(
         Mode::LineEnding => line_ending_items(wb, t),
         Mode::InsertValue => value_items(state, t),
         Mode::EncodeAs => encode_as_items(state),
+        Mode::Attach => program_items(wb, state, t),
         Mode::Recent => recent_items(wb, state, t),
         Mode::Closed => closed_items(wb, state, t),
         Mode::Clipboard => clipboard_items(wb, state, t),
@@ -502,6 +503,40 @@ fn closed_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> Fo
             detail: parent.clone(),
             keys: None,
             choice: Choice::Closed(path.clone()),
+        })
+        .collect();
+    (items, None)
+}
+
+fn program_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> Found {
+    let Some(list) = &wb.running.programs.list else {
+        return (Vec::new(), Some(t.dbg_attach_reading.to_owned()));
+    };
+    if list.is_empty() {
+        return (Vec::new(), Some(t.dbg_attach_none.to_owned()));
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    // Found by its file, its command or its number.
+    let all: Vec<(String, &crate::attach::Program)> = (list.iter())
+        .map(|p| (format!("{} {} {}", p.name, p.command, p.target.pid), p))
+        .collect();
+    let items = filter(&state.query, &all, |(words, _)| words.as_str())
+        .into_iter()
+        .map(|(_, program)| {
+            let since = i64::try_from(now.saturating_sub(program.started)).unwrap_or(0);
+            let since = vyron_panel::ago(t, since);
+            Item {
+                category: match program.here {
+                    true => t.dbg_attach_here.to_owned(),
+                    false => String::new(),
+                },
+                name: program.name.clone(),
+                detail: format!("{} · {since} · {}", program.target.pid, program.command),
+                keys: None,
+                choice: Choice::Attach(program.target.pid),
+            }
         })
         .collect();
     (items, None)
