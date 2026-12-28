@@ -2,6 +2,11 @@
 //! are written, its commands are run by the program itself, and what it says
 //! they answer is what they answer. From an empty folder to an extension
 //! installed from a catalog.
+//!
+//! The program of a rehearsal of a release is not an editor: it does none of
+//! this.
+
+#![cfg(not(feature = "rehearsal"))]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

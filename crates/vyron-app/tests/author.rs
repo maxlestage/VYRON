@@ -1,6 +1,11 @@
 //! The whole way of someone who writes an extension, by the program itself,
 //! with what the guides say and nothing else: from no folder to an extension
 //! VYRON installs.
+//!
+//! The program of a rehearsal of a release is not an editor: it does none of
+//! this.
+
+#![cfg(not(feature = "rehearsal"))]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
