@@ -1076,9 +1076,13 @@ fn the_links_of_a_notebook_are_followed() {
     settle(&mut h);
     h.state_mut().open_path(dir.join("a.ipynb"));
     settle(&mut h);
+    // Each drawing takes a quarter of a second of the time of the test, and a
+    // busy computer asks for more of them: a click may last.
+    h.ctx.options_mut(|o| {
+        o.input_options.max_double_click_delay = 60.0;
+        o.input_options.max_click_duration = 60.0;
+    });
     // A double click still writes in the cell.
-    h.ctx
-        .options_mut(|o| o.input_options.max_double_click_delay = 60.0);
     let plain = h.get_by_role_and_label(Role::Label, "Plain");
     plain.click();
     plain.click();
