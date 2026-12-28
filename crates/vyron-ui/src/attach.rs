@@ -250,7 +250,7 @@ mod tests {
         } else {
             "/usr/bin/bash"
         };
-        let built = root.join("target/debug/shop");
+        let built = root.join("target").join("debug").join("shop");
         let other = elsewhere.join("other-tool");
         let running = vec![
             process(1, &other.to_string_lossy(), "other-tool", &elsewhere),

@@ -321,17 +321,17 @@ impl Workbench {
                                 }
                                 Pending::Inlay { doc, .. } => {
                                     if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) {
-                                        d.view.inlay.waiting = false;
+                                        d.view.inlay.refused();
                                     }
                                 }
                                 Pending::Semantic { doc, .. } => {
                                     if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) {
-                                        d.view.semantic.waiting = false;
+                                        d.view.semantic.refused();
                                     }
                                 }
                                 Pending::Lens { doc, .. } => {
                                     if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) {
-                                        d.view.lens.waiting = false;
+                                        d.view.lens.refused();
                                     }
                                 }
                                 // Asked again a little later, not left

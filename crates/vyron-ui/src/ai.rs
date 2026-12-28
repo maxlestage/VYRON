@@ -1120,6 +1120,24 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
     ui.separator();
 }
 
+/// Brings the end of the conversation in view, when it was asked.
+fn follow_end(ui: &Ui, to_end: &mut bool) {
+    if !*to_end {
+        return;
+    }
+    // Again while the end is not in view: what came during this
+    // very drawing would stay under, and all that follows with it.
+    *to_end = ui.cursor().top() > ui.clip_rect().bottom() + 1.0;
+    // Nothing more once it is there: the area holds the end by itself, but
+    // not after a last move asked from here.
+    if !*to_end {
+        return;
+    }
+    // At once: what comes next while it slides would stay under.
+    let at_once = egui::style::ScrollAnimation::none();
+    ui.scroll_to_cursor_animation(Some(Align::BOTTOM), at_once);
+}
+
 impl Workbench {
     /// Starts another conversation. The agent of VYRON goes on beside, with
     /// what waits for the person; where an external one would lose its work,
@@ -1306,14 +1324,7 @@ fn conversation(
                 ui.add(egui::Label::new(text).wrap());
             }
             ui.add_space(4.0);
-            if a.to_end {
-                // Again while the end is not in view: what came during this
-                // very drawing would stay under, and all that follows with it.
-                a.to_end = ui.cursor().top() > ui.clip_rect().bottom() + 1.0;
-                // At once: what comes next while it slides would stay under.
-                let at_once = egui::style::ScrollAnimation::none();
-                ui.scroll_to_cursor_animation(Some(Align::BOTTOM), at_once);
-            }
+            follow_end(ui, &mut a.to_end);
         });
     if retry {
         wb.retry();
@@ -1649,6 +1660,44 @@ fn caret_to_end(ui: &Ui, id: Id, text: &str) {
 mod tests {
     use super::*;
     use vyron_panels::ai::{Answering, Turn};
+
+    /// The end stays in view whenever a text comes, even just after it was
+    /// brought there.
+    #[test]
+    fn the_end_of_the_conversation_is_followed_whenever_a_text_comes() {
+        let size = egui::vec2(300.0, 200.0);
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        let steps = [0.0, 0.0, 30.0, 900.0, -200.0];
+        for mut seed in 0..4_000_usize {
+            let (asked, first) = (seed, 2 + seed % 4);
+            let ctx = egui::Context::default();
+            let (mut to_end, mut height, mut under) = (false, 1000.0_f32, 0.0);
+            for frame in 0..16 {
+                to_end |= frame == 3;
+                if (first..12).contains(&frame) {
+                    height = (height + steps[seed % 5]).max(0.0);
+                    seed /= 5;
+                }
+                let mut drawn = ctx.run_ui(input(), |ui| {
+                    // The person read above when they asked.
+                    let mut area = ScrollArea::vertical().stick_to_bottom(true);
+                    if frame == 1 {
+                        area = area.vertical_scroll_offset(100.0);
+                    }
+                    area.show(ui, |ui| {
+                        ui.allocate_space(egui::vec2(100.0, height));
+                        under = ui.cursor().top() - ui.clip_rect().bottom();
+                        follow_end(ui, &mut to_end);
+                    });
+                });
+                drawn.textures_delta.clear();
+            }
+            assert!(under < 10.0, "{under} under, {asked}");
+        }
+    }
 
     #[test]
     fn an_answer_whose_work_stops_unexpectedly_says_so() {

@@ -132,6 +132,9 @@ fn diagnostic(uri: &Value) -> Value {
 ///   second time it is asked: the first time it answers `content
 ///   modified`, as a server still reading the project does;
 /// - `lens-busy`: the same with three lenses, refused seven times;
+/// - `knows-more`: has no lens, colour nor hint the first time, and says that
+///   it knows more once the three were asked; the second time it answers
+///   `content modified`; the third time, one of each on the first line;
 /// - `preparing`: says it is reading the project once a file is open, and
 ///   lists the symbols of the file (`nora`, the whole of it) only the third
 ///   time it is asked: the first time it answers `content modified`, the
@@ -170,6 +173,8 @@ pub fn serve(scenario: &str) {
     let mut opened = Value::Null;
     let mut symbol_asks = 0;
     let mut held: Option<Value> = None;
+    let mut times = std::collections::HashMap::<String, u32>::new();
+    let mut told = false;
     while let Some(message) = vyron_core::messages::read_message(&mut input) {
         let id = message.get("id").cloned();
         let method = message["method"].as_str().unwrap_or_default().to_owned();
@@ -191,7 +196,7 @@ pub fn serve(scenario: &str) {
         if method == "initialize" {
             let sync = if scenario == "mirror" { 2 } else { 1 };
             let mut capabilities = json!({ "textDocumentSync": sync });
-            if scenario == "colors" {
+            if scenario == "colors" || scenario == "knows-more" {
                 capabilities["semanticTokensProvider"] = json!({
                     "legend": { "tokenTypes": ["function"], "tokenModifiers": [] },
                     "full": true,
@@ -217,6 +222,9 @@ pub fn serve(scenario: &str) {
             }
             if scenario.starts_with("lens") {
                 capabilities["codeLensProvider"] = json!({ "resolveProvider": true });
+            }
+            if scenario == "knows-more" {
+                capabilities["codeLensProvider"] = json!({});
             }
             if scenario == "preparing" {
                 capabilities["documentSymbolProvider"] = json!(true);
@@ -356,6 +364,44 @@ pub fn serve(scenario: &str) {
                     }
                 }
                 _ => answer(&mut out, Value::Null),
+            }
+            continue;
+        }
+        if scenario == "knows-more" {
+            let start = json!({ "line": 0, "character": 0 });
+            let result = match method.as_str() {
+                "textDocument/codeLens" => json!([{
+                    "range": { "start": start, "end": start },
+                    "command": { "title": "3 references", "command": "fake.references" },
+                }]),
+                "textDocument/inlayHint" => json!([{ "position": start, "label": "hint" }]),
+                name if name.starts_with("textDocument/semanticTokens") => {
+                    json!({ "data": [0, 0, 2, 0, 0] })
+                }
+                _ => {
+                    answer(&mut out, Value::Null);
+                    continue;
+                }
+            };
+            let asked = times.entry(method.clone()).or_insert(0);
+            *asked += 1;
+            match *asked {
+                1 if result.is_array() => answer(&mut out, json!([])),
+                1 => answer(&mut out, json!({ "data": [] })),
+                2 => send(
+                    &mut out,
+                    &json!({ "jsonrpc": "2.0", "id": id, "error":
+                        { "code": -32801, "message": "content modified" } }),
+                ),
+                _ => answer(&mut out, result),
+            }
+            if times.len() == 3 && !told {
+                told = true;
+                for what in ["codeLens", "inlayHint", "semanticTokens"] {
+                    let method = format!("workspace/{what}/refresh");
+                    let refresh = json!({ "jsonrpc": "2.0", "id": what, "method": method });
+                    send(&mut out, &refresh);
+                }
             }
             continue;
         }

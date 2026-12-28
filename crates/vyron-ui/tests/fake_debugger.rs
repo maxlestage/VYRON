@@ -51,8 +51,12 @@ fn project_with(
     scenario: &str,
     within: Duration,
 ) -> (PathBuf, Harness<'static, Workbench>) {
+    // One for each test: Windows keeps the program of a debugger that a test
+    // which failed left running.
+    static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!(
-        "vyron-ui-fake-dap-{scenario}-{}",
+        "vyron-ui-fake-dap-{scenario}-{}-{made}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);

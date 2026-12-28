@@ -14,6 +14,10 @@ pub const RETRY: f64 = 2.0;
 /// How long an answer is awaited before asking again.
 pub const PATIENCE: f64 = 10.0;
 
+/// How many times in a row a refused question is asked again for the same
+/// text: a minute, as for the lenses.
+pub const MOST_REFUSED: u32 = 30;
+
 /// A hint, where it goes in the text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hint {
@@ -46,6 +50,8 @@ pub struct Hints {
     pub refresh: bool,
     /// No server could answer the last time.
     pub failed: bool,
+    /// How many times in a row the server refused to answer.
+    pub refused: u32,
 }
 
 impl Hints {
@@ -67,6 +73,22 @@ impl Hints {
         self.version = Some(version);
         self.window = window;
         self.waiting = false;
+        self.refused = 0;
+    }
+
+    /// The server could not answer, busy reading the project: what is shown
+    /// is of before. Asked again a little later, a few times at most.
+    pub fn refused(&mut self) {
+        self.waiting = false;
+        // Without an answer yet for this text, it is asked again anyway.
+        let current = self.version;
+        if current.is_some() && current == self.asked.map(|(v, _)| v) {
+            self.refused += 1;
+            if self.refused <= MOST_REFUSED {
+                self.refresh = true;
+                self.failed = true;
+            }
+        }
     }
 }
 

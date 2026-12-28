@@ -108,7 +108,7 @@ impl Workbench {
     pub(crate) fn judge(&mut self, stop: Value, body: &Value) {
         let frame = &body["stackFrames"][0];
         let line = frame["line"].as_u64().unwrap_or(0).saturating_sub(1) as usize;
-        let path = frame["source"]["path"].as_str().map(PathBuf::from);
+        let path = frame["source"]["path"].as_str().map(as_open);
         let mark = path.and_then(|path| Some((self.ours_at(&path, line)?, path)));
         let Some((mark, path)) = mark else {
             self.debug_stopped(stop);
@@ -186,6 +186,12 @@ impl Workbench {
             run.ask("continue", json!({ "threadId": thread }), Pending::Other);
         }
     }
+}
+
+/// The path of a file as the open documents have it: a debugger writes it its
+/// own way, and Windows has two.
+pub(crate) fn as_open(path: &str) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.into())
 }
 
 /// A field with its name above it.

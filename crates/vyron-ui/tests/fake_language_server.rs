@@ -516,6 +516,19 @@ fn a_server_long_busy_still_gives_its_lenses() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A server says that it knows more, then refuses the question that follows:
+/// it is asked again, without the text having to change.
+fn a_server_that_refuses_after_saying_it_knows_more_is_asked_again() {
+    let (dir, mut h) = mirrored_with("knows-more", "knows-more", 3);
+    until(&mut h, "the lens, the colour and the hint", |wb| {
+        wb.active_document().is_some_and(|d| {
+            let lens = d.view.lens.of_line(0).next().is_some();
+            lens && !d.view.semantic.list.is_empty() && !d.view.inlay.list.is_empty()
+        })
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The symbols of a file, asked while the server still reads the project:
 /// refused, then none. The breadcrumbs end with the symbol of the caret all
 /// the same, without waiting for the next change of the text.
@@ -898,7 +911,7 @@ fn changes_a_server_wants_one_after_another_are_made() {
 
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 18] = [
+    let tests: [(&str, fn()); 19] = [
         (
             "an_answer_about_a_text_that_changed_changes_nothing",
             an_answer_about_a_text_that_changed_changes_nothing,
@@ -963,6 +976,10 @@ fn main() {
         (
             "a_server_long_busy_still_gives_its_lenses",
             a_server_long_busy_still_gives_its_lenses,
+        ),
+        (
+            "a_server_that_refuses_after_saying_it_knows_more_is_asked_again",
+            a_server_that_refuses_after_saying_it_knows_more_is_asked_again,
         ),
         (
             "the_symbol_of_the_caret_comes_once_the_server_has_read_the_project",

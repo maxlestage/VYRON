@@ -1381,7 +1381,8 @@ impl Workbench {
                 {
                     let line = line.saturating_sub(1) as usize;
                     let verified = b["verified"].as_bool().unwrap_or(false);
-                    if let Some(d) = self.docs.iter_mut().find(|d| d.is_file(Path::new(path)))
+                    let path = crate::breakpoint::as_open(path);
+                    if let Some(d) = self.docs.iter_mut().find(|d| d.is_file(&path))
                         && let Some(m) = d.breakpoints.marks.iter_mut().find(|m| m.line == line)
                     {
                         m.verified = Some(verified);

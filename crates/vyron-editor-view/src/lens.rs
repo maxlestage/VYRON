@@ -88,6 +88,16 @@ impl Lenses {
         unresolved
     }
 
+    /// The server could not answer, busy reading the project: the lenses shown
+    /// are of before. Asked again a little later: see below.
+    pub fn refused(&mut self) {
+        self.waiting = false;
+        // Without an answer yet for this text, they are asked again anyway.
+        if self.version.is_some() && self.version == self.asked.map(|(v, _)| v) {
+            self.resolve_failed();
+        }
+    }
+
     /// A lens could not be resolved: the server was busy reading the
     /// project (`content modified`) or failed. Without this, the lens
     /// would stay without a title until the text changes: they are asked
