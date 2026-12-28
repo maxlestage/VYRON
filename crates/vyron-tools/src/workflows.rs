@@ -251,7 +251,7 @@ impl WorkflowsState {
     }
 
     /// Writes what the person changed in the form; or takes its step away.
-    fn save(&mut self, host: &mut dyn Host, remove: bool) {
+    fn write_step(&mut self, host: &mut dyn Host, remove: bool) {
         let t = host.strings();
         let (Some(root), Some(mut form)) = (self.root.clone(), self.changing.take()) else {
             return;

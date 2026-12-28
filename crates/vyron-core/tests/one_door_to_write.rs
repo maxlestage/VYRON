@@ -703,6 +703,14 @@ const WAYS: &[Way] = &[
         ),
     },
     Way {
+        file: "vyron-tools/src/workflows.rs",
+        function: "puts",
+        test: (
+            "vyron-tools/src/workflows/tests/changed.rs",
+            "a_step_is_changed_and_put_back_without_touching_the_rest",
+        ),
+    },
+    Way {
         file: "vyron-ui/src/agent.rs",
         function: "agent_poll",
         test: (

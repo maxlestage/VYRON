@@ -178,8 +178,8 @@ pub(super) fn window(
         Some(Asked::Listed(listed)) => me.listed = listed,
         Some(Asked::Change(step, more)) => me.change(host, step, more),
         Some(Asked::Changing(changing::Click::Back)) => me.changing = None,
-        Some(Asked::Changing(changing::Click::Save)) => me.save(host, false),
-        Some(Asked::Changing(changing::Click::Remove)) => me.save(host, true),
+        Some(Asked::Changing(changing::Click::Save)) => me.write_step(host, false),
+        Some(Asked::Changing(changing::Click::Remove)) => me.write_step(host, true),
         Some(Asked::Undo) => me.undo(host),
         Some(Asked::Open(file, line)) => {
             if let Some(root) = &me.root {
