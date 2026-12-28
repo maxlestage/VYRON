@@ -127,6 +127,9 @@ pub fn launch(ui: &mut Ui, launch: &mut Launch, t: &Strings, colors: &Palette) -
         let sentence = RichText::new(fill(t.xa_agree, &[name])).color(colors.text);
         ui.add(Label::new(sentence).wrap());
         small(ui, t.xa_privacy, colors.text);
+        if launch.from.lends {
+            small(ui, t.xa_agree_lends, colors.text);
+        }
         let program = launch.agent.program.display();
         small(ui, fill(t.xa_agree_program, &[&program]), colors.text_muted);
         fold(ui, more, t.xa_agree_more, colors.text_muted, false);
@@ -277,6 +280,7 @@ mod tests {
         stage.assert_shows(&[
             &fill(t.xa_agree, &[&"Agent of Nora"]),
             t.xa_privacy,
+            t.xa_agree_lends,
             "agent-of-nora",
         ]);
         stage.assert_hides(&[t.xa_agree_changed, "--talk", "NORA_KEY"]);
@@ -290,6 +294,10 @@ mod tests {
             [Asked::Agree, Asked::Cancel]
         ));
         drawn(card_of(Locale::En, true)).assert_shows(&[t.xa_agree_changed]);
+        // Nothing lent, nothing said of it.
+        let mut alone = card_of(Locale::En, false);
+        alone.launch.from.lends = false;
+        drawn(alone).assert_hides(&[t.xa_agree_lends]);
     }
 
     #[test]

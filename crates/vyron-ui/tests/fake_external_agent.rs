@@ -137,6 +137,7 @@ impl Bench {
             args: vec![fake::ARG.into(), self.seen.to_str().unwrap().into()],
             keep: Vec::new(),
             asks: vec!["ask".into()],
+            lends: true,
         }
     }
 
@@ -450,6 +451,59 @@ fn from_the_request_to_the_changes_accepted() {
     }
     assert_eq!(entries[0].said, "Shout both ends");
     assert!(entries.iter().all(|e| e.task == entries[0].task));
+}
+
+fn what_vyron_understands_is_lent_unless_the_person_says_no() {
+    let call = |tool: &str| {
+        json!({ "jsonrpc": "2.0", "id": tool, "method": "tools/call",
+            "params": { "name": tool, "arguments": {} } })
+    };
+    let asks = [call("test_results"), call("dependencies")];
+    let bench = Bench::new(json!([{ "server": asks }, say("I looked.")]));
+    let lock = "version = 4\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.1\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
+    bench.put("shop/Cargo.lock", lock);
+    bench.put(
+        "shop/Cargo.toml",
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[dependencies]\nserde = \"1.0.1\"\n",
+    );
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Look at the shop");
+    over(&mut h);
+    let servers = &bench.received("session/new")[0]["params"]["mcpServers"];
+    assert_eq!(servers.as_array().unwrap().len(), 1);
+    assert_eq!(servers[0]["name"], "vyron");
+    let said = std::fs::read_to_string(bench.seen.join("server.txt")).unwrap();
+    assert!(said.contains("serde 1.0.1"), "{said}");
+    assert!(said.contains("tests"), "{said}");
+    assert!(bench.prompt().contains("The editor lends you tools"));
+    // What it reads was beside the copy, and went with it.
+    assert_eq!(bench.copies(), 0);
+    // The box is off: nothing is lent, and no new agreement is needed.
+    bench.script(json!({ "turn": [say("Alone.")] }));
+    h.state_mut()
+        .change_settings(|s| s.ai.external[0].lends = false);
+    ask(&mut h, "Again");
+    over(&mut h);
+    let new = bench.received("session/new");
+    assert_eq!(new.len(), 2);
+    assert_eq!(new[1]["params"]["mcpServers"], json!([]));
+    assert!(!bench.prompt().contains("The editor lends you tools"));
+}
+
+fn who_agreed_before_anything_was_lent_is_asked_again() {
+    let bench = Bench::new(json!([say("Done.")]));
+    let mut h = bench.open();
+    h.state_mut()
+        .change_settings(|s| s.ai.external[0].lends = false);
+    ask_and_agree(&mut h, "Say hello");
+    over(&mut h);
+    h.state_mut()
+        .change_settings(|s| s.ai.external[0].lends = true);
+    let t = h.state().strings();
+    ask(&mut h, "Again");
+    until(&mut h, "the card", |h| shows(h, t.xa_agree_changed));
+    assert!(shows(&h, t.xa_agree_lends));
+    assert_eq!(bench.received("session/new").len(), 1);
 }
 
 fn what_the_agent_is_given_is_told() {
@@ -2868,6 +2922,11 @@ fn with_a_variable() {
 }
 
 fn main() {
+    // The server of the project, as the program of VYRON does.
+    if let Some(code) = vyron_ui::lend::instead(std::env::args_os().skip(1)) {
+        assert_eq!(code, std::process::ExitCode::SUCCESS);
+        return;
+    }
     fake::serve_if_asked();
     with_a_variable();
     tracing::subscriber::set_global_default(Log).unwrap();
@@ -2875,6 +2934,14 @@ fn main() {
         (
             "from_the_request_to_the_changes_accepted",
             from_the_request_to_the_changes_accepted,
+        ),
+        (
+            "what_vyron_understands_is_lent_unless_the_person_says_no",
+            what_vyron_understands_is_lent_unless_the_person_says_no,
+        ),
+        (
+            "who_agreed_before_anything_was_lent_is_asked_again",
+            who_agreed_before_anything_was_lent_is_asked_again,
         ),
         (
             "what_the_agent_is_given_is_told",

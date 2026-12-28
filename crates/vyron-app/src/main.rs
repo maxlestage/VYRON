@@ -120,6 +120,11 @@ fn main() -> ExitCode {
     if let Some(code) = vyron_ssh::ask::instead(std::env::args_os().skip(1)) {
         return code;
     }
+    // Nor when an external agent starts it to ask what VYRON understands of
+    // the project it works on.
+    if let Some(code) = vyron_ui::lend::instead(std::env::args_os().skip(1)) {
+        return code;
+    }
     // The version asked, the log, a crash report say it.
     origin::set(COMMIT);
     // A program of a rehearsal of a release is not an editor.

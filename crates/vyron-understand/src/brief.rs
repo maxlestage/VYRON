@@ -6,6 +6,7 @@
 //! runs the tools, and blocks: Git can take seconds on a long history.
 
 use crate::graph::Graph;
+use crate::health::{Health, Kind};
 use crate::hotspots::Hotspots;
 use crate::knowledge::Knowledge;
 use crate::test_radar::{Outcome, Run};
@@ -13,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use vyron_deps::{Dependency, Findings};
+use vyron_deps::{Advisory, Dependency, Ecosystem, Findings};
 use vyron_filesystem::Away;
 use vyron_filesystem::exclude::Exclude;
 
@@ -446,6 +447,62 @@ pub fn dependencies(deps: &[Dependency], findings: Option<&Findings>, root: &Pat
     out.trim_end().to_owned()
 }
 
+/// The health of the project: what to do first, and what it is about.
+pub fn health(health: &Health) -> String {
+    let mut out = format!(
+        "Health: {} out of 100 ({}), {} files read.\n",
+        health.score,
+        health.grade(),
+        health.files
+    );
+    if !health.in_git {
+        out.push_str("The history is not known: this says nothing of it.\n");
+    }
+    if health.steps.is_empty() {
+        out.push_str("Nothing to do first.");
+        return out;
+    }
+    for (i, step) in health.steps.iter().enumerate() {
+        let what = match step.kind {
+            Kind::Secrets => "Secrets left in the code",
+            Kind::Vulnerable => "Dependencies with known flaws",
+            Kind::Failing => "Tests that failed in the last run",
+            Kind::Lost => "Files that nobody still around knows",
+            Kind::Flaky => "Tests that pass and fail on the same code",
+            Kind::MaybeSecrets => "Values that may be secrets",
+            Kind::Islands => "Files that change often and that one person knows",
+            Kind::Hot => "Files that change the most, and are large",
+            Kind::Behind => "Dependencies with a newer version",
+            Kind::Unchecked => "Dependencies not checked for known flaws",
+            Kind::Untested => "The tests were never run by VYRON",
+        };
+        // What a secret looks like stays with the person.
+        let secret = matches!(step.kind, Kind::Secrets | Kind::MaybeSecrets);
+        let mut named: Vec<String> = Vec::new();
+        for item in &step.items {
+            let known: Vec<&str> = item.values.iter().map(String::as_str).collect();
+            let known: Vec<&str> = known.into_iter().filter(|v| !v.is_empty()).collect();
+            named.push(match secret || known.is_empty() {
+                true => item.label.clone(),
+                false => format!("{} ({})", item.label, known.join(", ")),
+            });
+        }
+        let more = step.count.saturating_sub(named.len());
+        if more > 0 && !named.is_empty() {
+            named.push(format!("{more} more"));
+        }
+        out.push_str(&format!("{}. {what}", i + 1));
+        if step.kind != Kind::Untested {
+            out.push_str(&format!(" ({})", step.count));
+        }
+        if !named.is_empty() {
+            out.push_str(&format!(": {}", named.join("; ")));
+        }
+        out.push('\n');
+    }
+    out.trim_end().to_owned()
+}
+
 /// A commit, as [`history`] reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
@@ -498,6 +555,48 @@ pub struct Sources {
     pub away: Option<Arc<Away>>,
     /// The project is on another computer: this folder is a copy of it.
     pub elsewhere: bool,
+}
+
+/// [`Findings`], as a file has them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Found {
+    latest: Vec<(Ecosystem, String, String)>,
+    advisories: Vec<(Ecosystem, String, String, Vec<Advisory>)>,
+    checked: bool,
+    again: bool,
+}
+
+impl Found {
+    /// As a file has them.
+    pub fn of(found: &Findings) -> Found {
+        let latest = found.latest.iter();
+        let advisories = found.advisories.iter();
+        Found {
+            latest: latest
+                .map(|((of, name), version)| (*of, name.clone(), version.clone()))
+                .collect(),
+            advisories: advisories
+                .map(|((of, name, version), all)| (*of, name.clone(), version.clone(), all.clone()))
+                .collect(),
+            checked: found.vulnerabilities_checked,
+            again: found.ask_again,
+        }
+    }
+
+    /// As the tools read them. What could not be checked is not kept.
+    pub fn findings(self) -> Findings {
+        let latest = self.latest.into_iter();
+        let advisories = self.advisories.into_iter();
+        Findings {
+            latest: latest.map(|(of, name, v)| ((of, name), v)).collect(),
+            advisories: advisories
+                .map(|(of, name, version, all)| ((of, name, version), all))
+                .collect(),
+            vulnerabilities_checked: self.checked,
+            ask_again: self.again,
+            errors: Vec::new(),
+        }
+    }
 }
 
 /// Runs the tool of a fact on the project at `root` and sums it up, about
@@ -611,6 +710,64 @@ mod tests {
             lines,
             commits,
         }
+    }
+
+    #[test]
+    fn the_health_says_what_to_do_first_and_shows_no_secret() {
+        let item = |label: &str, values: &[&str]| crate::health::Item {
+            label: label.into(),
+            values: values.iter().map(|v| (*v).to_owned()).collect(),
+            ..Default::default()
+        };
+        let step = |kind, count, items| crate::health::Step { kind, count, items };
+        let mut health = Health {
+            steps: vec![
+                step(
+                    Kind::Secrets,
+                    1,
+                    vec![item("src/config.rs:12", &["ghp_aB…"])],
+                ),
+                step(Kind::Failing, 7, vec![item("shop › cart::empty", &[""])]),
+                step(Kind::Lost, 1, vec![item("src/old.rs", &["Nora Petit"])]),
+                step(Kind::Untested, 1, Vec::new()),
+            ],
+            score: 72,
+            files: 8,
+            in_git: true,
+            ..Health::default()
+        };
+        let expected = "Health: 72 out of 100 (C), 8 files read.\n\
+            1. Secrets left in the code (1): src/config.rs:12\n\
+            2. Tests that failed in the last run (7): shop › cart::empty; 6 more\n\
+            3. Files that nobody still around knows (1): src/old.rs (Nora Petit)\n\
+            4. The tests were never run by VYRON";
+        assert_eq!(super::health(&health), expected);
+        (health.steps, health.in_git) = (Vec::new(), false);
+        let text = super::health(&health);
+        assert!(text.contains("The history is not known"), "{text}");
+        assert!(text.ends_with("Nothing to do first."), "{text}");
+    }
+
+    #[test]
+    fn what_was_found_comes_back_from_a_file_as_it_was() {
+        let of = (Ecosystem::Cargo, "serde".to_owned());
+        let flaw = Advisory {
+            id: "RUSTSEC-0000-0002".into(),
+            summary: "A cart may be read by others".into(),
+            severity: Some("HIGH".into()),
+            fixed: vec!["1.0.2".into()],
+            aliases: Vec::new(),
+        };
+        let found = Findings {
+            latest: [(of.clone(), "2.0.0".to_owned())].into(),
+            advisories: [((of.0, of.1, "1.0.0".to_owned()), vec![flaw])].into(),
+            vulnerabilities_checked: true,
+            ask_again: true,
+            errors: Vec::new(),
+        };
+        let text = serde_json::to_string(&Found::of(&found)).unwrap();
+        let back: Found = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.findings(), found);
     }
 
     #[test]

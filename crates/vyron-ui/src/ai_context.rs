@@ -193,21 +193,33 @@ impl Workbench {
     }
 
     /// What the tools of the project read besides it: the runs of the
-    /// tests kept by Test Radar, what the Dependency Guardian found. They are
-    /// read when it is called, on a thread.
+    /// tests kept by Test Radar, what the Dependency Guardian found, now or
+    /// the last time it checked. They are read when it is called, on a thread.
     pub(crate) fn fact_sources(
         &mut self,
         root: &std::path::Path,
     ) -> impl FnOnce() -> vyron_understand::brief::Sources + Send + 'static + use<> {
+        use vyron_understand::last_check::LastCheck;
         use vyron_understand::test_radar::History;
         let project = self.identity_now(root);
-        let dir = self.paths.as_ref();
-        let dir = dir.map(|p| p.state.with_file_name("test-radar"));
+        let kept_in = |name| {
+            let paths = self.paths.as_ref();
+            paths.map(|p| p.state.with_file_name(name))
+        };
+        let dir = kept_in("test-radar");
+        let checks = kept_in(vyron_tools::guardian::LAST_CHECKS);
+        let root = root.to_path_buf();
         let findings = self.understand.guardian.findings.clone();
         let (away, elsewhere) = (self.away().cloned(), self.is_ssh());
         move || {
-            let kept = dir.zip(project.wait());
-            let history = kept.map(|(dir, project)| History::of_project(&dir, &project));
+            let project = project.wait();
+            let kept = dir.zip(project.as_ref());
+            let history = kept.map(|(dir, project)| History::of_project(&dir, project));
+            let last = checks.zip(project.as_ref());
+            let last = last.map(|(dir, project)| LastCheck::of_project(&dir, project));
+            // The files of another computer are not read for that.
+            let last = last.filter(|_| !elsewhere);
+            let findings = findings.or_else(|| last?.findings(&root));
             let runs = history.as_ref().and_then(|h| h.read().ok());
             vyron_understand::brief::Sources {
                 runs: runs.unwrap_or_default(),

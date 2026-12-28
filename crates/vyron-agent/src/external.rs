@@ -21,7 +21,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use vyron_acp::lines::short;
-use vyron_acp::session::{self, Agent, Permission, Session, Tool, method};
+use vyron_acp::session::{self, Agent, Permission, Server, Session, Tool, method};
 use vyron_acp::{
     Client, End, Failure, Incoming, Launch, SIGN_IN_NEEDED, UNKNOWN_METHOD, Value, WRONG_VERSION,
 };
@@ -31,6 +31,7 @@ use vyron_security::unicode;
 use vyron_security::veil::{self, Hidden};
 
 use crate::aside::{Aside, Back, LIMITS, Left, Limits, Problem, Store};
+use crate::lend::{self, Lending};
 use crate::verdict::{self, Verdict, Where, Witness};
 use crate::{Approval, Change, Permit};
 
@@ -167,6 +168,9 @@ pub struct ExternalTask {
     pub language: String,
     /// How long the person has to answer a question: [`PATIENCE`].
     pub patience: Duration,
+    /// What VYRON understands of the project, lent to the agent; none when
+    /// the person did not want it.
+    pub lends: Option<Lending>,
 }
 
 /// The answer of the person to a [`Question`].
@@ -446,6 +450,8 @@ fn talk<S: FnMut(Update)>(
     let Some(folder) = copy.root().to_str() else {
         return failed("the name of the project is not text".into());
     };
+    let lent = task.lends.as_ref();
+    let lent = lent.and_then(|l| lend::beside(l, task.folder.path(), copy, &task.exclude));
     let launch = launch(&task.agent, copy.root());
     // The copy took its time.
     if !task.folder.may_run() {
@@ -466,7 +472,8 @@ fn talk<S: FnMut(Update)>(
         answers,
     };
     let mut talk = Talk::new(start, client, send);
-    let outcome = match talk.turn(folder, &brief(task)) {
+    let words = brief(task, lent.is_some());
+    let outcome = match talk.turn(folder, lent.as_slice(), &words) {
         Ok(stop) => Outcome::Answered(stop),
         // Stopped by its leash, it looks like a crash.
         Err(Outcome::Crashed { .. }) if cancel.load(Ordering::Relaxed) => Outcome::Stopped,
@@ -653,9 +660,9 @@ impl<'a, S: FnMut(Update)> Talk<'a, S> {
     /// The whole turn, up to the answer of the agent to these words. It never
     /// signs in: that may open a browser or keep a key, and is done only on
     /// a click, by a [check](check()).
-    fn turn(&mut self, folder: &str, words: &str) -> Result<Stop, Outcome> {
+    fn turn(&mut self, folder: &str, lent: &[Server], words: &str) -> Result<Stop, Outcome> {
         let agent = self.hello(TO_PRESENT)?;
-        let session = self.open(folder, &agent, TO_START)?;
+        let session = self.open(folder, lent, &agent, TO_START)?;
         self.set_mode(&session)?;
 
         let prompt = session::prompt(&session.id, words);
@@ -681,9 +688,16 @@ impl<'a, S: FnMut(Update)> Talk<'a, S> {
         Ok(agent)
     }
 
-    /// Opens a session in this folder, and takes in its modes.
-    fn open(&mut self, folder: &str, agent: &Agent, within: Duration) -> Result<Session, Outcome> {
-        let new = session::new_session(folder);
+    /// Opens a session in this folder, with these servers, and takes in its
+    /// modes.
+    fn open(
+        &mut self,
+        folder: &str,
+        lent: &[Server],
+        agent: &Agent,
+        within: Duration,
+    ) -> Result<Session, Outcome> {
+        let new = session::new_session(folder, lent);
         let new = match self.ask(method::NEW_SESSION, new, Some(within)) {
             Err(Outcome::SignInNeeded(_)) => {
                 return Err(Outcome::SignInNeeded(names(&agent.sign_in)));
@@ -1610,7 +1624,7 @@ fn names_a_secret(option: &str) -> bool {
 }
 
 /// What the agent is told to do.
-fn brief(task: &ExternalTask) -> String {
+fn brief(task: &ExternalTask, lent: bool) -> String {
     let mut text = format!(
         "You work in a copy of the project of the person, made for this request: the folder you were started in. Stay in it, with paths in this folder only. The person reviews what you changed in it, and only what they accept is then written to the project.\n\nThe copy has no Git history, and not all the files of the project: those Git ignores (what was built, the dependencies installed), private ones (keys, passwords) and links were left out. Do not look for them elsewhere, and do not make them again unless the request is about them.\n\nAnswer in {}.\n\n",
         task.language
@@ -1625,6 +1639,9 @@ fn brief(task: &ExternalTask) -> String {
         text.push_str(&format!(
             "{files} online only: missing from this copy, not from the project. Never make a file in the place of one: it would not be taken. If the request needs some, say which ones the person must download first.\n\n"
         ));
+    }
+    if lent {
+        text.push_str("The editor lends you tools that only read, those of the server \"vyron\": the health of the project, its tests, its history, what the team wrote down, who knows a file, what uses a function. Ask them before you change what others rely on.\n\n");
     }
     // A secret said in one of these texts is hidden in the others.
     let mut known = veil::Known::default();
@@ -1697,6 +1714,7 @@ mod tests {
             context: None,
             language: "French".into(),
             patience: PATIENCE,
+            lends: None,
         }
     }
 
@@ -1706,7 +1724,7 @@ mod tests {
         std::fs::create_dir(dir.join("shop")).unwrap();
         let mut task = task(&dir);
         let lacks = "missing from this copy, not from the project";
-        assert!(!brief(&task).contains(lacks));
+        assert!(!brief(&task, false).contains(lacks));
         for (files, told) in [
             (
                 &["docs/a.md"][..],
@@ -1722,7 +1740,7 @@ mod tests {
             let away =
                 vyron_filesystem::Away::new(&dir.join("shop"), &files, false, |name| name.into());
             task.place.away = Some(std::sync::Arc::new(away));
-            let text = brief(&task);
+            let text = brief(&task, false);
             assert_eq!(text.contains(lacks), told.is_some(), "{text}");
             assert!(told.is_none_or(|told| text.contains(told)), "{text}");
             assert!(text.ends_with("Request:\nFix the cart"), "{text}");
@@ -1969,7 +1987,7 @@ mod tests {
                 .push(Turn::Person(format!("question {i}. {words}")));
             task.before.push(Turn::Agent(format!("answer {i}.")));
         }
-        let text = brief(&task);
+        let text = brief(&task, false);
         assert!(text.chars().count() < MAX_BEFORE + 2_000);
         let place = |words: &str| text.find(words);
         assert_eq!(place("question 1."), None);

@@ -104,6 +104,8 @@ Il travaille dans une copie du projet. La copie protège votre projet, où VYRON
 
 L'agent vous demande votre accord selon ses propres réglages : si VYRON ne sait pas dans quel mode il demande, il vous propose ceux de l'agent. Pour modifier un fichier de la copie, il n'a pas à vous demander : à la fin, vous relisez chaque changement et choisissez ce que VYRON écrit. Si l'agent s'arrête au milieu, ce qu'il avait fait vous est quand même proposé.
 
+VYRON lui prête aussi ce qu'il comprend du projet : sa santé, ses derniers tests, les notes de l'équipe, l'historique, qui connaît quel fichier, ce qui utilise une fonction. L'agent le demande quand il en a besoin ; il ne peut que lire, et les secrets sont masqués. Comme vos fichiers, ce qu'il demande part au service qu'il utilise, et la liste de ce qui lui est donné ne le montre pas. Pour ne rien prêter, décochez *Lui prêter ce que VYRON comprend du projet* dans ses réglages.
+
 Si l'agent écrit malgré tout dans le dossier d'origine, VYRON ne l'en empêche pas, mais vous signale à la fin les fichiers changés sans relecture. Il ne signale pas ceux que Git ignore ou que vos réglages excluent.
 
 Ce que vous acceptez est écrit ou supprimé dans votre projet une fois gardée une copie de ce que cela remplace, et vous pouvez l'annuler. Plus tard, même après avoir fermé VYRON, *Fichiers touchés par l'agent : les retrouver* vous le rend. Si aucune copie ne peut être gardée, rien n'est écrit sans votre accord. Un fichier que vous avez mis en lecture seule reste tel quel : ni l'agent, ni ce que vous acceptez de lui ne le remplace.

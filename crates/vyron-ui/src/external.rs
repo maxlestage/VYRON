@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use vyron_agent::aside::Store;
 use vyron_agent::context::Sent;
 use vyron_agent::external::{self as engine, About, ExternalTask, Leash, Outcome, TrustedFolder};
+use vyron_agent::lend::{self, Lending};
 use vyron_agent::{Approval, Permit};
 use vyron_ai::Role;
 use vyron_core::CommandId;
@@ -561,7 +562,10 @@ impl Workbench {
             context,
             language: t.agent_language.to_owned(),
             patience: engine::PATIENCE,
+            lends: None,
         };
+        // Read on the thread of the agent: its tests, its dependencies.
+        let sources = launch.from.lends.then(|| self.fact_sources(&request.root));
         let neovim = self.nvim_unsaved(&request.root, true);
         let kept = self.keeps_what_is_replaced(&copies);
         let root = request.root.clone();
@@ -569,6 +573,7 @@ impl Workbench {
         let (answers, given) = mpsc::channel();
         let held = leash.clone();
         let work = Task::spawn("vyron-external-agent", &self.repaint, move |w| {
+            let mut task = task;
             // Neovim has files of its own.
             if let Some(unsaved) = neovim {
                 let left = unsaved.wait(NEOVIM_ANSWERS);
@@ -578,6 +583,10 @@ impl Workbench {
                     return;
                 }
             }
+            task.lends = sources.map(|sources| Lending {
+                program: lend::program(),
+                sources: sources(),
+            });
             let send = |update| w.send(News::of(update, &root, kept));
             vyron_agent::external::run(&task, w.stop_flag(), &held, &given, send);
         });

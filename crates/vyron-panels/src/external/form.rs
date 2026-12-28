@@ -84,6 +84,8 @@ pub struct Form {
     args: String,
     keep: String,
     asks: String,
+    /// What VYRON understands of the project is not lent to it.
+    alone: bool,
     /// What most agents do not need is shown.
     advanced: bool,
     /// The program, by its full path.
@@ -136,6 +138,7 @@ impl Form {
             args: agent.args.join("\n"),
             keep: agent.keep.join("\n"),
             asks: agent.asks.join("\n"),
+            alone: !agent.lends,
             advanced: !agent.keep.is_empty(),
             changed: true,
             ..Form::default()
@@ -281,6 +284,7 @@ impl Form {
             args: lines(&self.args),
             keep: lines(&self.keep),
             asks: lines(&self.asks),
+            lends: !self.alone,
         }
     }
 
@@ -433,6 +437,13 @@ impl Form {
         let of_args = |bad: &Bad| matches!(bad, Bad::Argument(_) | Bad::Secret);
         self.told(ui, t, colors, of_args);
 
+        ui.add_space(4.0);
+        let mut lends = !self.alone;
+        if ui.checkbox(&mut lends, t.xa_lends).changed() {
+            self.alone = !lends;
+            typed = true;
+        }
+        small(ui, t.xa_lends_hint, muted);
         ui.add_space(4.0);
         fold(ui, &mut self.advanced, t.xa_advanced, muted, false);
         if self.advanced {
@@ -702,6 +713,7 @@ mod tests {
             args: vec!["--talk".into(), "with a space".into()],
             keep: vec!["NORA_KEY".into()],
             asks: vec!["ask".into()],
+            lends: true,
         }
     }
 
@@ -787,8 +799,9 @@ mod tests {
         let t = Locale::En.strings();
         stage.assert_shows(&[t.xa_none]);
         stage.click(t.xa_add);
-        // Three fields, no more.
+        // Three fields, and what is lent to it: no more.
         stage.assert_shows(&[t.xa_name, t.xa_program, t.xa_args, t.xa_args_hint]);
+        stage.assert_shows(&[t.xa_lends, t.xa_lends_hint]);
         stage.assert_hides(&[t.xa_none, t.xa_keep, t.xa_modes, t.xa_bad_name]);
         stage.click(t.save);
         stage.assert_shows(&[t.xa_bad_name, t.xa_bad_program]);
@@ -812,6 +825,13 @@ mod tests {
         let saved = &stage.view().saved;
         assert_eq!(saved.len(), 1);
         assert_eq!(saved[0].1.keep, ["NORA_KEY"]);
+        assert!(saved[0].1.lends, "unless the person says no");
+        stage.click(t.xa_lends);
+        stage.click(t.save);
+        let saved = &stage.view().saved;
+        assert!(!saved[1].1.lends);
+        // It opens as it was saved.
+        assert!(!Form::of(&saved[1].1).typed().lends);
         stage.click(t.cancel);
         stage.assert_shows(&[t.xa_none]);
     }
@@ -1027,6 +1047,7 @@ mod tests {
             args: vec!["--talk".into()],
             keep: vec!["FRIEND_KEY".into()],
             asks: Vec::new(),
+            lends: true,
         };
         assert_eq!(form.typed(), expected);
         stage.assert_shows(&[&fill(t.xa_found, &[&here()]), t.xa_keep]);

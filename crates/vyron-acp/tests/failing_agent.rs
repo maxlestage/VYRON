@@ -97,7 +97,7 @@ fn a_whole_task_goes_through() {
     let (folder, mut client, leash) = start("ok");
     let result = ask(&mut client, method::INITIALIZE, session::initialize()).unwrap();
     assert_eq!(session::Agent::read(&result).unwrap().version, 1);
-    let here = session::new_session(&folder.0.to_string_lossy());
+    let here = session::new_session(&folder.0.to_string_lossy(), &[]);
     let result = ask(&mut client, method::NEW_SESSION, here).unwrap();
     let session = session::Session::read(&result).unwrap();
     let (method, params) = session.set_mode("ask").unwrap();

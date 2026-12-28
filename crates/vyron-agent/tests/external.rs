@@ -11,6 +11,8 @@ macro_rules! tests {
 #[path = "external/check.rs"]
 mod check;
 mod fake;
+#[path = "external/lend.rs"]
+mod lend;
 #[path = "external/table.rs"]
 mod table;
 
@@ -182,6 +184,7 @@ impl Bench {
             context: None,
             language: "French".into(),
             patience: PATIENCE,
+            lends: None,
         }
     }
 
@@ -1377,6 +1380,11 @@ fn with_variables() {
 }
 
 fn main() {
+    // The server of the project, as the program of VYRON does.
+    if let Some(code) = vyron_agent::lend::instead(std::env::args_os().skip(1)) {
+        assert_eq!(code, std::process::ExitCode::SUCCESS);
+        return;
+    }
     fake::serve_if_asked();
     with_variables();
     let mut tests: Vec<(&str, fn())> = tests![
@@ -1415,6 +1423,7 @@ fn main() {
         a_secret_of_the_environment_is_passed_only_by_its_name,
     ];
     tests.extend(check::tests());
+    tests.extend(lend::tests());
     let name = "an_external_agent_answers_as_the_table_of_the_rule";
     tests.push((
         name,

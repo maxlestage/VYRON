@@ -702,6 +702,8 @@ impl State {
     pub fn agreed(&self, name: &str, mark: &str) -> Agreed {
         match self.external_agreed.get(name) {
             Some(kept) if kept == mark => Agreed::Yes,
+            // They agreed to more.
+            Some(kept) if kept.strip_suffix(crate::settings::LENT) == Some(mark) => Agreed::Yes,
             Some(_) => Agreed::Changed,
             None => Agreed::Never,
         }
@@ -1124,6 +1126,7 @@ mod tests {
             args: list(&["acp", "--stdio"]),
             keep: list(&["NORA_KEY", "NORA_ID"]),
             asks: Vec::new(),
+            lends: true,
         };
         let found = Path::new("/opt/nora/agent");
         let (dir, path) = place("agreed");
@@ -1152,11 +1155,23 @@ mod tests {
             a.args.push("NORA_ID".into());
             a.keep = list(&["NORA_KEY"]);
         }));
-        // Not what asks more, nor the same variables in another order.
+        // Not what asks more or lends less, nor the same variables in
+        // another order.
         assert!(!with(&|a| a.asks = list(&["ask"])));
+        assert!(!with(&|a| a.lends = false));
         assert!(!with(&|a| a.keep.reverse()));
         assert!(with(&|a| a.name = "Another".into()));
         assert_eq!(s.agreed(&agent.name, "other"), Agreed::Changed);
+        // Lending is asked for to who agreed without it.
+        let alone = ExternalAgent {
+            lends: false,
+            ..agent.clone()
+        };
+        let mut before = State::default();
+        before.agree(&agent.name, alone.mark(found));
+        assert_eq!(before.agreed(&agent.name, &alone.mark(found)), Agreed::Yes);
+        let now = before.agreed(&agent.name, &agent.mark(found));
+        assert_eq!(now, Agreed::Changed);
         // What is kept says nothing of the arguments.
         assert!(!std::fs::read_to_string(&path).unwrap().contains("stdio"));
         s.agree("Another", "of an older one".into());

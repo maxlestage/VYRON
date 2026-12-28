@@ -134,9 +134,30 @@ impl Agent {
     }
 }
 
-/// The details of `session/new`: a session in this folder, by its full path.
-pub fn new_session(folder: &str) -> Value {
-    json!({ "cwd": folder, "mcpServers": [] })
+/// A program the agent starts, which gives it tools: it speaks the Model
+/// Context Protocol on its pipes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Server {
+    /// Its name, for the agent and for a person.
+    pub name: String,
+    /// The program, by its full path.
+    pub program: String,
+    /// Its arguments.
+    pub args: Vec<String>,
+}
+
+/// The details of `session/new`: a session in this folder, by its full path,
+/// with these servers.
+pub fn new_session(folder: &str, servers: &[Server]) -> Value {
+    let servers = servers.iter().map(|server| {
+        json!({
+            "name": server.name,
+            "command": server.program,
+            "args": server.args,
+            "env": [],
+        })
+    });
+    json!({ "cwd": folder, "mcpServers": servers.collect::<Vec<_>>() })
 }
 
 /// A way an agent works: asking before it acts, or not, for example.

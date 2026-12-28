@@ -111,6 +111,7 @@ fn agent(name: &str) -> ExternalAgent {
         args: Vec::new(),
         keep: Vec::new(),
         asks: Vec::new(),
+        lends: true,
     }
 }
 

@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 use vyron_acp::json;
 use vyron_acp::session::{
-    Agent, Kind, Permission, Session, SignIn, Status, Stop, Tool, Update, authenticate, cancel,
-    cancelled, initialize, method, new_session, prompt, spoken, update,
+    Agent, Kind, Permission, Server, Session, SignIn, Status, Stop, Tool, Update, authenticate,
+    cancel, cancelled, initialize, method, new_session, prompt, spoken, update,
 };
 
 fn tell(details: vyron_acp::Value) -> Update {
@@ -22,7 +22,20 @@ fn what_vyron_says_is_what_the_protocol_gives() {
     // Neither files nor terminals: the agent would work in the project.
     assert_eq!(hello["clientCapabilities"], json!({}));
     let expected = json!({ "cwd": "/p", "mcpServers": [] });
-    assert_eq!(new_session("/p"), expected);
+    assert_eq!(new_session("/p", &[]), expected);
+    // One that gives it tools: no kind is said of a program.
+    let server = Server {
+        name: "vyron".into(),
+        program: "/opt/vyron".into(),
+        args: vec!["--project-server".into(), "/copies/lent.json".into()],
+    };
+    let expected = json!([{
+        "name": "vyron",
+        "command": "/opt/vyron",
+        "args": ["--project-server", "/copies/lent.json"],
+        "env": [],
+    }]);
+    assert_eq!(new_session("/p", &[server])["mcpServers"], expected);
     let text = json!({ "type": "text", "text": "t" });
     let expected = json!({ "sessionId": "s", "prompt": [text] });
     assert_eq!(prompt("s", "t"), expected);

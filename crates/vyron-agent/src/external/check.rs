@@ -379,7 +379,7 @@ impl<S: FnMut(super::Update)> Talk<'_, S> {
                 Err(why) => return Err(why),
             }
         }
-        let session = match self.open(folder, &agent, limits.session) {
+        let session = match self.open(folder, &[], &agent, limits.session) {
             // It said yes just before.
             Err(Outcome::SignInNeeded(_)) if check.sign_in.is_some() => {
                 return Ok(Found::SignInFailed(String::new()));

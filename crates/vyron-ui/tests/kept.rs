@@ -264,6 +264,7 @@ fn settings_since() -> Settings {
         args: words(&["--stdio"]),
         keep: words(&["NORA_KEY"]),
         asks: words(&["ask"]),
+        lends: true,
     }];
     s
 }

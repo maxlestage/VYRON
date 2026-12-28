@@ -1,4 +1,4 @@
-version 1.7
+version 1.8
 AiSettings.addresses: BTreeMap<String,String>
 AiSettings.agent: String
 AiSettings.agent_advice: bool
@@ -80,6 +80,7 @@ ExplorerSettings.tab_limit: usize
 ExternalAgent.args: Vec<String>
 ExternalAgent.asks: Vec<String>
 ExternalAgent.keep: Vec<String>
+ExternalAgent.lends: bool #[serde(skip_serializing_if="is_on")]
 ExternalAgent.name: String
 ExternalAgent.program: String
 FileNesting.enabled: bool

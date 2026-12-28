@@ -316,8 +316,8 @@ impl Workspace {
     /// This is a copy of the project at `project`, that came without what is
     /// `left`: what is done here is reviewed at the end, and nothing of it is
     /// copied before.
-    pub(crate) fn set_copy_of(&mut self, project: &Path, left: &[crate::aside::Left]) {
-        self.apart = left.iter().map(|l| l.path.clone()).collect();
+    pub(crate) fn set_copy_of(&mut self, project: &Path, left: impl Iterator<Item = String>) {
+        self.apart = left.collect();
         // What the project holds is as secret here.
         self.known
             .borrow_mut()
@@ -838,6 +838,11 @@ impl Workspace {
             (away.clone(), root.unwrap_or_else(|| project.clone()))
         });
         self.sources = sources;
+    }
+
+    /// The runs and the findings given.
+    pub(crate) fn sources(&self) -> &vyron_understand::brief::Sources {
+        &self.sources
     }
 
     /// What a tool of the project knows (hot spots, experts, imports,

@@ -7776,6 +7776,8 @@ pub struct Strings {
     pub xa_agree: &'static str,
     /// External agent: what it is given, and where that may go.
     pub xa_privacy: &'static str,
+    /// External agent, before the first launch: what VYRON lends it.
+    pub xa_agree_lends: &'static str,
     /// External agent, before the first launch: the link to the details.
     pub xa_agree_more: &'static str,
     /// External agent, before the first launch: the details.
@@ -7839,6 +7841,11 @@ pub struct Strings {
     pub xa_args_hint: &'static str,
     /// What most agents do not need, closed in the form.
     pub xa_advanced: &'static str,
+    /// In the form of an agent: the box that lends it what VYRON understands
+    /// of the project.
+    pub xa_lends: &'static str,
+    /// Under that box: what it is, and what leaves with it.
+    pub xa_lends_hint: &'static str,
     /// Under the field of the variables.
     pub xa_keep_hint: &'static str,
     /// The modes in which the agent asks, in its form.

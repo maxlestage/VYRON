@@ -104,6 +104,8 @@ It works in a copy of the project. The copy protects your project, where VYRON w
 
 The agent asks for your permission as its own settings say: if VYRON does not know in which mode it asks, it offers you the modes of the agent. To change a file of the copy, it does not have to ask you: at the end, you review each change and choose what VYRON writes. If the agent stops in the middle, what it had done is still offered to you.
 
+VYRON also lends it what it understands of the project: its health, its last tests, the notes of the team, the history, who knows which file, what uses a function. The agent asks for it when it needs it; it can only read, and the secrets are hidden. Like your files, what it asks for goes to the service it uses, and the list of what it is given does not show it. To lend nothing, untick *Lend it what VYRON understands of the project* in its settings.
+
 If the agent writes in the original folder all the same, VYRON does not prevent it, but tells you at the end which files changed without review. It does not tell you about those Git ignores or your settings exclude.
 
 What you accept is written or deleted in your project once a copy of what it replaces is kept, and you can undo it. Later, even after VYRON was closed, *Files the Agent Touched: Find Them Again* gives it back. If no copy can be kept, nothing is written before you say so. A file you made read-only stays as it is: neither the agent nor what you accept from it replaces it.

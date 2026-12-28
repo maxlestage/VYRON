@@ -259,6 +259,10 @@ const CONTRACTS: &[Contract] = &[
 const OTHERS: &[(&str, &str)] = &[
     ("vyron-acp/src/lines.rs", "a protocol written by others"),
     (
+        "vyron-agent/src/lend.rs",
+        "read by the same program, and gone with the work of the agent",
+    ),
+    (
         "vyron-agent/src/semantic.rs",
         "made again when it is not known",
     ),
@@ -278,6 +282,10 @@ const OTHERS: &[(&str, &str)] = &[
     ("vyron-forge/src/runs/github.rs", "what a site answers"),
     ("vyron-forge/src/runs/gitlab.rs", "what a site answers"),
     ("vyron-ui/src/spell.rs", "a word on each line"),
+    (
+        "vyron-understand/src/brief.rs",
+        "a part of what lend.rs writes for the same program",
+    ),
     ("vyron-understand/src/build_flow.rs", "what Cargo writes"),
     (
         "vyron-understand/src/costs/time.rs",

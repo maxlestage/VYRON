@@ -90,6 +90,18 @@ impl LastCheck {
         vyron_filesystem::write_atomic(&self.file, text.as_bytes())
     }
 
+    /// What it found, for the dependencies `root` has now.
+    pub fn findings(&self, root: &Path) -> Option<Findings> {
+        // Most projects were never checked: nothing to look for then.
+        if !self.file.is_file() {
+            return None;
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        let now = now.map_or(0, |since| since.as_secs() as i64);
+        let (findings, _) = self.read(&vyron_deps::scan(root), now)?;
+        Some(findings)
+    }
+
     /// What the last check found, and when. It counts as a check of `deps`
     /// only when it asked about each version they use, less than
     /// [`GOOD_FOR`] before `now`; when no version is known any more (no

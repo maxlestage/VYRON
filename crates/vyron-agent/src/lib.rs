@@ -18,6 +18,7 @@ pub mod door;
 pub mod external;
 pub mod index;
 pub mod known;
+pub mod lend;
 pub mod lookup;
 pub mod mission;
 pub mod permit;
@@ -642,7 +643,7 @@ pub fn run(
     };
     send(Update::Copied(copy.files(), copy.left().to_vec()));
     let mut ws = Workspace::new(copy.root(), &task.exclude);
-    ws.set_copy_of(&task.root, copy.left());
+    ws.set_copy_of(&task.root, copy.left().iter().map(|l| l.path.clone()));
     if let Some(vyron) = task.wall.take() {
         let own = copy.beside();
         ws.set_behind(Behind { vyron, own });

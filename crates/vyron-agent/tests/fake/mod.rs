@@ -28,6 +28,8 @@
 //! - `{"link": path, "to": …}` makes a link, in the place of another one;
 //! - `{"read": path}` writes the text of a file where it runs to `read.txt`;
 //! - `{"words": text}` writes this for a person, besides its messages;
+//! - `{"server": [messages]}` starts the first server it was told of, gives it
+//!   these messages, and writes each answer in `server.txt`;
 //! - `{"until": file}` waits for this file to be in its folder;
 //! - `{"hang": true}` reads nothing more, `{"exit": code}` crashes, with
 //!   `words` as its last ones.
@@ -76,6 +78,7 @@ pub fn serve_if_asked() {
             asked: 0,
             cancelled: false,
             signed: false,
+            servers: Value::Null,
         };
         agent.serve();
         std::process::exit(0);
@@ -121,6 +124,8 @@ struct Agent {
     cancelled: bool,
     /// Somebody signed in since it started.
     signed: bool,
+    /// The servers it was told of.
+    servers: Value,
 }
 
 impl Agent {
@@ -145,18 +150,21 @@ impl Agent {
                     self.steps("signing");
                     ("authenticate", json!({}))
                 }
-                Some("session/new") => (
-                    "new",
-                    json!({
-                        "sessionId": "nora-1",
-                        "modes": {
-                            "currentModeId": "free",
-                            "availableModes": [
-                                { "id": "free", "name": "Free" }, { "id": "ask", "name": "Ask first" },
-                            ],
-                        },
-                    }),
-                ),
+                Some("session/new") => {
+                    self.servers = message["params"]["mcpServers"].clone();
+                    (
+                        "new",
+                        json!({
+                            "sessionId": "nora-1",
+                            "modes": {
+                                "currentModeId": "free",
+                                "availableModes": [
+                                    { "id": "free", "name": "Free" }, { "id": "ask", "name": "Ask first" },
+                                ],
+                            },
+                        }),
+                    )
+                }
                 Some("session/set_mode" | "session/set_config_option") => {
                     self.steps("late");
                     ("mode", json!({}))
@@ -272,6 +280,8 @@ impl Agent {
             std::process::exit(code as i32);
         } else if let Some(words) = step["words"].as_str() {
             eprintln!("{words}");
+        } else if let Some(messages) = step["server"].as_array() {
+            self.ask_server(messages);
         } else if let Some(file) = step["until"].as_str() {
             // For a minute, much longer than a test.
             for _ in 0..6_000 {
@@ -291,6 +301,37 @@ impl Agent {
         let id = json!(format!("ask-{}", self.asked));
         send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
         id
+    }
+
+    /// Starts its first server, and asks it these things, one after the
+    /// other.
+    fn ask_server(&self, messages: &[Value]) {
+        let server = &self.servers[0];
+        let args = server["args"].as_array().unwrap().iter();
+        let mut started = std::process::Command::new(server["command"].as_str().unwrap())
+            .args(args.map(|a| a.as_str().unwrap()))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut to = started.stdin.take().unwrap();
+        let mut from = std::io::BufReader::new(started.stdout.take().unwrap());
+        for message in messages {
+            writeln!(to, "{message}").unwrap();
+            if !message["id"].is_null() {
+                let mut line = String::new();
+                from.read_line(&mut line).unwrap();
+                note(&self.folder, "server.txt", line.trim_end());
+            }
+        }
+        // It leaves once nobody asks it anything.
+        drop(to);
+        let status = started.wait().unwrap();
+        note(
+            &self.folder,
+            "server.txt",
+            &json!(status.success()).to_string(),
+        );
     }
 
     /// Starts a program that outlives it: nobody waits for it.

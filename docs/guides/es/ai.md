@@ -104,6 +104,8 @@ Trabaja en una copia del proyecto. La copia protege tu proyecto, donde VYRON sol
 
 El agente te pide permiso según sus propios ajustes: si VYRON no sabe en qué modo pregunta, te propone los del agente. Para cambiar un archivo de la copia, no tiene que preguntarte: al final revisas cada cambio y eliges lo que escribe VYRON. Si el agente se detiene a la mitad, lo que había hecho se te propone igualmente.
 
+VYRON también le presta lo que entiende del proyecto: su salud, sus últimas pruebas, las notas del equipo, el historial, quién conoce cada archivo, qué usa una función. El agente lo pide cuando lo necesita; solo puede leer, y los secretos se ocultan. Como tus archivos, lo que pide va al servicio que utiliza, y la lista de lo que recibe no lo muestra. Para no prestar nada, desmarca *Prestarle lo que VYRON entiende del proyecto* en sus ajustes.
+
 Si aun así el agente escribe en la carpeta original, VYRON no lo impide, pero al final te señala los archivos que cambiaron sin revisión. No te señala los que Git ignora o tus ajustes excluyen.
 
 Lo que aceptas se escribe o se borra en tu proyecto una vez guardada una copia de lo que reemplaza, y puedes deshacerlo. Más tarde, incluso después de cerrar VYRON, *Archivos tocados por el agente: recuperarlos* te lo devuelve. Si no se puede guardar ninguna copia, no se escribe nada sin tu permiso. Un archivo que pusiste en solo lectura se queda como está: ni el agente ni lo que aceptas de él lo reemplaza.

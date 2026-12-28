@@ -129,7 +129,8 @@ impl Copy {
         cancel: &AtomicBool,
     ) -> Result<(Run, bool), Trouble> {
         let mut ws = Workspace::new(self.aside.root(), &trial.exclude);
-        ws.set_copy_of(&trial.root, self.aside.left());
+        let left = self.aside.left().iter().map(|l| l.path.clone());
+        ws.set_copy_of(&trial.root, left);
         if let Some(vyron) = &trial.wall {
             ws.set_behind(Behind {
                 vyron: vyron.clone(),

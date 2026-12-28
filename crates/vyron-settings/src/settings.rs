@@ -572,7 +572,7 @@ impl Default for MissionSettings {
 /// An agent that is a program of its own, as the person described it. One
 /// that is not complete is no problem of the file: it is told when it is
 /// used.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ExternalAgent {
     /// Its name, for the person: each one has its own.
@@ -587,12 +587,36 @@ pub struct ExternalAgent {
     /// The modes in which it asks before it acts, by their ids for the
     /// agent, the best one first.
     pub asks: Vec<String>,
+    /// What VYRON understands of the project is lent to it: tools that only
+    /// read. Written only when it is not: a file gets no line of its own for
+    /// it.
+    #[serde(skip_serializing_if = "is_on")]
+    pub lends: bool,
+}
+
+/// Whether a choice that is on by default is.
+fn is_on(choice: &bool) -> bool {
+    *choice
+}
+
+impl Default for ExternalAgent {
+    fn default() -> Self {
+        ExternalAgent {
+            name: String::new(),
+            program: String::new(),
+            args: Vec::new(),
+            keep: Vec::new(),
+            asks: Vec::new(),
+            lends: true,
+        }
+    }
 }
 
 impl ExternalAgent {
     /// The mark of what the person agrees to when they start it: the program
     /// `found`, its arguments and its variables. Another mark is another
     /// agreement to ask. The modes are not in it: they only make it ask more.
+    /// What VYRON lends it is, at the end: see [`LENT`].
     ///
     /// It is the full path of the program found, links not followed: a name
     /// alone can lead elsewhere one day, and a program updated behind the
@@ -619,9 +643,15 @@ impl ExternalAgent {
         self.args.iter().for_each(|arg| part(arg.as_bytes()));
         let keep: BTreeSet<&String> = self.keep.iter().collect();
         keep.iter().for_each(|name| part(name.as_bytes()));
-        format!("{hash:016x}")
+        let lent = if self.lends { LENT } else { "" };
+        format!("{hash:016x}{lent}")
     }
 }
+
+/// The end of the [mark](ExternalAgent::mark) of an agent that VYRON lends
+/// what it understands of the project: the history is not in its copy, so who
+/// agreed without it is asked again. Who agreed with it agreed without.
+pub(crate) const LENT: &str = "+lent";
 
 /// The levels of thinking of the assistant.
 pub const AI_LEVELS: [&str; 5] = ["low", "medium", "high", "extra", "max"];
@@ -1052,7 +1082,11 @@ fn keep_of_agents(out: &mut toml::Table, written: &toml::Table, known: &toml::Ta
             .or_else(|| (0..old.len()).find(same))
             .or_else(|| (!old.contains(&new[i]) && renamed()).then_some(i));
         if let (Some(at), Some(agent)) = (at, agent.as_table_mut()) {
-            merge(agent, unknown(&before[at], &understood[at]));
+            // What is written for this one is what it is now: `lends`, there
+            // by hand as it is by default, is not in what was understood.
+            let mut rest = unknown(&before[at], &understood[at]);
+            rest.retain(|key, _| !agent.contains_key(key));
+            merge(agent, rest);
         }
     }
 }
@@ -1793,6 +1827,7 @@ exclude = [
             args: vec!["acp".into(), "--stdio".into()],
             keep: vec!["NORA_KEY".into()],
             asks: vec!["ask".into()],
+            lends: true,
         }
     }
 
@@ -1818,6 +1853,25 @@ exclude = [
             assert_eq!(loaded.settings.ai.external_agent(), None);
             assert_eq!(loaded.settings.editor.tab_size, 8, "the rest applies");
             assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+        }
+    }
+
+    #[test]
+    fn an_agent_nothing_is_lent_to_stays_so() {
+        // By hand, by default, and off: each to the other and back.
+        for there in ["lends = true\n", "", "lends = false\n"] {
+            let dir = temp("agents-lent");
+            let paths = Paths::under(&dir, &dir);
+            let text = format!("[[ai.external]]\nname = \"Nora\"\n{there}");
+            std::fs::write(&paths.settings, text).unwrap();
+            let mut s = Settings::load(&paths, None).settings;
+            assert_eq!(s.ai.external[0].lends, !there.contains("false"));
+            for lends in [false, true, false] {
+                s.ai.external[0].lends = lends;
+                s.save(&paths).unwrap();
+                assert_eq!(Settings::load(&paths, None).settings, s, "{there}");
+            }
+            let _ = std::fs::remove_dir_all(dir);
         }
     }
 
