@@ -94,6 +94,17 @@ pub fn publish(folder: &Path, catalog: &Path) -> Result<String, String> {
     ))
 }
 
+/// Takes an extension back from a catalog: what to do with it next.
+pub fn withdraw(id: &str, catalog: &Path, why: &str) -> Result<String, String> {
+    let (name, version) = vyron_extensions::publish::withdraw(id, catalog, why)?;
+    let (shown, files) = (catalog.display(), catalog.join(id));
+    Ok(format!(
+        "{name} {version} is taken back from {shown}: put this folder on your website again\n\
+         whoever has it, or one before, is told why; its files are still in {}",
+        files.display()
+    ))
+}
+
 /// What an extension is, for the one who makes it.
 fn ready(package: &Package) -> String {
     let m = &package.manifest;

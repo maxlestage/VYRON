@@ -16,6 +16,8 @@ Si vous avez des extensions, VYRON lit ce catalogue au démarrage, puis une fois
 
 Si la nouvelle version demande plus, une fenêtre montre à part ce qui est nouveau et ce que vous aviez déjà permis. Une mise à jour qui échoue, ou que l'arrêt de l'ordinateur coupe au milieu, laisse l'ancienne version en place, avec ce qu'elle garde.
 
+Quand une extension est retirée du catalogue, parce qu'elle a un défaut par exemple, VYRON le dit au démarrage à ceux qui l'ont, avec la raison ; sa carte la garde, en tête de liste. Il n'éteint rien à votre place, et ne propose plus cette version.
+
 ## Sûres par construction
 
 Chaque extension tourne en WebAssembly dans un bac à sable Wasmtime : ni fichiers, ni réseau, ni horloge, ni processus, seulement ce que ses permissions accordent, demandées avant l'installation. Elle est arrêtée si elle dure trop ou prend trop de mémoire. Une empreinte est gardée à l'installation : une extension modifiée ensuite sur le disque est désactivée.

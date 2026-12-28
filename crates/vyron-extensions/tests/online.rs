@@ -99,7 +99,15 @@ fn the_catalog_published_is_that_of_the_extensions() {
     let every = packages.len();
     packages.retain(|p| !NOT_SIGNED_YET.contains(&p.manifest.id.as_str()));
     assert_eq!(packages.len(), every - NOT_SIGNED_YET.len());
-    let index = Index::of(&packages);
+    let mut index = Index::of(&packages);
+    let extensions = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions");
+    let back = std::fs::read_to_string(extensions.join("withdrawn.toml")).unwrap();
+    index.withdrawn = vyron_extensions::publish::withdrawn(&back).unwrap();
+    for one in &index.withdrawn {
+        for language in ["fr", "es"] {
+            assert!(one.whys.contains_key(language), "{}: {language}", one.id);
+        }
+    }
     let written = std::fs::read(published().join("index.json")).unwrap();
     assert_eq!(
         Index::parse(&written),

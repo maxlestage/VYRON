@@ -13,7 +13,7 @@ use vyron_core::i18n::{Locale, Strings, fill};
 use vyron_extensions::api::{API, Api, Side};
 use vyron_extensions::{
     BadSignature, Category, Entry, Index, InstallError, Installed, Library, Manifest, OnlineError,
-    Package, Permission, Reply, RunError, Service, Signer, Unmet, Use,
+    Package, Permission, Reply, RunError, Service, Signer, Unmet, Use, Withdrawn,
 };
 use vyron_filesystem::project::Job;
 use vyron_filesystem::{DocumentId, TextVersion};
@@ -62,6 +62,8 @@ pub struct Extensions {
     pub by_itself: bool,
     /// The newer versions that were told of, by extension.
     pub told: HashMap<String, String>,
+    /// What was taken back from the catalog and was told of, in the same way.
+    pub told_back: HashMap<String, String>,
     /// The catalog online being read, beside the interface.
     pub online_job: Option<Job<Result<Index, String>>>,
     /// An extension of the catalog online being downloaded and checked,
@@ -229,10 +231,13 @@ impl Extensions {
         let version = &there.manifest.version;
         let here = self.catalog.iter().flatten().find(|p| {
             let m = &p.manifest;
-            m.id == there.manifest.id && &m.version > version && there.may_become(p)
+            m.id == there.manifest.id
+                && &m.version > version
+                && there.may_become(p)
+                && self.withdrawn(m).is_none()
         });
         let index = self.online.iter().flatten();
-        let mut online = index.flat_map(|i| &i.extensions).filter(|e| {
+        let mut online = index.flat_map(Index::offered).filter(|e| {
             e.id == there.manifest.id
                 && e.semver().is_some_and(|v| &v > version)
                 && e.may_replace(there)
@@ -244,6 +249,22 @@ impl Extensions {
         better.or_else(|| online.next().map(Newer::Online))
     }
 
+    /// Why this version of an extension was taken back from the catalog
+    /// online, if it was read and says so.
+    pub fn withdrawn(&self, m: &Manifest) -> Option<&Withdrawn> {
+        let index = self.online.as_ref()?.as_ref().ok()?;
+        index.withdrawn(&m.id, &m.version)
+    }
+
+    /// The extensions turned on that were taken back from it, and what it says.
+    pub fn taken_back(&self) -> impl Iterator<Item = (&Manifest, &Withdrawn)> {
+        let list = self.library.iter().flat_map(|l| &l.list);
+        list.filter(|e| e.enabled).filter_map(|e| {
+            let m = &e.manifest;
+            Some((m, self.withdrawn(m)?))
+        })
+    }
+
     /// The extensions turned on that can be updated, and to what.
     pub fn updates(&self) -> impl Iterator<Item = (&Installed, String)> {
         let list = self.library.iter().flat_map(|l| &l.list);
@@ -253,8 +274,13 @@ impl Extensions {
         })
     }
 
-    /// The name of their view, which says how many can be updated.
+    /// The name of their view, which says how many were taken back from the
+    /// catalog, or else can be updated.
     pub fn title(&self, t: &Strings) -> String {
+        let back = self.taken_back().count();
+        if back > 0 {
+            return fill(t.ext_back_badge, &[&back]);
+        }
         match self.updates().count() {
             0 => t.extensions.to_owned(),
             1 => t.ext_badge_one.to_owned(),

@@ -6427,6 +6427,14 @@ pub struct Strings {
     pub ext_badge_one: &'static str,
     /// Extensions: The name of their view, when several do: how many.
     pub ext_badge_many: &'static str,
+    /// Extensions: One was taken back from the catalog: its name, why.
+    pub ext_back_one: &'static str,
+    /// Extensions: Several were: how many.
+    pub ext_back_many: &'static str,
+    /// Extensions: In the card of one, and before it is installed: why.
+    pub ext_back_card: &'static str,
+    /// Extensions: The name of their view, when some were: how many.
+    pub ext_back_badge: &'static str,
     /// Extensions: One was not updated: its name, why, the version that stays.
     pub ext_update_error: &'static str,
     /// Extensions: Asks before an update: the name.

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use vyron_core::CommandId;
-use vyron_extensions::{Index, Library, Package, Sandbox};
+use vyron_extensions::{Index, Library, Package, Sandbox, Withdrawn};
 use vyron_settings::Paths;
 use vyron_ui::updates::Updates;
 use vyron_ui::{Options, Workbench};
@@ -253,4 +253,62 @@ fn nothing_is_looked_for_without_extensions_nor_against_the_settings() {
     settle(&mut h);
     assert!(h.query_by_label_contains("could not be read").is_none());
     h.get_by_label("Look online");
+}
+
+#[test]
+fn an_extension_taken_back_from_the_catalog_is_told_of() {
+    let first = book("1.0.0", "1.1", "");
+    let (site, address, _) = site("newer-back", std::slice::from_ref(&first));
+    let config = temp("newer-back-here");
+    install(&config, &first);
+    let mut list = Index::of(std::slice::from_ref(&first));
+    list.withdrawn.push(Withdrawn {
+        id: "nora.book".into(),
+        versions: "<=1.0.0".into(),
+        why: "It loses the last page.".into(),
+        whys: [("fr".into(), "Elle perd la dernière page.".into())].into(),
+    });
+    std::fs::write(site.join("index.json"), list.to_json()).unwrap();
+    let folder = temp("newer-back-folder");
+    std::fs::write(folder.join("extension.toml"), &first.manifest_text).unwrap();
+    std::fs::write(folder.join("main.ry"), &first.wasm).unwrap();
+    let mut h = harness(options(&config, &address), vec![Some(folder)]);
+    for _ in 0..200 {
+        h.run_steps(2);
+        if said(&h).contains("Yearbook") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    settle(&mut h);
+    assert_eq!(
+        said(&h),
+        "“Yearbook” was withdrawn from the catalog: It loses the last page."
+    );
+    // For as long as it is on, in the bar of the views too.
+    h.get_by_label("Extensions withdrawn from the catalog: 1");
+    // Told, and left as it was; the catalog does not offer it any more.
+    assert_eq!(there(&config), "1.0.0");
+    h.state_mut().run(CommandId::ShowExtensions);
+    settle(&mut h);
+    h.get_by_label_contains("Withdrawn from the catalog: It loses the last page.");
+    h.state_mut()
+        .change_settings(|s| s.appearance.locale = Some(vyron_core::i18n::Locale::Fr));
+    settle(&mut h);
+    h.get_by_label_contains("Retirée du catalogue : Elle perd la dernière page.");
+    h.state_mut()
+        .change_settings(|s| s.appearance.locale = Some(vyron_core::i18n::Locale::En));
+    settle(&mut h);
+    click(&mut h, "Uninstall");
+    if h.query_by_label("Uninstall “Yearbook”?").is_some() {
+        h.query_all_by_label("Uninstall").last().unwrap().click();
+        settle(&mut h);
+    }
+    assert!(h.query_by_label("Yearbook").is_none(), "nor offered again");
+
+    // From a folder, it is said before it is installed.
+    h.state_mut().run(CommandId::InstallExtension);
+    settle(&mut h);
+    h.get_by_label_contains("Withdrawn from the catalog: It loses the last page.");
+    click(&mut h, "Cancel");
 }

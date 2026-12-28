@@ -2,7 +2,7 @@
 //! website.
 
 use std::path::{Path, PathBuf};
-use vyron_extensions::publish::publish;
+use vyron_extensions::publish::{publish, withdraw, withdrawn};
 use vyron_extensions::{Index, Sandbox, signature};
 
 /// A folder of its own, gone at the end.
@@ -148,4 +148,62 @@ fn only_a_catalog_is_written_in() {
     std::fs::write(here.catalog().join("index.json.sig"), "signed").unwrap();
     let said = here.publish(&words).unwrap_err();
     assert!(said.contains("is signed"), "{said}");
+}
+
+#[test]
+fn an_extension_taken_back_is_told_of_and_not_offered() {
+    let here = Folder::new("back");
+    let words = here.extension("words", "1.0.0", "one", "nora.key");
+    here.publish(&words).unwrap();
+    let why = "It forgets the last line.";
+    let back = |id: &str, why: &str| withdraw(id, &here.catalog(), why);
+    assert!(back("nora.words", " ").unwrap_err().contains("say why"));
+    let said = back("nora.lists", why).unwrap_err();
+    assert!(said.contains("nora.lists is not in"), "{said}");
+    assert_eq!(
+        back("nora.words", why),
+        Ok(("words".into(), "1.0.0".into()))
+    );
+    let said = back("nora.words", why).unwrap_err();
+    assert!(said.contains("withdrawn already"), "{said}");
+
+    let index = || {
+        let bytes = std::fs::read(here.catalog().join("index.json")).unwrap();
+        Index::parse(&bytes).unwrap()
+    };
+    let version = |text: &str| semver::Version::parse(text).unwrap();
+    let told = |text: &str| {
+        let list = index();
+        let one = list.withdrawn("nora.words", &version(text));
+        one.map(|one| one.why_in("fr").to_owned())
+    };
+    assert!(here.offers().is_empty());
+    assert_eq!(told("1.0.0").as_deref(), Some(why));
+    assert_eq!(told("0.9.0").as_deref(), Some(why));
+    assert_eq!(told("1.1.0"), None);
+
+    // The same is not put there again; the next one is, and those who have
+    // the first are still told of it.
+    let said = here.publish(&words).unwrap_err();
+    assert!(
+        said.contains("was withdrawn") && said.contains(why),
+        "{said}"
+    );
+    here.publish(&here.extension("words", "1.1.0", "two", "nora.key"))
+        .unwrap();
+    assert_eq!(here.offers(), ["nora.words 1.1.0"]);
+    assert_eq!(index().offered().count(), 1);
+    assert_eq!(told("1.0.0").as_deref(), Some(why));
+}
+
+#[test]
+fn what_vyron_takes_back_is_written_by_hand() {
+    let text = "[[withdrawn]]\nid = \"nora.words\"\nversions = \"<=1.2.0\"\nwhy = \"No.\"\nwhys.fr = \"Non.\"\n";
+    let list = withdrawn(text).unwrap();
+    assert_eq!((list.len(), list[0].why_in("fr")), (1, "Non."));
+    assert_eq!(withdrawn("").unwrap(), []);
+    // By mistake, it would take back every version, or say nothing.
+    assert!(withdrawn(&text.replace("<=1.2.0", "the first")).is_err());
+    assert!(withdrawn(&text.replace("\"No.\"", "\"\"")).is_err());
+    assert!(withdrawn(&text.replace("why =", "wy =")).is_err());
 }

@@ -57,6 +57,45 @@ pub struct Index {
     pub format: u32,
     /// Its extensions, by their ids.
     pub extensions: Vec<Entry>,
+    /// What was taken back from it: whoever has it is told.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub withdrawn: Vec<Withdrawn>,
+}
+
+/// An extension taken back from a catalog, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Withdrawn {
+    /// Which.
+    pub id: String,
+    /// Which versions, as in `[needs]`: `<=1.2.0`. Every one when it does not
+    /// say, or says what cannot be read.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub versions: String,
+    /// Why, in English.
+    pub why: String,
+    /// Why, in other languages, by code.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub whys: BTreeMap<String, String>,
+}
+
+impl Withdrawn {
+    /// Why, in a language: in English when it is not said in it.
+    pub fn why_in(&self, language: &str) -> &str {
+        self.whys.get(language).unwrap_or(&self.why)
+    }
+
+    /// Whether this version is taken back.
+    pub fn covers(&self, version: &semver::Version) -> bool {
+        if self.versions.is_empty() {
+            return true;
+        }
+        let Ok(wanted) = semver::VersionReq::parse(&self.versions) else {
+            return true;
+        };
+        // A requirement leaves out the trials of a version, that are as bad.
+        let whole = semver::Version::new(version.major, version.minor, version.patch);
+        wanted.matches(version) || wanted.matches(&whole)
+    }
 }
 
 /// An extension of the catalog, as the index lists it.
@@ -226,6 +265,7 @@ impl Index {
         Index {
             format: FORMAT,
             extensions,
+            withdrawn: Vec::new(),
         }
     }
 
@@ -241,6 +281,22 @@ impl Index {
             return Err(OnlineError::Format(head.format));
         }
         serde_json::from_slice(bytes).map_err(|e| OnlineError::Unreadable(e.to_string()))
+    }
+
+    /// Whether this version of an extension was taken back from this catalog:
+    /// what it says of it.
+    pub fn withdrawn(&self, id: &str, version: &semver::Version) -> Option<&Withdrawn> {
+        self.withdrawn
+            .iter()
+            .find(|one| one.id == id && one.covers(version))
+    }
+
+    /// What it has to offer: not what it takes back.
+    pub fn offered(&self) -> impl Iterator<Item = &Entry> + Clone {
+        self.extensions.iter().filter(|e| {
+            e.semver()
+                .is_none_or(|version| self.withdrawn(&e.id, &version).is_none())
+        })
     }
 
     /// The index in JSON, as it is published.
@@ -445,7 +501,28 @@ mod tests {
         let empty = Index {
             format: FORMAT,
             extensions: Vec::new(),
+            withdrawn: Vec::new(),
         };
+        // One written before says nothing of what it takes back.
+        assert!(!empty.to_json().contains("withdrawn"));
         assert_eq!(Index::parse(empty.to_json().as_bytes()), Ok(empty));
+    }
+
+    #[test]
+    fn what_is_taken_back_covers_its_versions() {
+        let covers = |versions: &str, version: &str| {
+            let back = Withdrawn {
+                id: "nora.words".into(),
+                versions: versions.into(),
+                why: "It forgets the last line.".into(),
+                whys: BTreeMap::new(),
+            };
+            back.covers(&semver::Version::parse(version).unwrap())
+        };
+        assert!(covers("", "3.0.0") && covers("<=1.2.0", "1.2.0") && covers("<=1.2.0", "0.1.0"));
+        assert!(!covers("<=1.2.0", "1.2.1") && !covers("=1.1.0", "1.0.0"));
+        // A trial of it, too; and all of them when it cannot be read.
+        assert!(covers("<=1.2.0", "1.2.0-beta.1") && covers("<=1.2.0", "1.1.0-beta.1"));
+        assert!(covers("before the last", "9.0.0"));
     }
 }

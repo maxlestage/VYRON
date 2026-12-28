@@ -1,0 +1,12 @@
+# What is taken back from the catalog of VYRON: whoever has one of these
+# versions is told why, in the extensions and when VYRON starts. Nothing is
+# turned off without them. The catalog is then written and signed again:
+#
+#     VYRON_UPDATE_KEY=… cargo run -p vyron-extensions --example online-catalog
+#
+# [[withdrawn]]
+# id = "nora.words"
+# versions = "<=1.2.0"     # as in [needs]; every one when it is left out
+# why = "It forgets the last line of a file: update it."
+# whys.fr = "Elle oublie la dernière ligne d'un fichier : mettez-la à jour."
+# whys.es = "Olvida la última línea de un archivo: actualízala."

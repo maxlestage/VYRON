@@ -33,6 +33,15 @@ pub enum Action {
         /// That of the catalog.
         catalog: PathBuf,
     },
+    /// Takes an extension back from a catalog.
+    Withdraw {
+        /// Its id.
+        id: String,
+        /// The folder of the catalog.
+        catalog: PathBuf,
+        /// Why, for whoever has it.
+        why: String,
+    },
     /// Makes the key of an author of extensions, in this file.
     NewKey(PathBuf),
     /// Signs the extension of a folder, with the key of a file.
@@ -55,6 +64,7 @@ Usage: vyron [PATH]...
        vyron --new-extension-key FILE
        vyron --sign-extension FOLDER FILE
        vyron --publish-extension FOLDER CATALOG
+       vyron --withdraw-extension ID CATALOG WHY
 
   PATH            a folder to open as the project, or files to open
   -h, --help      print this help
@@ -74,6 +84,9 @@ Usage: vyron [PATH]...
   --publish-extension FOLDER CATALOG
                                 put it in a catalog, a folder that any website
                                 can serve as it is; made if it is not there
+  --withdraw-extension ID CATALOG WHY
+                                take one back from it: whoever has it is told
+                                why, in quotes
 
 Settings: the config.toml file in VYRON's settings folder
 (Preferences → Open the file). Log: VYRON_LOG=debug for details.
@@ -126,6 +139,15 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Action, String>
                     let [folder, catalog] = exactly(flag, args)?;
                     return Ok(Action::Publish { folder, catalog });
                 }
+                "--withdraw-extension" => {
+                    let [id, catalog, why] = exactly(flag, args)?;
+                    let text = |given: PathBuf| given.to_string_lossy().into_owned();
+                    return Ok(Action::Withdraw {
+                        id: text(id),
+                        catalog,
+                        why: text(why),
+                    });
+                }
                 "--new-extension-key" => {
                     let [file] = exactly(flag, args)?;
                     return Ok(Action::NewKey(file));
@@ -151,7 +173,7 @@ fn exactly<const N: usize>(
     let rest: Vec<PathBuf> = rest.map(PathBuf::from).collect();
     let wrong = |rest: Vec<PathBuf>| {
         let given = rest.len();
-        format!("{flag} takes {N} path(s), {given} given\n\n{HELP}")
+        format!("{flag} takes {N} thing(s), {given} given\n\n{HELP}")
     };
     rest.try_into().map_err(wrong)
 }
@@ -205,11 +227,21 @@ mod tests {
             catalog: "ours".into(),
         };
         assert_eq!(args(&["--publish-extension", "sort", "ours"]), Ok(publish));
+        let withdraw = Action::Withdraw {
+            id: "nora.sort".into(),
+            catalog: "ours".into(),
+            why: "It is wrong.".into(),
+        };
+        let given = ["--withdraw-extension", "nora.sort", "ours", "It is wrong."];
+        assert_eq!(args(&given), Ok(withdraw));
         for (wrong, given) in [
-            (&["--publish-extension", "sort"][..], "2 path(s), 1 given"),
-            (&["--sign-extension", "sort"][..], "2 path(s), 1 given"),
-            (&["--new-extension-key"][..], "1 path(s), 0 given"),
-            (&["--new-extension-key", "a", "b"][..], "1 path(s), 2 given"),
+            (&["--publish-extension", "sort"][..], "2 thing(s), 1 given"),
+            (&["--sign-extension", "sort"][..], "2 thing(s), 1 given"),
+            (&["--new-extension-key"][..], "1 thing(s), 0 given"),
+            (
+                &["--new-extension-key", "a", "b"][..],
+                "1 thing(s), 2 given",
+            ),
         ] {
             assert!(args(wrong).unwrap_err().contains(given), "{wrong:?}");
         }

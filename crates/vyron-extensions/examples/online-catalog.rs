@@ -10,7 +10,7 @@
 //! there is kept if the index did not change; else nothing is written.
 
 use vyron_extensions::online::{SIGNATURE_SUFFIX, signed};
-use vyron_extensions::publish::write_files;
+use vyron_extensions::publish::{withdrawn, write_files};
 use vyron_update::{TRUSTED_KEYS, sign, verify};
 
 use std::path::{Path, PathBuf};
@@ -36,7 +36,9 @@ fn main() {
             Package::from_folder(&sandbox, f).unwrap_or_else(|e| panic!("{}: {e}", f.display()))
         })
         .collect();
-    let index = Index::of(&packages);
+    let mut index = Index::of(&packages);
+    let back = std::fs::read_to_string(root.join("withdrawn.toml")).expect("withdrawn.toml");
+    index.withdrawn = withdrawn(&back).expect("what is taken back");
     let json = index.to_json();
     let signature_name = format!("index.json{SIGNATURE_SUFFIX}");
     let key = std::env::var("VYRON_UPDATE_KEY").unwrap_or_default();

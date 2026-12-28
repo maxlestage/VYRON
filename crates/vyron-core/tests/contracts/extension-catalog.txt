@@ -1,4 +1,5 @@
-version 1.2
+version 1.3
+All.withdrawn: Vec<Withdrawn> #[serde(default)]
 Entry.api: Api
 Entry.author: String #[serde(default)]
 Entry.category: Category #[serde(default,deserialize_with="category",skip_serializing_if="is_default")]
@@ -19,10 +20,18 @@ File.size: u64
 Head.format: u32
 Index.extensions: Vec<Entry>
 Index.format: u32
+Index.withdrawn: Vec<Withdrawn> #[serde(default,skip_serializing_if="Vec::is_empty")]
+Withdrawn.id: String
+Withdrawn.versions: String #[serde(default,skip_serializing_if="String::is_empty")]
+Withdrawn.why: String
+Withdrawn.whys: BTreeMap<String,String> #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
 const CATALOG_URL:&str="https://maxlestage.github.io/VYRON/static/catalog/index.json"
+const INDEX:&str="index.json"
 const SIGNATURE_SUFFIX:&str=".sig"
 const SIGNED_AS:&[u8]=b"VYRON catalog\n"
+struct All
 struct Entry
 struct File
 struct Head
 struct Index
+struct Withdrawn

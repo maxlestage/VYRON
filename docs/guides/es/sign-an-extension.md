@@ -33,6 +33,14 @@ vyron --publish-extension mi-extension mi-catalogo
 
 La carpeta `mi-catalogo` se pone tal cual en un sitio web: VYRON la lee por la dirección de su `index.json`. Una versión publicada ya no cambia, y la siguiente pide la misma clave. De la carpeta vacía al catálogo: [Tu primera extensión](first-extension.md).
 
+¿Has encontrado un defecto y la siguiente no está lista? Retírala, con el motivo:
+
+```sh
+vyron --withdraw-extension nora.lista mi-catalogo "Olvida la última línea."
+```
+
+Quien tiene esta versión, o una anterior, lo lee en VYRON; una versión siguiente se publica como siempre.
+
 ## Lo que ve quien la instala
 
 - **La primera vez**, la ventana dice *Firmada con la clave…*, con los signos que hay que comparar. VYRON no sabe quién eres: el nombre del autor es el que la extensión se da, solo la clave es segura.

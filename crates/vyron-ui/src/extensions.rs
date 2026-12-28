@@ -22,8 +22,8 @@ use vyron_core::log::Level;
 use vyron_extensions::api::{Api, Side};
 use vyron_extensions::{
     API, Change, Entry, Index, InstallError, Installed, Library, Manifest, Moment, OnlineError,
-    Package, Permission, Pressed, Problem, Reply, Request, RunError, Signer, Unmet, catalog,
-    online,
+    Package, Permission, Pressed, Problem, Reply, Request, RunError, Signer, Unmet, Withdrawn,
+    catalog, online,
 };
 use vyron_filesystem::project::Job;
 use vyron_panel::task::{Ended, Task};
@@ -114,6 +114,38 @@ impl Workbench {
         self.read_online();
     }
 
+    /// Says once that extensions were taken back from the catalog, and why.
+    /// They are left as they are: only the person turns one off.
+    fn tell_taken_back(&mut self) -> bool {
+        let locale = code(self.config.settings.locale());
+        let view = &mut self.app.extensions;
+        let found: Vec<(String, String, String, String)> = view
+            .taken_back()
+            .map(|(m, back)| {
+                let name = m.name_in(locale).to_owned();
+                let why = back.why_in(locale).to_owned();
+                (m.id.clone(), m.version.to_string(), name, why)
+            })
+            .collect();
+        let new = |(id, version, ..): &(String, String, String, String)| {
+            view.told_back.get(id) != Some(version)
+        };
+        if !found.iter().any(new) {
+            return false;
+        }
+        view.told_back = found
+            .iter()
+            .map(|(id, version, ..)| (id.clone(), version.clone()))
+            .collect();
+        let t = self.strings();
+        let text = match found.as_slice() {
+            [(_, _, name, why)] => fill(t.ext_back_one, &[name, why]),
+            several => fill(t.ext_back_many, &[&several.len()]),
+        };
+        self.say(Level::Warn, text);
+        true
+    }
+
     /// Says once that extensions have a newer version.
     fn tell_newer_extensions(&mut self) {
         let locale = code(self.config.settings.locale());
@@ -196,7 +228,8 @@ impl Workbench {
             if index.is_ok() || !self.app.extensions.by_itself {
                 self.app.extensions.online = Some(index);
             }
-            if self.app.extensions.by_itself {
+            // What was taken back first: a newer version is seen in its card.
+            if self.app.extensions.by_itself && !self.tell_taken_back() {
                 self.tell_newer_extensions();
             }
         }
@@ -328,7 +361,8 @@ impl Workbench {
             && there.is_none_or(|there| {
                 there.signer == Signer::Nobody && package.signer != Signer::Nobody
             });
-        if asks_more || elsewhere || unknown {
+        let back = self.app.extensions.withdrawn(&package.manifest).is_some();
+        if asks_more || elsewhere || unknown || back {
             self.app.extensions.asking = Some(package);
         } else {
             self.install_extension(&package);
@@ -763,7 +797,14 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             }
             // Those to update first: one does not look for them.
             let mut list: Vec<&Installed> = library.list.iter().collect();
-            list.sort_by_key(|e| wb.app.extensions.newer(e).is_none());
+            // Those taken back before them.
+            list.sort_by_key(|e| {
+                let view = &wb.app.extensions;
+                (
+                    view.withdrawn(&e.manifest).is_none(),
+                    view.newer(e).is_none(),
+                )
+            });
             for e in list {
                 let id = &e.manifest.id;
                 card(ui, colors, ("vyron-ext", id), |ui| {
@@ -805,6 +846,9 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                         let text = wb.app.extensions.told(&unmet, locale, t);
                         let text = format!("{} {text}", icons::WARNING);
                         ui.label(RichText::new(text).color(colors.warning).small());
+                    }
+                    if let Some(back) = wb.app.extensions.withdrawn(&e.manifest) {
+                        taken_back(ui, back, locale, colors, t);
                     }
                     if library.newer.is_none()
                         && let Some(new) = wb.app.extensions.newer(e)
@@ -920,6 +964,9 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             catalog.sort_by_key(|p| p.manifest.category());
             let mut last = None;
             for p in catalog {
+                if wb.app.extensions.withdrawn(&p.manifest).is_some() {
+                    continue;
+                }
                 let installed = library.get(&p.manifest.id);
                 // A newer version of one that is there is offered in its card.
                 if installed
@@ -1046,7 +1093,7 @@ fn online_section(
     };
     let library = wb.app.extensions.library.as_ref();
     let mut offered = 0;
-    let mut entries: Vec<&Entry> = index.extensions.iter().collect();
+    let mut entries: Vec<&Entry> = index.offered().collect();
     entries.sort_by_key(|e| e.category);
     let mut last = None;
     for e in entries {
@@ -1091,6 +1138,13 @@ fn online_section(
         ui.label(RichText::new(t.ext_online_none).color(colors.text_muted));
     }
     act
+}
+
+/// That an extension was taken back from the catalog, and why.
+fn taken_back(ui: &mut Ui, back: &Withdrawn, locale: &str, colors: &Palette, t: &Strings) {
+    let text = fill(t.ext_back_card, &[&back.why_in(locale)]);
+    let text = RichText::new(format!("{} {text}", icons::WARNING));
+    ui.add(egui::Label::new(text.color(colors.warning)).wrap());
 }
 
 /// What brings an extension from a catalog.
@@ -1177,6 +1231,10 @@ pub(crate) fn windows(
         }
         ui.add_space(8.0);
         origin(ui, package, colors, t);
+        if let Some(back) = wb.app.extensions.withdrawn(m) {
+            ui.add_space(4.0);
+            taken_back(ui, back, locale, colors, t);
+        }
         ui.add_space(8.0);
         ui.label(match m.service {
             Some(_) => t.ext_ask_lead_service,

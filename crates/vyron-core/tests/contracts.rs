@@ -89,7 +89,10 @@ const CONTRACTS: &[Contract] = &[
     Contract {
         name: "extension-catalog",
         number: Number::Constant("vyron-extensions/src/online.rs", "FORMAT"),
-        places: &[("vyron-extensions/src/online.rs", Look::Kept)],
+        places: &[
+            ("vyron-extensions/src/online.rs", Look::Kept),
+            ("vyron-extensions/src/publish.rs", Look::Kept),
+        ],
     },
     Contract {
         name: "extension-choices",

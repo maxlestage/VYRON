@@ -33,6 +33,14 @@ vyron --publish-extension mon-extension mon-catalogue
 
 Le dossier `mon-catalogue` se met tel quel sur un site : VYRON le lit par l'adresse de son `index.json`. Une version publiée ne change plus, et la suivante demande la même clé. Du dossier vide au catalogue : [Votre première extension](first-extension.md).
 
+Vous y avez trouvé un défaut, et la suite n'est pas prête ? Retirez-la, avec la raison :
+
+```sh
+vyron --withdraw-extension nora.liste mon-catalogue "Elle oublie la dernière ligne."
+```
+
+Qui a cette version, ou une d'avant, le lit dans VYRON ; une version suivante se publie comme d'habitude.
+
 ## Ce que voit la personne qui l'installe
 
 - **La première fois**, la fenêtre dit *Signée avec la clé…*, avec les signes à comparer. VYRON ne sait pas qui vous êtes : le nom d'auteur est celui que l'extension se donne, seule la clé est sûre.

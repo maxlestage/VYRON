@@ -16,7 +16,7 @@ Une exigence tenue l'est par un test. Une exigence qui attend dit quel point de 
 | Réseau | Tout passe par un seul client, avec TLS et des certificats vérifiés | Tenue : M-10, M-27 | |
 | Réseau | L'application de bureau marche sans serveur | Tenue : M-30 | |
 | Builds | Une version se fabrique à part, avec des outils à empreinte fixe | En partie : actions figées, clé donnée à la seule publication (M-25). L'installateur de Rythme n'est pas encore figé | Les builds des projets, isolés : phase 3 |
-| Intégrité | Mises à jour et catalogue signés, fichiers comparés à leur empreinte | Tenue : M-21 à M-23 | La signature de Windows et de macOS, à l'achat des certificats |
+| Intégrité | Mises à jour et catalogue signés, fichiers comparés à leur empreinte | Tenue : M-21 à M-23, M-67 | La signature de Windows et de macOS, à l'achat des certificats |
 | Audit | Un journal des décisions sensibles, où une modification se voit | Tenue pour l'IA : M-37, [le journal de l'IA](../architecture/storage-architecture.md#le-journal-de-lia) | Les décisions d'une équipe : phase 5 |
 | Récupération | Ce qu'un agent change se retrouve, même après une fermeture | Tenue : M-14 | |
 | Récupération | Une mise à jour ratée laisse un VYRON, ou une extension, qui marche | Tenue : M-24, M-66 | |

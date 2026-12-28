@@ -16,6 +16,8 @@ If you have extensions, VYRON reads this catalog when it starts, then once a day
 
 If the newer version asks for more, a window shows apart what is new and what you had already allowed. An update that fails, or that the computer cuts in the middle by stopping, leaves the version before in place, with what it keeps.
 
+When an extension is withdrawn from the catalog, because of a fault for instance, VYRON tells those who have it when it starts, with the reason; its card keeps it, at the top of the list. It turns nothing off for you, and does not offer that version any more.
+
 ## Safe by design
 
 Each extension runs as WebAssembly in a Wasmtime sandbox: no files, no network, no clock, no process, only what its permissions grant, asked before installing. It is stopped if it runs too long or takes too much memory. A fingerprint is kept at install: an extension changed on the disk afterwards is turned off.

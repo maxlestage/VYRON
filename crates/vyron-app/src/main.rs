@@ -133,6 +133,9 @@ fn main() -> ExitCode {
         Ok(args::Action::Publish { folder, catalog }) => {
             return done(author::publish(&folder, &catalog));
         }
+        Ok(args::Action::Withdraw { id, catalog, why }) => {
+            return done(author::withdraw(&id, &catalog, &why));
+        }
         Ok(args::Action::Try {
             folder,
             command,

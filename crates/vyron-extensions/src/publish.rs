@@ -4,8 +4,9 @@
 //! with the same files, and signed by its owner.
 
 use crate::library::Package;
-use crate::online::{Entry, FORMAT, Index, MOST_FILE, SIGNATURE_SUFFIX};
+use crate::online::{Entry, FORMAT, Index, MOST_FILE, SIGNATURE_SUFFIX, Withdrawn};
 use crate::sandbox::Sandbox;
+use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read};
 use std::path::Path;
 
@@ -73,17 +74,74 @@ pub fn publish(sandbox: &Sandbox, extension: &Path, catalog: &Path) -> Result<Pa
             ));
         }
     }
+    if let Some(back) = index.withdrawn(id, &package.manifest.version) {
+        return Err(format!(
+            "{id} {} was withdrawn ({}): change its version",
+            package.manifest.version, back.why
+        ));
+    }
     for entry in &new {
         write_files(catalog, entry, &package)?;
     }
     index.extensions.append(&mut new);
     index.extensions.sort_by(|a, b| a.id.cmp(&b.id));
     // The index comes last: whoever reads it finds what it says.
+    write(catalog, &index)?;
+    Ok(package)
+}
+
+/// Takes an extension back from a catalog: it is not offered any more, and
+/// whoever has this version, or one before, is told why. A later version can
+/// be published. Its name and its version.
+pub fn withdraw(id: &str, catalog: &Path, why: &str) -> Result<(String, String), String> {
+    let why = why.trim();
+    if why.is_empty() {
+        return Err("say why: it is shown to whoever has it".into());
+    }
+    let mut index = read(catalog)?;
+    let Some(at) = index.extensions.iter().position(|one| one.id == id) else {
+        return Err(match index.withdrawn.iter().find(|one| one.id == id) {
+            Some(back) => format!("{id} is withdrawn already: {}", back.why),
+            None => format!("{id} is not in {}", catalog.display()),
+        });
+    };
+    let there = index.extensions.remove(at);
+    index.withdrawn.retain(|one| one.id != id);
+    index.withdrawn.push(Withdrawn {
+        id: id.to_owned(),
+        versions: format!("<={}", there.version),
+        why: why.to_owned(),
+        whys: BTreeMap::new(),
+    });
+    index.withdrawn.sort_by(|a, b| a.id.cmp(&b.id));
+    write(catalog, &index)?;
+    Ok((there.name, there.version))
+}
+
+/// What the catalog of VYRON takes back: its `extensions/withdrawn.toml`, a
+/// table `[[withdrawn]]` for each.
+pub fn withdrawn(text: &str) -> Result<Vec<Withdrawn>, String> {
+    #[derive(serde::Deserialize)]
+    struct All {
+        #[serde(default)]
+        withdrawn: Vec<Withdrawn>,
+    }
+    let all: All = toml::from_str(text).map_err(|e| e.to_string())?;
+    for one in &all.withdrawn {
+        let readable = semver::VersionReq::parse(&one.versions).is_ok();
+        if !(one.versions.is_empty() || readable) || one.why.trim().is_empty() {
+            return Err(format!("{}: its versions, or why, cannot be read", one.id));
+        }
+    }
+    Ok(all.withdrawn)
+}
+
+/// Writes the index of a catalog, whole or not at all.
+fn write(catalog: &Path, index: &Index) -> Result<(), String> {
     let (to, beside) = (catalog.join(INDEX), catalog.join("index.json.new"));
     std::fs::write(&beside, index.to_json())
         .and_then(|()| std::fs::rename(&beside, &to))
-        .map_err(|e| format!("{}: {e}", to.display()))?;
-    Ok(package)
+        .map_err(|e| format!("{}: {e}", to.display()))
 }
 
 /// The index of a catalog; an empty one for a folder that is not there, or is
@@ -106,6 +164,7 @@ fn read(catalog: &Path) -> Result<Index, String> {
         _ => Ok(Index {
             format: FORMAT,
             extensions: Vec::new(),
+            withdrawn: Vec::new(),
         }),
     }
 }

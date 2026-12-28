@@ -34,7 +34,7 @@ pub use manifest::{
     Category, Command, MANIFEST, Manifest, ManifestError, Moment, Permission, VYRON_VERSION,
 };
 pub use needs::Unmet;
-pub use online::{CATALOG_URL, Entry, Index, OnlineError};
+pub use online::{CATALOG_URL, Entry, Index, OnlineError, Withdrawn};
 pub use panel::{Panel, Pressed};
 pub use sandbox::{Outcome, Problem, Reply, Request, RunError, Sandbox, TABLE_ELEMENTS, TIME};
 pub use service::{Reach, Service, Talk};
