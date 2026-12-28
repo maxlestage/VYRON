@@ -3703,6 +3703,7 @@ ext_permissions = [
     "Ejecutarse sola cuando abres un archivo",
     "Ejecutarse sola cuando guardas un archivo",
     "Mostrar un panel junto al código, con su nombre",
+    "Enviar a una sola dirección, y recibir de ella",
 ]
 ext_put_aside = "«{}» ya no se ejecutará sola: {}. Su tarjeta, en Extensiones, permite recuperarla."
 ext_aside = "Ya no se ejecuta sola: {}"
@@ -3725,6 +3726,23 @@ ext_panel_close = "Cerrar este panel"
 ext_panel_works = "Está trabajando…"
 ext_panel_show = "Ver su panel"
 ext_panel_no_file = "«{}» no está en este proyecto."
+ext_ask_lead_service = "Se ejecutará aislada en un entorno WebAssembly, sin acceso al sistema. Pide:"
+ext_service_leaves = "Lo que lee y lo que guarda puede salir hacia allí, salvo los archivos que guardan secretos. Nada más le responde, y nada sale de un comando que se ejecuta solo."
+ext_run_secret = "habla con un servicio de Internet: no se le da un archivo que guarda secretos."
+ext_key = "Clave de su servicio…"
+ext_key_title = "La clave de «{}»"
+ext_key_lead = "Pega la clave que te dio {}. Se queda en el llavero de tu sistema: VYRON la añade a lo que sale hacia esa dirección, y la extensión no la ve nunca."
+ext_key_reading = "Leyendo el llavero…"
+ext_key_paste = "Pega la clave aquí"
+ext_key_replace = "Hay una clave guardada. Pega otra para sustituirla."
+ext_key_keep = "Guardar la clave"
+ext_key_forget = "Olvidarla"
+ext_key_locked = "El llavero de tu sistema no respondió, o está bloqueado. Una clave pegada aquí sirve hasta que se cierre VYRON."
+ext_key_nowhere = "No hay llavero en este sistema. Una clave pegada aquí sirve hasta que se cierre VYRON, que nunca la escribe en un archivo."
+ext_key_done = "La clave de «{}» está en el llavero."
+ext_key_for_now = "El llavero no aceptó la clave: sirve hasta que se cierre VYRON."
+ext_key_gone = "La clave de «{}» está olvidada."
+ext_key_still = "El llavero no quiso olvidar la clave."
 ai_edit_system = "Eres el asistente de programación de VYRON, un editor de código. Reescribes código según una indicación. Responde solo con el código nuevo, completo, en un único bloque delimitado por ```, sin explicación. Conserva la sangría y el estilo del código original."
 ai_accept = "Aceptar"
 ai_reject = "Rechazar"

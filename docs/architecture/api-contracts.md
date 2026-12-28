@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | `platform-names` | 4.1 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `platform-events` | 1.2 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
-| `extension-api` | 1.5 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Écrire une extension](../guides/fr/write-an-extension.md) |
+| `extension-api` | 1.6 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Écrire une extension](../guides/fr/write-an-extension.md) |
 | `extension-catalog` | 1.0 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-choices` | 1.0 | Les extensions installées, et ce que vous leur permettez | VYRON | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-data` | 1.0 | `extensions-kept/`, ce que chaque extension garde : un dossier par extension, un fichier pour tous les projets et un par projet | VYRON | [Écrire une extension](../guides/fr/write-an-extension.md#garder-des-données) |
@@ -135,3 +135,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `extension-api` | 1.5 | 28/12/2026 | Ce qu'une commande trouve : `problem`, et `problems` dans la réponse en Rythme (P4-02d). Une extension faite pour 1.0 à 1.4 marche sans être touchée |
 | `project-workflows` | 1.7 | 28/12/2026 | `extension` d'une étape, avec ses `files` (P4-02d). `FORMAT` reste à 1, pour la même raison |
 | `workflow-history` | 1.5 | 28/12/2026 | `extension` d'une étape, `said` d'un endroit trouvé et la fin `unable` (P4-02d) |
+| `extension-api` | 1.6 | 28/12/2026 | La permission `service` et la table `[service]` : une seule adresse, avec `service_call`, et `get`, `post` et `ask` en Rythme (P4-02e). Une extension faite pour 1.0 à 1.5 marche sans être touchée |

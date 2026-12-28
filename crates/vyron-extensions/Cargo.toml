@@ -20,6 +20,8 @@ flate2.workspace = true
 sha2.workspace = true
 ureq.workspace = true
 vyron-update.workspace = true
+vyron-filesystem.workspace = true
+vyron-platform-core.workspace = true
 
 [dev-dependencies]
 vyron-extension-sdk = { path = "../vyron-extension-sdk" }

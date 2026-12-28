@@ -22,7 +22,7 @@ title = "To upper case"
 titles = { fr = "En majuscules", es = "A mayúsculas" }
 ```
 
-Its permissions, only those it needs: `editor.read` (the selection, the document, its path), `editor.write` (replace the selection), `project.read` (read the files of the project, nothing outside it), `notify` (show a message), `storage` ([keep data](#keeping-data)), `on.open` and `on.save` ([run by itself](#running-by-itself)), `panel` ([show a panel](extension-panels.md)). Then its code, a `cdylib` crate that depends on `vyron-extension-sdk`:
+Its permissions, only those it needs: `editor.read` (the selection, the document, its path), `editor.write` (replace the selection), `project.read` (read the files of the project, nothing outside it), `notify` (show a message), `storage` ([keep data](#keeping-data)), `on.open` and `on.save` ([run by itself](#running-by-itself)), `panel` ([show a panel](extension-panels.md)), `service` ([one address](extension-services.md)). Then its code, a `cdylib` crate that depends on `vyron-extension-sdk`:
 
 ```rust
 use vyron_extension::{Context, Reply};
@@ -111,9 +111,9 @@ languages = ["python", "markdown"]
 - **Never** for automatic saving, an agent or the tabs of the last time, nor on a private file (`.env`, keys), nor in a folder that is not trusted. An answer that comes after some typing is left out.
 - **Put aside**: the first time it goes over its time or its memory, or after three failures in a row, it no longer runs by itself in this window. The bottom of the window says so, and its card takes it back.
 
-## The interface, API 1.5
+## The interface, API 1.6
 
-What the SDK writes for you, for those who write a module in another language ([the panel](extension-panels.md#in-rust-and-in-another-language), since 1.4, and [the checks](extension-checks.md#in-rust-and-in-another-language), since 1.5, have their own page):
+What the SDK writes for you, for those who write a module in another language ([the panel](extension-panels.md#in-rust-and-in-another-language), since 1.4, [the checks](extension-checks.md#in-rust-and-in-another-language), since 1.5, and [the service](extension-services.md#in-rust-and-in-another-language), since 1.6, have their own page):
 
 - the module exports `memory`, `vyron_alloc(len) -> ptr` (room for what VYRON sends), `vyron_run(ptr, len) -> i64` and `vyron_api() -> i32`, the version it was made for (major in the 16 high bits, minor in the 16 low bits);
 - `vyron_run` gets the command in JSON (`command`, `language`, `locale`, and with `editor.read`: `selection`, `text`, `path`) and answers JSON (`replace_selection`, `notify`): its address in the 32 high bits, its length in the 32 low bits, 0 for nothing;
@@ -122,7 +122,7 @@ What the SDK writes for you, for those who write a module in another language ([
 
 ## Compatibility
 
-API 1.1 added the extensions in Rythme, 1.2 what an extension keeps, 1.3 the commands that run by themselves, 1.4 the panels, 1.5 [the problems found](extension-checks.md). The SDK writes for 1.0 with `extension!`. The manifest (`api = "1.0"`, 1.0 when absent) and the module (`vyron_api`) say the same version; VYRON checks it at install and at each start, and the card shows it, as in *1.0.0 · API 1.0*. An extension runs when its major version is that of VYRON and its minor version is not later:
+API 1.1 added the extensions in Rythme, 1.2 what an extension keeps, 1.3 the commands that run by themselves, 1.4 the panels, 1.5 [the problems found](extension-checks.md), 1.6 [the service](extension-services.md). The SDK writes for 1.0 with `extension!`. The manifest (`api = "1.0"`, 1.0 when absent) and the module (`vyron_api`) say the same version; VYRON checks it at install and at each start, and the card shows it, as in *1.0.0 · API 1.0*. An extension runs when its major version is that of VYRON and its minor version is not later:
 
 - a minor version only adds: an optional field, a new import. An extension made for 1.0 runs on every VYRON of API 1.x;
 - a major version may change or remove anything: an extension made for another major version is refused, and the message says what to update, VYRON or the extension, which is rebuilt with the SDK of that version.

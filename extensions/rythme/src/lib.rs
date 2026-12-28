@@ -8,7 +8,9 @@
 //! `cx.kept(name)`, `cx.keep(name text)`, `cx.names()`, and the same for the
 //! project open, `cx.kept_here`, `cx.keep_here` and `cx.names_here`; run from
 //! its panel, `cx.field(name)`, what a field holds, and `cx.pressed`, what was
-//! clicked, empty otherwise. It gives a text, put in place of the selection; or
+//! clicked, empty otherwise. With its service, `cx.get(path)`, `cx.post(path
+//! text)` and `cx.ask(method path text)`, each `Ok({status type body})` or
+//! `Err(reason)`. It gives a text, put in place of the selection; or
 //! a record with `replace`, `notify`, `panel`, the panel to show, `problems`, a
 //! list of `{line text}`, with `file` for another than the document, or several
 //! of them; or `()` for nothing. Each may be in `Ok` or `Some`, and `None` is
@@ -139,7 +141,59 @@ static FIELD: Builtin = Builtin {
     },
 };
 
+/// What it asks of its service.
+static ASKS: [Builtin; 3] = [
+    Builtin {
+        name: "get",
+        sig: "get(path)",
+        min: 1,
+        max: 1,
+        cat: Category::Files,
+        en: "",
+        fr: "",
+        example: "",
+        func: |it, args, span| ask(it, "GET", &args[0], None, span),
+    },
+    Builtin {
+        name: "post",
+        sig: "post(path text)",
+        min: 2,
+        max: 2,
+        cat: Category::Files,
+        en: "",
+        fr: "",
+        example: "",
+        func: |it, args, span| ask(it, "POST", &args[0], args.get(1), span),
+    },
+    Builtin {
+        name: "ask",
+        sig: "ask(method path text)",
+        min: 2,
+        max: 3,
+        cat: Category::Files,
+        en: "",
+        fr: "",
+        example: "",
+        func: |it, args, span| ask(it, a_text(&args[0], span)?, &args[1], args.get(2), span),
+    },
+];
+
 type Given = Result<Value, Box<Diagnostic>>;
+
+/// `Ok({status type body})`, or `Err(reason)`.
+fn ask(it: &mut Interp, method: &str, path: &Value, body: Option<&Value>, span: Span) -> Given {
+    let body = body.map(|body| a_text(body, span)).transpose()?;
+    Ok(match sdk::service::call(method, a_text(path, span)?, body, None) {
+        Ok(answer) => {
+            let mut given = Record::new();
+            given.set("status".into(), Value::Int(answer.status.into()));
+            given.set("type".into(), Value::text(&answer.kind));
+            given.set("body".into(), Value::text(&answer.body));
+            it.ok(Value::Record(Rc::new(given)))
+        }
+        Err(why) => it.err(Value::text(&why)),
+    })
+}
 
 /// `Some(text)`, or `None`: of a project when none is open, too.
 fn kept(it: &mut Interp, place: sdk::Place, args: &[Value], span: Span) -> Given {
@@ -182,9 +236,9 @@ fn a_text(value: &Value, span: Span) -> Result<&str, Box<Diagnostic>> {
         Value::Text(text) => Ok(text.as_str()),
         _ => {
             let why = said([
-                "a name and what is kept are texts",
-                "un nom et ce qui est gardé sont des textes",
-                "un nombre y lo que se guarda son textos",
+                "a name, what is kept and what is sent are texts",
+                "un nom, ce qui est gardé et ce qui est envoyé sont des textes",
+                "un nombre, lo que se guarda y lo que se envía son textos",
             ]);
             Err(wrong(why, span))
         }
@@ -339,7 +393,7 @@ fn answer(driver: &mut Driver, asked: &[(String, sdk::Value)]) -> Result<Reply, 
     cx.set("field".into(), Value::Builtin(&FIELD));
     // Not `read`: the language has a function of that name.
     cx.set("file".into(), Value::Builtin(&READ_FILE));
-    for builtin in &KEEPS {
+    for builtin in KEEPS.iter().chain(&ASKS) {
         cx.set(builtin.name.into(), Value::Builtin(builtin));
     }
     let given = driver

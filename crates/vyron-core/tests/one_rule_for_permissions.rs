@@ -96,6 +96,11 @@ const KNOWN: &[Known] = &[
         why: "the format of a model, not a file somebody changes: an advice",
     },
     Known {
+        file: "vyron-net/src/lib.rs",
+        functions: &["is_public"],
+        why: "an address of the network, not a file",
+    },
+    Known {
         file: "vyron-panels/src/changes.rs",
         functions: &["proposals"],
         why: "which proposed files start unticked: the person reads and ticks",

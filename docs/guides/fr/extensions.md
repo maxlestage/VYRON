@@ -14,6 +14,8 @@ Leurs commandes sont dans la palette ; elles agissent sur la sélection ou le mo
 
 Chaque extension tourne en WebAssembly dans un bac à sable Wasmtime : ni fichiers, ni réseau, ni horloge, ni processus, seulement ce que ses permissions accordent, demandées avant l'installation. Elle est arrêtée si elle dure trop ou prend trop de mémoire. Une empreinte est gardée à l'installation : une extension modifiée ensuite sur le disque est désactivée.
 
+Celle qui a besoin d'un service sur Internet parle à une seule adresse, écrite en entier dans la fenêtre qui l'installe. VYRON fait les demandes, refuse tout autre endroit, et garde sa clé dans le trousseau : l'extension ne la voit jamais. Les fichiers qui gardent des secrets ne lui sont pas donnés, et chaque demande est dans le journal de sa carte ([les détails](extension-services.md)).
+
 ## Celles qui se lancent toutes seules
 
 Une extension peut demander à se lancer quand vous ouvrez un fichier, ou quand vous l'enregistrez, pour ranger un texte par exemple. C'est une permission à part, demandée avant l'installation ; une mise à jour qui l'ajoute repose la question. Ce qu'elle change à l'enregistrement est enregistré aussitôt, et *Annuler* le reprend. Votre frappe et vos enregistrements ne l'attendent jamais : si vous écrivez pendant qu'elle travaille, votre texte reste tel quel.

@@ -14,6 +14,8 @@ Sus comandos están en la paleta; actúan sobre la selección o la palabra del c
 
 Cada extensión se ejecuta en WebAssembly en una caja de arena Wasmtime: sin archivos, sin red, sin reloj, sin procesos, solo lo que conceden sus permisos, pedidos antes de instalar. Se detiene si tarda demasiado o usa demasiada memoria. Se guarda una huella al instalarla: una extensión cambiada después en el disco se desactiva.
 
+La que necesita un servicio de Internet habla con una sola dirección, escrita entera en la ventana que la instala. VYRON hace las peticiones, rechaza cualquier otro lugar y guarda su clave en el llavero: la extensión no la ve nunca. No se le dan los archivos que guardan secretos, y cada petición está en el registro de su tarjeta ([los detalles](extension-services.md)).
+
 ## Las que se ejecutan solas
 
 Una extensión puede pedir ejecutarse cuando abres un archivo, o cuando lo guardas, para ordenar un texto por ejemplo. Es un permiso aparte, pedido antes de instalar; una actualización que lo añade vuelve a preguntar. Lo que cambia al guardar se guarda enseguida, y *Deshacer* lo recupera. Ni lo que escribes ni lo que guardas la espera nunca: si escribes mientras trabaja, tu texto se queda como está.

@@ -3703,6 +3703,7 @@ ext_permissions = [
     "Se lancer toute seule quand vous ouvrez un fichier",
     "Se lancer toute seule quand vous enregistrez un fichier",
     "Afficher un panneau à côté du code, sous son nom",
+    "Envoyer à une seule adresse, et en recevoir",
 ]
 ext_put_aside = "« {} » ne se lancera plus toute seule : {}. Sa carte, dans Extensions, permet de la reprendre."
 ext_aside = "Ne se lance plus toute seule : {}"
@@ -3725,6 +3726,23 @@ ext_panel_close = "Fermer ce panneau"
 ext_panel_works = "Elle travaille…"
 ext_panel_show = "Voir son panneau"
 ext_panel_no_file = "« {} » n'est pas dans ce projet."
+ext_ask_lead_service = "Elle tournera isolée dans un bac à sable WebAssembly, sans accès au système. Elle demande :"
+ext_service_leaves = "Ce qu'elle lit et ce qu'elle garde peut y partir, sauf les fichiers qui gardent des secrets. Rien d'autre ne lui répond, et rien ne part d'une commande qui se lance toute seule."
+ext_run_secret = "elle parle à un service sur Internet : un fichier qui garde des secrets ne lui est pas donné."
+ext_key = "Clé de son service…"
+ext_key_title = "La clé de « {} »"
+ext_key_lead = "Collez la clé que {} vous a donnée. Elle reste dans le trousseau de votre système : VYRON l'ajoute à ce qui part vers cette adresse, et l'extension ne la voit jamais."
+ext_key_reading = "Lecture du trousseau…"
+ext_key_paste = "Collez la clé ici"
+ext_key_replace = "Une clé est gardée. Collez-en une autre pour la remplacer."
+ext_key_keep = "Garder la clé"
+ext_key_forget = "L'oublier"
+ext_key_locked = "Le trousseau de votre système n'a pas répondu, ou il est verrouillé. Une clé collée ici sert jusqu'à la fermeture de VYRON."
+ext_key_nowhere = "Il n'y a pas de trousseau sur ce système. Une clé collée ici sert jusqu'à la fermeture de VYRON, qui ne l'écrit jamais dans un fichier."
+ext_key_done = "La clé de « {} » est dans le trousseau."
+ext_key_for_now = "Le trousseau n'a pas pris la clé : elle sert jusqu'à la fermeture de VYRON."
+ext_key_gone = "La clé de « {} » est oubliée."
+ext_key_still = "Le trousseau n'a pas voulu oublier la clé."
 ai_edit_system = "Tu es l'assistant de programmation de VYRON, un éditeur de code. Tu réécris du code selon une consigne. Réponds uniquement avec le nouveau code, en entier, dans un seul bloc délimité par ```, sans explication. Garde l'indentation et le style du code d'origine."
 ai_accept = "Accepter"
 ai_reject = "Refuser"

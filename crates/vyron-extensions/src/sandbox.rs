@@ -45,16 +45,24 @@
 //!   it cannot: [`PANEL_REFUSED`], [`PANEL_NOTHING`], [`PANEL_TOO_BIG`];
 //! - since version 1.5, `problem(path: i32, path_len: i32, line: i32, ptr: i32,
 //!   len: i32)`: something wrong at this line, from 1, of this file of the
-//!   project, or of the document when the path is empty ([`Problem`]).
+//!   project, or of the document when the path is empty ([`Problem`]);
+//! - since version 1.6, with the permission [`Permission::Service`],
+//!   `service_call(ptr: i32, len: i32) -> i64`: a request to its service
+//!   ([`crate::service`]), in JSON: `{"method": "GET", "path": "…", "body":
+//!   "…", "type": "…"}`, all of them texts, `path` alone needed. It answers in
+//!   JSON as `read_file` does: `{"status": "200", "type": "…", "body": "…"}`,
+//!   or `{"error": "…"}`, for the person; or a negative [`SERVICE_REFUSED`],
+//!   [`SERVICE_TOO_BIG`].
 //!
 //! An extension written in Rythme has no module of its own: that of VYRON,
 //! the interpreter of the language, is given its program with each command
 //! ([`crate::rythme`]), within the same limits and with the same permissions.
 
-use crate::api::{API, Api, FIRST, PANELS, PROBLEMS, STORAGE};
+use crate::api::{API, Api, FIRST, PANELS, PROBLEMS, SERVICE, STORAGE};
 use crate::manifest::{Manifest, Permission, api_mismatch};
 use crate::panel::{MOST_PANEL, Panel, Pressed};
 use crate::rythme;
+use crate::service::{Answer as Answered, Call, Line, MOST_CALL, Talk};
 use crate::storage::{
     Drawer, KEPT_BAD_NAME, KEPT_FULL, KEPT_NO_PROJECT, KEPT_NOTHING, KEPT_REFUSED, MOST_KEPT,
     MOST_NAME, Place, Unkept, Visit,
@@ -65,6 +73,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
+use vyron_filesystem::is_private;
+use vyron_platform_core::permission::{Actor, Wish, refusal};
 use wasmtime::{
     Caller, Config, Engine, Extern, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Trap,
     UpdateDeadline,
@@ -75,7 +85,8 @@ use wasmtime::{
 pub const FUEL: u64 = 1_000_000_000;
 /// The time a command may take, whatever it spends it on: its work, or
 /// what it asks VYRON to do (read files…), which its budget of work does
-/// not count.
+/// not count. It does not pass while its service answers, which has a limit of
+/// its own ([`crate::service::WAITS`]).
 pub const TIME: Duration = Duration::from_secs(3);
 /// How often the time of a command is looked at.
 const TICK: Duration = Duration::from_millis(50);
@@ -109,6 +120,11 @@ pub const PANEL_NOTHING: i64 = -2;
 /// `panel_show` of more than [`MOST_PANEL`].
 pub const PANEL_TOO_BIG: i64 = -3;
 
+/// `service_call` without the permission.
+pub const SERVICE_REFUSED: i64 = -1;
+/// `service_call` of more than [`MOST_CALL`].
+pub const SERVICE_TOO_BIG: i64 = -2;
+
 /// What a module may import from `vyron`.
 const OFFERED: [&str; 2] = ["log", "read_file"];
 /// The same, since the version of the interface that keeps something.
@@ -117,6 +133,8 @@ const KEEPS: [&str; 4] = ["kept_get", "kept_set", "kept_forget", "kept_names"];
 const SHOWS: [&str; 3] = ["panel_show", "panel_field", "panel_pressed"];
 /// The same, since the version of the interface that finds something wrong.
 const FINDS: [&str; 1] = ["problem"];
+/// The same, since the version of the interface that talks to a service.
+const TALKS: [&str; 1] = ["service_call"];
 
 /// What a command is run on.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -225,6 +243,9 @@ pub enum RunError {
     Kept(String),
     /// The panel it describes is not one: what is wrong.
     Panel(String),
+    /// It talks to a service, and the document keeps secrets: it is not given
+    /// to it.
+    Secret,
     /// Its files changed since it was installed.
     Modified,
     /// Its module was made for a version of the interface that is not the
@@ -248,6 +269,9 @@ impl fmt::Display for RunError {
             RunError::Program(e) => f.write_str(e),
             RunError::Kept(e) => write!(f, "what it keeps: {e}"),
             RunError::Panel(e) => write!(f, "its panel: {e}"),
+            RunError::Secret => {
+                f.write_str("it talks to a service: a file that keeps secrets is not given to it")
+            }
             RunError::Modified => f.write_str("it was modified since it was installed"),
             RunError::Api { module, manifest } if module != manifest => write!(
                 f,
@@ -268,6 +292,15 @@ pub struct Sandbox {
     /// The language an error of a program is told in at install, English
     /// when it is empty: a command gives its own.
     locale: String,
+}
+
+/// What a command has beside its request.
+#[derive(Default)]
+pub(crate) struct Means {
+    /// Where it keeps something.
+    pub drawer: Option<Drawer>,
+    /// How it talks to its service: nothing leaves without it.
+    pub talk: Option<Talk>,
 }
 
 /// What an extension runs: its module; or that of Rythme, and its program.
@@ -303,6 +336,10 @@ struct Host {
     /// The panel it described last, in JSON.
     panel: Option<String>,
     problems: Vec<Problem>,
+    /// Its service, when it has one. It is then not given the files that keep
+    /// secrets, whether something can leave now or not: it may keep what it
+    /// reads for another time.
+    line: Option<Line>,
     logs: Vec<String>,
 }
 
@@ -327,6 +364,7 @@ impl Host {
             pressed: None,
             panel: None,
             problems: Vec::new(),
+            line: None,
             logs: Vec::new(),
         }
     }
@@ -374,7 +412,7 @@ impl Sandbox {
         for import in module.imports() {
             let asked = (import.module(), import.name());
             let ours = asked.0 == "vyron"
-                && [&OFFERED[..], &KEEPS, &SHOWS, &FINDS]
+                && [&OFFERED[..], &KEEPS, &SHOWS, &FINDS, &TALKS]
                     .iter()
                     .any(|names| names.contains(&asked.1));
             if !ours && !more.contains(&asked) {
@@ -401,7 +439,12 @@ impl Sandbox {
             });
         }
         // An older VYRON would say it is broken, and not what to update.
-        let since = [(&KEEPS[..], STORAGE), (&SHOWS, PANELS), (&FINDS, PROBLEMS)];
+        let since = [
+            (&KEEPS[..], STORAGE),
+            (&SHOWS, PANELS),
+            (&FINDS, PROBLEMS),
+            (&TALKS, SERVICE),
+        ];
         for (names, since) in since {
             let newer = |name: &str| names.contains(&name) && made_for < since;
             if let Some(import) = module.imports().find(|import| newer(import.name())) {
@@ -445,7 +488,7 @@ impl Sandbox {
                 locale: self.locale.clone(),
                 ..Request::default()
             };
-            let (checked, _) = self.run_code(&code, manifest, None, None, request);
+            let (checked, _) = self.run_code(&code, manifest, None, Means::default(), request);
             checked?;
         }
         Ok(())
@@ -485,8 +528,10 @@ impl Sandbox {
             .map_err(|e| RunError::Crashed(format!("its clock could not start: {e}")))?;
         let until = Instant::now() + TIME;
         store.set_epoch_deadline(1);
-        store.epoch_deadline_callback(move |_| {
-            Ok(if Instant::now() < until {
+        store.epoch_deadline_callback(move |store| {
+            let line = store.data().line.as_ref();
+            let waited = line.map_or(Duration::ZERO, |line| line.waited);
+            Ok(if Instant::now() < until + waited {
                 UpdateDeadline::Continue(1)
             } else {
                 UpdateDeadline::Interrupt
@@ -523,17 +568,17 @@ impl Sandbox {
             module: module.clone(),
             program: None,
         };
-        self.run_code(&code, manifest, project, None, request)
+        self.run_code(&code, manifest, project, Means::default(), request)
     }
 
     /// Runs a command of what [`Sandbox::load`] made ready, as
-    /// [`Sandbox::run_logged`] does, with where it keeps something.
+    /// [`Sandbox::run_logged`] does, with what else it has.
     pub(crate) fn run_code(
         &self,
         code: &Code,
         manifest: &Manifest,
         project: Option<&Path>,
-        drawer: Option<Drawer>,
+        means: Means,
         mut request: Request,
     ) -> (Result<Reply, RunError>, Vec<String>) {
         if !manifest.may(Permission::EditorRead) {
@@ -541,9 +586,15 @@ impl Sandbox {
             request.text = None;
             request.path = None;
         }
+        let path = request.path.as_deref();
+        if manifest.service.is_some() && path.is_some_and(|path| is_secret(project, path)) {
+            return (Err(RunError::Secret), Vec::new());
+        }
         let mut host = Host::confined(project, manifest.may(Permission::ProjectRead));
+        host.line = (manifest.service.clone())
+            .map(|service| Line::new(service, means.talk, &request.locale));
         host.may_keep = manifest.may(Permission::Storage);
-        host.kept = drawer.filter(|_| host.may_keep).map(Visit::new);
+        host.kept = means.drawer.filter(|_| host.may_keep).map(Visit::new);
         host.may_show = manifest.may(Permission::Panel);
         host.pressed = request.pressed.take();
         let mut store = Store::new(&self.engine, host);
@@ -736,6 +787,10 @@ fn linker(engine: &Engine, rythme: bool) -> Result<Linker<Host>, RunError> {
                 else {
                     return Ok(READ_NOT_FOUND);
                 };
+                let host = caller.data();
+                if host.line.is_some() && is_secret(host.root.as_deref(), &asked) {
+                    return Ok(READ_REFUSED);
+                }
                 match std::fs::metadata(&file) {
                     Ok(m) if m.is_file() && m.len() as usize > MOST_BYTES => {
                         return Ok(READ_TOO_BIG);
@@ -753,8 +808,72 @@ fn linker(engine: &Engine, rythme: bool) -> Result<Linker<Host>, RunError> {
     link_kept(&mut linker)
         .and_then(|()| link_panel(&mut linker))
         .and_then(|()| link_problem(&mut linker))
+        .and_then(|()| link_service(&mut linker))
         .map_err(|e| RunError::Invalid(first_line(&e)))?;
     Ok(linker)
+}
+
+/// Whether a file keeps secrets, by its name in the project or by that of what
+/// it leads to: an extension that talks to a service is not given it, as no
+/// program of another is.
+fn is_secret(root: Option<&Path>, path: &str) -> bool {
+    let whole = root.map_or_else(|| PathBuf::from(path), |root| root.join(path));
+    let real = whole.canonicalize().unwrap_or(whole);
+    let named = |path: &str| {
+        // What Git keeps has the addresses of the project, and their keys.
+        let git = path.split(['/', '\\']).any(|part| part == ".git");
+        let wish = Wish::Send {
+            private: git || is_private(path),
+            stays_here: false,
+        };
+        refusal(Actor::External, &wish).is_some()
+    };
+    named(path) || named(&real.to_string_lossy())
+}
+
+/// What the module sends and reads of its service, for the linker.
+fn link_service(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
+    linker.func_wrap(
+        "vyron",
+        "service_call",
+        |mut caller: Caller<'_, Host>, ptr: u32, len: u32| -> wasmtime::Result<i64> {
+            if caller.data().line.is_none() {
+                return Ok(SERVICE_REFUSED);
+            }
+            if len as usize > MOST_CALL {
+                return Ok(SERVICE_TOO_BIG);
+            }
+            let asked = text(&mut caller, ptr, len, MOST_CALL).unwrap_or_default();
+            let host = caller.data_mut();
+            let Some(line) = &mut host.line else {
+                return Ok(SERVICE_REFUSED);
+            };
+            let (answer, said) = match serde_json::from_str::<Call>(&asked) {
+                Ok(call) => line.call(call),
+                Err(why) => (Err(format!("not a request: {why}")), None),
+            };
+            if let Some(said) = said
+                && host.logs.len() < MOST_LOGS
+            {
+                host.logs.push(said);
+            }
+            let answer = match answer {
+                Ok(answer) => Told::Answer(answer),
+                Err(error) => Told::Error { error },
+            };
+            let answer = serde_json::to_vec(&answer)?;
+            Ok(hand(&mut caller, &answer)?.unwrap_or(SERVICE_REFUSED))
+        },
+    )?;
+    Ok(())
+}
+
+/// What a module is told of its request.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Told {
+    Answer(Answered),
+    Error { error: String },
 }
 
 /// What an extension finds wrong, for the linker.

@@ -1,6 +1,23 @@
-version 1.5
+version 1.6
+Address.host: String
+Address.under: String
+Answer.body: String
 Answer.error: Option<String> #[serde(default)]
+Answer.kind: String
+Answer.kind: String #[serde(rename="type")]
 Answer.reply: Reply #[serde(flatten)]
+Answer.status: String
+Answer.status: u16
+Answer: Clone
+Answer: Debug
+Answer: Default
+Answer: Eq
+Answer: PartialEq
+Answer: fn is_good(&self)->bool
+Call.body: Option<String>
+Call.kind: String #[serde(rename="type")]
+Call.method: String
+Call.path: String
 Command.id: String
 Command.languages: Vec<String> #[serde(default)]
 Command.on: Vec<Moment> #[serde(default)]
@@ -21,6 +38,8 @@ Context: PartialEq
 Context: fn from_json(json:&str)->Option<Context>
 Context: fn selection(&self)->&str
 Context: fn selection_or_text(&self)->&str
+Header.around: (String,String)
+Header.name: String
 KeepError: Clone
 KeepError: Copy
 KeepError: Debug
@@ -58,6 +77,7 @@ Manifest.name: String
 Manifest.names: BTreeMap<String,String> #[serde(default)]
 Manifest.panel: Option<String> #[serde(default)]
 Manifest.permissions: Vec<Permission> #[serde(default)]
+Manifest.service: Option<Service> #[serde(default)]
 Manifest.version: semver::Version
 Manifest.vyron: Option<semver::VersionReq> #[serde(default)]
 Moment::Open  #[serde(rename="open")]
@@ -93,6 +113,7 @@ Permission::OnOpen  #[serde(rename="on.open")]
 Permission::OnSave  #[serde(rename="on.save")]
 Permission::Panel  #[serde(rename="panel")]
 Permission::ProjectRead  #[serde(rename="project.read")]
+Permission::Service  #[serde(rename="service")]
 Permission::Storage  #[serde(rename="storage")]
 Place: Clone
 Place: Copy
@@ -146,6 +167,10 @@ Sent::Item (Box<Loose>)
 Sent::Text (String)
 SentPanel.items: Vec<serde_json::Value> #[serde(default)]
 SentPanel.title: String #[serde(default)]
+Service.address: Address
+Service.key: Option<Header> #[serde(default)]
+Told::Answer (Answered)
+Told::Error {error:String}
 Tone: Clone
 Tone: Copy
 Tone: Debug
@@ -161,27 +186,35 @@ Value: Eq
 Value: PartialEq
 Value::Null 
 Value::String (String)
+const ANSWERS_IN:Duration=Duration::from_secs(15)
 const API_MAJOR:u16=1
 const API_MINOR:u16=0
 const FUEL:u64=1_000_000_000
 const MANIFEST:&str="extension.toml"
 const MEMORY:usize=64<<20
 const MOST_BYTES:usize=8<<20
+const MOST_CALL:usize=2*MOST_SENT+(64<<10)
+const MOST_CALLS:usize=20
 const MOST_CHARS:usize=2_000
 const MOST_ITEMS:usize=1_000
 const MOST_LOGS:usize=200
 const MOST_PANEL:usize=512<<10
 const MOST_PROBLEM:usize=1_000
 const MOST_PROBLEMS:usize=200
+const MOST_READ:usize=4<<20
+const MOST_SENT:usize=1<<20
 const PANEL_NOTHING:i64=-2
 const PANEL_REFUSED:i64=-1
 const PANEL_TOO_BIG:i64=-3
 const READ_NOT_FOUND:i64=-2
 const READ_REFUSED:i64=-1
 const READ_TOO_BIG:i64=-3
+const SERVICE_REFUSED:i64=-1
+const SERVICE_TOO_BIG:i64=-2
 const TABLE_ELEMENTS:usize=10_000
 const TIME:Duration=Duration::from_secs(3)
 const VYRON_VERSION:&str=env!("CARGO_PKG_VERSION")
+const WAITS:Duration=Duration::from_secs(30)
 const fn __api_of(version:&str)->u32
 enum KeepError
 enum Moment
@@ -190,6 +223,7 @@ enum Permission
 enum Place
 enum ReadError
 enum Sent #[serde(untagged)]
+enum Told #[serde(untagged)]
 enum Tone
 enum Tone #[serde(rename_all="lowercase")]
 enum Value
@@ -197,8 +231,10 @@ fn __alloc(len:u32)->u32
 fn __api()->u32
 fn __run(ptr:u32,len:u32,run:fn(Context)->Reply)->u64
 fn __take(packed:u64)->Vec<u8>
+fn call(method:&str,path:&str,body:Option<&str>,kind:Option<&str>,)->Result<Answer,String>
 fn field(name:&str)->Option<String>
 fn forget(place:Place,name:&str)->Result<(),KeepError>
+fn get(path:&str)->Result<Answer,String>
 fn keep(place:Place,name:&str,text:&str)->Result<(),KeepError>
 fn kept(place:Place,name:&str)->Result<Option<String>,KeepError>
 fn kept_names(place:Place)->Result<Vec<String>,KeepError>
@@ -210,6 +246,7 @@ fn panel_pressed()->Option<String>
 fn panel_show(_json:&str)->i64
 fn panel_show(json:&str)->i64
 fn parse_object(text:&str)->Option<Vec<(String,Value)>>
+fn post(path:&str,json:&str)->Result<Answer,String>
 fn pressed()->Option<String>
 fn problem(_path:&str,_line:u32,_what:&str)
 fn problem(line:u32,what:&str)
@@ -217,6 +254,8 @@ fn problem(path:&str,line:u32,what:&str)
 fn problem_in(path:&str,line:u32,what:&str)
 fn read_file(_path:&str)->Result<String,ReadError>
 fn read_file(path:&str)->Result<String,ReadError>
+fn service_call(_json:&str)->Result<String,i64>
+fn service_call(json:&str)->Result<String,i64>
 fn show_json(json:&str)->Result<(),PanelError>
 import #[link_name="kept_forget"] fn vyron_kept_forget(place:u32,ptr:*const u8,len:usize)->i64
 import #[link_name="kept_get"] fn vyron_kept_get(place:u32,ptr:*const u8,len:usize)->i64
@@ -228,12 +267,16 @@ import #[link_name="panel_pressed"] fn vyron_panel_pressed()->i64
 import #[link_name="panel_show"] fn vyron_panel_show(ptr:*const u8,len:usize)->i64
 import #[link_name="problem"] fn vyron_problem(path:*const u8,path_len:usize,line:u32,ptr:*const u8,len:usize)
 import #[link_name="read_file"] fn vyron_read_file(ptr:*const u8,len:usize)->i64
+import #[link_name="service_call"] fn vyron_service_call(ptr:*const u8,len:usize)->i64
 macro extension ($run:path)=>{#[doc="The version of the interface this extension was made for."]#[unsafe(no_mangle)]pub extern"C"fn vyron_api()->u32{$crate::__api()}#[doc="Room for what VYRON sends."]#[unsafe(no_mangle)]pub extern"C"fn vyron_alloc(len:u32)->u32{$crate::__alloc(len)}#[doc="Runs a command."]#[unsafe(no_mangle)]pub extern"C"fn vyron_run(ptr:u32,len:u32)->u64{$crate::__run(ptr,len,$run)}};
 macro extension_for ($api:literal,$run:path)=>{#[doc="The version of the interface this extension was made for."]#[unsafe(no_mangle)]pub extern"C"fn vyron_api()->u32{const{$crate::__api_of($api)}}#[doc="Room for what VYRON sends."]#[unsafe(no_mangle)]pub extern"C"fn vyron_alloc(len:u32)->u32{$crate::__alloc(len)}#[doc="Runs a command."]#[unsafe(no_mangle)]pub extern"C"fn vyron_run(ptr:u32,len:u32)->u64{$crate::__run(ptr,len,$run)}};
 pub use json::{Value,parse_object};
+struct Address #[serde(try_from="String")]
 struct Answer
+struct Call #[serde(default)]
 struct Command #[serde(deny_unknown_fields)]
 struct Context
+struct Header #[serde(try_from="String")]
 struct Loose #[serde(default,deny_unknown_fields)]
 struct Manifest #[serde(deny_unknown_fields)]
 struct Panel
@@ -243,3 +286,4 @@ struct Request
 struct Row
 struct Sent<'a>
 struct SentPanel #[serde(deny_unknown_fields)]
+struct Service #[serde(deny_unknown_fields)]

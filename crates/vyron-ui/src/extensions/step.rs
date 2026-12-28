@@ -6,6 +6,7 @@
 //! It has no other right than those the person agreed to when they installed
 //! it, and a file that keeps secrets is not given to it.
 
+use super::service::Caller;
 use super::{code, reason};
 use crate::workbench::Workbench;
 use std::path::{Component, Path, PathBuf};
@@ -27,9 +28,11 @@ const ENOUGH: usize = 1_000;
 /// The commands that a step can run on the project at `root`, as they are now.
 pub(crate) fn checks(wb: &mut Workbench, root: &Path) -> Option<Arc<dyn Checks>> {
     let library = wb.app.extensions.library.as_ref()?;
+    let services = &wb.app.extensions.services;
     let one = |e: &vyron_extensions::Installed| Extension {
         runner: e.runner(&library.sandbox),
         on: e.enabled || e.modified,
+        caller: services.caller(&e.manifest, || wb.extension_keys()),
     };
     let all: Vec<Extension> = library.list.iter().map(one).collect();
     let keeps = |e: &Extension| e.runner.manifest().may(Permission::Storage);
@@ -49,6 +52,9 @@ struct Extension {
     /// Whether it is turned on. One that was modified is turned off by VYRON,
     /// and says why itself.
     on: bool,
+    /// What it needs to talk to its service, if it has one: the person started
+    /// the workflow, or ticked that it starts by itself.
+    caller: Option<Caller>,
 }
 
 struct Step {
@@ -186,6 +192,10 @@ impl Checks for Step {
         let known = known.and_then(|known| known.wait());
         let runner = extension.runner.clone();
         let runner = runner.in_project(known.map(|project| project.id.to_string()));
+        let runner = match extension.caller.clone() {
+            Some(caller) => runner.talking(caller.talk()),
+            None => runner,
+        };
         // Runs it once; what it found, or why it says nothing.
         let mut once = |given: Option<(&Path, &str)>| -> Result<Vec<Problem>, String> {
             let mut request = Request {

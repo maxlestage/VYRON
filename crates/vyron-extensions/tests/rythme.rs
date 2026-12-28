@@ -2,11 +2,12 @@
 //! for real by the interpreter VYRON keeps, in the sandbox of every other.
 
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
+use vyron_extensions::service::{Answer, Ready, Trouble};
 use vyron_extensions::{
     Api, InstallError, Library, Manifest, ManifestError, Outcome, Package, Permission, Pressed,
-    Request, RunError, Sandbox, catalog, panel::Item,
+    Reach, Request, RunError, Sandbox, Talk, catalog, panel::Item,
 };
 
 /// One for all these tests: the interpreter is compiled once.
@@ -665,6 +666,46 @@ fn the_check_of_the_guide_finds_the_line() {
         let text = "a = 1\n# TODO later\n# TODO(Nora) soon\n# one more TODO\n";
         assert_eq!(found(text), [2, 4], "{language}");
         assert_eq!(found("a = 1\n"), [0; 0], "{language}");
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+}
+
+/// The extension of the guide « An extension that talks to a service », as it
+/// is written there, with a network made up here.
+#[test]
+fn the_extension_of_the_guide_asks_its_service() {
+    struct Tickets;
+    impl Reach for Tickets {
+        fn call(&self, ready: &Ready, _: Duration) -> Result<Answer, Trouble> {
+            let key = ("Authorization".to_owned(), "Bearer shop-key".to_owned());
+            assert_eq!(ready.key, Some(key));
+            let known = ready.address == "https://tickets.example.com/api/tickets/12";
+            Ok(Answer {
+                status: if known { "200" } else { "404" }.into(),
+                kind: "application/json".into(),
+                body: r#"{"title": "The till is slow"}"#.into(),
+            })
+        }
+    }
+    for language in ["en", "fr", "es"] {
+        let package = example(language, "extension-services.md", "main.ry");
+        let dir = folder(&format!("service-{language}")).join("extensions");
+        let mut library = Library::open(&dir);
+        library.install(&package).unwrap();
+        let runner = library.get("nora.tickets").unwrap().runner(&SANDBOX);
+        let runner = runner.talking(Talk {
+            reach: Arc::new(Tickets),
+            key: Some("shop-key".into()),
+        });
+        let says = |number: &str| {
+            runner
+                .run_logged(None, request("title", number, language))
+                .0
+        };
+        let told = says(" 12\n").unwrap().notify;
+        assert_eq!(told.as_deref(), Some("12: The till is slow"), "{language}");
+        let why = says("13").unwrap_err().to_string();
+        assert!(why.contains("No ticket 13"), "{language}: {why}");
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 }

@@ -27,7 +27,8 @@
 //! command that describes the panel of the extension ([`crate::panel`]), and
 //! a command with `palette = false` is only run from it.
 
-use crate::api::{API, Api, FIRST, MOMENTS, PANELS, RYTHME, STORAGE, Side};
+use crate::api::{API, Api, FIRST, MOMENTS, PANELS, RYTHME, SERVICE, STORAGE, Side};
+use crate::service::Service;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -67,11 +68,15 @@ pub enum Permission {
     /// Show a panel beside the code, under its name ([`crate::panel`]).
     #[serde(rename = "panel")]
     Panel,
+    /// Talk to one service, at the address its manifest says
+    /// ([`crate::service`]).
+    #[serde(rename = "service")]
+    Service,
 }
 
 impl Permission {
     /// Every permission, in the order they are shown.
-    pub const ALL: [Permission; 8] = [
+    pub const ALL: [Permission; 9] = [
         Permission::EditorRead,
         Permission::EditorWrite,
         Permission::ProjectRead,
@@ -80,6 +85,7 @@ impl Permission {
         Permission::OnOpen,
         Permission::OnSave,
         Permission::Panel,
+        Permission::Service,
     ];
 
     /// Its name in `extension.toml`.
@@ -93,6 +99,7 @@ impl Permission {
             Permission::OnOpen => "on.open",
             Permission::OnSave => "on.save",
             Permission::Panel => "panel",
+            Permission::Service => "service",
         }
     }
 
@@ -204,6 +211,9 @@ pub struct Manifest {
     /// The command that describes its panel, by its id: none without one.
     #[serde(default)]
     pub panel: Option<String>,
+    /// The one service it talks to: none without one.
+    #[serde(default)]
+    pub service: Option<Service>,
     /// The commands it adds.
     #[serde(default)]
     pub commands: Vec<Command>,
@@ -246,6 +256,12 @@ pub enum ManifestError {
     /// It has a panel without the permission for it, or the permission and no
     /// panel, or the command that describes it is not one of its own.
     BadPanel,
+    /// It says a service, or asks for that permission, for a version of the
+    /// interface that had none: which.
+    NoService(Api),
+    /// It says a service without the permission for it, or the permission and
+    /// no service.
+    BadService,
     /// One of its commands runs by itself without the permission for it.
     Unasked(Permission),
     /// It has no command, or two with the same id, or one without a title.
@@ -280,6 +296,13 @@ impl fmt::Display for ManifestError {
             ),
             ManifestError::BadPanel => f.write_str(
                 "a panel needs the permission \"panel\", and panel = \"…\", the command that describes it",
+            ),
+            ManifestError::NoService(api) => write!(
+                f,
+                "extension API {api} has no service: write api = \"{SERVICE}\""
+            ),
+            ManifestError::BadService => f.write_str(
+                "a service needs the permission \"service\", and [service] with its address",
             ),
             ManifestError::Unasked(p) => write!(
                 f,
@@ -360,6 +383,14 @@ impl Manifest {
             || manifest.commands.iter().any(lost)
         {
             return Err(ManifestError::BadPanel);
+        }
+        let service = manifest.service.is_some();
+        let talks = manifest.may(Permission::Service);
+        if manifest.api < SERVICE && (service || talks) {
+            return Err(ManifestError::NoService(manifest.api));
+        }
+        if service != talks {
+            return Err(ManifestError::BadService);
         }
         let mut moments = manifest.commands.iter().flat_map(|c| &c.on);
         if let Some(moment) = moments.find(|m| !manifest.may(m.permission())) {

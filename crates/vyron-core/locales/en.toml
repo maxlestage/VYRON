@@ -3703,6 +3703,7 @@ ext_permissions = [
     "Run by itself when you open a file",
     "Run by itself when you save a file",
     "Show a panel beside the code, under its name",
+    "Send to one address only, and receive from it",
 ]
 ext_put_aside = "“{}” will no longer run by itself: {}. Its card, in Extensions, takes it back."
 ext_aside = "No longer runs by itself: {}"
@@ -3725,6 +3726,23 @@ ext_panel_close = "Close this panel"
 ext_panel_works = "It is working…"
 ext_panel_show = "See its panel"
 ext_panel_no_file = "“{}” is not in this project."
+ext_ask_lead_service = "It will run isolated in a WebAssembly sandbox, with no access to the system. It asks to:"
+ext_service_leaves = "What it reads and what it keeps may go there, except the files that keep secrets. Nothing else answers it, and nothing leaves from a command that runs by itself."
+ext_run_secret = "it talks to a service on the Internet: a file that keeps secrets is not given to it."
+ext_key = "Key of its service…"
+ext_key_title = "The key of “{}”"
+ext_key_lead = "Paste the key that {} gave you. It stays in the keychain of your system: VYRON adds it to what goes to this address, and the extension never sees it."
+ext_key_reading = "Reading the keychain…"
+ext_key_paste = "Paste the key here"
+ext_key_replace = "A key is kept. Paste another to replace it."
+ext_key_keep = "Keep the key"
+ext_key_forget = "Forget it"
+ext_key_locked = "The keychain of your system did not answer, or is locked. A key pasted here serves until VYRON closes."
+ext_key_nowhere = "There is no keychain on this system. A key pasted here serves until VYRON closes: it never writes it in a file."
+ext_key_done = "The key of “{}” is in the keychain."
+ext_key_for_now = "The keychain did not take the key: it serves until VYRON closes."
+ext_key_gone = "The key of “{}” is forgotten."
+ext_key_still = "The keychain would not forget the key."
 ai_edit_system = "You are the programming assistant of VYRON, a code editor. You rewrite code as asked. Answer only with the new code, whole, in a single block fenced by ```, without explanation. Keep the indentation and the style of the original code."
 ai_accept = "Accept"
 ai_reject = "Reject"

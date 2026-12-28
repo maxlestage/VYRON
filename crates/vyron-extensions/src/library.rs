@@ -8,7 +8,8 @@
 
 use crate::kept::{self, Found, Held};
 use crate::manifest::{MANIFEST, Manifest, ManifestError, Permission};
-use crate::sandbox::{Code, Outcome, Reply, Request, RunError, Sandbox};
+use crate::sandbox::{Code, Means, Outcome, Reply, Request, RunError, Sandbox};
+use crate::service::Talk;
 use crate::storage::{self, Drawer};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -145,6 +146,7 @@ impl Installed {
                 .folder
                 .parent()
                 .map(|extensions| Drawer::of(extensions, &self.folder, &self.manifest.id)),
+            talk: None,
         }
     }
 }
@@ -160,6 +162,8 @@ pub struct Runner {
     fingerprint: Option<String>,
     /// Where it keeps something.
     drawer: Option<Drawer>,
+    /// How it talks to its service.
+    talk: Option<Talk>,
 }
 
 impl Runner {
@@ -167,6 +171,13 @@ impl Runner {
     /// Without one, it keeps nothing for the project.
     pub fn in_project(mut self, project: Option<String>) -> Runner {
         self.drawer = self.drawer.map(|drawer| drawer.with_project(project));
+        self
+    }
+
+    /// The same, that may talk to its service, if it has one: the person asked
+    /// for its command. Without this, nothing leaves.
+    pub fn talking(mut self, talk: Talk) -> Runner {
+        self.talk = Some(talk);
         self
     }
 
@@ -195,20 +206,28 @@ impl Runner {
         });
         match module {
             Ok(code) => {
-                let drawer = self.drawer.clone();
+                let means = Means {
+                    drawer: self.drawer.clone(),
+                    talk: self.talk.clone(),
+                };
                 self.sandbox
-                    .run_code(code, &self.manifest, project, drawer, request)
+                    .run_code(code, &self.manifest, project, means, request)
             }
             Err(e) => (Err(e.clone()), Vec::new()),
         }
     }
 
     /// One text that changes with the module and its rights. None when what it
-    /// answers may change without it: it reads the project or what it keeps,
-    /// or its files were modified.
+    /// answers may change without it: it reads the project or what it keeps, it
+    /// talks to a service, or its files were modified.
     pub fn print(&self) -> Option<String> {
         let may = |permission| self.manifest.may(permission);
-        if may(Permission::ProjectRead) || may(Permission::Storage) {
+        let elsewhere = [
+            Permission::ProjectRead,
+            Permission::Storage,
+            Permission::Service,
+        ];
+        if elsewhere.into_iter().any(may) {
             return None;
         }
         let module = self.fingerprint.as_ref()?;

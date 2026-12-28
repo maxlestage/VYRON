@@ -27,11 +27,13 @@
 //!
 //! An extension that keeps something ([`keep`]) is of a later version, that
 //! both say: `vyron_extension::extension_for!("1.2", run);` and `api = "1.2"`.
-//! One that shows a [`panel`] beside the code is of version 1.4, and one that
-//! says what is wrong in a file ([`problem`]), of version 1.5.
+//! One that shows a [`panel`] beside the code is of version 1.4, one that says
+//! what is wrong in a file ([`problem`]), of version 1.5, and one that talks to
+//! a [`service`], of version 1.6.
 
 mod json;
 pub mod panel;
+pub mod service;
 
 /// The major version of the interface this SDK writes extensions for with
 /// [`extension!`]: it changes when something is changed or removed.
@@ -280,12 +282,26 @@ mod host {
         fn vyron_panel_pressed() -> i64;
         #[link_name = "problem"]
         fn vyron_problem(path: *const u8, path_len: usize, line: u32, ptr: *const u8, len: usize);
+        #[link_name = "service_call"]
+        fn vyron_service_call(ptr: *const u8, len: usize) -> i64;
     }
 
     #[inline]
     pub fn problem(path: &str, line: u32, what: &str) {
         // SAFETY: VYRON reads the bytes of the two texts before it returns.
         unsafe { vyron_problem(path.as_ptr(), path.len(), line, what.as_ptr(), what.len()) }
+    }
+
+    /// The answer, in JSON; or the number that says why there is none.
+    #[inline]
+    pub fn service_call(json: &str) -> Result<String, i64> {
+        // SAFETY: VYRON only reads `len` bytes at `ptr`.
+        let packed = unsafe { vyron_service_call(json.as_ptr(), json.len()) };
+        if packed < 0 {
+            return Err(packed);
+        }
+        let bytes = super::__take(packed as u64);
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     #[inline]
@@ -466,6 +482,12 @@ mod host {
 
     #[inline]
     pub fn problem(_path: &str, _line: u32, _what: &str) {}
+
+    /// A test has no service.
+    #[inline]
+    pub fn service_call(_json: &str) -> Result<String, i64> {
+        Err(-1)
+    }
 
     pub fn log(_line: &str) {}
 

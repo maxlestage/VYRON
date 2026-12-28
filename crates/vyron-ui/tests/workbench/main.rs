@@ -24,6 +24,7 @@ mod online_take;
 mod online_unread;
 mod projects;
 mod search;
+mod services;
 mod status_bar;
 mod tabs;
 mod talk;

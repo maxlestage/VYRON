@@ -86,7 +86,7 @@ impl Workbench {
         let target = (doc.id, doc.buffer.version(), whole.clone());
         let saved = !doc.is_dirty();
         let request = self.extension_request(&call.command, Some((doc, whole)));
-        let Some((name, answer)) = self.start_extension(&call.extension, request) else {
+        let Some((name, answer)) = self.start_extension(&call.extension, request, false) else {
             return;
         };
         self.app.extensions.alone.now = Some(Now {

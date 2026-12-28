@@ -6456,7 +6456,7 @@ pub struct Strings {
     /// Extensions: No data folder to install in.
     pub ext_no_place: &'static str,
     /// The permissions an extension may ask for, in their order.
-    pub ext_permissions: [&'static str; 8],
+    pub ext_permissions: [&'static str; 9],
     /// Extensions: An extension that runs by itself was slow or kept failing: name, why.
     pub ext_put_aside: &'static str,
     /// Extensions: Why an extension no longer runs by itself, in its card.
@@ -6499,6 +6499,40 @@ pub struct Strings {
     pub ext_panel_show: &'static str,
     /// A panel leads to a file that is not in the project.
     pub ext_panel_no_file: &'static str,
+    /// The same as `ext_ask_lead`, for one that talks to a service.
+    pub ext_ask_lead_service: &'static str,
+    /// Under the address of the service of an extension: what may leave.
+    pub ext_service_leaves: &'static str,
+    /// Why an extension that talks to a service did not run on a document.
+    pub ext_run_secret: &'static str,
+    /// The button for the key of the service of an extension.
+    pub ext_key: &'static str,
+    /// The window of that key; {}: the extension.
+    pub ext_key_title: &'static str,
+    /// What becomes of that key; {}: the server.
+    pub ext_key_lead: &'static str,
+    /// While the keychain is read.
+    pub ext_key_reading: &'static str,
+    /// In the field, when there is no key.
+    pub ext_key_paste: &'static str,
+    /// In the field, when there is one.
+    pub ext_key_replace: &'static str,
+    /// Keeps the key typed.
+    pub ext_key_keep: &'static str,
+    /// Forgets the one there.
+    pub ext_key_forget: &'static str,
+    /// The keychain does not open.
+    pub ext_key_locked: &'static str,
+    /// There is no keychain.
+    pub ext_key_nowhere: &'static str,
+    /// It is in the keychain; {}: the extension.
+    pub ext_key_done: &'static str,
+    /// The keychain did not take it.
+    pub ext_key_for_now: &'static str,
+    /// It is forgotten; {}: the extension.
+    pub ext_key_gone: &'static str,
+    /// The keychain did not forget it.
+    pub ext_key_still: &'static str,
     /// The instructions of the model for an edit.
     pub ai_edit_system: &'static str,
     /// Applies the change of the assistant.

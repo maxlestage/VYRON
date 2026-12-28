@@ -3,9 +3,10 @@
 //! install and at load; and the guide that tells it, held to the code.
 
 use std::path::{Path, PathBuf};
-use vyron_extensions::api::{MODULE, PANELS, PROBLEMS, RYTHME};
+use vyron_extensions::api::{MODULE, PANELS, PROBLEMS, RYTHME, SERVICE};
 use vyron_extensions::panel::{MOST_CHARS, MOST_ITEMS, MOST_PANEL};
 use vyron_extensions::sandbox::{MEMORY, MOST_BYTES, MOST_LOGS, MOST_PROBLEM, MOST_PROBLEMS, TIME};
+use vyron_extensions::service::{ANSWERS_IN, MOST_CALLS, MOST_READ, MOST_SENT, WAITS};
 use vyron_extensions::storage::{MOST_KEPT, MOST_NAME};
 use vyron_extensions::{
     API, Api, InstallError, Library, Manifest, Moment, Package, RunError, Sandbox, catalog,
@@ -264,6 +265,7 @@ fn the_guide_tells_the_interface_as_the_code_has_it() {
             "on.open",
             "on.save",
             "panel",
+            "service",
         ] {
             says(&format!("`{permission}`"));
         }
@@ -303,6 +305,19 @@ fn the_guide_tells_the_interface_as_the_code_has_it() {
         let limits = [format!(" {MOST_PROBLEMS} "), grouped(MOST_PROBLEM)];
         for limit in limits {
             assert!(checks.contains(&limit), "{language}: {limit}");
+        }
+        let service = guide(language, "extension-services.md");
+        for what in [
+            format!("api = \"{SERVICE}\""),
+            format!("extension_for!(\"{SERVICE}\", run)"),
+            "`service_call(ptr, len) -> i64`".to_owned(),
+            format!(" {MOST_CALLS} "),
+            format!(" {} {mebibytes} ", MOST_SENT >> 20),
+            format!(" {} {mebibytes} ", MOST_READ >> 20),
+            format!(" {} s ", ANSWERS_IN.as_secs()),
+            format!(" {} s ", WAITS.as_secs()),
+        ] {
+            assert!(service.contains(&what), "{language}: {what}");
         }
         for n in [MOST_ITEMS, MOST_CHARS] {
             assert!(panels.contains(&grouped(n)), "{language}: {}", grouped(n));

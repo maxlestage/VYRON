@@ -3,6 +3,7 @@
 //! running them on the document.
 
 mod alone;
+mod key;
 mod panel;
 pub(crate) mod step;
 
@@ -173,22 +174,27 @@ impl Workbench {
     /// for when it wants one it was not given before, or when what is
     /// installed was modified.
     pub(crate) fn offer_extension(&mut self, package: Package) {
-        let granted = self
+        let there = self
             .app
             .extensions
             .library
             .as_ref()
             .and_then(|l| l.get(&package.manifest.id))
             // What a modified extension says it was given is not believed.
-            .filter(|e| !e.modified)
+            .filter(|e| !e.modified);
+        let granted = there
             .map(|e| e.manifest.permissions_sorted())
             .unwrap_or_default();
+        // Another address, or another way to send the key, is agreed to again.
+        let service = there.and_then(|e| e.manifest.service.as_ref());
+        let elsewhere =
+            package.manifest.service.is_some() && package.manifest.service.as_ref() != service;
         let asks_more = package
             .manifest
             .permissions_sorted()
             .iter()
             .any(|p| !granted.contains(p));
-        if asks_more {
+        if asks_more || elsewhere {
             self.app.extensions.asking = Some(package);
         } else {
             self.install_extension(&package);
@@ -204,6 +210,7 @@ impl Workbench {
         };
         let m = &package.manifest;
         let name = m.name_in(code(self.config.settings.locale()));
+        let before = library.get(&m.id).map(|e| e.manifest.clone());
         let done = library.install(package);
         self.app.extensions.alone.resume(&m.id);
         self.app.extensions.shown.close(&m.id);
@@ -219,9 +226,10 @@ impl Workbench {
                 let text = fill(t.ext_done_installed, &[&name, &m.version.to_string()]);
                 self.say(Level::Info, text);
             }
-            Err(InstallError::Newer) => self.extensions_newer(),
-            Err(e) => self.say(Level::Error, fill(t.ext_install_error, &[&e])),
+            Err(InstallError::Newer) => return self.extensions_newer(),
+            Err(e) => return self.say(Level::Error, fill(t.ext_install_error, &[&e])),
         }
+        self.key_of_installed(before.as_ref(), m);
     }
 
     /// Says that a newer VYRON wrote the list of the extensions, if it did.
@@ -272,8 +280,12 @@ impl Workbench {
                     .to_owned()
             })
             .unwrap_or_default();
+        let manifest = library.get(id).map(|e| e.manifest.clone());
         match library.uninstall(id) {
             Ok(()) => {
+                if let Some(manifest) = manifest {
+                    self.forget_extension_key(&manifest);
+                }
                 self.app.extensions.shown.close(id);
                 self.say(Level::Info, fill(t.ext_done_removed, &[&name]));
             }
@@ -343,7 +355,7 @@ impl Workbench {
         let mut request = self.extension_request(command, given);
         let from_panel = pressed.is_some();
         request.pressed = pressed;
-        let Some((name, answer)) = self.start_extension(id, request) else {
+        let Some((name, answer)) = self.start_extension(id, request, true) else {
             return;
         };
         self.app.extensions.running = Some(Running {
@@ -392,11 +404,21 @@ impl Workbench {
     }
 
     /// Starts a command of an extension beside the interface, if it is
-    /// installed and turned on: its name, and the work.
-    fn start_extension(&mut self, id: &str, request: Request) -> Option<(String, Work)> {
+    /// installed and turned on: its name, and the work. Nothing leaves from one
+    /// that nobody `asked` for.
+    fn start_extension(
+        &mut self,
+        id: &str,
+        request: Request,
+        asked: bool,
+    ) -> Option<(String, Work)> {
         let library = self.app.extensions.library.as_ref()?;
         let installed = library.get(id).filter(|e| e.enabled)?;
         let runner = installed.runner(&library.sandbox);
+        let services = &self.app.extensions.services;
+        let caller = asked
+            .then_some(&installed.manifest)
+            .and_then(|m| services.caller(m, || self.extension_keys()));
         let name = installed
             .manifest
             .name_in(code(self.config.settings.locale()))
@@ -414,6 +436,10 @@ impl Workbench {
             .map(|root| self.identity_now(root));
         let work = Task::spawn("vyron-extension", &self.repaint, move |_| {
             let known = known.and_then(|known| known.wait());
+            let runner = match caller {
+                Some(caller) => runner.talking(caller.talk()),
+                None => runner,
+            };
             runner
                 .in_project(known.map(|project| project.id.to_string()))
                 .run_logged(project.as_deref(), request)
@@ -447,6 +473,7 @@ impl Workbench {
         self.app.extensions.shown.stay_in(root.as_deref());
         self.extensions_compiled();
         self.extensions_alone();
+        self.extension_key_poll();
         let Some(running) = &mut self.app.extensions.running else {
             return;
         };
@@ -605,6 +632,13 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                             act = Some(Act::Show(id.clone()));
                         }
                     }
+                    let service = e.manifest.service.as_ref();
+                    if service.is_some_and(|service| service.key.is_some()) && !e.modified {
+                        ui.add_space(4.0);
+                        if ui.button(t.ext_key).clicked() {
+                            act = Some(Act::Key(id.clone()));
+                        }
+                    }
                     // Not while it runs: it would write it again.
                     if e.kept > 0 && kept(ui, e.kept, !runs, colors, t) {
                         act = Some(Act::Erase(id.clone()));
@@ -746,6 +780,7 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
         Some(Act::Uninstall(id)) => wb.ask_to_uninstall(&id),
         Some(Act::Erase(id)) => wb.app.extensions.erasing = Some((id, false)),
         Some(Act::Resume(id)) => wb.app.extensions.alone.resume(&id),
+        Some(Act::Key(id)) => wb.ask_extension_key(&id),
         Some(Act::Show(id)) => wb.describe_extension_panel(&id),
         Some(Act::Enable(id, on)) => wb.enable_extension(&id, on),
         Some(Act::FromFolder) => wb.install_extension_from_folder(),
@@ -898,6 +933,7 @@ pub(crate) fn windows(
         ctx.request_repaint_after(Duration::from_millis(30));
     }
     ask_to_erase(wb, ctx, t, colors);
+    key::window(wb, ctx, t, colors);
     let Some(package) = &wb.app.extensions.asking else {
         return;
     };
@@ -915,9 +951,12 @@ pub(crate) fn windows(
         ui.add_space(6.0);
         ui.label(m.description_in(locale));
         ui.add_space(8.0);
-        ui.label(t.ext_ask_lead);
+        ui.label(match m.service {
+            Some(_) => t.ext_ask_lead_service,
+            None => t.ext_ask_lead,
+        });
         ui.add_space(4.0);
-        permissions(ui, &m.permissions_sorted(), colors, t);
+        permissions(ui, &m.permissions_sorted(), m.service.as_ref(), colors, t);
         if m.may(Permission::OnSave) && m.may(Permission::EditorWrite) {
             ui.add_space(4.0);
             ui.label(RichText::new(t.ext_saves_alone).color(colors.text));

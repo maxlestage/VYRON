@@ -70,6 +70,9 @@ pub struct Options {
     /// Where the catalog online of extensions is read: that of VYRON, or
     /// `VYRON_CATALOG`, when none.
     pub catalog: Option<String>,
+    /// What makes the requests of the extensions that talk to a service: the
+    /// network when none; a made-up one in the tests.
+    pub reach: Option<std::sync::Arc<dyn vyron_extensions::Reach>>,
     /// Where and how VYRON updates itself: the app gives its own; none in
     /// the tests, which then never ask anything of GitHub.
     pub updates: Option<crate::updates::Updates>,
@@ -93,6 +96,7 @@ impl Default for Options {
             files: Vec::new(),
             vault: None,
             catalog: None,
+            reach: None,
             updates: None,
             trust_folders: false,
             wall: None,
@@ -345,6 +349,9 @@ impl Workbench {
         let mut extensions = crate::extensions::Extensions::open(
             options.paths.as_ref().map(|p| p.extensions.as_path()),
         );
+        if let Some(reach) = &options.reach {
+            extensions.services.reach = reach.clone();
+        }
         extensions.online_url = options
             .catalog
             .clone()

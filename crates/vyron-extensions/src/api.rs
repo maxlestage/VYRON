@@ -6,9 +6,10 @@
 //! SDK writes). 1.1 added the extensions written in Rythme ([`RYTHME`]);
 //! 1.2, what an extension keeps ([`STORAGE`]); 1.3, a command that runs by
 //! itself ([`MOMENTS`]); 1.4, what it shows beside the code ([`PANELS`]);
-//! 1.5, what it finds wrong in a file ([`PROBLEMS`]). The SDK writes for
-//! [`MODULE`] unless it is told another, so that what does not need more runs
-//! on an older VYRON too. The rules:
+//! 1.5, what it finds wrong in a file ([`PROBLEMS`]); 1.6, the one service it
+//! talks to ([`SERVICE`]). The SDK writes for [`MODULE`] unless it is told
+//! another, so that what does not need more runs on an older VYRON too. The
+//! rules:
 //!
 //! - a new **minor** version only adds: an optional field to what is sent
 //!   or answered, a new import. An extension made for 1.0 runs on every
@@ -30,7 +31,7 @@ pub struct Api {
 }
 
 /// The version of the interface this VYRON offers.
-pub const API: Api = Api { major: 1, minor: 5 };
+pub const API: Api = Api { major: 1, minor: 6 };
 
 /// The version the SDK writes for when it is told none: the first, that every
 /// VYRON of the same major version runs.
@@ -54,6 +55,10 @@ pub const PANELS: Api = Api { major: 1, minor: 4 };
 /// The first version a command may say what is wrong in a file for. It needs
 /// no permission: it is told of what it was given.
 pub const PROBLEMS: Api = Api { major: 1, minor: 5 };
+
+/// The first version an extension may talk to a service for: the permission
+/// `service`, the table `[service]`, and what a module imports with it.
+pub const SERVICE: Api = Api { major: 1, minor: 6 };
 
 /// The version an extension that does not say is made for: the first.
 pub const FIRST: Api = Api { major: 1, minor: 0 };
@@ -156,13 +161,13 @@ mod tests {
         ] {
             assert_eq!(Api::parse(bad), None, "{bad}");
         }
-        assert_eq!(API.to_string(), "1.5");
+        assert_eq!(API.to_string(), "1.6");
         let api = Api {
             major: 3,
             minor: 65_535,
         };
         assert_eq!(Api::unpacked(api.packed()), api);
-        assert_eq!(API.packed(), 0x0001_0005);
+        assert_eq!(API.packed(), 0x0001_0006);
     }
 
     #[test]
@@ -175,7 +180,9 @@ mod tests {
         assert_eq!(v(1, 3).to_update(host), Some(Side::Vyron));
         assert_eq!(v(2, 0).to_update(host), Some(Side::Vyron));
         assert_eq!(v(0, 9).to_update(host), Some(Side::Extension));
-        for known in [FIRST, MODULE, RYTHME, STORAGE, MOMENTS, PANELS, PROBLEMS] {
+        for known in [
+            FIRST, MODULE, RYTHME, STORAGE, MOMENTS, PANELS, PROBLEMS, SERVICE,
+        ] {
             assert!(known.runs_on(API));
         }
     }

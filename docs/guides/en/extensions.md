@@ -14,6 +14,8 @@ Their commands are in the palette; they work on the selection or the word at the
 
 Each extension runs as WebAssembly in a Wasmtime sandbox: no files, no network, no clock, no process, only what its permissions grant, asked before installing. It is stopped if it runs too long or takes too much memory. A fingerprint is kept at install: an extension changed on the disk afterwards is turned off.
 
+One that needs a service on the Internet talks to a single address, written in full in the window that installs it. VYRON makes the requests, refuses any other place, and keeps its key in the keychain: the extension never sees it. The files that keep secrets are not given to it, and each request is in the log of its card ([the details](extension-services.md)).
+
 ## Those that run by themselves
 
 An extension may ask to run when you open a file, or when you save it, to tidy a text for instance. It is a permission of its own, asked before installing; an update that adds it asks again. What it changes when you save is saved at once, and *Undo* takes it back. Neither your typing nor your saving ever waits for it: if you write while it works, your text stays as it is.

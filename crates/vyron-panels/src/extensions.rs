@@ -3,6 +3,7 @@
 //! running them on the document.
 
 pub mod alone;
+pub mod service;
 pub mod shown;
 
 use egui::{RichText, Ui};
@@ -10,7 +11,7 @@ use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use vyron_core::i18n::{Locale, Strings, fill};
 use vyron_extensions::{
-    Entry, Index, InstallError, Library, Manifest, Package, Permission, Reply, RunError,
+    Entry, Index, InstallError, Library, Manifest, Package, Permission, Reply, RunError, Service,
 };
 use vyron_filesystem::project::Job;
 use vyron_filesystem::{DocumentId, TextVersion};
@@ -58,6 +59,8 @@ pub struct Extensions {
     pub alone: alone::Alone,
     /// The panels they show beside the code.
     pub shown: shown::Shown,
+    /// How they talk to their services.
+    pub services: service::Services,
     /// What each extension logged, by its id, the last lines: shown in its
     /// card, whatever came of its commands.
     pub logs: HashMap<String, VecDeque<String>>,
@@ -168,6 +171,7 @@ pub fn reason(error: &RunError, t: &Strings) -> String {
         RunError::Crashed(e) | RunError::Program(e) => fill(t.ext_crashed, &[e]),
         RunError::Kept(e) => fill(t.ext_run_kept, &[e]),
         RunError::Panel(e) => fill(t.ext_run_panel, &[e]),
+        RunError::Secret => t.ext_run_secret.to_owned(),
         RunError::Modified => t.ext_modified.to_owned(),
         RunError::Api { .. } => fill(t.ext_invalid, &[&error.to_string()]),
     }
@@ -187,6 +191,8 @@ pub enum Act {
     Erase(String),
     /// Let this extension run by itself again.
     Resume(String),
+    /// Give, change or forget the key of the service of this extension.
+    Key(String),
     /// Show the panel of this extension.
     Show(String),
     /// Clear what this extension logged.
@@ -325,7 +331,8 @@ pub fn describe(ui: &mut Ui, m: &Manifest, locale: &str, colors: &Palette, t: &S
         ui.label(RichText::new(description).color(colors.text));
     }
     ui.add_space(4.0);
-    permissions(ui, &m.permissions_sorted(), colors, t);
+    let service = m.service.as_ref();
+    permissions(ui, &m.permissions_sorted(), service, colors, t);
     ui.label(
         RichText::new(match m.commands.iter().filter(|c| c.palette).count() {
             1 => t.ext_command_one.to_owned(),
@@ -336,8 +343,15 @@ pub fn describe(ui: &mut Ui, m: &Manifest, locale: &str, colors: &Palette, t: &S
     );
 }
 
-/// The permissions, one a line, or that it has none.
-pub fn permissions(ui: &mut Ui, list: &[Permission], colors: &Palette, t: &Strings) {
+/// The permissions, one a line, or that it has none; and the address of the
+/// service it talks to.
+pub fn permissions(
+    ui: &mut Ui,
+    list: &[Permission],
+    service: Option<&Service>,
+    colors: &Palette,
+    t: &Strings,
+) {
     if list.is_empty() {
         ui.label(
             RichText::new(format!("{} {}", icons::PASS, t.ext_no_permission))
@@ -350,13 +364,22 @@ pub fn permissions(ui: &mut Ui, list: &[Permission], colors: &Palette, t: &Strin
             Permission::EditorWrite
             | Permission::ProjectRead
             | Permission::OnOpen
-            | Permission::OnSave => colors.warning,
-            Permission::Panel => colors.text_muted,
+            | Permission::OnSave
+            | Permission::Service => colors.warning,
             _ => colors.text_muted,
         };
         ui.label(
             RichText::new(format!("{} {}", icons::DOT, t.ext_permissions[p.index()]))
                 .color(sign)
+                .small(),
+        );
+    }
+    // All of the address, and not its server alone: it is what is agreed to.
+    if let Some(service) = service {
+        ui.add(egui::Label::new(RichText::new(service.address.to_string()).monospace()).wrap());
+        ui.label(
+            RichText::new(t.ext_service_leaves)
+                .color(colors.text_muted)
                 .small(),
         );
     }
@@ -454,7 +477,7 @@ mod tests {
         let mut stage = Stage::with(Fake::default(), Locale::En, move |ui, l, _, _, colors| {
             let t = l.strings();
             entry(ui, &e, code(*l), colors, t);
-            permissions(ui, &[], colors, t);
+            permissions(ui, &[], None, colors, t);
             for error in [
                 RunError::Refused(Permission::ProjectRead),
                 RunError::Crashed("unreachable".into()),

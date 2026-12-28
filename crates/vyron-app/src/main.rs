@@ -159,6 +159,7 @@ fn main() -> ExitCode {
                 vault: Some(std::sync::Arc::new(vyron_settings::SystemVault)),
                 // That of VYRON, or VYRON_CATALOG.
                 catalog: None,
+                reach: None,
                 // The releases of VYRON on GitHub, or VYRON_UPDATES.
                 updates: Some(vyron_ui::updates::Updates::here()),
                 // A folder opened the first time runs nothing until it is
