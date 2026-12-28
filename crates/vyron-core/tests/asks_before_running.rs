@@ -57,12 +57,15 @@ const STARTS: &[&str] = &[
     "costs::record",
     ".functions.record(",
     "toolchain::look(",
+    "toolchain::answer(",
+    "origin::origin(",
     // What looks at the versions, from the window.
     "question.look(",
     "measured::measure(",
     "measured::watched(",
     "vyron_workflow::run(",
     "vyron_workflow::go_on(",
+    "vyron_workflow::again(",
     "= go(workflow",
     "ssh.commands(",
     "Connecting::for_commands(",
@@ -260,10 +263,17 @@ const KNOWN: &[Known] = &[
         why: "runs the steps in the background: `start` asks just before",
     },
     Known {
-        file: "vyron-workflow/src/run.rs",
-        functions: &["once"],
+        file: "vyron-workflow/src/origin.rs",
+        functions: &["tools"],
         settled: false,
-        why: "a step, run by `vyron_workflow::run`: who calls it asks",
+        why: "asks their versions to the programs a step just ran: who runs it asks",
+    },
+    Known {
+        file: "vyron-workflow/src/run.rs",
+        functions: &["once", "go_on"],
+        settled: false,
+        why: "a step, and the versions of its tools once it ran: who calls \
+              `vyron_workflow::run` asks",
     },
     Known {
         file: "vyron-tools/src/observatory/by_function.rs",

@@ -46,6 +46,19 @@ impl Files {
         self.written.is_empty()
     }
 
+    /// Whether this file of the project, given from its root, has one of these
+    /// names.
+    pub(crate) fn holds(&self, file: &str) -> bool {
+        let parts: Vec<String> = file
+            .trim_end_matches('/')
+            .split('/')
+            .map(str::to_owned)
+            .collect();
+        let names = self.names();
+        let is = |list: &[Vec<&str>]| list.iter().any(|name| goes(name, &parts) == Goes::There);
+        is(&names.these) && !is(&names.but)
+    }
+
     /// As they are written.
     pub fn written(&self) -> &[String] {
         &self.written

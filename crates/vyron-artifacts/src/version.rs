@@ -1,5 +1,6 @@
 //! A version, and how it is written.
 
+use crate::origin::Origin;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use vyron_core::safe_file::{Parsed, is_newer};
@@ -47,6 +48,9 @@ pub struct Made {
     pub workflow: String,
     /// The id of its step.
     pub step: String,
+    /// Where it comes from; none when nobody looked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
 }
 
 impl Made {
@@ -186,6 +190,7 @@ mod tests {
             at,
             workflow: "release".into(),
             step: "build".into(),
+            origin: None,
         }
     }
 
@@ -227,6 +232,23 @@ mod tests {
         ] {
             assert_eq!(read(&text.replacen(old, new, 1)), Parsed::Bad, "{new}");
         }
+        // One that does not say where it comes from is read too.
+        assert!(!text.contains("origin"));
+        let origin = Origin {
+            commit: Some("c".repeat(40)),
+            unsaved: vec!["notes.txt".into()],
+            unsaved_in_all: 1,
+            commands: Vec::new(),
+            tools: Vec::new(),
+            system: "linux x86_64".into(),
+        };
+        let mut with = version.clone();
+        assert!(with.again(Made {
+            origin: Some(origin),
+            ..made(3)
+        }));
+        let text_with = String::from_utf8(with.write().unwrap()).unwrap();
+        assert_eq!(read(&text_with), Parsed::Good(with));
         let later = text.replace("\"version\": 1", "\"version\": 2");
         assert_eq!(read(&later), Parsed::Newer);
     }

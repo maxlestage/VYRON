@@ -129,8 +129,9 @@ fn version_of(
     version_in(asked.kit, &text)
 }
 
-/// What a command writes, when it succeeds.
-fn answer(
+/// What a command that says a version writes, when it succeeds: it has a few
+/// seconds.
+pub fn answer(
     command: &str,
     folder: &Path,
     env: &[(&str, &str)],

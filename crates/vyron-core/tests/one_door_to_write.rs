@@ -334,6 +334,12 @@ const KNOWN: &[Known] = &[
         why: "the copy the person saves, where the window of their system says",
     },
     Known {
+        file: "vyron-workflow/src/again.rs",
+        functions: &["drop", "copies"],
+        settled: true,
+        why: "the project as it was, copied in the folder of VYRON and taken away after",
+    },
+    Known {
         file: "vyron-workflow/src/walled.rs",
         functions: &["drop", "made", "private_folder"],
         settled: true,

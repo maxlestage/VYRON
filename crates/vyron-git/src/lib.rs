@@ -5,6 +5,7 @@
 //! reimplemented that could disagree with it. Every call here waits for
 //! git; the interface makes them on a thread of their own.
 
+pub mod apart;
 pub mod authorship;
 pub mod blame;
 pub mod change;
@@ -2027,6 +2028,12 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
         ] {
             assert!(!valid_branch_name(bad), "{bad}");
         }
+    }
+
+    /// A command with these words, whose commits nobody signs.
+    pub(crate) fn unsigned(mut command: Command, args: &[&str]) -> Command {
+        command.args(["-c", "commit.gpgsign=false"]).args(args);
+        command
     }
 
     /// Runs git in `dir`, as someone with a name.

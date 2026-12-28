@@ -127,7 +127,7 @@ Les crates et leur rôle sont la base officielle. Leur liste, leur couche et leu
 | `vyron-platform-core` | Contrats communs : identités, espaces de travail, projets, ressources, capacités, événements, versions d'API | plusieurs crates ont besoin de la même identité de projet | socle | P1-02 |
 | `vyron-event-bus` | Événements typés : abonnement, diffusion, annulation, rejeu contrôlé, observabilité | un même fait doit être appris par plusieurs domaines qui ne se connaissent pas | socle | P1-03 |
 | `vyron-workflow` | Moteur de workflows : tâches, dépendances, conditions, reprises, temporisations, et exécution déterministe (même départ, même résultat) lorsque possible | un vrai enchaînement, décrit dans un fichier, s'exécute de bout en bout | services | P3-01 |
-| `vyron-artifacts` | Stockage, versions, empreintes, provenance et vérification des artefacts | un workflow produit un fichier qu'il faut garder et pouvoir vérifier | services | P3-16 |
+| `vyron-artifacts` | Stockage, versions, empreintes, provenance et vérification des artefacts | un workflow produit un fichier qu'il faut garder et pouvoir vérifier | services | P3-16, P3-17 |
 | `vyron-identity` | Comptes, sessions, rôles, permissions, appareils, clés, authentification | VYRON doit reconnaître une personne lui-même, sans passer par un site Git | services | phase 5 |
 | `vyron-sync` | Synchronisation des projets, des préférences autorisées, des annotations et des espaces de travail ; résolution des conflits | une donnée que Git ne transporte pas doit se retrouver sur deux appareils | services | phase 5 |
 | `vyron-collaboration` | Présence, commentaires, revues, partage de contexte, sessions | deux personnes partagent quelque chose que Git ou le site Git ne porte pas | services | phase 5 |
@@ -203,7 +203,7 @@ Il peut s'appuyer sur des outils externes, en gardant ses propres contrats Rust.
 | Débogage | En partie | Rust, C, C++, Python, Go, Rythme, JavaScript et TypeScript : `vyron-dap` ; les tests aussi pour Rust, Python, Go, JavaScript et TypeScript |
 | Profiling processeur et mémoire | En partie | Performance Observatory mesure un programme entier, et dit quelle fonction prend le temps ou garde la mémoire (P3-15) : Rust, C et C++, avec samply et heaptrack ; la mémoire sous Linux seulement |
 | Performances, comparaison entre builds, régressions | En partie | Build Center garde soixante constructions et compare chacune à la précédente ; Observatory garde ses mesures avec l'état du code et signale ce qui a ralenti (P3-14) |
-| Gestion des artefacts | Versions gardées, comparées, vérifiées et nettoyées (P3-16) | `vyron-artifacts` |
+| Gestion des artefacts | Versions gardées, comparées, vérifiées et nettoyées (P3-16), refaites à partir de leur commit (P3-17) | `vyron-artifacts` |
 
 ### 5.4 Workflow Engine
 Un workflow est un enchaînement d'étapes : format, analyse, sécurité, tests, construction, vérification, accord, publication. Il est décrit dans un fichier versionné (par exemple `vyron.workflow.toml`), vérifié strictement avant d'être lancé. Il a un identifiant, une version, un graphe sans boucle non autorisée, des permissions, un état conservé et des résultats vérifiables.
@@ -308,7 +308,7 @@ Les chiffres viennent de `site/mesures.json` : une machine Linux à 4 cœurs, sa
 | Domaine | Essais |
 |---|---|
 | IA | Permission non accordée refusée : P1-07, P2-08 · secrets détectés dans ce qui part : P0-03 · mission annulée : P2-07 · panne d'un agent : P0-10, P2-18 · conflits entre agents : P2-18 · modifications vérifiées : P2-13 · résultats reproductibles quand les conditions le permettent : P2-02 |
-| Workflows | Dépendances en cercle : P3-01 · reprise après interruption : P3-03 · annulation, exécutions parallèles, échec d'une étape : P3-02 · artefacts vérifiés : P3-16 · secrets protégés : P3-04 |
+| Workflows | Dépendances en cercle : P3-01 · reprise après interruption : P3-03 · annulation, exécutions parallèles, échec d'une étape : P3-02 · artefacts vérifiés : P3-16 · refaits à partir de leur commit : P3-17 · secrets protégés : P3-04 |
 | Collaboration | Conflits de synchronisation, déconnexion, reconnexion, permissions retirées, accès simultanés, cohérence des événements, isolation entre équipes : phase 5 |
 | Extensions | Extension malformée, trop de mémoire, trop de calcul, permission interdite, signature invalide, versions incompatibles : existent déjà (`vyron-extensions`) |
 | Récupération | Arrêt brutal, texte non enregistré : existent déjà (`vyron-ui`) · base locale abîmée : le journal de l'IA (`vyron-journal`) · espace de travail restauré : P0-06 · reprise d'un workflow : P3-03 · index réparé : P2-03 |

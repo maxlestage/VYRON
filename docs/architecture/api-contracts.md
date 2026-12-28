@@ -31,7 +31,7 @@
 | `ai-journal` | 1.0 | `ai-journal/`, ce que l'IA a fait et ce que vous avez répondu : une base SQLite et le repère de sa fin | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `workflow-history` | 1.4 | `workflows/`, chaque enchaînement lancé : ses étapes, comment elles ont fini et leurs dernières lignes | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `workflows-alone` | 1.0 | `workflows/`, les enchaînements que vous laissez démarrer tout seuls, tels que vous les avez vus | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
-| `kept-artifacts` | 1.0 | `artifacts/`, ce que les étapes ont fabriqué : une fiche par version, et le contenu de chaque fichier | VYRON | [Les fichiers gardés](../platform/artifacts.md) |
+| `kept-artifacts` | 1.1 | `artifacts/`, ce que les étapes ont fabriqué : une fiche par version, qui dit d'où elle vient, et le contenu de chaque fichier | VYRON | [Les fichiers gardés](../platform/artifacts.md) |
 
 ## Changer un contrat
 
@@ -125,3 +125,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `settings` | 1.6 | 28/12/2026 | Montrer dans la marge les lignes essayées par les tests, `editor.tried_lines` (P3-11) |
 | `kept-artifacts` | 1.0 | 28/12/2026 | Première version : une fiche par version, nommée d'après ses fichiers (P3-16) |
 | `platform-names` | 4.1 | 28/12/2026 | L'identité d'une version de fichiers fabriqués, `ArtifactId` (P3-16) |
+| `kept-artifacts` | 1.1 | 28/12/2026 | `origin` : le commit, les fichiers hors du commit, les commandes, les outils et le système. Absent d'une fiche plus ancienne, et ignoré par un VYRON plus ancien (P3-17) |

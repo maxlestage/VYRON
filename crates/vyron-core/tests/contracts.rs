@@ -131,6 +131,7 @@ const CONTRACTS: &[Contract] = &[
         number: Number::Constant("vyron-artifacts/src/version.rs", "VERSION"),
         places: &[
             ("vyron-artifacts/src/version.rs", Look::Kept),
+            ("vyron-artifacts/src/origin.rs", Look::Kept),
             ("vyron-artifacts/src/shelf.rs", Look::Kept),
         ],
     },

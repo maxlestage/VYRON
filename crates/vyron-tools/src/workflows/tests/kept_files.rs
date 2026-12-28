@@ -201,3 +201,67 @@ fn a_cleaning_leaves_what_the_person_keeps() {
     shop.stage
         .assert_hides(&["This version is not there any more."]);
 }
+
+/// It says where it comes from, and is made again to see: the project is not
+/// touched.
+#[test]
+fn a_version_is_made_again_from_where_it_says_it_comes() {
+    let mut shop = Shop::new();
+    shop.builds("none");
+    shop.clicks("Files kept");
+    shop.stage.assert_shows(&[
+        "Where this version comes from",
+        "Unknown commit: outside a Git repository",
+        "• Build it : ",
+    ]);
+    // Nothing to make it again from.
+    shop.clicks("Make again to compare");
+    shop.stage.assert_hides(&["Made again from its card"]);
+    let root = shop.folder.0.clone();
+    let git = |args: &[&str]| {
+        let mut run = std::process::Command::new("git");
+        vyron_core::process::no_window(&mut run);
+        let run = run
+            .args(["-c", "user.name=Nora Petit"])
+            .args(["-c", "user.email=nora@example.com"])
+            .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+            .args(args)
+            .current_dir(&root)
+            .output();
+        assert!(run.unwrap().status.success(), "{args:?}");
+    };
+    std::fs::write(root.join("source"), "one").unwrap();
+    git(&["init", "-q"]);
+    git(&["config", "core.autocrlf", "false"]);
+    git(&["add", "source", "notes.txt", FILE]);
+    git(&["commit", "-q", "-m", "one"]);
+    let back = format!("{}  Back", vyron_panel::icons::CHEVRON_LEFT);
+    shop.clicks(&back);
+    shop.builds("one");
+    shop.clicks("Files kept");
+    shop.stage.assert_shows(&[", with no other change"]);
+    std::fs::write(root.join("source"), "later").unwrap();
+    shop.clicks("Make again to compare");
+    shop.stage
+        .assert_shows(&["Made again from its card: exactly the same."]);
+    assert_eq!(std::fs::read(root.join("source")).unwrap(), b"later");
+    assert_eq!(shop.shelf().1.all().0.len(), 2);
+    // Of a file in no commit, it says so, and what differs.
+    shop.clicks(&back);
+    shop.builds("changed");
+    shop.clicks("Files kept");
+    shop.stage
+        .assert_shows(&["plus files that are not saved in it (1): source"]);
+    shop.clicks("Make again to compare");
+    shop.stage.assert_shows(&[
+        "Made again from its card: different.",
+        "app : changed · 7 B → 3 B",
+        "these files were not saved in the commit (1): source",
+    ]);
+    // Not while the person has not trusted the folder.
+    shop.stage.host().held = vec![root.clone()];
+    shop.stage.host().said.clear();
+    shop.clicks("Make again to compare");
+    let trust = shop.stage.host().strings().trust_first;
+    assert!(shop.stage.host().said.iter().any(|said| said.1 == trust));
+}

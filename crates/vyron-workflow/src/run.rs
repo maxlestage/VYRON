@@ -3,6 +3,7 @@
 use crate::file::{Act, Check, Step, When, Workflow};
 use crate::history::{self, Passed};
 use crate::keys::Keys;
+use crate::origin;
 use crate::print::{self, Doubt, Print};
 use crate::walled;
 use std::collections::HashMap;
@@ -11,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
-use vyron_artifacts::{ArtifactId, MOST_FILES, MOST_ONE, Made, Making, Shelf, Trouble};
+use vyron_artifacts::{ArtifactId, MOST_FILES, MOST_ONE, Made, Making, Origin, Shelf, Trouble};
 use vyron_core::process::{self, Ended, Order, Outputs};
 use vyron_filesystem::Exclude;
 use vyron_platform_core::TaskId;
@@ -333,6 +334,7 @@ pub fn go_on(
                         way.states[at] = State::Runs;
                         let tell = tell.clone();
                         let step = &workflow.steps[at];
+                        let led = way.led(at);
                         let started = std::thread::Builder::new()
                             .name("vyron-workflow-step".into())
                             .spawn_scoped(scope, move || {
@@ -341,8 +343,13 @@ pub fn go_on(
                                     tell,
                                     kept: false,
                                 };
+                                let keeps = !step.keep.is_empty();
+                                let ground = keeps.then(|| origin::ground(with.root)).flatten();
                                 let left = one(at, step, with, stop, &mut |said| word.say(said));
-                                let left = shelved(left, step, &workflow.id, with, stop);
+                                let from = |stop: &AtomicBool| {
+                                    origin::origin(&led, with.root, ground, stop, with.may)
+                                };
+                                let left = shelved(left, step, &workflow.id, with, stop, from);
                                 word.kept = true;
                                 word.say(Said::Ends(at, left));
                             });
@@ -416,9 +423,28 @@ enum Next {
     Leave(How),
 }
 
-impl Way<'_> {
+impl<'a> Way<'a> {
     fn runs(&self) -> bool {
         self.states.iter().any(|s| matches!(s, State::Runs))
+    }
+
+    /// This step, after those that passed before it and that it needs, near or
+    /// far.
+    fn led(&self, at: usize) -> Vec<&'a Step> {
+        let mut led = vec![false; self.steps.len()];
+        let mut left = vec![at];
+        while let Some(one) = left.pop() {
+            if !std::mem::replace(&mut led[one], true) {
+                left.extend(&self.steps[one].needs);
+            }
+        }
+        let ran = |one: usize| match &self.states[one] {
+            State::Over(left) => matches!(left.how, How::Passed | How::Unchanged(_)),
+            State::Waits | State::Cut | State::Asks { .. } | State::Runs => one == at,
+        };
+        let steps = self.steps.iter().enumerate();
+        let led = steps.filter(|(one, _)| led[*one] && ran(*one));
+        led.map(|(_, step)| step).collect()
     }
 
     /// The first step that waits for the person.
@@ -607,20 +633,31 @@ fn one(at: usize, step: &Step, with: &With, stop: &AtomicBool, say: &mut dyn FnM
 }
 
 /// Keeps what a step made, once it passed, before anything else starts.
-fn shelved(left: Left, step: &Step, workflow: &str, with: &With, stop: &AtomicBool) -> Left {
-    let made = |at: i64| Made {
-        at,
-        workflow: workflow.to_owned(),
-        step: step.id.clone(),
-    };
-    let made = match left.how {
-        How::Unchanged(at) => Making::Since(made(at)),
-        How::Passed => Making::Now(made(history::now())),
-        _ => return left,
-    };
+///
+/// `from` says where that comes from.
+fn shelved(
+    left: Left,
+    step: &Step,
+    workflow: &str,
+    with: &With,
+    stop: &AtomicBool,
+    from: impl FnOnce(&AtomicBool) -> Origin,
+) -> Left {
     if step.keep.is_empty() {
         return left;
     }
+    let made = |at: i64, origin: Option<Origin>| Made {
+        at,
+        workflow: workflow.to_owned(),
+        step: step.id.clone(),
+        origin,
+    };
+    let made = match left.how {
+        // The project may be at another commit since.
+        How::Unchanged(at) => Making::Since(made(at, None)),
+        How::Passed => Making::Now(made(history::now(), Some(from(stop)))),
+        _ => return left,
+    };
     let how = match shelve(step, made, with, stop) {
         Ok(kept) => {
             return Left {

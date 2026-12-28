@@ -1,6 +1,6 @@
 # VYRON — les enchaînements
 
-*P3-01 à P3-07 et P3-16 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre).*
+*P3-01 à P3-07, P3-16 et P3-17 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre).*
 
 ## Ce que cela change
 Mise en forme, analyse, recherche de secrets, tests, construction : chacun se lançait à part, et c'était à vous de penser à tous. Un geste les lance maintenant dans l'ordre, et s'arrête au premier qui échoue ; ce qui n'attend personne avance en même temps. Le projet le décrit dans un fichier, que toute l'équipe partage.
@@ -54,7 +54,7 @@ Ici, `tests` et `notes` n'attendent que `secrets` : elles avancent en même temp
 | `keys` | les noms des clés que sa commande reçoit, chacune dans une variable de ce nom. Leur valeur n'a pas de place dans le fichier |
 | `files` | tout ce que sa commande lit. Tant que rien n'y change, l'étape n'est pas refaite. Sans lui, elle l'est chaque fois |
 | `makes` | ce que sa commande fabrique : si cela manque ou a changé, elle est refaite |
-| `keep` | ce qui reste de ce que sa commande fabrique : chaque version est [gardée](artifacts.md), comparée et vérifiée |
+| `keep` | ce qui reste de ce que sa commande fabrique : chaque version est [gardée](artifacts.md), comparée et vérifiée, et dit d'où elle vient |
 | `writes` | les dossiers du projet où sa commande écrit. Dit, même vide (`[]`), il met l'étape [à l'abri](#construire-à-labri) |
 | `internet` | avec `writes` : `true` lui laisse Internet. Sans lui, elle ne l'a pas |
 | `at_once` | dans l'enchaînement : combien d'étapes en même temps, de 1 à 16. Sans lui, quatre, ou moins sur un petit ordinateur |

@@ -18,6 +18,7 @@ toml.workspace = true
 vyron-artifacts.workspace = true
 vyron-core.workspace = true
 vyron-filesystem.workspace = true
+vyron-git.workspace = true
 vyron-platform-core.workspace = true
 vyron-sandbox.workspace = true
 vyron-security.workspace = true

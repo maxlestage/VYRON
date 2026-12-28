@@ -12,7 +12,7 @@ use vyron_core::process::which;
 mod here;
 mod range;
 
-pub use here::{Asked, Here, look};
+pub use here::{Asked, Here, answer, look};
 pub use range::Range;
 
 /// What a version is asked of.

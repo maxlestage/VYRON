@@ -1,15 +1,29 @@
-version 1.0
+version 1.1
 Made.at: i64
+Made.origin: Option<Origin> #[serde(default,skip_serializing_if="Option::is_none")]
 Made.step: String
 Made.workflow: String
+Origin.commands: Vec<Ran>
+Origin.commit: Option<String>
+Origin.system: String
+Origin.tools: Vec<Tool>
+Origin.unsaved: Vec<String>
+Origin.unsaved_in_all: usize
 Piece.path: String
 Piece.print: String
 Piece.runs: bool #[serde(default)]
 Piece.size: u64
+Ran.command: String
+Ran.step: String
+Tool.name: String
+Tool.version: Option<String>
 Written.files: Vec<Piece>
 Written.held: bool
 Written.made: Vec<Made>
 Written.version: u32
 struct Made
+struct Origin
 struct Piece #[serde(deny_unknown_fields)]
+struct Ran
+struct Tool
 struct Written

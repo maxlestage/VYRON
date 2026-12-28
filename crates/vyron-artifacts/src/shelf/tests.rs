@@ -64,6 +64,7 @@ fn made(at: i64, step: &str) -> Made {
         at,
         workflow: "release".into(),
         step: step.into(),
+        origin: None,
     }
 }
 

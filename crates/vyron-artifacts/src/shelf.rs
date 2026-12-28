@@ -188,6 +188,18 @@ impl Shelf {
         Ok(kept)
     }
 
+    /// A folder beside them, for files of a moment: whoever uses it empties it
+    /// before and after, and holds [`Shelf::holds_aside`] meanwhile.
+    pub fn aside(&self) -> PathBuf {
+        self.0.join("aside")
+    }
+
+    /// Takes the folder of [`Shelf::aside`] for itself; an error of the kind
+    /// `WouldBlock` when another window has it.
+    pub fn holds_aside(&self) -> io::Result<Held> {
+        Held::lock(&self.aside(), Duration::ZERO)
+    }
+
     /// The versions kept, the last made first; and how many files that say
     /// one are damaged.
     pub fn all(&self) -> (Vec<Version>, usize) {

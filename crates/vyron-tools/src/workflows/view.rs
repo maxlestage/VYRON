@@ -645,40 +645,46 @@ fn does(step: &Step, t: &Strings) -> String {
 
 /// How a step ended: its sign, its words, its colour.
 fn how(how: &How, t: &Strings, colors: &Palette) -> (&'static str, String, Color32) {
-    let failed = |text: String| (icons::ERROR, text, colors.error);
+    let (icon, color) = match how {
+        How::Passed => (icons::CHECK, colors.success),
+        How::Unchanged(_) => (icons::CHECK, colors.text_muted),
+        How::Stopped | How::Refused => (icons::STOP, colors.warning),
+        How::Skipped(_) | How::Aside(_) => (icons::CIRCLE_SLASH, colors.text_muted),
+        How::Failed(_)
+        | How::Found(..)
+        | How::NotAll
+        | How::Unkept(_)
+        | How::NoWall(_)
+        | How::NotStarted(_)
+        | How::Lost
+        | How::TimedOut(_)
+        | How::NoKey(_) => (icons::ERROR, colors.error),
+    };
+    (icon, ended(how, t), color)
+}
+
+/// How a step ended, in words.
+pub(super) fn ended(how: &How, t: &Strings) -> String {
     match how {
-        How::Passed => (icons::CHECK, t.wf_h_passed.to_owned(), colors.success),
-        How::Unchanged(at) => (
-            icons::CHECK,
-            fill(t.wf_h_unchanged, &[&when(*at, t)]),
-            colors.text_muted,
-        ),
-        How::Failed(Some(code)) => failed(fill(t.wf_h_failed, &[code])),
-        How::Failed(None) => failed(t.wf_h_failed_no_code.to_owned()),
-        How::Found(_, 1) => failed(t.wf_h_found_one.to_owned()),
-        How::Found(_, all) => failed(fill(t.wf_h_found, &[&t.count(*all)])),
-        How::NotAll => failed(t.wf_h_not_all.to_owned()),
-        How::Unkept(why) => failed(fill(t.wf_h_unkept, &[&unkept(why, t)])),
-        How::NoWall(Lack::System) => failed(t.wf_h_no_wall.to_owned()),
-        How::NoWall(Lack::Kernel) => failed(t.wf_h_old_kernel.to_owned()),
-        How::NotStarted(why) => failed(fill(t.wf_h_not_started, &[&t.plain(why)])),
-        How::Lost => failed(t.wf_h_lost.to_owned()),
-        How::TimedOut(limit) => failed(fill(t.wf_h_timed_out, &[&time(t, *limit)])),
-        How::Stopped => (icons::STOP, t.wf_h_stopped.to_owned(), colors.warning),
-        How::Refused => (icons::STOP, t.wf_h_refused.to_owned(), colors.warning),
-        How::NoKey(name) => failed(fill(t.wf_h_no_key, &[name])),
-        How::Skipped(_) => (
-            icons::CIRCLE_SLASH,
-            t.wf_h_skipped.to_owned(),
-            colors.text_muted,
-        ),
-        How::Aside(why) => {
-            let why = match why {
-                Aside::Elsewhere => t.wf_h_elsewhere,
-                Aside::NoFailure => t.wf_h_no_failure,
-            };
-            (icons::CIRCLE_SLASH, why.to_owned(), colors.text_muted)
-        }
+        How::Passed => t.wf_h_passed.to_owned(),
+        How::Unchanged(at) => fill(t.wf_h_unchanged, &[&when(*at, t)]),
+        How::Failed(Some(code)) => fill(t.wf_h_failed, &[code]),
+        How::Failed(None) => t.wf_h_failed_no_code.to_owned(),
+        How::Found(_, 1) => t.wf_h_found_one.to_owned(),
+        How::Found(_, all) => fill(t.wf_h_found, &[&t.count(*all)]),
+        How::NotAll => t.wf_h_not_all.to_owned(),
+        How::Unkept(why) => fill(t.wf_h_unkept, &[&unkept(why, t)]),
+        How::NoWall(Lack::System) => t.wf_h_no_wall.to_owned(),
+        How::NoWall(Lack::Kernel) => t.wf_h_old_kernel.to_owned(),
+        How::NotStarted(why) => fill(t.wf_h_not_started, &[&t.plain(why)]),
+        How::Lost => t.wf_h_lost.to_owned(),
+        How::TimedOut(limit) => fill(t.wf_h_timed_out, &[&time(t, *limit)]),
+        How::Stopped => t.wf_h_stopped.to_owned(),
+        How::Refused => t.wf_h_refused.to_owned(),
+        How::NoKey(name) => fill(t.wf_h_no_key, &[name]),
+        How::Skipped(_) => t.wf_h_skipped.to_owned(),
+        How::Aside(Aside::Elsewhere) => t.wf_h_elsewhere.to_owned(),
+        How::Aside(Aside::NoFailure) => t.wf_h_no_failure.to_owned(),
     }
 }
 

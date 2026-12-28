@@ -6253,6 +6253,7 @@ dependencies = [
  "vyron-artifacts",
  "vyron-core",
  "vyron-filesystem",
+ "vyron-git",
  "vyron-platform-core",
  "vyron-sandbox",
  "vyron-security",

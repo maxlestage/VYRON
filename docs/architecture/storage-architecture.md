@@ -66,17 +66,19 @@ Chaque exécution a son fichier, `workflows/<projet>/<heure>-<hasard>.jsonl`. Un
 
 **Ce que vous laissez démarrer tout seul** est à côté, dans `workflows/<projet>/alone.json` : chaque enchaînement accepté, mot pour mot, pour voir le moindre changement. Un fichier abîmé, ou d'un VYRON plus récent, n'accorde rien. *Effacer l'historique* n'y touche pas : la case se décoche dans la fenêtre.
 
+**Deux fenêtres** : celle qui exécute tient un verrou que le système relâche si elle meurt. L'autre voit que l'exécution avance ailleurs, et ne peut ni la reprendre ni l'effacer.
+
 ## Les fichiers gardés
 
-Ce qu'une étape fabrique et [demande de garder](../platform/artifacts.md) est dans `artifacts/<projet>/`. Un contenu y est une fois, dans `files/`, sous un nom qui est son empreinte SHA-256. Une version est une fiche `<empreinte>.json` : ses fichiers, leur taille, quand et par quelle étape elle a été faite, et si vous la gardez.
+Ce qu'une étape fabrique et [demande de garder](../platform/artifacts.md) est dans `artifacts/<projet>/`. Un contenu y est une fois, dans `files/`, sous un nom qui est son empreinte SHA-256. Une version est une fiche `<empreinte>.json` : ses fichiers, leur taille, quand et par quelle étape elle a été faite, [d'où elle vient](../platform/artifacts.md#doù-vient-une-version), et si vous la gardez.
 
 **Un contenu est complet ou absent** : il est copié à côté, relu, puis renommé. VYRON tué au milieu, la copie inachevée est balayée au ménage suivant.
 
 **Le ménage efface un contenu quand plus aucune fiche ne le nomme.** Si une fiche ne peut pas être lue, il n'en efface aucun : elle pourrait le nommer. Deux fenêtres ne rangent pas en même temps, un verrou les met l'une derrière l'autre.
 
-**Ce qui n'y change rien** : *Effacer l'historique* laisse les fichiers gardés. Ils peuvent contenir ce que la commande y a mis, et VYRON ne les lit pas pour y masquer un secret : ils ne quittent pas l'ordinateur, avec vos seuls droits.
+**`aside/`** ne sert que pendant que vous refaites une version : une copie du projet, effacée à la fin. VYRON tué au milieu, elle l'est à la fois suivante.
 
-**Deux fenêtres** : celle qui exécute tient un verrou que le système relâche si elle meurt. L'autre voit que l'exécution avance ailleurs, et ne peut ni la reprendre ni l'effacer.
+**Ce qui n'y change rien** : *Effacer l'historique* laisse les fichiers gardés. Ils peuvent contenir ce que la commande y a mis, et VYRON ne les lit pas pour y masquer un secret : ils ne quittent pas l'ordinateur, avec vos seuls droits.
 
 ## Ajouter quelque chose à garder
 
