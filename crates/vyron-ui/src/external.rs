@@ -1436,6 +1436,7 @@ mod tests {
             turn_after: None,
             writing: None,
             copy: None,
+            elsewhere: false,
             specialty: Default::default(),
             scribe: Default::default(),
             acts: false,

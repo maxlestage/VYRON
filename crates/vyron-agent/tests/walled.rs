@@ -123,6 +123,7 @@ impl Bench {
                 away: None,
             }),
             wall: Some(std::env::current_exe().unwrap()),
+            elsewhere: None,
         };
         let (say, answers) = mpsc::channel();
         let (mut asked, mut results, mut end) = (Vec::new(), Vec::new(), None);

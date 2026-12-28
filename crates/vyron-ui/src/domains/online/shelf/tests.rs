@@ -443,6 +443,7 @@ fn an_agent_keeps_it() {
         turn_after: None,
         writing: None,
         copy: None,
+        elsewhere: false,
         specialty: Default::default(),
         scribe: Default::default(),
         acts: false,

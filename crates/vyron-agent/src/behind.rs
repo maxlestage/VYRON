@@ -3,7 +3,8 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use vyron_core::process;
+use std::sync::Arc;
+use vyron_core::process::{self, Room};
 use vyron_sandbox::{Network, Person, Wall};
 
 /// How a command starts: as it is, by default.
@@ -15,6 +16,8 @@ pub(crate) struct Start {
     pub(crate) env: Vec<(OsString, Option<OsString>)>,
     /// Its own temporary folder, when that of VYRON is out of its reach.
     pub(crate) temp: Option<PathBuf>,
+    /// Another place than this computer to run it in.
+    pub(crate) room: Option<Arc<dyn Room>>,
 }
 
 /// What puts up the wall around the commands of a mission.
@@ -52,6 +55,7 @@ impl Behind {
             through: wall.before(&self.vyron),
             env: wall.env().to_vec(),
             temp: Some(wall.temp().to_path_buf()),
+            room: None,
         })
     }
 }

@@ -131,6 +131,7 @@ impl Bench {
             among: None,
             copy: None,
             wall: None,
+            elsewhere: None,
             servers: vec![self.server("shop")],
         }
     }

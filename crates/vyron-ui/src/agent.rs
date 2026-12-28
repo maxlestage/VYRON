@@ -217,6 +217,8 @@ impl Workbench {
         let acts = reach.level == Autonomy::Act;
         let copy = aside.then(|| self.agent_copies());
         let wall = self.app.wall.clone();
+        let elsewhere = self.running.rooms.room(&root);
+        let there = elsewhere.is_some() && copy.is_none();
         let claim = claims.join(&request);
         let most = self.config.settings.ai.mission.agents as usize;
         let among = Some((claim.clone(), most));
@@ -261,6 +263,7 @@ impl Workbench {
                 runs,
                 copy,
                 wall,
+                elsewhere,
                 among,
                 servers,
             };
@@ -293,6 +296,7 @@ impl Workbench {
             turn_after: None,
             writing: None,
             copy: aside.then(InCopy::default),
+            elsewhere: there,
             specialty,
             scribe,
             acts,
@@ -651,6 +655,7 @@ mod tests {
             turn_after: None,
             writing: None,
             copy: None,
+            elsewhere: false,
             specialty: Default::default(),
             scribe: Default::default(),
             acts: false,

@@ -1,6 +1,6 @@
-//! The development container of a project: its terminals, its tasks, its tests
-//! and its workflows run in it. `docker` is made up: what runs "in the container" runs here, with
-//! `IN_THE_CONTAINER=yes`.
+//! The development container of a project: its terminals, its tasks, its tests,
+//! its workflows and its agent run in it. `docker` is made up: what runs "in the
+//! container" runs here, with `IN_THE_CONTAINER=yes`.
 
 use crate::common::*;
 use egui_kittest::Harness;
@@ -183,4 +183,36 @@ fn the_tests_and_the_workflows_run_in_the_container() {
     assert!(!root.join("sheltered.txt").exists());
     let why = h.query_all_by_label_contains("no shelter inside a container");
     assert!(why.count() > 0);
+}
+
+/// The agent of VYRON works in the project: its commands do too.
+#[test]
+fn the_agent_runs_its_commands_in_the_container() {
+    let (root, docker) = shop("container-agent");
+    let endpoint = script_server(vec![
+        "I look.\n```json\n{\"tool\":\"run\",\"command\":\"echo agent $IN_THE_CONTAINER> agent.txt\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Looked **there**.\"}\n```",
+    ]);
+    let mut h = window(&root, docker);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    start(&mut h);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.run();
+    h.event(egui::Event::Text("Look".into()));
+    h.run();
+    h.key_press(egui::Key::Enter);
+    // The person knows where it will run before they say yes.
+    wait_for(&mut h, "run this command in the container of the project");
+    h.get_by_label_contains("Allow").scroll_to_me();
+    h.run();
+    h.get_by_label_contains("Allow").click();
+    wait_for(&mut h, "Looked");
+    let said = std::fs::read_to_string(root.join("agent.txt")).unwrap();
+    assert_eq!(said, "agent yes\n");
 }

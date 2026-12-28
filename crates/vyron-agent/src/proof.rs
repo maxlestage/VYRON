@@ -4,7 +4,7 @@
 
 use crate::behind::Start;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 use vyron_core::python;
@@ -39,6 +39,15 @@ fn runner_of(file: &Path) -> Option<Kind> {
 /// or every test without it, with the runner the project uses: that of the
 /// language of the file, when the project has several.
 pub fn command(root: &Path, path: Option<&str>) -> Option<String> {
+    command_with(root, path, &vyron_core::script::place)
+}
+
+/// The same, where `place` says which programs there are.
+pub(crate) fn command_with(
+    root: &Path,
+    path: Option<&str>,
+    place: &dyn Fn(&str) -> Option<PathBuf>,
+) -> Option<String> {
     let mut all = test_radar::suggest(root);
     let Some(path) = path
         .map(|p| p.trim().trim_start_matches("./"))
@@ -48,7 +57,7 @@ pub fn command(root: &Path, path: Option<&str>) -> Option<String> {
     };
     let rel = Path::new(path);
     if shell::is_script(root, rel) {
-        return shell::command(root, rel, &vyron_core::script::place);
+        return shell::command(root, rel, place);
     }
     let own = match runner_of(rel) {
         // Its language is tested from the folder of its own project (a
@@ -57,7 +66,7 @@ pub fn command(root: &Path, path: Option<&str>) -> Option<String> {
             let folder = folder_of_tests(root, rel, kind)?;
             if folder != Path::new("") {
                 let inside = slashed(rel.strip_prefix(folder).ok()?);
-                let command = command(&root.join(folder), Some(&inside))?;
+                let command = command_with(&root.join(folder), Some(&inside), place)?;
                 let command = match kind {
                     Kind::Pytest => with_python_of(root, folder, command),
                     _ => command,
@@ -243,7 +252,7 @@ pub(crate) fn run(
         limit: Some(limit),
         env: keys.chain(start.env).collect(),
         through: start.through,
-        room: None,
+        room: start.room,
         temp: start.temp,
     };
     let (mut run, late) = test_radar::run_within(within, root, command, may, cancel, &mut |_| {});

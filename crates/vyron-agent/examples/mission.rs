@@ -96,6 +96,7 @@ fn main() -> ExitCode {
             away: None,
         }),
         wall: std::env::current_exe().ok(),
+        elsewhere: None,
     };
     let (say, answers) = mpsc::channel();
     let started = Instant::now();

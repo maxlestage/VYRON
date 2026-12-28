@@ -135,6 +135,10 @@ pub struct Task {
     /// on a system that has one: VYRON itself, which calls
     /// [`vyron_sandbox::instead`] first.
     pub wall: Option<PathBuf>,
+    /// Another place than this computer where the commands of the project
+    /// run: its development container. Not those of a copy, which it does not
+    /// see.
+    pub elsewhere: Option<Arc<dyn vyron_core::process::Room>>,
     /// Its part among the agents of the project, and how many may work at
     /// once: it waits for its turn, and for the files that others have. None
     /// for one that is alone whatever happens.
@@ -348,8 +352,12 @@ fn system(task: &Task, semantic: bool, ws: &Workspace, servers: &str) -> String 
     let specialty = task.reach.specialty;
     let level = task.reach.level;
     let acts = level == Autonomy::Act;
-    let os = std::env::consts::OS;
-    let shell = if cfg!(windows) { "cmd" } else { "sh" };
+    let (os, shell) = match ws.is_elsewhere() {
+        // The containers of a project are of Linux.
+        true => ("linux", "sh"),
+        false if cfg!(windows) => ("windows", "cmd"),
+        false => (std::env::consts::OS, "sh"),
+    };
     format!(
         r#"You are the agent of VYRON, a code editor. You work alone in the project of the person to do what they ask, one action at a time, with the tools below.{work}
 
@@ -374,7 +382,7 @@ Rules:
 - Paths are relative to the root of the project.
 - •••• stands for a secret hidden from you: never write it back.
 - Small changes, in the style of the code around them. Do only what was asked.
-{copied}{after}- When the request is a question, look in the project, then answer with finish.
+{copied}{there}{after}- When the request is a question, look in the project, then answer with finish.
 - Write your sentences and the summary in {language}."#,
         semantic = if semantic {
             "- {\"tool\":\"semantic_search\",\"query\":\"where the price of an order is computed\",\"path\":\"src\"}: the pieces of code nearest a question by their meaning, even without its words. For a question about what the code does, when you do not know the names.\n"
@@ -426,6 +434,12 @@ Rules:
             (false, _) => String::new(),
             (true, false) => IN_COPY.to_owned(),
             (true, true) => format!("{IN_COPY}{WALLED}"),
+        },
+        there = match (&task.elsewhere, ws.is_elsewhere()) {
+            _ if !acts || !task.commands.may_run() => "",
+            (None, _) => "",
+            (Some(_), true) => IN_CONTAINER,
+            (Some(_), false) => NOT_IN_CONTAINER,
         },
     )
 }
@@ -495,6 +509,12 @@ const CHANGE: &str = r#"- {"tool":"edit_file","path":"src/main.rs","old":"the ex
 
 /// What the model is told of a copy.
 const IN_COPY: &str = "- You work in a copy of the project: the person reviews your changes at the end, and only what they accept goes in the project. The copy has no Git history, no private file, and nothing Git ignores: when the tests need installed packages, install them there first, as the project does. Never leave the copy: no path outside of it, no program installed for the whole computer.\n";
+
+/// What the model is told of the container of the project.
+const IN_CONTAINER: &str = "- Commands and tests run in the development container of the project, which has its tools: those of the computer of the person are not there. The project is there under another name: in a command, write every path from the root of the project, never a whole path. What you install goes in the container only.\n";
+
+/// What the model is told of it when its work is in a copy.
+const NOT_IN_CONTAINER: &str = "- The project has a development container, and the commands of this copy do not run in it, but on the computer of the person: a tool or a version may be missing. When one is, say so in the summary; do not install it for the whole computer.\n";
 
 /// What the model is told of a wall.
 const WALLED: &str = "- Commands and tests run behind a wall. They write only in the copy, in $HOME and in $TMPDIR, which are empty folders of their own; they read neither the files nor the keys of the person; they have no network, but for the servers they start themselves. A \"permission denied\" out of the copy is this wall: do not look for a way around it. When a command needs the Internet, to install packages for example, add \"network\":true to its action: the person is told, and decides.\n";
@@ -712,6 +732,7 @@ fn work(
     send: &mut impl FnMut(Update),
 ) -> Outcome {
     ws.set_runs(task.runs.clone());
+    ws.set_elsewhere(task.elsewhere.clone());
     ws.set_reach(task.reach.clone());
     if let Some(m) = task.memory.clone() {
         ws.set_memory(m);

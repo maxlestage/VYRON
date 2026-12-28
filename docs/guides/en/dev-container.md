@@ -4,7 +4,7 @@
 
 Many projects describe their environment in a file, `.devcontainer/devcontainer.json`: which tools, in which versions. VYRON starts that environment with Docker. There is nothing else to install, and your files stay on your computer.
 
-**This is a beginning.** Terminals, tasks, tests, Build Center and workflows run in it. Language servers, the debugger, Performance Observatory, Build Flow and the agent still use the tools of your computer. It has been tried with a real Docker on Linux; not yet on Windows nor macOS.
+**This is a beginning.** Terminals, tasks, tests, Build Center, workflows and the commands of the agent of VYRON run in it. Language servers, the debugger, Performance Observatory, Build Flow, external agents and an agent that works in a copy of the project still use the tools of your computer. It has been tried with a real Docker on Linux; not yet on Windows nor macOS.
 
 ## Start it
 

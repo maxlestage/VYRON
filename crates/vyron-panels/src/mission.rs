@@ -198,6 +198,8 @@ pub struct Mission<'a> {
     pub in_copy: bool,
     /// The system puts up a wall around the commands of a copy.
     pub walled: bool,
+    /// The development container of the project is joined.
+    pub container: bool,
     /// The folders it was given, relative to the root; none: the project.
     pub folders: &'a [String],
     /// Those the person can give it.
@@ -346,6 +348,11 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
         (true, true) => format!("{} {}", t.mission_in_copy_hint, t.mission_copy_walled),
         (true, false) => format!("{} {}", t.mission_in_copy_hint, t.mission_copy_open),
         (false, _) => level(mission.goes(), t).1.to_owned(),
+    };
+    let detail = match (mission.container, mission.is_copied()) {
+        (true, true) => format!("{detail} {}", t.mission_not_there),
+        (true, false) if mission.goes() == Autonomy::Act => format!("{detail} {}", t.mission_there),
+        _ => detail,
     };
     ui.add(Label::new(small(detail)).wrap());
     if mission.goes() != Autonomy::Advise {
@@ -516,6 +523,7 @@ mod tests {
         autonomy: Autonomy,
         in_copy: bool,
         walled: bool,
+        container: bool,
         folders: Vec<String>,
         held: bool,
         chosen: MissionSettings,
@@ -531,6 +539,7 @@ mod tests {
                 autonomy: Autonomy::Act,
                 in_copy: false,
                 walled: false,
+                container: false,
                 folders: Vec::new(),
                 held: false,
                 chosen: MissionSettings::default(),
@@ -549,6 +558,7 @@ mod tests {
                 autonomy: about.autonomy,
                 in_copy: about.in_copy,
                 walled: about.walled,
+                container: about.container,
                 folders: &about.folders,
                 offered: &["docs".into(), "src".into()],
                 held: about.held,
@@ -654,6 +664,15 @@ mod tests {
         stage.assert_shows(&["they read neither your other files nor your keys"]);
         stage.assert_hides(&["can still act outside the copy"]);
         stage.assert_hides(&["every change can be undone"]);
+        // The container of the project does not see the copy.
+        stage.view().container = true;
+        stage.draw();
+        stage.assert_shows(&["run on your computer, not in the container"]);
+        stage.view().in_copy = false;
+        stage.draw();
+        stage.assert_shows(&["The commands run in the container of the project."]);
+        (stage.view().container, stage.view().in_copy) = (false, true);
+        stage.draw();
         stage.click("In the project");
         assert_eq!(stage.view().changed[1..], [Change::InCopy(false)]);
         // Chosen before, it says nothing where nothing is written.

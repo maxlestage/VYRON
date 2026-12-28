@@ -8,11 +8,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use vyron_core::process::{self, Ended, Order, Outputs, Runs, Step};
+use vyron_core::process::{self, Ended, Order, Outputs, Room, Runs, Step};
+use vyron_core::script;
 use vyron_core::search::Query;
 use vyron_filesystem::copies::{self, Keeper};
 use vyron_filesystem::inside::{self, Outside};
 use vyron_filesystem::text::decode;
+use vyron_filesystem::toolchain;
 use vyron_filesystem::{Away, By, Changes, Door, Encoding, Exclude, LineEnding};
 use vyron_git::online::Pointer;
 use vyron_platform_core::TaskId;
@@ -223,6 +225,8 @@ pub struct Workspace {
     keeper: Option<Arc<Mutex<Aside>>>,
     /// What puts up the wall its commands run behind, where there is one.
     behind: Option<Behind>,
+    /// Where its commands run, when it is not on this computer.
+    elsewhere: Option<Arc<dyn Room>>,
     /// What this copy came without.
     apart: std::collections::HashSet<String>,
     /// The definitions of the project, read at the first question about
@@ -289,6 +293,7 @@ impl Workspace {
             claim: None,
             keeper: None,
             behind: None,
+            elsewhere: None,
             apart: Default::default(),
             symbols: None,
             code: None,
@@ -385,10 +390,44 @@ impl Workspace {
         self.behind.is_some()
     }
 
+    /// The commands run there, and not on this computer. Not for a copy: that
+    /// place only has the project.
+    pub(crate) fn set_elsewhere(&mut self, room: Option<Arc<dyn Room>>) {
+        self.elsewhere = room.filter(|_| !self.is_copy());
+    }
+
+    /// Whether they do.
+    pub(crate) fn is_elsewhere(&self) -> bool {
+        self.elsewhere.is_some()
+    }
+
+    /// Where a program is, for the commands.
+    fn place(&self, program: &str) -> Option<PathBuf> {
+        let Some(room) = &self.elsewhere else {
+            return script::place(program);
+        };
+        let asked = format!("command -v {program}");
+        let stop = AtomicBool::new(false);
+        let found = toolchain::answer(&asked, &self.root, &[], Some(room.clone()), &stop, &|| true);
+        found.map(|path| PathBuf::from(path.trim()))
+    }
+
+    /// What is said of the programs, where the commands run.
+    fn said_of_programs(&self, text: &str) -> String {
+        match self.is_elsewhere() {
+            true => text.replace("on this computer", "in the container of the project"),
+            false => text.to_owned(),
+        }
+    }
+
     /// How a command starts here.
     fn start(&self, online: bool) -> Result<Start, String> {
         let behind = self.behind.as_ref();
-        behind.map_or_else(|| Ok(Start::default()), |b| b.start(&self.root, online))
+        let here = || Start {
+            room: self.elsewhere.clone(),
+            ..Start::default()
+        };
+        behind.map_or_else(|| Ok(here()), |b| b.start(&self.root, online))
     }
 
     /// Whether this is a copy of the project.
@@ -504,16 +543,19 @@ impl Workspace {
         let why = rel
             .as_deref()
             .and_then(|rel| crate::proof::shell::missing(&self.root, rel));
-        crate::proof::command(&self.root, rel.as_deref()).ok_or_else(|| {
-            why.unwrap_or("No way to run these tests was found in this project (Cargo, Rythme, Facile, Go, pytest, unittest, Jest, Vitest, bats): use run with the command it uses.").to_owned()
+        let place = |program: &str| self.place(program);
+        crate::proof::command_with(&self.root, rel.as_deref(), &place).ok_or_else(|| {
+            self.said_of_programs(why.unwrap_or("No way to run these tests was found in this project (Cargo, Rythme, Facile, Go, pytest, unittest, Jest, Vitest, bats): use run with the command it uses."))
         })
     }
 
     /// Why the tests about a file do not run on this computer, when what
     /// [`Workspace::test_command`] gives does without them.
-    pub(crate) fn untested(&self, path: &str) -> Option<&'static str> {
+    pub(crate) fn untested(&self, path: &str) -> Option<String> {
         let (_, rel) = self.resolve(path).ok()?;
-        crate::proof::shell::untested(&self.root, &rel, &vyron_core::script::place)
+        let place = |program: &str| self.place(program);
+        crate::proof::shell::untested(&self.root, &rel, &place)
+            .map(|why| self.said_of_programs(why))
     }
 
     /// Runs the tests: the run, and what the model is told of it, compared
@@ -1618,7 +1660,7 @@ impl Workspace {
             command: command.to_owned(),
             through: start.through,
             folder: self.root.clone(),
-            room: None,
+            room: start.room,
             limit: Some(limit),
             env,
             outputs: Outputs::Apart,

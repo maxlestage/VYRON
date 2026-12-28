@@ -151,6 +151,8 @@ pub struct Run {
     pub writing: Option<Writing>,
     /// The copy of the project it works in, when it does.
     pub copy: Option<InCopy>,
+    /// Its commands run in the development container of the project.
+    pub elsewhere: bool,
     /// What the agent is there for.
     pub specialty: Specialty,
     /// What writes the journal of this task.
@@ -447,6 +449,7 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
                     Copying::Walled { online: false } => t.agent_approve_walled,
                     Copying::Walled { online: true } => t.agent_approve_walled_online,
                     _ if run.copy.is_some() => t.agent_approve_copy,
+                    _ if run.elsewhere => t.agent_approve_there,
                     _ => t.agent_approve,
                 };
                 (intro, command, Some(t.agent_allow_all))
@@ -891,6 +894,7 @@ pub(crate) mod tests {
             turn_after: None,
             writing: None,
             copy: None,
+            elsewhere: false,
             specialty: Default::default(),
             scribe: Default::default(),
             acts: false,

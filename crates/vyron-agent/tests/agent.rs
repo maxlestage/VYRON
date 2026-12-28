@@ -4,6 +4,9 @@
 mod commands;
 #[path = "agent/copy.rs"]
 mod copy;
+#[cfg(unix)]
+#[path = "agent/elsewhere.rs"]
+mod elsewhere;
 #[path = "agent/folder.rs"]
 mod folder;
 #[path = "agent/kept.rs"]
@@ -164,6 +167,7 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         runs: Default::default(),
         copy: None,
         wall: None,
+        elsewhere: None,
         among: None,
         servers: Vec::new(),
     }

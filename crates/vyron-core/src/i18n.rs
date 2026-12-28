@@ -6944,6 +6944,8 @@ pub struct Strings {
     pub agent_approve: &'static str,
     /// Agent: the same, when it works in a copy of the project.
     pub agent_approve_copy: &'static str,
+    /// Agent: the same, in the development container of the project.
+    pub agent_approve_there: &'static str,
     /// Agent: the same, behind the wall of the system.
     pub agent_approve_walled: &'static str,
     /// The same, with the network.
@@ -7600,6 +7602,11 @@ pub struct Strings {
     pub mission_copy_open: &'static str,
     /// The same, on a system with one.
     pub mission_copy_walled: &'static str,
+    /// Mission: where the commands run, for a project whose container is
+    /// joined.
+    pub mission_there: &'static str,
+    /// The same, for a mission in a copy: that container does not see it.
+    pub mission_not_there: &'static str,
     /// `mission_folders_hint`, in a copy.
     pub mission_folders_copy_hint: &'static str,
     /// `mission_reads`, in a copy.
