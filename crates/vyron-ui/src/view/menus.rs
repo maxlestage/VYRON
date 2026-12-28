@@ -528,6 +528,7 @@ fn debug_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
     ui.separator();
     for c in [
         CommandId::ToggleBreakpoint,
+        CommandId::EditBreakpoint,
         CommandId::RemoveAllBreakpoints,
         CommandId::ShowDebugger,
     ] {

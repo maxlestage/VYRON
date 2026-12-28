@@ -129,7 +129,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 404],
+    pub commands: [&'static str; 405],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -7587,6 +7587,10 @@ pub struct Strings {
     pub dbg_delve_old: &'static str,
     /// The debugger of Go is too old for VYRON: the command that installs the newest.
     pub dbg_delve_ancient: &'static str,
+    /// Node is too old for TypeScript: its version, and the one it takes.
+    pub dbg_node_old: &'static str,
+    /// A file with JSX: the tool that runs it, and the command that adds it.
+    pub dbg_node_needs: &'static str,
     /// The debugger.
     pub dbg_no_file: &'static str,
     /// The debugger.
@@ -7625,6 +7629,20 @@ pub struct Strings {
     pub gi_debug: &'static str,
     /// The debugger.
     pub breakpoint_help: &'static str,
+    /// The card of a breakpoint: its line.
+    pub dbg_point_title: &'static str,
+    /// The condition of a breakpoint.
+    pub dbg_point_if: &'static str,
+    /// From which time on a breakpoint stops.
+    pub dbg_point_hits: &'static str,
+    /// What a breakpoint writes instead of stopping.
+    pub dbg_point_says: &'static str,
+    /// The button that keeps what is asked of a breakpoint.
+    pub dbg_point_done: &'static str,
+    /// The button that takes a breakpoint away.
+    pub dbg_point_remove: &'static str,
+    /// The condition of a breakpoint makes no sense for the debugger: its line, why.
+    pub dbg_point_refused: &'static str,
     /// Why the program stopped: a breakpoint, a step, a pause, an exception, its start.
     pub dbg_reasons: [&'static str; 5],
     /// The Python environment of the project no longer starts: its folder, the command that makes it again.

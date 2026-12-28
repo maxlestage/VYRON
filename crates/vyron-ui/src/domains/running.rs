@@ -50,6 +50,7 @@ impl Workbench {
             | CommandId::StepInto
             | CommandId::StepOut
             | CommandId::ToggleBreakpoint
+            | CommandId::EditBreakpoint
             | CommandId::RemoveAllBreakpoints
             | CommandId::ShowDebugger => self.debug_command(command),
             CommandId::SendHttpRequest => self.send_http_at_caret(),

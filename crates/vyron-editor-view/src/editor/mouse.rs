@@ -58,6 +58,12 @@ pub(super) fn spelling(
     }
 }
 
+/// Whether the pointer is over the column of the breakpoints.
+pub(super) fn on_points(f: &Frame<'_>, response: &Response) -> bool {
+    let pos = response.interact_pointer_pos().or(response.hover_pos());
+    pos.is_some_and(|pos| f.is_on_points(pos.x))
+}
+
 impl Mouse<'_> {
     fn row_at(&self, y: f32) -> usize {
         self.f.row_at(y, self.rows)
@@ -182,13 +188,16 @@ impl Mouse<'_> {
         true
     }
 
-    /// The column of the breakpoints: a click puts one or takes it away.
+    /// The column of the breakpoints: a click puts one or takes it away, a
+    /// right click asks when it stops.
     fn breakpoints(&self, ui: &Ui, doc: &mut Document) -> bool {
-        let points_x = self.f.visible_left + 11.0;
-        let Some(pos) = self
-            .pressed(ui)
-            .filter(|pos| pos.x >= points_x && pos.x < points_x + self.f.point_w)
-        else {
+        if on_points(self.f, self.response) && self.response.secondary_clicked() {
+            if let Some(pos) = self.response.interact_pointer_pos() {
+                doc.breakpoints.asked = Some((self.line_at(pos.y), pos));
+            }
+            return true;
+        }
+        let Some(pos) = self.pressed(ui).filter(|pos| self.f.is_on_points(pos.x)) else {
             return false;
         };
         doc.breakpoints.toggle(self.line_at(pos.y));

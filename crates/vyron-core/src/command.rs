@@ -514,6 +514,8 @@ pub enum CommandId {
     StepOut,
     /// Puts a breakpoint on the line of the caret, or takes it away.
     ToggleBreakpoint,
+    /// Asks when the breakpoint of the line of the caret stops.
+    EditBreakpoint,
     /// Takes away every breakpoint.
     RemoveAllBreakpoints,
     /// Shows the debugger in the bottom panel.
@@ -890,7 +892,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 404] = [
+    pub const ALL: [CommandId; 405] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1129,6 +1131,7 @@ impl CommandId {
         CommandId::StepInto,
         CommandId::StepOut,
         CommandId::ToggleBreakpoint,
+        CommandId::EditBreakpoint,
         CommandId::RemoveAllBreakpoints,
         CommandId::ShowDebugger,
         CommandId::RefreshExplorer,
@@ -1553,6 +1556,7 @@ impl CommandId {
             CommandId::StepInto => "debug.step_into",
             CommandId::StepOut => "debug.step_out",
             CommandId::ToggleBreakpoint => "debug.toggle_breakpoint",
+            CommandId::EditBreakpoint => "debug.edit_breakpoint",
             CommandId::RemoveAllBreakpoints => "debug.remove_breakpoints",
             CommandId::ShowDebugger => "debug.show",
             CommandId::RefreshExplorer => "explorer.refresh",

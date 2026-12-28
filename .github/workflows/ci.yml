@@ -252,7 +252,7 @@ jobs:
         run: |
           cargo clippy -p vyron-app --all-targets --features rehearsal --locked -- -D warnings
           cargo test -p vyron-app --features rehearsal --locked
-      - name: Real language servers and debuggers (clangd 22, pyright, rust-analyzer, gopls, gdb, debugpy, Delve, Rythme)
+      - name: Real language servers and debuggers (clangd 22, pyright, rust-analyzer, gopls, gdb, debugpy, Delve, Node, Rythme)
         run: |
           curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -264,6 +264,11 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q clangd-22 gdb
           sudo ln -sf /usr/bin/clangd-22 /usr/local/bin/clangd
           npm install -g pyright@1.1.414
+          # What runs the tests of a JavaScript project, for its debugger:
+          # nothing of these packages runs while they are installed.
+          node --version
+          mkdir "$RUNNER_TEMP/node-tools"
+          npm install --prefix "$RUNNER_TEMP/node-tools" --ignore-scripts --no-audit --no-fund tsx@4.23.16 jest@30.5.2 vitest@5.1.2 mocha@12.0.3
           # The system refuses that pip adds to its own Python.
           python3 -m venv "$RUNNER_TEMP/debugpy"
           "$RUNNER_TEMP/debugpy/bin/python" -m pip install -q debugpy==1.8.23 pytest==9.2.0 ruff==0.17.8
@@ -294,7 +299,7 @@ jobs:
           # gopls, before those of the system.
           export PATH="$RUNNER_TEMP/debugpy/bin:$RUNNER_TEMP/golang:$RUNNER_TEMP/golang/go/bin:$PATH"
           cargo test --locked --no-fail-fast -p vyron-ui --test language_servers --test debugger -- --ignored --test-threads=1
-          cargo test --locked -p vyron-dap --test real -- --ignored --test-threads=1
+          VYRON_TEST_NODE_TOOLS="$RUNNER_TEMP/node-tools" cargo test --locked -p vyron-dap --test real -- --ignored --test-threads=1
           cargo test --locked -p vyron-core --lib ruff -- --ignored
           # What VYRON proposes to build and test a project of each language,
           # with the tools this machine has: it says which it has not.

@@ -19,7 +19,7 @@ use vyron_dap::adapters::{self, Kind, Plan, Problem};
 use vyron_dap::faults::{self, Cause, Fault};
 use vyron_dap::{Session, Value, json};
 use vyron_editor::Rope;
-use vyron_editor_view::debug::Breakpoints;
+use vyron_editor_view::debug::{Breakpoints, Mark};
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, strong};
 use vyron_panel::task::Task;
@@ -89,6 +89,19 @@ pub struct Variable {
     pub reference: i64,
 }
 
+/// A stop at a breakpoint that the debugger left to VYRON to judge.
+#[derive(Debug, Clone)]
+pub struct Judged {
+    /// What the debugger said of the stop.
+    pub stop: Value,
+    /// The breakpoint.
+    pub mark: Mark,
+    /// Its file.
+    pub path: PathBuf,
+    /// The call the program is in, for the debugger.
+    pub frame: i64,
+}
+
 /// What a request was for. What depends on where the program stopped
 /// carries the epoch of the stop: an answer of an older stop is dropped.
 #[derive(Debug, Clone)]
@@ -99,6 +112,13 @@ pub enum Pending {
     Launch,
     /// The breakpoints of a file.
     Breakpoints(PathBuf),
+    /// Where the program stopped, to judge whether it is to stop there: what
+    /// the debugger said of the stop.
+    Judge(Value),
+    /// Whether a condition is true there.
+    Condition(Box<Judged>),
+    /// What a breakpoint writes there.
+    Says(Box<Judged>),
     /// The end of the configuration: the program may run.
     Configured,
     /// The frames of a thread, at a stop (its epoch).
@@ -205,6 +225,8 @@ pub struct Run {
     pub every_error: bool,
     /// What the debugger can do: its answer to the first request.
     pub capabilities: Value,
+    /// How many times each breakpoint judged by VYRON was reached.
+    pub passes: HashMap<(PathBuf, usize), u32>,
     /// How many times the program stopped or went on.
     pub stop: u64,
     /// The error the program is stopped on.
@@ -249,6 +271,7 @@ impl Run {
             args: Vec::new(),
             every_error: false,
             capabilities: Value::Null,
+            passes: HashMap::new(),
             stop: 0,
             fault: None,
             fault_question: None,
@@ -305,11 +328,27 @@ impl Run {
     }
 }
 
+/// When a breakpoint stops, being typed.
+pub struct Card {
+    /// The file of the breakpoint.
+    pub path: PathBuf,
+    /// Its line, from 0.
+    pub line: usize,
+    /// Where on the screen it is asked.
+    pub at: egui::Pos2,
+    /// What is typed: the condition, from which time on, what to write.
+    pub typed: [String; 3],
+    /// It takes the keyboard at the next frame.
+    pub focus: bool,
+}
+
 /// The debugger of the workbench.
 #[derive(Default)]
 pub struct Debugger {
     /// The breakpoints of the files that are not open.
-    pub closed: HashMap<PathBuf, Vec<usize>>,
+    pub closed: HashMap<PathBuf, Vec<Mark>>,
+    /// The card that asks when a breakpoint stops.
+    pub card: Option<Card>,
     /// The session, if one runs.
     pub run: Option<Run>,
     /// The console.
@@ -344,11 +383,11 @@ impl Debugger {
     /// Keeps the breakpoints of a document that closes.
     pub fn keep(&mut self, doc: &vyron_editor_view::document::Document) {
         if let Some(path) = &doc.path {
-            let lines = doc.breakpoints.lines();
-            if lines.is_empty() {
+            let marks = doc.breakpoints.marks.clone();
+            if marks.is_empty() {
                 self.closed.remove(path);
             } else {
-                self.closed.insert(path.clone(), lines);
+                self.closed.insert(path.clone(), marks);
             }
         }
     }
@@ -357,8 +396,8 @@ impl Debugger {
     pub fn restore(&mut self, path: &Path) -> Breakpoints {
         self.closed
             .remove(path)
-            .map(|lines| {
-                let mut b = Breakpoints::at(&lines);
+            .map(|marks| {
+                let mut b = Breakpoints::with(marks);
                 b.dirty = true;
                 b
             })
@@ -481,6 +520,8 @@ pub fn problem_text(t: &Strings, problem: &Problem) -> String {
             install,
         } => fill(t.dbg_delve_old, &[go, install]),
         Problem::OldDelve { go: None, install } => fill(t.dbg_delve_ancient, &[install]),
+        Problem::OldNode { has, needs } => fill(t.dbg_node_old, &[has, needs]),
+        Problem::NodeNeeds { tool, install } => fill(t.dbg_node_needs, &[tool, install]),
         Problem::Other(e) => e.clone(),
         Problem::Cancelled => t.dbg_ended.to_owned(),
     }

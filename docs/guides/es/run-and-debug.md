@@ -72,16 +72,16 @@ run = "cargo build --release"
 
 ## Depurar
 
-1. Haz clic en el margen (o `F9`) para poner un punto de interrupción.
-2. `F5` compila e inicia el programa bajo el depurador (lldb-dap o GDB para Rust, C y C++, debugpy para Python, Delve para Go, el del propio Rythme para Rythme). No espera los símbolos que el sistema querría descargar de Internet con LLDB; para tenerlos, nombra su servidor en tu `~/.lldbinit`.
+1. Haz clic en el margen (o `F9`) para poner un punto de interrupción. Un clic derecho dice cuándo se detiene: si una condición es verdadera, a partir de una pasada, o para escribir un mensaje sin parar (`total = {total}`).
+2. `F5` compila e inicia el programa bajo el depurador (lldb-dap o GDB para Rust, C y C++, debugpy para Python, Delve para Go, el del propio Rythme para Rythme, Node.js para JavaScript y TypeScript). No espera los símbolos que el sistema querría descargar de Internet con LLDB; para tenerlos, nombra su servidor en tu `~/.lldbinit`.
 3. Cuando se detiene, el panel *Depuración* muestra las variables, la pila de llamadas y una consola; los valores también se escriben al final de las líneas.
 4. `F10`, `F11`, `Mayús+F11` pasan por encima, entran, salen; `F6` pausa, `Mayús+F5` detiene.
 
 ### Cuando el programa falla
 
-Se detiene solo donde ocurrió el error, sin punto de interrupción: una excepción que nada captura en Python o C++, un acceso a memoria prohibida o una división entre cero en C, un `panic!` en Rust, un `panic` en Go, un error en Rythme. El motivo se escribe al final de la línea y arriba en el panel, y puedes mirar las variables.
+Se detiene solo donde ocurrió el error, sin punto de interrupción: una excepción que nada captura en Python, C++, JavaScript o TypeScript, un acceso a memoria prohibida o una división entre cero en C, un `panic!` en Rust, un `panic` en Go, un error en Rythme. El motivo se escribe al final de la línea y arriba en el panel, y puedes mirar las variables.
 
-En Python y C++, marca *Detenerse también en los errores que el programa captura* para ver cada error en cuanto se lanza. Actúa enseguida, incluso mientras el programa se ejecuta; con GDB, VYRON lo pausa un instante para ello y luego lo reanuda.
+En Python, C++, JavaScript y TypeScript, marca *Detenerse también en los errores que el programa captura* para ver cada error en cuanto se lanza. Actúa enseguida, incluso mientras el programa se ejecuta; con GDB, VYRON lo pausa un instante para ello y luego lo reanuda.
 
 ### Dar argumentos al programa
 
@@ -106,6 +106,10 @@ Los otros programas de Python que inicia el tuyo se ejecutan normalmente, sin de
 ### Go
 
 `F5` compila e inicia el paquete del archivo abierto, si es un programa (`package main`); en un archivo `_test.go`, ejecuta los tests del paquete. En una biblioteca, te pide que abras uno u otro. Hacen falta Go y su depurador, Delve: si falta uno, o si es demasiado antiguo, VYRON te dice cómo instalarlo.
+
+### JavaScript y TypeScript
+
+`F5` ejecuta el archivo abierto con el Node.js del ordenador, sin nada más que instalar. TypeScript necesita Node.js 22.18 o posterior, o la herramienta `tsx` en tu proyecto; un archivo `.jsx` o `.tsx` necesita `tsx`, y VYRON da el comando que la añade. En un archivo de tests, ejecuta sus tests con Jest, Vitest, Mocha o Node.js, según el proyecto. Las páginas abiertas en un navegador no se depuran, ni los otros programas que inicia el tuyo.
 
 ### Rythme
 

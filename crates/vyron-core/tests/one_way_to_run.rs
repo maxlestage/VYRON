@@ -27,6 +27,7 @@ const TALKED_WITH: &[(&str, &str)] = &[
         "vyron-dap/src/adapters.rs",
         "a debugger waited for on a port",
     ),
+    ("vyron-dap/src/node.rs", "Node, asked and answering"),
     (
         "vyron-lsp/src/lib.rs",
         "a language server, asked and answering",

@@ -125,6 +125,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     {
         crate::git::hunk_card(wb, &ctx, t, &colors, at);
     }
+    crate::breakpoint::card(wb, &ctx, t, &colors);
     crate::lsp::draw(wb, &ctx, t, &colors);
     crate::guide::window(wb, &ctx, t, &colors);
     message_over_window(wb, &ctx, &colors);

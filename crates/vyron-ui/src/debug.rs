@@ -25,8 +25,8 @@ use vyron_core::i18n::fill;
 use vyron_core::{CommandId, Strings};
 use vyron_dap::adapters::{self, Kind, Plan, Problem};
 use vyron_dap::{Incoming, Session, Value, json};
-use vyron_dap::{arguments, faults};
-pub use vyron_editor_view::debug::{Breakpoints, Mark, Moved, moved_lines};
+use vyron_dap::{arguments, faults, points};
+pub use vyron_editor_view::debug::{Breakpoints, Mark, Moved, When, moved_lines};
 use vyron_panel::task::{Ended, Task as Work};
 pub use vyron_panels::debug::*;
 pub(crate) use vyron_panels::debug_launch::{Launch, Launches};
@@ -39,6 +39,13 @@ const REASON: Duration = Duration::from_secs(2);
 /// Waits at most `most` for that program to stop.
 pub fn finish(most: Duration) {
     vyron_dap::folder::finish(most);
+}
+
+/// The thread that stopped; when none is told (all stopped), the last one
+/// known.
+fn stopped_thread(run: &Run, kind: Kind, body: &Value) -> i64 {
+    let told = body["threadId"].as_i64().or(kind.first_thread());
+    told.or(run.threads.first().copied()).unwrap_or(1)
 }
 
 /// The scope to open after `reference`, which has no variable: the next one
@@ -116,6 +123,7 @@ impl Workbench {
                     d.breakpoints.toggle(line);
                 }
             }
+            CommandId::EditBreakpoint => self.edit_breakpoint(),
             CommandId::RemoveAllBreakpoints => {
                 for d in &mut self.docs {
                     if !d.breakpoints.marks.is_empty() {
@@ -552,25 +560,27 @@ impl Workbench {
 
     /// Sends the breakpoints of every file that has some, or that had some.
     fn send_breakpoints(&mut self, all: bool) {
-        let mut files: Vec<(PathBuf, Vec<usize>)> = Vec::new();
+        let mut files: Vec<(PathBuf, Vec<Mark>)> = Vec::new();
         for d in &mut self.docs {
             if let Some(path) = &d.path
                 && (all && !d.breakpoints.marks.is_empty() || d.breakpoints.dirty)
             {
-                files.push((path.clone(), d.breakpoints.lines()));
+                files.push((path.clone(), d.breakpoints.marks.clone()));
                 d.breakpoints.dirty = false;
             }
         }
         if all {
-            for (path, lines) in &self.running.debug.closed {
-                files.push((path.clone(), lines.clone()));
+            for (path, marks) in &self.running.debug.closed {
+                files.push((path.clone(), marks.clone()));
             }
         }
         let Some(run) = self.running.debug.run.as_mut() else {
             return;
         };
-        for (path, lines) in files {
-            let breakpoints: Vec<Value> = lines.iter().map(|l| json!({ "line": l + 1 })).collect();
+        let kind = run.kind().unwrap_or(Kind::Lldb);
+        for (path, marks) in files {
+            let asked = |mark| crate::breakpoint::asked(mark, kind, &run.capabilities);
+            let breakpoints: Vec<Value> = marks.iter().map(asked).collect();
             let source = vyron_core::process::plain(&path);
             run.ask(
                 "setBreakpoints",
@@ -755,7 +765,7 @@ impl Workbench {
                             }
                             if matches!(what, Pending::Evaluate) {
                                 self.running.debug.say(Voice::Problem, e);
-                            } else {
+                            } else if let Some(what) = self.not_judged(what, &e) {
                                 self.not_done(&what);
                                 tracing::debug!("debugger: {command}: {e}");
                             }
@@ -786,6 +796,9 @@ impl Workbench {
                     self.running
                         .debug
                         .say(Voice::Problem, fill(t.dbg_no_answer, &[&command, &secs]));
+                    let Some(what) = self.not_judged(what, "") else {
+                        continue;
+                    };
                     self.not_done(&what);
                     // Without an answer to these, the session cannot go on.
                     if matches!(
@@ -827,6 +840,18 @@ impl Workbench {
                 }
             }
         }
+    }
+
+    /// The debugger could not say whether a breakpoint stops, or what it
+    /// writes. Gives back what was asked when it was something else.
+    fn not_judged(&mut self, what: Pending, why: &str) -> Option<Pending> {
+        match what {
+            Pending::Judge(stop) => self.debug_stopped(stop),
+            Pending::Condition(judged) => self.condition_refused(*judged, why),
+            Pending::Says(judged) => self.says_known(&judged, Err(why)),
+            what => return Some(what),
+        }
+        None
     }
 
     /// The debugger refused something, or did not answer: the call stack
@@ -936,8 +961,17 @@ impl Workbench {
                 self.launch_at_last(false);
             }
             Pending::Errors | Pending::Pause | Pending::Other => {}
+            Pending::Judge(stop) => self.judge(stop, &body),
+            Pending::Condition(judged) => {
+                let is_true = body["result"].as_str().is_some_and(points::is_true);
+                self.condition_known(*judged, is_true);
+            }
+            Pending::Says(judged) => {
+                let text = body["result"].as_str().unwrap_or_default();
+                self.says_known(&judged, Ok(text));
+            }
             Pending::Breakpoints(path) => {
-                let placed: Vec<(usize, bool)> = body["breakpoints"]
+                let placed: Vec<(usize, bool, String)> = body["breakpoints"]
                     .as_array()
                     .map(|list| {
                         list.iter()
@@ -947,6 +981,7 @@ impl Workbench {
                                         .as_u64()
                                         .map_or(0, |l| l.saturating_sub(1) as usize),
                                     b["verified"].as_bool().unwrap_or(false),
+                                    b["message"].as_str().unwrap_or_default().to_owned(),
                                 )
                             })
                             .collect()
@@ -955,8 +990,9 @@ impl Workbench {
                 if let Some(d) = self.docs.iter_mut().find(|d| d.is_file(&path))
                     && d.breakpoints.marks.len() == placed.len()
                 {
-                    for (m, (line, verified)) in d.breakpoints.marks.iter_mut().zip(placed) {
+                    for (m, (line, verified, why)) in d.breakpoints.marks.iter_mut().zip(placed) {
                         m.verified = Some(verified);
+                        m.why = if verified { String::new() } else { why };
                         if verified && line > 0 {
                             m.line = line;
                         }
@@ -1184,6 +1220,52 @@ impl Workbench {
         }
     }
 
+    /// The program is stopped, for the person to see.
+    pub(crate) fn debug_stopped(&mut self, body: Value) {
+        // Node judges a condition by itself, and stops there when it makes no
+        // sense.
+        let refused = &body["refused"];
+        if let (Some(line), Some(why)) = (refused["line"].as_u64(), refused["why"].as_str()) {
+            let said = fill(self.strings().dbg_point_refused, &[&line, &why]);
+            self.running.debug.say(Voice::Problem, said);
+        }
+        let Some(run) = self.running.debug.run.as_mut() else {
+            return;
+        };
+        let Some(kind) = run.kind() else {
+            return;
+        };
+        let thread = stopped_thread(run, kind, &body);
+        let reason = faults::reason(kind, &body);
+        run.phase = Phase::Stopped(thread, reason.to_owned());
+        run.forget_stop();
+        let epoch = run.epoch;
+        run.ask(
+            "stackTrace",
+            json!({ "threadId": thread, "startFrame": 0, "levels": 64 }),
+            Pending::StackTrace(epoch),
+        );
+        if let (Some(fault), Some(question)) =
+            (faults::of_stop(kind, &body), faults::question(kind, &body))
+        {
+            // Said once it is known whole.
+            run.fault = Some(fault);
+            run.fault_question = Some(question);
+        } else if let Some(fault) = faults::of_stop(kind, &body) {
+            // Without a word on the error: more is asked.
+            if fault.said.is_empty() && run.capabilities["supportsExceptionInfoRequest"] == true {
+                let stop = run.stop;
+                run.ask(
+                    "exceptionInfo",
+                    json!({ "threadId": thread }),
+                    Pending::Fault(stop),
+                );
+            }
+            self.fault_known(fault);
+        }
+        self.show_debugger();
+    }
+
     fn debug_event(&mut self, event: &str, body: Value) {
         let t = self.strings();
         match event {
@@ -1195,12 +1277,7 @@ impl Workbench {
                 let Some(kind) = run.kind() else {
                     return;
                 };
-                // Without its thread (all stopped): the last one known.
-                let thread = body["threadId"]
-                    .as_i64()
-                    .or(kind.first_thread())
-                    .or_else(|| run.threads.first().copied())
-                    .unwrap_or(1);
+                let thread = stopped_thread(run, kind, &body);
                 run.thread_seen(thread);
                 let reason = faults::reason(kind, &body);
                 // The pause VYRON asked for: it tells the debugger what it
@@ -1213,35 +1290,10 @@ impl Workbench {
                     }
                     return;
                 }
-                run.phase = Phase::Stopped(thread, reason.to_owned());
-                run.forget_stop();
-                let epoch = run.epoch;
-                run.ask(
-                    "stackTrace",
-                    json!({ "threadId": thread, "startFrame": 0, "levels": 64 }),
-                    Pending::StackTrace(epoch),
-                );
-                if let (Some(fault), Some(question)) =
-                    (faults::of_stop(kind, &body), faults::question(kind, &body))
-                {
-                    // Said once it is known whole.
-                    run.fault = Some(fault);
-                    run.fault_question = Some(question);
-                } else if let Some(fault) = faults::of_stop(kind, &body) {
-                    // Without a word on the error: more is asked.
-                    if fault.said.is_empty()
-                        && run.capabilities["supportsExceptionInfoRequest"] == true
-                    {
-                        let stop = run.stop;
-                        run.ask(
-                            "exceptionInfo",
-                            json!({ "threadId": thread }),
-                            Pending::Fault(stop),
-                        );
-                    }
-                    self.fault_known(fault);
+                let reason = reason.to_owned();
+                if !self.judges(&reason, thread, &body) {
+                    self.debug_stopped(body);
                 }
-                self.show_debugger();
             }
             "continued" => {
                 self.running.debug.values_dirty = true;
@@ -1597,9 +1649,23 @@ fn launch_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
     ui.add_space(6.0);
 }
 
+/// When a breakpoint stops, in short.
+fn told(mark: &Mark) -> String {
+    let When {
+        condition,
+        hits,
+        says,
+    } = &mark.when;
+    let hits = (*hits > 1).then(|| format!("≥ {hits}"));
+    let says = (!says.is_empty()).then(|| format!("« {says} »"));
+    let condition = Some(condition.clone()).filter(|c| !c.is_empty());
+    let all: Vec<String> = [condition, hits, says].into_iter().flatten().collect();
+    all.join(" · ")
+}
+
 /// The breakpoints of the open files, when no session runs.
 fn breakpoints_list(wb: &Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
-    let marks: Vec<(String, usize)> = wb
+    let marks: Vec<(String, usize, String)> = wb
         .docs
         .iter()
         .flat_map(|d| {
@@ -1607,7 +1673,7 @@ fn breakpoints_list(wb: &Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) 
             d.breakpoints
                 .marks
                 .iter()
-                .map(move |m| (name.clone(), m.line))
+                .map(move |m| (name.clone(), m.line, told(m)))
         })
         .collect();
     if marks.is_empty() {
@@ -1615,10 +1681,14 @@ fn breakpoints_list(wb: &Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) 
     }
     ui.add_space(8.0);
     section(ui, t.dbg_breakpoints, colors);
-    for (name, line) in marks {
+    for (name, line, when) in marks {
         ui.horizontal(|ui| {
             ui.label(RichText::new("●").color(colors.error).size(11.0));
             ui.label(RichText::new(format!("{name}:{}", line + 1)).size(12.5));
+            if !when.is_empty() {
+                let when = RichText::new(when).monospace().size(12.0);
+                ui.add(egui::Label::new(when.color(colors.text_muted)).truncate());
+            }
         });
     }
 }

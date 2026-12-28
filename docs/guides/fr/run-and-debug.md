@@ -72,16 +72,16 @@ run = "cargo build --release"
 
 ## Déboguer
 
-1. Cliquez dans la marge (ou `F9`) pour poser un point d'arrêt.
-2. `F5` compile et démarre le programme sous le débogueur (lldb-dap ou GDB pour Rust, C et C++, debugpy pour Python, Delve pour Go, celui de Rythme pour Rythme). Il n'attend pas les symboles que le système voudrait télécharger d'Internet avec LLDB ; pour les avoir, nommez leur serveur dans votre `~/.lldbinit`.
+1. Cliquez dans la marge (ou `F9`) pour poser un point d'arrêt. Un clic droit dit quand il s'arrête : si une condition est vraie, à partir d'un certain passage, ou pour écrire un message sans s'arrêter (`total = {total}`).
+2. `F5` compile et démarre le programme sous le débogueur (lldb-dap ou GDB pour Rust, C et C++, debugpy pour Python, Delve pour Go, celui de Rythme pour Rythme, Node.js pour JavaScript et TypeScript). Il n'attend pas les symboles que le système voudrait télécharger d'Internet avec LLDB ; pour les avoir, nommez leur serveur dans votre `~/.lldbinit`.
 3. Quand il s'arrête, le panneau *Débogage* montre les variables, la pile d'appels et une console ; les valeurs s'écrivent aussi au bout des lignes.
 4. `F10`, `F11`, `Maj+F11` passent par-dessus, entrent, sortent ; `F6` met en pause, `Maj+F5` arrête.
 
 ### Quand le programme plante
 
-Il s'arrête de lui-même là où l'erreur s'est produite, sans point d'arrêt : une exception que rien ne rattrape en Python ou en C++, un accès interdit à la mémoire ou une division par zéro en C, un `panic!` en Rust, un `panic` en Go, une erreur en Rythme. La raison est écrite au bout de la ligne et en haut du panneau, et vous pouvez regarder les variables.
+Il s'arrête de lui-même là où l'erreur s'est produite, sans point d'arrêt : une exception que rien ne rattrape en Python, en C++, en JavaScript ou en TypeScript, un accès interdit à la mémoire ou une division par zéro en C, un `panic!` en Rust, un `panic` en Go, une erreur en Rythme. La raison est écrite au bout de la ligne et en haut du panneau, et vous pouvez regarder les variables.
 
-En Python et en C++, cochez *S'arrêter aussi sur les erreurs que le programme rattrape* pour voir chaque erreur dès qu'elle est lancée. La case agit aussitôt, même pendant que le programme tourne ; avec GDB, VYRON le met en pause un court instant pour cela, puis le relance.
+En Python, C++, JavaScript et TypeScript, cochez *S'arrêter aussi sur les erreurs que le programme rattrape* pour voir chaque erreur dès qu'elle est lancée. La case agit aussitôt, même pendant que le programme tourne ; avec GDB, VYRON le met en pause un court instant pour cela, puis le relance.
 
 ### Donner des arguments au programme
 
@@ -106,6 +106,10 @@ Les autres programmes Python que le vôtre démarre tournent normalement, sans s
 ### Go
 
 `F5` compile et lance le paquet du fichier ouvert, s'il est un programme (`package main`) ; dans un fichier `_test.go`, il lance les tests du paquet. Dans une bibliothèque, il vous demande d'ouvrir l'un ou l'autre. Il faut Go et son débogueur, Delve : s'il en manque un, ou s'il est trop ancien, VYRON vous dit comment l'installer.
+
+### JavaScript et TypeScript
+
+`F5` lance le fichier ouvert avec le Node.js de l'ordinateur, sans rien d'autre à installer. TypeScript demande Node.js 22.18 ou plus récent, ou l'outil `tsx` dans votre projet ; un fichier `.jsx` ou `.tsx` demande `tsx`, et VYRON donne la commande qui l'ajoute. Dans un fichier de tests, il lance ses tests avec Jest, Vitest, Mocha ou Node.js, selon le projet. Les pages ouvertes dans un navigateur ne sont pas déboguées, ni les autres programmes que le vôtre démarre.
 
 ### Rythme
 

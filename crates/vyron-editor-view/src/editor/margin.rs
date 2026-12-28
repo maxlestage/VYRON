@@ -106,7 +106,8 @@ pub(super) fn numbers(
 }
 
 /// The breakpoints: red dots; a hollow one where the debugger could not
-/// place it; a pale one under the pointer, where a click puts one. And the
+/// place it, one with an equals sign when it has a condition, a diamond when it
+/// only writes; a pale one under the pointer, where a click puts one. And the
 /// bookmarks, and where the program stopped.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn points(
@@ -133,7 +134,7 @@ pub(super) fn points(
     let radius = (point_w * 0.27).min(row * 0.3);
     let hovered = response
         .hover_pos()
-        .filter(|&p| p.x >= points_x && p.x < points_x + point_w)
+        .filter(|p| f.is_on_points(p.x) && !doc.breakpoints.asking)
         .map(|p| folds.line_of(row_at(p.y)));
     if hovered.is_some() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -144,7 +145,21 @@ pub(super) fn points(
                 id.with("points-tip"),
                 egui::PopupAnchor::Pointer,
             )
-            .show(|ui| ui.label(options.breakpoint_help));
+            .show(|ui| {
+                ui.set_max_width(420.0);
+                let of_line = |m: &&crate::debug::Mark| Some(m.line) == hovered;
+                if let Some(mark) = doc.breakpoints.marks.iter().find(of_line) {
+                    for said in [&mark.when.condition, &mark.when.says] {
+                        if !said.is_empty() {
+                            ui.label(egui::RichText::new(said).monospace());
+                        }
+                    }
+                    if !mark.why.is_empty() {
+                        ui.label(egui::RichText::new(&mark.why).color(colors.error));
+                    }
+                }
+                ui.label(options.breakpoint_help)
+            });
         }
     }
     for r in shown {
@@ -179,8 +194,28 @@ pub(super) fn points(
             Some(m) if m.verified == Some(false) => {
                 painter.circle_stroke(center, radius, Stroke::new(1.5, colors.text_muted));
             }
-            Some(_) => {
+            // It writes and goes on: a diamond.
+            Some(m) if !m.when.says.is_empty() => {
+                let r = radius * 1.2;
+                let sides = [vec2(0.0, -r), vec2(r, 0.0), vec2(0.0, r), vec2(-r, 0.0)];
+                let points = sides.map(|side| center + side).to_vec();
+                painter.add(egui::Shape::convex_polygon(
+                    points,
+                    colors.error,
+                    Stroke::NONE,
+                ));
+            }
+            Some(m) => {
                 painter.circle_filled(center, radius, colors.error);
+                // Not each time: an equals sign in it.
+                if !m.when.is_always() {
+                    let w = radius * 0.5;
+                    for y in [-0.25, 0.25] {
+                        let y = center.y + radius * y;
+                        let line = Stroke::new(1.3, colors.background);
+                        painter.hline(center.x - w..=center.x + w, y, line);
+                    }
+                }
             }
             None if hovered == Some(line) => {
                 painter.circle_filled(center, radius, colors.error.gamma_multiply(0.35));

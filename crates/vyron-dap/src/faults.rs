@@ -92,7 +92,10 @@ pub fn functions(language: Language) -> &'static [&'static str] {
 
 /// Whether programs of this language throw errors that they may catch.
 pub fn catches(language: Language) -> bool {
-    matches!(language, Language::Python | Language::Cpp)
+    matches!(
+        language,
+        Language::Python | Language::Cpp | Language::JavaScript | Language::TypeScript
+    )
 }
 
 /// The kind of error a signal, or its like on macOS and Windows, stands

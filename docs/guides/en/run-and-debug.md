@@ -72,16 +72,16 @@ run = "cargo build --release"
 
 ## Debug
 
-1. Click in the margin (or `F9`) to put a breakpoint.
-2. `F5` builds and starts the program under the debugger (lldb-dap or GDB for Rust, C and C++, debugpy for Python, Delve for Go, Rythme’s own for Rythme). It does not wait for the symbols that the system would download from the Internet with LLDB; to have them, name their server in your `~/.lldbinit`.
+1. Click in the margin (or `F9`) to put a breakpoint. A right click says when it stops: if a condition is true, from a given pass, or to write a message without stopping (`total = {total}`).
+2. `F5` builds and starts the program under the debugger (lldb-dap or GDB for Rust, C and C++, debugpy for Python, Delve for Go, Rythme’s own for Rythme, Node.js for JavaScript and TypeScript). It does not wait for the symbols that the system would download from the Internet with LLDB; to have them, name their server in your `~/.lldbinit`.
 3. When it stops, the *Debug* panel shows the variables, the call stack and a console; the values are also written at the end of the lines.
 4. `F10`, `F11`, `Shift+F11` step over, into, out; `F6` pauses, `Shift+F5` stops.
 
 ### When the program crashes
 
-It stops by itself where the error happened, without a breakpoint: an exception that nothing catches in Python or C++, an access to forbidden memory or a division by zero in C, a `panic!` in Rust, a `panic` in Go, an error in Rythme. The reason is written at the end of the line and at the top of the panel, and you can look at the variables.
+It stops by itself where the error happened, without a breakpoint: an exception that nothing catches in Python, C++, JavaScript or TypeScript, an access to forbidden memory or a division by zero in C, a `panic!` in Rust, a `panic` in Go, an error in Rythme. The reason is written at the end of the line and at the top of the panel, and you can look at the variables.
 
-In Python and C++, tick *Also stop on the errors the program catches* to see each error as soon as it is thrown. It takes effect at once, even while the program runs; with GDB, VYRON pauses it for a moment to do so, then lets it go on.
+In Python, C++, JavaScript and TypeScript, tick *Also stop on the errors the program catches* to see each error as soon as it is thrown. It takes effect at once, even while the program runs; with GDB, VYRON pauses it for a moment to do so, then lets it go on.
 
 ### Give arguments to the program
 
@@ -106,6 +106,10 @@ The other Python programs that yours starts run normally, without stopping at th
 ### Go
 
 `F5` builds and starts the package of the open file, when it is a program (`package main`); in a `_test.go` file, it runs the tests of the package. In a library, it asks you to open one or the other. Go and its debugger, Delve, are needed: if one is missing or too old, VYRON tells you how to install it.
+
+### JavaScript and TypeScript
+
+`F5` runs the open file with the Node.js of the computer, with nothing else to install. TypeScript needs Node.js 22.18 or newer, or the tool `tsx` in your project; a `.jsx` or `.tsx` file needs `tsx`, and VYRON gives the command that adds it. In a file of tests, it runs its tests with Jest, Vitest, Mocha or Node.js, as the project does. Pages open in a browser are not debugged, nor are the other programs that yours starts.
 
 ### Rythme
 

@@ -1038,3 +1038,602 @@ fn a_go_program_that_does_not_build_says_why() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Six times round, with four breakpoints from `line` on: when `i` is 2, from
+/// the fifth time on, one that only writes, and from the third time `i` is
+/// more than 2. Each debugger stops at the same places, and writes the same.
+fn stops_only_when_asked(plan: &adapters::Plan, file: &Path, line: usize) {
+    use vyron_dap::points::Point;
+    eprintln!("debugger: {:?}", plan.adapter);
+    let kind = plan.adapter.kind;
+    let mut session = Session::start_for(plan, || {}).unwrap();
+    let mut seen = Vec::new();
+    let init = session.request("initialize", adapters::initialize_arguments(kind, "en"));
+    let able = answer(&mut session, &mut seen, init);
+    let launch = (!kind.launches_last()).then(|| session.request("launch", plan.launch.clone()));
+    event(&mut session, &mut seen, "initialized");
+    let point = |after, condition, hits, says| Point {
+        line: line - 1 + after,
+        condition,
+        hits,
+        says,
+    };
+    let mut points = vec![
+        point(0, "i == 2", 0, ""),
+        point(1, "", 5, ""),
+        point(2, "", 0, "i is {i}"),
+        point(3, "i > 2", 3, ""),
+    ];
+    let mut stops = vec![(0, "2"), (1, "5"), (3, "5"), (1, "6"), (3, "6")];
+    // It counts otherwise: VYRON judges that one, in its window.
+    if kind == Kind::Debugpy {
+        points.pop();
+        stops.retain(|(after, _)| *after < 3);
+    }
+    let mut ours = points.iter().map(|p| p.is_ours(kind, &able));
+    assert!(ours.all(|ours| !ours), "{able}");
+    let set = session.request(
+        "setBreakpoints",
+        json!({
+            "source": { "path": file },
+            "breakpoints": points.iter().map(|p| p.asked(kind, &able)).collect::<Vec<_>>(),
+        }),
+    );
+    answer(&mut session, &mut seen, set);
+    let launch = configured(&mut session, &mut seen, kind, &able, &plan.launch, launch);
+    answer(&mut session, &mut seen, launch);
+    for expected in stops {
+        let stopped = event(&mut session, &mut seen, "stopped");
+        let thread = stopped["threadId"].as_i64().unwrap_or(1);
+        let trace = session.request("stackTrace", json!({ "threadId": thread, "levels": 1 }));
+        let trace = answer(&mut session, &mut seen, trace);
+        let top = &trace["stackFrames"][0];
+        let eval = session.request(
+            "evaluate",
+            json!({ "expression": "i", "frameId": top["id"], "context": kind.console_context() }),
+        );
+        let eval = answer(&mut session, &mut seen, eval);
+        let (after, i) = expected;
+        assert_eq!(top["line"], line + after, "i should be {i}: {eval}");
+        let value = eval["result"].as_str().unwrap_or_default();
+        // LLDB says `(int) $0 = 2`.
+        assert_eq!(value.rsplit(' ').next(), Some(i), "at {after}");
+        let go = session.request("continue", json!({ "threadId": thread }));
+        answer(&mut session, &mut seen, go);
+    }
+    event(&mut session, &mut seen, "exited");
+    let wrote: String = seen
+        .iter()
+        .filter_map(|m| match m {
+            Incoming::Event { event, body } if event == "output" => body["output"].as_str(),
+            _ => None,
+        })
+        .collect();
+    for i in 1..=6 {
+        assert!(wrote.contains(&format!("i is {i}")), "{wrote}");
+    }
+}
+
+const ROUNDS_IN_C: &str = "#include <stdio.h>\n\nint main(void) {\n    int a = 0, b = 0, c = 0, d = 0;\n    for (int i = 1; i <= 6; i++) {\n        a += i;\n        b += i;\n        c += i;\n        d += i;\n    }\n    printf(\"%d\\n\", a + b + c + d);\n    return 0;\n}\n";
+
+#[test]
+#[ignore = "needs a C compiler and lldb-dap or gdb"]
+fn a_c_program_stops_only_when_asked() {
+    let (dir, file) = program("when-c", "rounds.c", ROUNDS_IN_C);
+    stops_only_when_asked(&ready(&dir, &file, None), &file, 6);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs a C compiler and gdb 14 or later"]
+fn a_c_program_stops_only_when_asked_of_gdb() {
+    let Some(gdb) = gdb() else {
+        return;
+    };
+    let (dir, file) = program("when-gdb", "rounds.c", ROUNDS_IN_C);
+    stops_only_when_asked(&ready(&dir, &file, Some(gdb)), &file, 6);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs Python with debugpy"]
+fn a_python_program_stops_only_when_asked() {
+    let text = "a = b = c = d = 0\nfor i in range(1, 7):\n    a += i\n    b += i\n    c += i\n    d += i\nprint(a + b + c + d)\n";
+    let (dir, file) = program("when-python", "rounds.py", text);
+    stops_only_when_asked(&ready(&dir, &file, None), &file, 3);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs Go and Delve"]
+fn a_go_program_stops_only_when_asked() {
+    let text = "package main\n\nimport \"fmt\"\n\nfunc main() {\n\ta, b, c, d := 0, 0, 0, 0\n\tfor i := 1; i <= 6; i++ {\n\t\ta += i\n\t\tb += i\n\t\tc += i\n\t\td += i\n\t}\n\tfmt.Println(a + b + c + d)\n}\n";
+    let (dir, file) = program("when-go", "rounds.go", text);
+    stops_only_when_asked(&ready(&dir, &file, None), &file, 8);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs Node"]
+fn a_javascript_program_stops_at_a_breakpoint_and_shows_its_variables() {
+    let text = "function count(xs) {\n  const total = xs.reduce((a, b) => a + b, 0);\n  console.log(total);\n}\n\ncount([1, 2, 3, 4]);\n";
+    // As a module of `require`, then of `import`, whose files Node names
+    // otherwise; in a folder whose name an address writes otherwise.
+    for (name, file) in [("node-cjs", "count.js"), ("node é+[1]", "count.mjs")] {
+        let (dir, file) = program(name, file, text);
+        stops_and_shows_total(ready(&dir, &file, None), &file, 3);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+#[ignore = "needs Node 22.6 or later"]
+fn a_typescript_program_stops_at_a_breakpoint_and_shows_its_variables() {
+    let text = "interface Price {\n  cents: number;\n}\nfunction count(prices: Price[]): void {\n  const total: number = prices.reduce((a, b) => a + b.cents, 0);\n  console.log(total);\n}\n\ncount([{ cents: 3 }, { cents: 7 }]);\n";
+    let (dir, file) = program("node-ts", "count.ts", text);
+    stops_and_shows_total(ready(&dir, &file, None), &file, 6);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+const ROUNDS_IN_JAVASCRIPT: &str = "let a = 0, b = 0, c = 0, d = 0;\nfor (let i = 1; i <= 6; i++) {\n  a += i;\n  b += i;\n  c += i;\n  d += i;\n}\nconsole.log(a + b + c + d);\n";
+
+#[test]
+#[ignore = "needs Node"]
+fn a_javascript_program_stops_only_when_asked() {
+    let (dir, file) = program("when-node", "rounds.js", ROUNDS_IN_JAVASCRIPT);
+    stops_only_when_asked(&ready(&dir, &file, None), &file, 3);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+const JAVASCRIPT: &str = "function price(text) {\n  if (text === \"none\") throw new RangeError(`no price: ${text}`);\n  return null.cents;\n}\nfor (const given of process.argv.slice(2)) console.log(`[${given}]`);\ntry {\n  price(\"none\");\n} catch {\n  console.log(\"caught\");\n}\nprice(\"3\");\n";
+
+#[test]
+#[ignore = "needs Node"]
+fn a_javascript_program_stops_on_the_error_nothing_catches() {
+    let (dir, file) = program("node", "price.js", JAVASCRIPT);
+    let mut run = Errors::start(ready(&dir, &file, None), Language::JavaScript, false);
+    let (fault, line) = run.next(&file);
+    assert_eq!(
+        fault.said,
+        "TypeError: Cannot read properties of null (reading 'cents')"
+    );
+    assert_eq!(line, 3);
+    assert!(run.wrote.contains("caught"), "{}", run.wrote);
+    run.was_given_all();
+    run.goes_on();
+    let exited = event(&mut run.session, &mut run.seen, "exited");
+    assert_eq!(exited["exitCode"], 1);
+    run.read();
+    // What Node says to whoever debugs by hand is not of the program.
+    for own in ["Debugger", "inspector"] {
+        assert!(!run.wrote.contains(own), "{}", run.wrote);
+    }
+    assert!(run.wrote.contains("at price ("), "{}", run.wrote);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs Node"]
+fn a_javascript_program_stops_on_each_error_when_asked() {
+    let (dir, file) = program("node-each", "price.js", JAVASCRIPT);
+    let mut run = Errors::start(ready(&dir, &file, None), Language::JavaScript, true);
+    let (fault, line) = run.next(&file);
+    assert_eq!(fault.said, "RangeError: no price: none");
+    assert_eq!(line, 2);
+    assert!(!run.wrote.contains("caught"), "{}", run.wrote);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A session of Node with breakpoints in some files, once it is started.
+fn node(plan: &adapters::Plan, points: &[(&Path, Value)]) -> (Session, Vec<Incoming>, Vec<Value>) {
+    let mut session = Session::start_for(plan, || {}).unwrap();
+    let mut seen = Vec::new();
+    session.request("initialize", json!({}));
+    session.request("launch", plan.launch.clone());
+    event(&mut session, &mut seen, "initialized");
+    let mut answers = Vec::new();
+    for (file, points) in points {
+        let set = json!({ "source": { "path": file }, "breakpoints": points });
+        let set = session.request("setBreakpoints", set);
+        answers.push(answer(&mut session, &mut seen, set)["breakpoints"].clone());
+    }
+    let done = session.request("configurationDone", json!({}));
+    answer(&mut session, &mut seen, done);
+    (session, seen, answers)
+}
+
+/// Where the program is: the file and the line of each call.
+fn calls(session: &mut Session, seen: &mut Vec<Incoming>) -> Vec<(PathBuf, i64, String, i64)> {
+    let trace = session.request("stackTrace", json!({ "threadId": 1 }));
+    let trace = answer(session, seen, trace);
+    let frames = trace["stackFrames"].as_array().unwrap().iter();
+    frames
+        .map(|f| {
+            (
+                PathBuf::from(f["source"]["path"].as_str().unwrap_or_default()),
+                f["line"].as_i64().unwrap(),
+                f["name"].as_str().unwrap().to_owned(),
+                f["id"].as_i64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// What the compiler of TypeScript made is debugged in the file the person
+/// wrote: its breakpoints, its calls, step by step.
+#[test]
+#[ignore = "needs Node"]
+fn what_was_made_from_another_file_is_debugged_in_that_one() {
+    let (dir, _) = program("node-map", "package.json", "{}");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("dist")).unwrap();
+    let source = dir.join("src/area.ts");
+    std::fs::write(
+        &source,
+        "enum Size {\n  Small,\n}\n\nfunction area(s: Size) {\n  return s;\n}\n",
+    )
+    .unwrap();
+    // As the compiler writes it.
+    let made = "var Size;\n(function (Size) {\n    Size[Size[\"Small\"] = 0] = \"Small\";\n})(Size || (Size = {}));\nfunction area(s) {\n    return s;\n}\narea(3);\n//# sourceMappingURL=area.js.map";
+    let script = dir.join("dist/area.js");
+    std::fs::write(&script, made).unwrap();
+    let map = json!({
+        "version": 3, "file": "area.js", "sourceRoot": "", "sources": ["../src/area.ts"], "names": [],
+        "mappings": "AAAA,IAAK,IAEJ;AAFD,WAAK,IAAI;IACP,iCAAK,CAAA;AACP,CAAC,EAFI,IAAI,KAAJ,IAAI,QAER;AAED,SAAS,IAAI,CAAC,CAAO;IACnB,OAAO,CAAC,CAAC;AACX,CAAC"
+    });
+    std::fs::write(dir.join("dist/area.js.map"), map.to_string()).unwrap();
+    let plan = ready(&dir, &script, None);
+    let points = json!([{ "line": 2 }, { "line": 6, "condition": "s === 3" }]);
+    let (mut session, mut seen, answers) = node(&plan, &[(&source, points)]);
+    assert_eq!(answers[0][1]["verified"], false, "{answers:?}");
+    let placed = event(&mut session, &mut seen, "breakpoint");
+    assert_eq!(placed["breakpoint"]["verified"], true, "{placed}");
+    for line in [2, 6] {
+        let stopped = event(&mut session, &mut seen, "stopped");
+        assert_eq!(stopped["reason"], "breakpoint");
+        let calls = calls(&mut session, &mut seen);
+        assert_eq!((calls[0].0.as_path(), calls[0].1), (source.as_path(), line));
+        session.request("continue", json!({ "threadId": 1 }));
+    }
+    event(&mut session, &mut seen, "exited");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Step by step, into a module loaded later; a breakpoint added while the
+/// program runs; a wait, a pause; and what leads to a call after a wait.
+#[test]
+#[ignore = "needs Node"]
+fn a_javascript_program_is_followed_step_by_step() {
+    let main = "const { half } = require(\"./half\");\n\nasync function wait(ms) {\n  await new Promise((done) => setTimeout(done, ms));\n  const big = new Array(5000).fill(7);\n  big.name = \"many\";\n  return half(ms);\n}\n\nasync function main() {\n  const left = half(8);\n  await wait(10);\n  while (left) await wait(20);\n}\n\nmain();\n";
+    let (dir, file) = program("node-steps", "main.js", main);
+    let other = dir.join("half.js");
+    std::fs::write(&other, "function half(n) {\n  const at = { n, list: [n, \"a\"], when: new Map([[\"n\", n]]) };\n  return n / 2;\n}\n\nmodule.exports = { half };\n").unwrap();
+    let plan = ready(&dir, &file, None);
+    let (mut session, mut seen, answers) = node(&plan, &[(&file, json!([{ "line": 11 }]))]);
+    assert_eq!(answers[0][0]["line"], 11);
+    event(&mut session, &mut seen, "stopped");
+    let here = |session: &mut Session, seen: &mut Vec<Incoming>| {
+        let at = calls(session, seen).remove(0);
+        (at.0.file_name().unwrap().to_owned(), at.1, at.2)
+    };
+    let at = |file: &str, line, name: &str| (file.into(), line, name.to_owned());
+    assert_eq!(here(&mut session, &mut seen), at("main.js", 11, "main"));
+    for (command, expected) in [
+        ("stepIn", at("half.js", 2, "half")),
+        ("next", at("half.js", 3, "half")),
+    ] {
+        session.request(command, json!({ "threadId": 1 }));
+        let stopped = event(&mut session, &mut seen, "stopped");
+        assert_eq!(stopped["reason"], "step");
+        assert_eq!(here(&mut session, &mut seen), expected);
+    }
+    // What is there, seen at once, then opened.
+    let frame = calls(&mut session, &mut seen)[0].3;
+    let scopes = session.request("scopes", json!({ "frameId": frame }));
+    let scopes = answer(&mut session, &mut seen, scopes);
+    let mut inside = |reference: &Value, name: &str| {
+        let asked = session.request("variables", json!({ "variablesReference": reference }));
+        let all = answer(&mut session, &mut seen, asked);
+        let mut all = all["variables"].as_array().unwrap().iter();
+        let found = all.find(|v| v["name"] == name);
+        found.unwrap_or_else(|| panic!("no {name}")).clone()
+    };
+    let found = inside(&scopes["scopes"][0]["variablesReference"], "at");
+    assert_eq!(found["value"], "{n: 8, list: Array(2), when: Map(1)}",);
+    let list = inside(&found["variablesReference"], "list");
+    assert_eq!(list["value"], "[8, \"a\"]");
+    assert_eq!(inside(&list["variablesReference"], "1")["value"], "\"a\"");
+    session.request("stepOut", json!({ "threadId": 1 }));
+    event(&mut session, &mut seen, "stopped");
+    assert_eq!(here(&mut session, &mut seen).0, "main.js");
+
+    // Added while the program is stopped, in the file already there.
+    let set = json!({ "source": { "path": file }, "breakpoints": [{ "line": 7, "condition": "ms > 15" }] });
+    let set = session.request("setBreakpoints", set);
+    let set = answer(&mut session, &mut seen, set);
+    assert_eq!(set["breakpoints"][0]["verified"], true, "{set}");
+    session.request("continue", json!({ "threadId": 1 }));
+    event(&mut session, &mut seen, "stopped");
+    let all = calls(&mut session, &mut seen);
+    assert_eq!((all[0].1, all[0].2.as_str()), (7, "wait"));
+    assert!(all.iter().any(|c| c.2 == "main"), "{all:?}");
+    let ask = |session: &mut Session, expression: &str| {
+        session.request(
+            "evaluate",
+            json!({ "expression": expression, "frameId": all[0].3 }),
+        )
+    };
+    let big = ask(&mut session, "big");
+    let big = answer(&mut session, &mut seen, big);
+    assert!(
+        big["result"]
+            .as_str()
+            .unwrap()
+            .starts_with("Array(5000) [7, 7"),
+        "{big}"
+    );
+    let asked = session.request(
+        "variables",
+        json!({ "variablesReference": big["variablesReference"] }),
+    );
+    let asked = answer(&mut session, &mut seen, asked);
+    let many = asked["variables"].as_array().unwrap();
+    assert_eq!(many.last().unwrap()["value"], "+ 4000", "{}", many.len());
+    let braces = ask(&mut session, "{ half: ms / 2 }");
+    assert_eq!(
+        answer(&mut session, &mut seen, braces)["result"],
+        "{half: 10}"
+    );
+    let wrong = ask(&mut session, "missing.name");
+    let wrong = wait_for(
+        &mut session,
+        &mut seen,
+        |m| matches!(m, Incoming::Response { request_seq, .. } if *request_seq == wrong),
+    );
+    let Incoming::Response {
+        result: Err(why), ..
+    } = wrong
+    else {
+        panic!("{wrong:?}");
+    };
+    assert_eq!(why, "ReferenceError: missing is not defined");
+
+    // None any more: it runs, until it is asked to stop where it is.
+    let none = json!({ "source": { "path": file }, "breakpoints": [] });
+    session.request("setBreakpoints", none);
+    let go = session.request("continue", json!({ "threadId": 1 }));
+    answer(&mut session, &mut seen, go);
+    std::thread::sleep(Duration::from_millis(200));
+    session.request("pause", json!({ "threadId": 1 }));
+    let paused = event(&mut session, &mut seen, "stopped");
+    assert_eq!(paused["reason"], "pause", "{paused}");
+    session.request("disconnect", json!({ "terminateDebuggee": true }));
+    event(&mut session, &mut seen, "terminated");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A condition that makes no sense says so at once; one that fails as it is
+/// asked stops there and says why.
+#[test]
+#[ignore = "needs Node"]
+fn a_wrong_condition_of_javascript_is_told() {
+    let (dir, file) = program("node-wrong", "rounds.js", ROUNDS_IN_JAVASCRIPT);
+    let plan = ready(&dir, &file, None);
+    let points = json!([
+        { "line": 3, "condition": "i ==" }, { "line": 4, "condition": "missing > 1" }, { "line": 50 },
+    ]);
+    let (mut session, mut seen, answers) = node(&plan, &[(&file, points)]);
+    let why = answers[0][0]["message"].as_str().unwrap_or_default();
+    assert!(why.starts_with("SyntaxError"), "{answers:?}");
+    assert_eq!(answers[0][0]["verified"], false);
+    let stopped = event(&mut session, &mut seen, "stopped");
+    assert_eq!(
+        stopped["refused"],
+        json!({ "line": 4, "why": "ReferenceError: missing is not defined" })
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// What a program starts with its own options does not wait for a debugger.
+#[test]
+#[ignore = "needs Node"]
+fn a_javascript_program_that_starts_another_ends() {
+    let text = "const { fork } = require(\"node:child_process\");\nif (process.argv[2] === \"other\") {\n  console.log(\"the other\");\n} else {\n  fork(__filename, [\"other\"]);\n  new (require(\"node:worker_threads\").Worker)(\"console.log('the worker')\", { eval: true });\n  process.on(\"exit\", () => (process.exitCode = 3));\n}\n";
+    let (dir, file) = program("node-fork", "main.js", text);
+    let mut plan = ready(&dir, &file, None);
+    plan.launch["args"] = json!([]);
+    let (mut session, mut seen, _) = node(&plan, &[]);
+    let exited = event(&mut session, &mut seen, "exited");
+    assert_eq!(exited["exitCode"], 3);
+    let mut wrote = String::new();
+    for m in &seen {
+        if let Incoming::Event { event, body } = m
+            && event == "output"
+        {
+            wrote += body["output"].as_str().unwrap_or_default();
+        }
+    }
+    assert!(
+        wrote.contains("the other") && wrote.contains("the worker"),
+        "{wrote}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A step goes over a file loaded on its way, whose first line is watched:
+/// a breakpoint has no place yet, and that file could be the one. What is
+/// asked inside is done all the same.
+#[test]
+#[ignore = "needs Node"]
+fn a_step_of_javascript_goes_over_the_files_it_loads() {
+    let main = "\"use strict\";\nconst a = require(\"./a\"); const b = a.b;\nlet left = b;\nfor (let i = 0; i < 2; i++) left += i;\nconsole.log(left);\n";
+    let (dir, file) = program("node-over", "main.js", main);
+    let other = dir.join("a.js");
+    let text = "let i = 5; while (i > 0) i--;\nconst c = require(\"./c\");\nexports.b = c.c + 1;\n";
+    std::fs::write(&other, text).unwrap();
+    std::fs::write(dir.join("c.js"), "exports.c = 2;\n").unwrap();
+    let plan = ready(&dir, &file, None);
+    let never = dir.join("never.js");
+    let (mut session, mut seen, _) = node(
+        &plan,
+        &[
+            (&never, json!([{ "line": 1 }])),
+            (&other, json!([{ "line": 3, "logMessage": "c is {c.c}" }])),
+            (&file, json!([{ "line": 2 }])),
+        ],
+    );
+    let mut lines = Vec::new();
+    for command in ["next", "next", "stepIn", "stepOut"] {
+        event(&mut session, &mut seen, "stopped");
+        let at = calls(&mut session, &mut seen).remove(0);
+        assert_eq!(at.0, file, "{at:?}");
+        lines.push(at.1);
+        session.request(command, json!({ "threadId": 1 }));
+    }
+    assert_eq!(lines, [2, 2, 3, 4]);
+    event(&mut session, &mut seen, "exited");
+    let wrote = |text: &str| {
+        seen.iter().any(|m| {
+            matches!(m, Incoming::Event { event, body }
+                if event == "output" && body["output"].as_str().is_some_and(|o| o.contains(text)))
+        })
+    };
+    assert!(wrote("c is 2") && wrote("4\n"), "{seen:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Out of a file that another one loaded, a step comes back to that one, not
+/// to what Node does in between.
+#[test]
+#[ignore = "needs Node"]
+fn a_step_of_javascript_comes_back_from_a_file() {
+    let main = "const a = require(\"./a\"); const b = a.b;\nconst list = [3, 1].sort((x, y) => x - y);\nconsole.log(b, list);\nsetTimeout(() => {\n  console.log(\"later\");\n}, 5);\n";
+    let (dir, file) = program("node-back", "main.js", main);
+    let other = dir.join("a.js");
+    std::fs::write(&other, "exports.a = 1;\nexports.b = 2;\n").unwrap();
+    let plan = ready(&dir, &file, None);
+    for command in ["stepOut", "next"] {
+        let points = [
+            (other.as_path(), json!([{ "line": 2 }])),
+            (&file, json!([{ "line": 5 }])),
+        ];
+        let (mut session, mut seen, _) = node(&plan, &points);
+        event(&mut session, &mut seen, "stopped");
+        let mut at = calls(&mut session, &mut seen).remove(0);
+        assert_eq!((at.0.as_path(), at.1), (other.as_path(), 2));
+        for _ in 0..3 {
+            session.request(command, json!({ "threadId": 1 }));
+            event(&mut session, &mut seen, "stopped");
+            at = calls(&mut session, &mut seen).remove(0);
+            if at.0 == file {
+                break;
+            }
+        }
+        assert_eq!((at.0.as_path(), at.1), (file.as_path(), 1), "{command}");
+        // After the last line, the program goes on by itself.
+        while at.1 != 5 {
+            session.request("next", json!({ "threadId": 1 }));
+            event(&mut session, &mut seen, "stopped");
+            at = calls(&mut session, &mut seen).remove(0);
+            assert_eq!(at.0, file, "{at:?}");
+        }
+        session.request("next", json!({ "threadId": 1 }));
+        event(&mut session, &mut seen, "stopped");
+        session.request("next", json!({ "threadId": 1 }));
+        event(&mut session, &mut seen, "exited");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// With the tools of the projects, in the folder that `VYRON_TEST_NODE_TOOLS`
+/// names: `tsx` runs React and the whole of TypeScript; Jest, Vitest and Mocha
+/// run their tests.
+#[test]
+#[ignore = "needs Node, and its tools in a folder"]
+fn react_and_the_tests_of_each_tool_are_debugged() {
+    let Some(top) = std::env::var_os("VYRON_TEST_NODE_TOOLS").map(PathBuf::from) else {
+        eprintln!("no folder with the tools of Node");
+        return;
+    };
+    let dir = top.join(format!("trial-{}", std::process::id()));
+    let prepare = |file: &Path| {
+        let mut say = |line| eprintln!("{line}");
+        let none = Default::default();
+        let language = Language::from_path(file);
+        adapters::prepare(file, language, Some(&top), &[], &mut say, &none)
+            .unwrap_or_else(|p| panic!("{p:?}"))
+    };
+    let write = |path: &str, text: &str| {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+
+    let page = "/** @jsx h */\nenum Kind { Tea = \"tea\" }\nconst h = (tag: string, props: unknown, ...inside: unknown[]) => ({ tag, inside });\nfunction Price({ kind }: { kind: Kind }) {\n  const label: string = kind.toUpperCase();\n  return <b>{label}</b>;\n}\nconsole.log(Price({ kind: Kind.Tea }));\n";
+    let page = write("page.tsx", page);
+    let points = [(
+        page.as_path(),
+        json!([{ "line": 6, "condition": "label === 'TEA'" }]),
+    )];
+    let (mut session, mut seen, _) = node(&prepare(&page), &points);
+    event(&mut session, &mut seen, "stopped");
+    let all = calls(&mut session, &mut seen);
+    assert_eq!((all[0].0.as_path(), all[0].1), (page.as_path(), 6));
+    assert_eq!((all[1].0.as_path(), all[1].1), (page.as_path(), 8));
+    session.request("continue", json!({ "threadId": 1 }));
+    event(&mut session, &mut seen, "exited");
+
+    // Each stops in what is tested, then in the test.
+    let body =
+        "  const total = half(20);\n\n  if (total !== 10) throw new Error(\"wrong\");\n});\n";
+    for (tool, kind, imports, test) in [
+        (
+            "jest",
+            "commonjs",
+            "const { half } = require(\"../src/half\");\n\n",
+            "test",
+        ),
+        (
+            "vitest",
+            "module",
+            "import { test } from \"vitest\";\nimport { half } from \"../src/half\";\n",
+            "test",
+        ),
+        (
+            "mocha",
+            "module",
+            "import \"mocha\";\nimport { half } from \"../src/half.js\";\n",
+            "it",
+        ),
+    ] {
+        write(
+            &format!("{tool}/package.json"),
+            &format!("{{\"type\":\"{kind}\",\"devDependencies\":{{\"{tool}\":\"*\"}}}}"),
+        );
+        let exported = match kind {
+            "commonjs" => "exports.half = (n) => {\n  return n / 2;\n};\n",
+            _ => "export const half = (n) => {\n  return n / 2;\n};\n",
+        };
+        let half = write(&format!("{tool}/src/half.js"), exported);
+        let text = format!("{imports}{test}(\"halves\", () => {{\n{body}");
+        let test = write(&format!("{tool}/test/half.test.js"), &text);
+        let plan = prepare(&test);
+        let program = plan.launch["program"].as_str().unwrap();
+        assert!(program.contains(tool), "{program}");
+        let points = [
+            (test.as_path(), json!([{ "line": 6 }])),
+            (&half, json!([{ "line": 2, "condition": "n === 20" }])),
+        ];
+        let (mut session, mut seen, _) = node(&plan, &points);
+        for (file, line) in [(&half, 2), (&test, 6)] {
+            event(&mut session, &mut seen, "stopped");
+            let at = calls(&mut session, &mut seen).remove(0);
+            assert_eq!((&at.0, at.1), (file, line), "{tool}");
+            session.request("continue", json!({ "threadId": 1 }));
+        }
+        let exited = event(&mut session, &mut seen, "exited");
+        assert_eq!(exited["exitCode"], 0, "{tool}: {seen:?}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

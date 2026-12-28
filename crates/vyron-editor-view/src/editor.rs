@@ -180,6 +180,12 @@ struct Frame<'a> {
 }
 
 impl Frame<'_> {
+    /// Whether `x`, on the screen, is in the column of the breakpoints.
+    fn is_on_points(&self, x: f32) -> bool {
+        let start = self.visible_left + 11.0;
+        x >= start && x < start + self.point_w
+    }
+
     /// The row at `y` on the screen, among `rows`.
     fn row_at(&self, y: f32, rows: usize) -> usize {
         (((y - self.origin.y) / self.row).floor().max(0.0) as usize).min(rows - 1)
@@ -974,7 +980,10 @@ pub fn show(
             visible_right: rect.min.x + viewport.max.x,
         };
         mouse::spelling(ui, doc, &geometry, &layout, &folds, &response, rows);
-        menu::show(&response, doc, &options, &mut output);
+        // A right click there is for the breakpoint of the line.
+        if !(response.secondary_clicked() && mouse::on_points(&geometry, &response)) {
+            menu::show(&response, doc, &options, &mut output);
+        }
         doc.view.page_height = viewport.height();
         let row_at = |y: f32| geometry.row_at(y, rows);
 

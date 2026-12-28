@@ -400,6 +400,7 @@ impl Domain {
             | CommandId::StepInto
             | CommandId::StepOut
             | CommandId::ToggleBreakpoint
+            | CommandId::EditBreakpoint
             | CommandId::RemoveAllBreakpoints
             | CommandId::ShowDebugger
             | CommandId::SendHttpRequest

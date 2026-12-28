@@ -249,6 +249,7 @@ commands = [
     "Step Into",
     "Step Out",
     "Toggle Breakpoint",
+    "Breakpoint with a Condition…",
     "Remove All Breakpoints",
     "Show Debugger",
     "Refresh Explorer",
@@ -4346,13 +4347,15 @@ dbg_go_open = "a file of your program (package main) or of its tests (_test.go)"
 dbg_go_old = "Go {} is too old: the Delve debugger needs Go {} or newer. Download it from https://go.dev/dl/"
 dbg_delve_old = "The Delve debugger is too old for Go {}. To update it: {}"
 dbg_delve_ancient = "The Delve debugger is too old. To update it: {}"
+dbg_node_old = "Node.js {} is too old to run TypeScript: it takes version {} or newer. Download it from https://nodejs.org/"
+dbg_node_needs = "Node.js does not run this file (JSX) without the tool {}. To add it to your project: {}"
 dbg_no_file = "Open and save the file to debug first."
 dbg_starting = "Starting {}…"
 dbg_adapter_closed = "The debugger stopped: {}"
 dbg_exited = "The program exited with code {}."
 dbg_ended = "Debugging session ended."
 dbg_no_answer = "The debugger did not answer “{}” within {} s."
-dbg_idle = "Put breakpoints with a click in the margin (or F9), then start debugging with F5 on a Rust, C, C++, Python, Go or Rythme file: VYRON builds what it must, then stops at each breakpoint, and where the program crashes."
+dbg_idle = "Put breakpoints with a click in the margin (or F9), then start debugging with F5 on a Rust, C, C++, Python, Go, Rythme, JavaScript or TypeScript file: VYRON builds what it must, then stops at each breakpoint, and where the program crashes."
 dbg_idle_short = "Ready (F5 to start)"
 dbg_building = "Building…"
 dbg_starting_short = "Starting…"
@@ -4363,8 +4366,15 @@ dbg_variables = "Variables"
 dbg_breakpoints = "Breakpoints"
 dbg_evaluate = "Evaluate an expression…  (Enter)"
 gt_debug = "Debugging"
-gi_debug = "A click in the margin puts a breakpoint. F5 builds and starts the active file (Rust with Cargo, C and C++ with the compiler, Python with debugpy, Go with Delve, Rythme with its own debugger) under lldb-dap, GDB, debugpy, Delve or Rythme; the program stops at the breakpoints and where it crashes, the line lights up in the editor, and the bottom panel shows the call stack, the variables and a console to evaluate expressions."
-breakpoint_help = "Click: put or take away a breakpoint"
+gi_debug = "A click in the margin puts a breakpoint; a right click says when it stops: if a condition is true, from a given pass, or to write a message without stopping. F5 builds and starts the active file (Rust with Cargo, C and C++ with the compiler, Python with debugpy, Go with Delve, Rythme with its own debugger, JavaScript and TypeScript with Node.js, tests of Jest, Vitest and Mocha included); the program stops at the breakpoints and where it crashes, the line lights up in the editor, and the bottom panel shows the call stack, the variables and a console to evaluate expressions."
+breakpoint_help = "Click: put or take away a breakpoint. Right click: a condition"
+dbg_point_title = "Breakpoint, line {}"
+dbg_point_if = "Stop only when"
+dbg_point_hits = "From pass number"
+dbg_point_says = "Write this, without stopping"
+dbg_point_done = "Done"
+dbg_point_remove = "Remove"
+dbg_point_refused = "Line {}, the condition of the breakpoint is not understood: {}"
 dbg_reasons = [
     "breakpoint",
     "step",

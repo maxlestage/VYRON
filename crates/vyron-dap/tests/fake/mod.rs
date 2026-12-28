@@ -13,7 +13,8 @@
 //!   only after that of the second, which comes with `next`;
 //! - `running`: the program runs; `pause` needs its thread, 7;
 //! - `breakpoints`: stops at each breakpoint set, in the order of the
-//!   lines, then the program ends;
+//!   lines, then the program ends; of what is evaluated there, `yes` and
+//!   `no` are true and false, a text is itself, and the rest is refused;
 //! - `empty-locals`: stops at once, outside of the functions: `Locals` is
 //!   empty, the variables are in `Globals`;
 //! - `gdb`: as GDB 16 and later, which start the program at
@@ -476,6 +477,19 @@ fn serve(scenario: &str, (from, to): Ends) {
                     out.event("exited", json!({ "exitCode": 0 }));
                     out.event("terminated", json!({}));
                 }
+            }
+            "evaluate" if scenario == "breakpoints" => {
+                let asked = request["arguments"]["expression"].as_str().unwrap_or("");
+                let answer = match asked {
+                    "yes" => "true",
+                    "no" => "False",
+                    text if text.starts_with('"') => text,
+                    _ => {
+                        out.refuse(&request, &format!("no name {asked}"));
+                        continue;
+                    }
+                };
+                out.answer(&request, json!({ "result": answer }));
             }
             "stackTrace" if scenario == "breakpoints" => {
                 let (file, line) = at.clone().unwrap_or((Value::Null, 1));

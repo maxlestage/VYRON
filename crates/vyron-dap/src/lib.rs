@@ -2,12 +2,14 @@
 //!
 //! The Debug Adapter Protocol (DAP) lets one editor drive the debugger of
 //! every language: lldb-dap or gdb for Rust, C and C++, debugpy for Python,
-//! `rythme dap` for Rythme, Delve for Go. A [`Session`] starts an adapter, writes to it and reads
+//! `rythme dap` for Rythme, Delve for Go. Node, for JavaScript and
+//! TypeScript, speaks another protocol: `node` stands in between. A [`Session`] starts an adapter, writes to it and reads
 //! from it on threads of their own, and hands what came to the interface,
 //! which asks again each frame. [`adapters`] knows which adapter goes with
 //! which language, how to start it, and how to build the program to debug;
-//! [`arguments`] cuts what the person types for that program, and
-//! [`faults`] says which error it stopped on.
+//! [`arguments`] cuts what the person types for that program,
+//! [`points`] says when a breakpoint stops, and [`faults`] which error the
+//! program stopped on.
 //!
 //! The messages are framed as those of the language servers: a
 //! `Content-Length` header, then JSON.
@@ -18,6 +20,8 @@ mod call;
 pub mod faults;
 pub mod folder;
 mod go;
+mod node;
+pub mod points;
 
 pub use serde_json::{Value, json};
 
@@ -133,7 +137,7 @@ const GRACE: Duration = Duration::from_secs(2);
 /// An adapter running.
 pub struct Session {
     child: Option<(Child, Tie)>,
-    writer: Sender<Vec<u8>>,
+    writer: Sender<Value>,
     incoming: Receiver<Incoming>,
     next_seq: i64,
     /// The requests waiting for their answer: what, and until when.
@@ -184,8 +188,35 @@ impl Session {
             program,
             args,
         } = &plan.adapter;
+        if *kind == adapters::Kind::Node {
+            return Self::with_node(plan, wake);
+        }
         let line = kind.calls().then(call::Line::open).transpose()?;
         Self::begin(program, args, &plan.cwd, line, Arc::new(wake))
+    }
+
+    /// Starts Node, and speaks to its inspector: what stands in between holds
+    /// the program, and lets it go once this session is dropped.
+    fn with_node(
+        plan: &adapters::Plan,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> std::io::Result<Session> {
+        let (writer, asked) = channel();
+        let (sender, incoming) = channel();
+        node::start(plan, asked, move |m| {
+            let _ = sender.send(m);
+            wake();
+        })?;
+        Ok(Session {
+            child: None,
+            writer,
+            incoming,
+            next_seq: 1,
+            waiting: HashMap::new(),
+            timeout: None,
+            over: Arc::default(),
+            debugged: Arc::default(),
+        })
     }
 
     /// Starts an adapter that speaks on its standard streams, or that calls
@@ -219,7 +250,7 @@ impl Session {
         };
         let (over, debugged) = (Arc::new(AtomicBool::new(false)), Arc::default());
 
-        let (writer, to_write) = channel::<Vec<u8>>();
+        let (writer, to_write) = channel::<Value>();
         // Where to write comes once the debugger called.
         let (called, end) = channel::<Box<dyn Write + Send>>();
         std::thread::Builder::new()
@@ -228,7 +259,8 @@ impl Session {
                 let Ok(mut end) = end.recv() else {
                     return;
                 };
-                for bytes in to_write {
+                for message in to_write {
+                    let bytes = frame(&message);
                     if end.write_all(&bytes).and_then(|_| end.flush()).is_err() {
                         break;
                     }
@@ -320,7 +352,7 @@ impl Session {
         let message = json!({
             "seq": seq, "type": "request", "command": command, "arguments": arguments,
         });
-        let _ = self.writer.send(frame(&message));
+        let _ = self.writer.send(message);
         self.waiting
             .insert(seq, (command.to_owned(), Instant::now() + within, within));
         seq
@@ -344,7 +376,7 @@ impl Session {
             "seq": seq, "type": "response", "request_seq": request_seq,
             "command": command, "success": success, "body": body,
         });
-        let _ = self.writer.send(frame(&message));
+        let _ = self.writer.send(message);
     }
 
     /// What came since the last time, and the requests that ran out of
@@ -421,7 +453,7 @@ impl Drop for Session {
             "seq": self.next_seq, "type": "request", "command": "disconnect",
             "arguments": { "terminateDebuggee": true },
         });
-        let _ = self.writer.send(frame(&message));
+        let _ = self.writer.send(message);
         self.over.store(true, Ordering::Relaxed);
         let Some((child, tie)) = self.child.take() else {
             return;

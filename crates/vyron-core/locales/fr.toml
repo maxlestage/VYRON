@@ -249,6 +249,7 @@ commands = [
     "Pas à pas détaillé",
     "Pas à pas sortant",
     "Basculer le point d'arrêt",
+    "Point d'arrêt avec condition…",
     "Retirer tous les points d'arrêt",
     "Afficher le débogueur",
     "Actualiser l'explorateur",
@@ -4346,13 +4347,15 @@ dbg_go_open = "un fichier de votre programme (package main) ou de ses tests (_te
 dbg_go_old = "Go {} est trop ancien : le débogueur Delve demande Go {} ou plus récent. Téléchargez-le sur https://go.dev/dl/"
 dbg_delve_old = "Le débogueur Delve est trop ancien pour Go {}. Pour le mettre à jour : {}"
 dbg_delve_ancient = "Le débogueur Delve est trop ancien. Pour le mettre à jour : {}"
+dbg_node_old = "Node.js {} est trop ancien pour lancer du TypeScript : il faut la version {} ou une plus récente. Téléchargez-la sur https://nodejs.org/"
+dbg_node_needs = "Node.js ne lance pas ce fichier (JSX) sans l'outil {}. Pour l'ajouter à votre projet : {}"
 dbg_no_file = "Ouvrez et enregistrez d'abord le fichier à déboguer."
 dbg_starting = "Démarrage de {}…"
 dbg_adapter_closed = "Le débogueur s'est arrêté : {}"
 dbg_exited = "Le programme s'est terminé avec le code {}."
 dbg_ended = "Session de débogage terminée."
 dbg_no_answer = "Le débogueur n'a pas répondu à « {} » en {} s."
-dbg_idle = "Posez des points d'arrêt d'un clic dans la marge (ou F9), puis lancez le débogage avec F5 sur un fichier Rust, C, C++, Python, Go ou Rythme : VYRON compile ce qu'il faut, puis s'arrête à chaque point d'arrêt, et là où le programme plante."
+dbg_idle = "Posez des points d'arrêt d'un clic dans la marge (ou F9), puis lancez le débogage avec F5 sur un fichier Rust, C, C++, Python, Go, Rythme, JavaScript ou TypeScript : VYRON compile ce qu'il faut, puis s'arrête à chaque point d'arrêt, et là où le programme plante."
 dbg_idle_short = "Prêt (F5 pour lancer)"
 dbg_building = "Compilation…"
 dbg_starting_short = "Démarrage…"
@@ -4363,8 +4366,15 @@ dbg_variables = "Variables"
 dbg_breakpoints = "Points d'arrêt"
 dbg_evaluate = "Évaluer une expression…  (Entrée)"
 gt_debug = "Débogage"
-gi_debug = "Un clic dans la marge pose un point d'arrêt. F5 compile et lance le fichier actif (Rust avec Cargo, C et C++ avec le compilateur, Python avec debugpy, Go avec Delve, Rythme avec son propre débogueur) sous lldb-dap, GDB, debugpy, Delve ou Rythme ; le programme s'arrête aux points d'arrêt et là où il plante, la ligne s'allume dans l'éditeur, et le panneau du bas montre la pile d'appels, les variables et une console où évaluer des expressions."
-breakpoint_help = "Clic : poser ou retirer un point d'arrêt"
+gi_debug = "Un clic dans la marge pose un point d'arrêt ; un clic droit dit quand il s'arrête : si une condition est vraie, à partir d'un certain passage, ou pour écrire un message sans s'arrêter. F5 compile et lance le fichier actif (Rust avec Cargo, C et C++ avec le compilateur, Python avec debugpy, Go avec Delve, Rythme avec son propre débogueur, JavaScript et TypeScript avec Node.js, tests de Jest, Vitest et Mocha compris) ; le programme s'arrête aux points d'arrêt et là où il plante, la ligne s'allume dans l'éditeur, et le panneau du bas montre la pile d'appels, les variables et une console où évaluer des expressions."
+breakpoint_help = "Clic : poser ou retirer un point d'arrêt. Clic droit : une condition"
+dbg_point_title = "Point d'arrêt, ligne {}"
+dbg_point_if = "S'arrêter seulement si"
+dbg_point_hits = "À partir du passage numéro"
+dbg_point_says = "Écrire ceci, sans s'arrêter"
+dbg_point_done = "Valider"
+dbg_point_remove = "Retirer"
+dbg_point_refused = "Ligne {}, la condition du point d'arrêt n'est pas comprise : {}"
 dbg_reasons = [
     "point d'arrêt",
     "pas",

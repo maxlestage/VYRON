@@ -9,7 +9,9 @@
 //! - one that hears nothing while the program runs is told all the same,
 //!   and a program that runs is not ended for an answer that never came;
 //! - an error is told in words where the program stopped, whatever the
-//!   debugger says of it; the arguments typed reach the program.
+//!   debugger says of it; the arguments typed reach the program;
+//! - a breakpoint with a condition is judged by VYRON when the debugger does
+//!   not know what one is.
 //!
 //! This test program is also the debugger: it runs without the test
 //! harness, so that what it writes is only the protocol.
@@ -17,7 +19,7 @@
 #[path = "../../vyron-dap/tests/fake/mod.rs"]
 mod fake;
 
-use egui::vec2;
+use egui::{Event, Key, PointerButton, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{Queryable, by};
 use std::path::PathBuf;
@@ -555,9 +557,135 @@ fn a_quote_left_open_does_not_start_the_program() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Writes in the field of this name.
+fn write_in(h: &mut Harness<'static, Workbench>, field: &str, text: &str) {
+    h.get(by().role(egui::accesskit::Role::TextInput).label(field))
+        .focus();
+    h.step();
+    h.event(Event::Text(text.into()));
+    h.step();
+}
+
+/// The debugger knows only plain breakpoints: VYRON asks it for the value of
+/// each condition, and lets the program go on when it is not time to stop.
+fn a_debugger_without_conditions_stops_only_when_asked() {
+    use vyron_ui::debug::When;
+    let (dir, mut h) = project("breakpoints", Duration::from_secs(20));
+    let when = |condition: &str, hits, says: &str| When {
+        condition: condition.into(),
+        hits,
+        says: says.into(),
+    };
+    let points = [
+        (1, when("no", 0, "")),
+        (2, when("", 0, "a is {a}")),
+        (3, when("yes", 2, "")),
+        (4, when("yes", 1, "")),
+        (5, when("wrong", 0, "")),
+    ];
+    let doc = h.state_mut().active_document_mut().unwrap();
+    for (line, when) in points {
+        doc.breakpoints.set(line, when);
+    }
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "the condition that is true", |h| {
+        shows(h, "Paused: breakpoint") && caret_line(h) > 0
+    });
+    assert_eq!(caret_line(&h), 4);
+    assert!(h.query_all_by_label("a is {a}").next().is_some());
+    // A condition that makes no sense stops there, and it is said why.
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "the condition refused", |h| caret_line(h) == 5);
+    until(&mut h, "why", |h| {
+        shows(
+            h,
+            "Line 6, the condition of the breakpoint is not understood: no name wrong",
+        )
+    });
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "the end", |h| shows(h, "exited with code 0"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A right click in the column of the breakpoints, on the first line.
+fn right_click_in_the_margin(h: &mut Harness<'static, Workbench>) {
+    let role = egui::accesskit::Role::MultilineTextInput;
+    let text = h.get_by_role_and_label(role, "main.c").rect();
+    let pos = text.min + vec2(18.0, 12.0);
+    h.event(Event::PointerMoved(pos));
+    settle(h, 800);
+    assert!(shows(h, "Right click: a condition"));
+    for pressed in [true, false] {
+        h.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Default::default(),
+        });
+        h.step();
+    }
+    settle(h, 100);
+}
+
+/// The card: a right click in the margin, or the command.
+fn the_card_of_a_breakpoint_says_when_it_stops() {
+    let (dir, mut h) = project("breakpoints", Duration::from_secs(20));
+    let mark = |h: &Harness<'static, Workbench>| {
+        let doc = h.state().active_document().unwrap();
+        doc.breakpoints.marks.first().cloned()
+    };
+    // It opens at the first click, and nothing is written over it.
+    right_click_in_the_margin(&mut h);
+    assert!(shows(&h, "Breakpoint, line 1"));
+    assert!(!shows(&h, "Right click: a condition"));
+    assert!(!shows(&h, "Go to Definition"));
+    // The keyboard is already in the first field.
+    h.event(Event::Text("a > 1".into()));
+    h.step();
+    write_in(&mut h, "From pass number", "3x");
+    write_in(&mut h, "Write this, without stopping", "a = {a}");
+    h.key_press(Key::Enter);
+    settle(&mut h, 100);
+    let made = mark(&h).unwrap();
+    assert_eq!(made.line, 0);
+    assert_eq!(made.when.condition, "a > 1");
+    assert_eq!(made.when.hits, 3);
+    assert_eq!(made.when.says, "a = {a}");
+    assert!(!shows(&h, "Breakpoint, line 1"));
+    assert_eq!(h.state().active_document().unwrap().buffer.text(), PROGRAM);
+    // Told in the panel too.
+    h.state_mut().run(CommandId::ShowDebugger);
+    until(&mut h, "the panel", |h| {
+        shows(h, "a > 1 · ≥ 3 · « a = {a} »")
+    });
+    // Escape changes nothing.
+    h.state_mut().run(CommandId::EditBreakpoint);
+    until(&mut h, "the card again", |h| shows(h, "Breakpoint, line 1"));
+    h.key_press(Key::Escape);
+    settle(&mut h, 100);
+    assert_eq!(mark(&h).unwrap(), made);
+    // And it is taken away there.
+    h.state_mut().run(CommandId::EditBreakpoint);
+    until(&mut h, "the card once more", |h| {
+        shows(h, "Breakpoint, line 1")
+    });
+    h.get_by_label("Remove").click();
+    settle(&mut h, 100);
+    assert_eq!(mark(&h), None);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 23] = [
+    let tests: [(&str, fn()); 25] = [
+        (
+            "a_debugger_without_conditions_stops_only_when_asked",
+            a_debugger_without_conditions_stops_only_when_asked,
+        ),
+        (
+            "the_card_of_a_breakpoint_says_when_it_stops",
+            the_card_of_a_breakpoint_says_when_it_stops,
+        ),
         (
             "a_debugger_of_go_too_old_to_call_is_told",
             a_debugger_of_go_too_old_to_call_is_told,

@@ -247,6 +247,7 @@ const TOPICS: &[Topic] = &[
         intro: |t| t.gi_debug,
         commands: &[
             C::ToggleBreakpoint,
+            C::EditBreakpoint,
             C::StartDebugging,
             C::StepOver,
             C::StepInto,

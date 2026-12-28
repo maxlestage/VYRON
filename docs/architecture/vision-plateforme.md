@@ -200,7 +200,7 @@ Il peut s'appuyer sur des outils externes, en gardant ses propres contrats Rust.
 | Gestion des toolchains (compilateurs et leurs versions) | Rien | Seuls les serveurs de langage s'installent (`vyron-lsp`) |
 | Compilation incrémentale, builds parallèles, profils Debug et Release | En partie | Ce que font Cargo, npm ou Go ; VYRON n'ajoute que le choix du profil, pour Rust |
 | Tests unitaires, d'intégration et de bout en bout | En partie | Test Radar : une vingtaine d'outils, Playwright compris, avec l'historique, les lignes essayées et l'image de l'écran au moment d'un échec |
-| Débogage | En partie | Rust, C, C++, Python, Go et Rythme : `vyron-dap` ; les tests aussi pour Rust, Python et Go |
+| Débogage | En partie | Rust, C, C++, Python, Go, Rythme, JavaScript et TypeScript : `vyron-dap` ; les tests aussi pour Rust, Python, Go, JavaScript et TypeScript |
 | Profiling processeur et mémoire | En partie | Performance Observatory mesure un programme entier, sans dire quelle fonction coûte |
 | Performances, comparaison entre builds, régressions | En partie | Build Center garde soixante constructions et compare chacune à la précédente ; les mesures d'Observatory sont oubliées à la fermeture |
 | Gestion des artefacts | Rien | — |

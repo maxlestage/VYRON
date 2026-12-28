@@ -30,6 +30,8 @@ pub enum Kind {
     Rythme,
     /// Delve, for Go: `dlv dap`.
     Delve,
+    /// Node itself, for JavaScript and TypeScript: see `node`.
+    Node,
 }
 
 impl Kind {
@@ -41,6 +43,7 @@ impl Kind {
             Kind::Debugpy => "debugpy",
             Kind::Rythme => "Rythme",
             Kind::Delve => "Delve",
+            Kind::Node => "Node.js",
         }
     }
 
@@ -104,6 +107,7 @@ impl Kind {
             Kind::Debugpy => "debugpy",
             Kind::Rythme => "rythme",
             Kind::Delve => "go",
+            Kind::Node => "node",
         }
     }
 }
@@ -167,6 +171,21 @@ pub enum Problem {
         /// VYRON itself, whatever Go is.
         go: Option<String>,
         /// The command that installs the newest Delve.
+        install: String,
+    },
+    /// Node is too old to run TypeScript.
+    OldNode {
+        /// Its version.
+        has: String,
+        /// The oldest that runs it.
+        needs: &'static str,
+    },
+    /// A file that Node does not run as it is (JSX): the tool that lets it,
+    /// and the command that adds it to the project.
+    NodeNeeds {
+        /// The tool.
+        tool: &'static str,
+        /// The command.
         install: String,
     },
     /// Something else went wrong, in a sentence.
@@ -271,6 +290,7 @@ pub fn launch_arguments(kind: Kind, program: &Path, args: &[String], cwd: &Path)
             "mode": "exec", "program": program, "args": args, "cwd": cwd,
             "stopOnEntry": false, "outputMode": "remote",
         }),
+        Kind::Node => json!({ "program": program, "args": args, "cwd": cwd }),
     }
 }
 
@@ -614,6 +634,8 @@ pub fn debugs(language: Language) -> bool {
             | Language::Python
             | Language::Rythme
             | Language::Go
+            | Language::JavaScript
+            | Language::TypeScript
     )
 }
 
@@ -744,6 +766,7 @@ pub fn prepare(
             })
         }
         Language::Go => crate::go::prepare(file, top, args, say, cancel),
+        Language::JavaScript | Language::TypeScript => crate::node::prepare(file, top, args),
         other => Err(Problem::Unsupported(other)),
     }
 }

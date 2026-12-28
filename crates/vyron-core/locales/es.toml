@@ -249,6 +249,7 @@ commands = [
     "Paso a paso por instrucciones",
     "Salir del procedimiento",
     "Alternar punto de interrupción",
+    "Punto de interrupción con condición…",
     "Quitar todos los puntos de interrupción",
     "Mostrar el depurador",
     "Actualizar el explorador",
@@ -4346,13 +4347,15 @@ dbg_go_open = "un archivo de tu programa (package main) o de sus tests (_test.go
 dbg_go_old = "Go {} es demasiado antiguo: el depurador Delve necesita Go {} o posterior. Descárgalo en https://go.dev/dl/"
 dbg_delve_old = "El depurador Delve es demasiado antiguo para Go {}. Para actualizarlo: {}"
 dbg_delve_ancient = "El depurador Delve es demasiado antiguo. Para actualizarlo: {}"
+dbg_node_old = "Node.js {} es demasiado antiguo para ejecutar TypeScript: hace falta la versión {} o posterior. Descárgala en https://nodejs.org/"
+dbg_node_needs = "Node.js no ejecuta este archivo (JSX) sin la herramienta {}. Para añadirla a tu proyecto: {}"
 dbg_no_file = "Abre y guarda primero el archivo que quieres depurar."
 dbg_starting = "Iniciando {}…"
 dbg_adapter_closed = "El depurador se detuvo: {}"
 dbg_exited = "El programa terminó con el código {}."
 dbg_ended = "Sesión de depuración terminada."
 dbg_no_answer = "El depurador no respondió a «{}» en {} s."
-dbg_idle = "Pon puntos de interrupción con un clic en el margen (o F9) y luego inicia la depuración con F5 en un archivo Rust, C, C++, Python, Go o Rythme: VYRON compila lo necesario y se detiene en cada punto de interrupción y donde el programa falla."
+dbg_idle = "Pon puntos de interrupción con un clic en el margen (o F9) y luego inicia la depuración con F5 en un archivo Rust, C, C++, Python, Go, Rythme, JavaScript o TypeScript: VYRON compila lo necesario y se detiene en cada punto de interrupción y donde el programa falla."
 dbg_idle_short = "Listo (F5 para iniciar)"
 dbg_building = "Compilando…"
 dbg_starting_short = "Iniciando…"
@@ -4363,8 +4366,15 @@ dbg_variables = "Variables"
 dbg_breakpoints = "Puntos de interrupción"
 dbg_evaluate = "Evaluar una expresión…  (Intro)"
 gt_debug = "Depuración"
-gi_debug = "Un clic en el margen pone un punto de interrupción. F5 compila e inicia el archivo activo (Rust con Cargo, C y C++ con el compilador, Python con debugpy, Go con Delve, Rythme con su propio depurador) bajo lldb-dap, GDB, debugpy, Delve o Rythme; el programa se detiene en los puntos de interrupción y donde falla, la línea se ilumina en el editor y el panel inferior muestra la pila de llamadas, las variables y una consola para evaluar expresiones."
-breakpoint_help = "Clic: poner o quitar un punto de interrupción"
+gi_debug = "Un clic en el margen pone un punto de interrupción; un clic derecho dice cuándo se detiene: si una condición es verdadera, a partir de una pasada, o para escribir un mensaje sin parar. F5 compila e inicia el archivo activo (Rust con Cargo, C y C++ con el compilador, Python con debugpy, Go con Delve, Rythme con su propio depurador, JavaScript y TypeScript con Node.js, incluidas las pruebas de Jest, Vitest y Mocha); el programa se detiene en los puntos de interrupción y donde falla, la línea se ilumina en el editor y el panel inferior muestra la pila de llamadas, las variables y una consola para evaluar expresiones."
+breakpoint_help = "Clic: poner o quitar un punto de interrupción. Clic derecho: una condición"
+dbg_point_title = "Punto de interrupción, línea {}"
+dbg_point_if = "Parar solo si"
+dbg_point_hits = "A partir de la pasada número"
+dbg_point_says = "Escribir esto, sin parar"
+dbg_point_done = "Aceptar"
+dbg_point_remove = "Quitar"
+dbg_point_refused = "Línea {}, la condición del punto de interrupción no se entiende: {}"
 dbg_reasons = [
     "punto de interrupción",
     "paso",

@@ -155,6 +155,18 @@ const KNOWN: &[Known] = &[
         why: "builds what is debugged: `start_debugging_file` asks",
     },
     Known {
+        file: "vyron-dap/src/node.rs",
+        functions: &["start"],
+        settled: false,
+        why: "starts the program debugged: `start_debugging_file` asks",
+    },
+    Known {
+        file: "vyron-dap/src/node/ready.rs",
+        functions: &["ask_version"],
+        settled: false,
+        why: "asks Node its version: `start_debugging_file` asks",
+    },
+    Known {
         file: "vyron-dap/src/call.rs",
         functions: &["is_of"],
         settled: true,

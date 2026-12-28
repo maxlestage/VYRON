@@ -196,6 +196,72 @@ fn a_c_program_stops_at_its_breakpoint() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Six times round, in a language whose debugger leaves something to VYRON to
+/// judge: when `i` is 2, a line that only writes, from the third time `i` is
+/// more than 2.
+fn stops_only_when_asked(name: &str, file: &str, text: &str) {
+    use vyron_ui::debug::When;
+    let dir = folder(name);
+    std::fs::write(dir.join(file), text).unwrap();
+    let mut h = harness_on(&dir, file);
+    let when = |condition: &str, hits, says: &str| When {
+        condition: condition.into(),
+        hits,
+        says: says.into(),
+    };
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.breakpoints.set(1, when("i == 2", 0, ""));
+    doc.breakpoints.set(2, when("i > 0", 2, "i is {i}"));
+    doc.breakpoints.set(3, when("i > 2", 3, ""));
+    h.key_press(Key::F5);
+    for (line, i) in [(1, 2), (3, 5), (3, 6)] {
+        until(&mut h, "the stop", |h| {
+            let value = format!("i = {i}");
+            h.query(by().label_contains("Paused: breakpoint")).is_some()
+                && h.query_all(by().label_contains(&value)).next().is_some()
+        });
+        assert_eq!(caret_line(&h), line);
+        h.key_press(Key::F5);
+        h.step();
+    }
+    until(&mut h, "the end", |h| {
+        h.query(by().label_contains("exited with code 0")).is_some()
+    });
+    for i in 1..=6 {
+        let wrote = h.query_all_by_label(&format!("i is {i}")).next().is_some();
+        assert_eq!(wrote, i > 1, "{i}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs Rythme"]
+fn a_rythme_program_stops_only_when_asked() {
+    let text = "for i in 1..6 do\n  a = i\n  b = i\n  c = i\nend\nprint(\"done\")\n";
+    stops_only_when_asked("rythme-when", "rounds.ry", text);
+}
+
+#[test]
+#[ignore = "needs Python with debugpy"]
+fn a_python_program_stops_only_when_asked() {
+    let text = "for i in range(1, 7):\n    a = i\n    b = i\n    c = i\nprint(\"done\")\n";
+    stops_only_when_asked("python-when", "rounds.py", text);
+}
+
+#[test]
+#[ignore = "needs Node"]
+fn a_javascript_program_stops_only_when_asked() {
+    let text = "for (let i = 1; i < 7; i++) {\n  const a = i;\n  const b = i;\n  const c = i;\n}\nconsole.log(\"done\");\n";
+    stops_only_when_asked("javascript-when", "rounds.js", text);
+}
+
+#[test]
+#[ignore = "needs Node"]
+fn a_typescript_program_stops_only_when_asked() {
+    let text = "for (let i: number = 1; i < 7; i++) {\n  const a: number = i;\n  const b: number = i;\n  const c: number = i;\n}\nconsole.log(\"done\");\n";
+    stops_only_when_asked("typescript-when", "rounds.ts", text);
+}
+
 /// Types the arguments of the program in the panel, starts it, and waits
 /// until it stops on its error: told at its line, with what it was given.
 fn stops_on_its_error(name: &str, file: &str, text: &str, line: usize, said: &str) {
@@ -247,6 +313,18 @@ fn a_python_program_stops_on_its_error() {
         "import sys\n\nprint(\"given\", sys.argv[2])\nprices = {\"tea\": 3}\nprint(prices[sys.argv[2]])\n",
         5,
         "KeyError: 'Nora Petit'",
+    );
+}
+
+#[test]
+#[ignore = "needs Node"]
+fn a_javascript_program_stops_on_its_error() {
+    stops_on_its_error(
+        "javascript-error",
+        "price.js",
+        "console.log(\"given\", process.argv[3]);\nconst prices = { tea: { cents: 3 } };\nconst price = prices[process.argv[3]];\nconsole.log(price.cents);\n",
+        4,
+        "TypeError: Cannot read properties of undefined (reading 'cents')",
     );
 }
 

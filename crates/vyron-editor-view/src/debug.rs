@@ -2,13 +2,35 @@
 
 use vyron_editor::{Rope, TextVersion};
 
+/// When a breakpoint stops the program, and what it does there.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct When {
+    /// Only when this expression is true; empty: always.
+    pub condition: String,
+    /// From this time on; 0 and 1: the first.
+    pub hits: u32,
+    /// What it writes instead of stopping; empty: it stops.
+    pub says: String,
+}
+
+impl When {
+    /// Whether it stops each time, as a plain breakpoint.
+    pub fn is_always(&self) -> bool {
+        self.condition.is_empty() && self.hits < 2 && self.says.is_empty()
+    }
+}
+
 /// A breakpoint of a document.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Mark {
     /// Its line, from 0.
     pub line: usize,
     /// Whether the debugger could place it; `None` before it was asked.
     pub verified: Option<bool>,
+    /// When it stops.
+    pub when: When,
+    /// Why the debugger could not place it, in its words.
+    pub why: String,
 }
 
 /// The breakpoints of a document; they follow its text as it changes.
@@ -18,6 +40,11 @@ pub struct Breakpoints {
     pub marks: Vec<Mark>,
     /// They changed since they were last sent to the debugger.
     pub dirty: bool,
+    /// The person asks when the one of this line stops, and where on the
+    /// screen to ask it.
+    pub asked: Option<(usize, egui::Pos2)>,
+    /// It is being asked: nothing is told over that card.
+    pub asking: bool,
     rope: Option<Rope>,
     version: TextVersion,
 }
@@ -31,6 +58,30 @@ impl Breakpoints {
         }
         b.dirty = false;
         b
+    }
+
+    /// These breakpoints, not placed yet.
+    pub fn with(marks: Vec<Mark>) -> Breakpoints {
+        let marks = marks.into_iter().map(|mark| Mark {
+            verified: None,
+            why: String::new(),
+            ..mark
+        });
+        Breakpoints {
+            marks: marks.collect(),
+            ..Breakpoints::default()
+        }
+    }
+
+    /// Says when the one of a line stops, putting it there if there is none.
+    pub fn set(&mut self, line: usize, when: When) {
+        if !self.has(line) {
+            self.toggle(line);
+        }
+        if let Some(mark) = self.marks.iter_mut().find(|m| m.line == line) {
+            mark.when = when;
+        }
+        self.dirty = true;
     }
 
     /// Whether there is one at a line.
@@ -53,7 +104,7 @@ impl Breakpoints {
                 i,
                 Mark {
                     line,
-                    verified: None,
+                    ..Mark::default()
                 },
             ),
         }
@@ -73,8 +124,8 @@ impl Breakpoints {
         {
             let mut moved: Vec<Mark> = self
                 .marks
-                .iter()
-                .map(|&m| Mark {
+                .drain(..)
+                .map(|m| Mark {
                     line: change.line(m.line),
                     ..m
                 })
