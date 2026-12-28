@@ -24,11 +24,14 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{Ended, Task as Work};
 use vyron_panel::tool::Tool;
+use vyron_understand::costs;
 use vyron_understand::observatory::{self, Event, Sample, Summary, change, duration};
 use vyron_understand::speeds::{self, Change, Compared, NEEDED, State, Taken, What};
 
+mod by_function;
 mod over_time;
 
+use by_function::ByFunction;
 use over_time::Compare;
 
 /// The lines of output kept.
@@ -91,6 +94,7 @@ enum Shown {
     #[default]
     Run,
     OverTime,
+    ByFunction,
 }
 
 /// The run going on.
@@ -111,6 +115,8 @@ struct Waits {
     stopped: Option<String>,
     /// The one that goes on, and since when its project is left.
     live: Option<(Live, Instant)>,
+    /// What was recorded there, or is being, and since when it is left.
+    functions: (ByFunction, Instant),
     /// Why it could not go on.
     error: Option<String>,
 }
@@ -161,12 +167,20 @@ pub struct ObservatoryState {
     clearing: bool,
     view: Shown,
     compare: Compare,
+    functions: ByFunction,
 }
 
 impl ObservatoryState {
     /// Whether a command is running.
     pub fn running(&self) -> bool {
-        self.live.is_some()
+        self.live.is_some() || self.functions.live.is_some()
+    }
+
+    /// What is running, a run or a recording: its command, and since when.
+    fn going(&self) -> Option<(&str, Instant)> {
+        let run = self.live.as_ref().map(|r| (r.command.as_str(), r.started));
+        let recording = self.functions.live.as_ref();
+        run.or_else(|| recording.map(|r| (r.command.as_str(), r.started)))
     }
 
     /// The run shown, and the run of the same command before it, when the two
@@ -205,6 +219,7 @@ impl ObservatoryState {
                 let told = |command: String| fill(t.stopped_with_project, &[&command]);
                 state.error = kept.stopped.map(told).or(kept.error);
                 state.live = kept.live.map(|(live, _)| live);
+                state.functions = kept.functions.0;
             }
             state.root = root.clone();
         }
@@ -294,25 +309,42 @@ impl ObservatoryState {
         self.start(host, Some(first));
     }
 
-    fn start(&mut self, host: &mut dyn Host, series: Option<Series>) {
+    /// The command to run and where: none when something is running, or when
+    /// it cannot.
+    fn ready(&mut self, host: &mut dyn Host) -> Option<(String, PathBuf)> {
         let t = host.strings();
-        let state = &mut *self;
-        let command = state.command.trim().to_owned();
-        if command.is_empty() || state.running() {
-            return;
+        let command = self.command.trim().to_owned();
+        if command.is_empty() || self.running() {
+            return None;
         }
-        let Some(root) = state.root.clone() else {
-            state.error = Some(t.po_no_folder.to_owned());
+        let Some(root) = self.root.clone() else {
+            self.error = Some(t.po_no_folder.to_owned());
+            return None;
+        };
+        self.error = t.no_shell_in(&root);
+        self.error.is_none().then_some((command, root))
+    }
+
+    /// Records the command, to tell which functions cost.
+    fn record(&mut self, host: &mut dyn Host, what: costs::What) {
+        if let Some((command, root)) = self.ready(host)
+            && host.may_run(&root)
+        {
+            self.functions.record(host, &root, &command, what);
+        }
+    }
+
+    fn start(&mut self, host: &mut dyn Host, series: Option<Series>) {
+        let Some((command, root)) = self.ready(host) else {
             return;
         };
         if !host.may_run(&root) {
             return;
         }
-        if let Some(why) = t.no_shell_in(&root) {
-            state.error = Some(why);
-            return;
+        let state = &mut *self;
+        if state.view == Shown::ByFunction {
+            state.view = Shown::Run;
         }
-        state.error = None;
         let place = host.runs().enter(Who::Observatory, &root);
         let (dir, project) = (host.kept_file("speeds"), host.project_now(&root));
         let (line, known) = (
@@ -365,6 +397,10 @@ impl ObservatoryState {
         if let Some((ended, live)) = ended.and_then(|ended| Some((ended, self.live.take()?))) {
             self.over(live, ended, host);
         }
+        if let Some(said) = self.functions.poll(host.strings()) {
+            let root = self.root.clone().unwrap_or_default();
+            host.run_over(&root, said);
+        }
         self.poll_away(host, AWAY);
         self.poll_kept();
     }
@@ -408,6 +444,15 @@ impl ObservatoryState {
             if let Some((level, text)) = waits.away(project).and_then(|a| a.too_long(most, t)) {
                 waits.error = Some(text.clone());
                 host.say(level, text);
+            }
+            let (functions, since) = &mut waits.functions;
+            let away = functions.away(project, *since);
+            if let Some((level, text)) = away.and_then(|a| a.too_long(most, t)) {
+                waits.error = Some(text.clone());
+                host.say(level, text);
+            }
+            if let Some(said) = functions.poll(t) {
+                host.run_over(project, said);
             }
             let ended = waits.live.as_mut().and_then(|(live, _)| live.listen());
             if let Some((ended, (live, _))) = ended.and_then(|e| Some((e, waits.live.take()?))) {
@@ -488,12 +533,16 @@ impl ObservatoryState {
             Some(live) if goes_on => (Some((live, Instant::now())), None),
             live => (None, live.map(|live| live.command)),
         };
+        let mut functions = std::mem::take(&mut self.functions);
+        let recording = functions.live.take_if(|_| !goes_on);
+        let stopped = stopped.or(recording.map(|recording| recording.command));
         if let Some(before) = self.root.take() {
             let waits = Waits {
                 command: std::mem::take(&mut self.command),
                 runs: std::mem::take(&mut self.runs),
                 stopped,
                 live,
+                functions: (functions, Instant::now()),
                 error: None,
             };
             self.elsewhere.insert(before, waits);
@@ -519,12 +568,14 @@ impl Tool for ObservatoryState {
     }
 
     fn at_work(&self, _t: &'static Strings) -> Option<String> {
-        self.live.as_ref().map(|live| live.command.clone())
+        self.going().map(|(command, _)| command.to_owned())
     }
 
     fn away(&self, left: &std::path::Path) -> Option<String> {
-        let (live, _) = self.elsewhere.get(left)?.live.as_ref()?;
-        Some(live.command.clone())
+        let waits = self.elsewhere.get(left)?;
+        let run = waits.live.as_ref().map(|(live, _)| &live.command);
+        let recording = waits.functions.0.live.as_ref();
+        run.or(recording.map(|live| &live.command)).cloned()
     }
 
     fn leave(&mut self, host: &mut dyn Host, left: &std::path::Path) {
@@ -599,6 +650,12 @@ fn window(
                 None => fill(t.po_running, &[&since, &live.command]),
             }
         }
+        (None, _) if state.running() => {
+            let going = state.going().map(|(command, since)| {
+                fill(t.po_running, &[&duration(t, since.elapsed()), &command])
+            });
+            going.unwrap_or_default()
+        }
         (None, Some((i, _))) => {
             let r = &state.runs[i];
             format!(
@@ -623,6 +680,13 @@ fn window(
     match action {
         Some(Action::Observe) => me.observe(host),
         Some(Action::Measure) => me.measure(host),
+        Some(Action::Record(what)) => me.record(host, what),
+        Some(Action::Open(file, line)) => {
+            if let Some(root) = &me.root {
+                host.open_file(root.join(file), line.saturating_sub(1), 0);
+                me.open = false;
+            }
+        }
         Some(Action::Meant) => {
             let command = me.compare.command.clone();
             if let Some(last) = speeds::last_of(&mut me.taken, &command) {
@@ -640,6 +704,9 @@ fn window(
             if let Some(live) = &me.live {
                 live.run.stop();
             }
+            if let Some(recording) = &me.functions.live {
+                recording.run.stop();
+            }
         }
         None => {}
     }
@@ -653,6 +720,10 @@ enum Action {
     Observe,
     /// Several times.
     Measure,
+    /// Tells which functions cost.
+    Record(costs::What),
+    /// Goes to a line of the project.
+    Open(PathBuf, usize),
     Stop,
     /// How the command is now is meant.
     Meant,
@@ -669,6 +740,10 @@ fn contents(
     let mut action = None;
     let left = state.elsewhere.iter();
     let left = left.filter_map(|(project, waits)| waits.away(project));
+    measured::away(ui, left, t, colors);
+    let left = state.elsewhere.iter();
+    let left =
+        left.filter_map(|(project, waits)| waits.functions.0.away(project, waits.functions.1));
     measured::away(ui, left, t, colors);
     // The command.
     ui.horizontal(|ui| {
@@ -763,20 +838,30 @@ fn contents(
         action = Some(said);
     }
     let many = !state.compare.states.is_empty();
-    if many && !nothing {
-        ui.horizontal(|ui| {
-            for (view, label) in [
-                (Shown::Run, t.po_this_run),
-                (Shown::OverTime, t.po_over_time),
-            ] {
-                let label = RichText::new(label).size(12.0);
-                ui.selectable_value(&mut state.view, view, label);
+    // Without a run of this session, what was measured before is shown.
+    let mut view = match state.view {
+        Shown::Run if many && nothing => Shown::OverTime,
+        Shown::OverTime if !many => Shown::Run,
+        view => view,
+    };
+    ui.horizontal(|ui| {
+        for (one, label, there) in [
+            (Shown::Run, t.po_this_run, !(many && nothing)),
+            (Shown::OverTime, t.po_over_time, many),
+            (Shown::ByFunction, t.po_by_function, true),
+        ] {
+            let label = RichText::new(label).size(12.0);
+            if there && ui.selectable_label(view == one, label).clicked() {
+                view = one;
+                state.view = one;
             }
-        });
-        ui.add_space(4.0);
-    }
-    if many && (nothing || state.view == Shown::OverTime) {
-        return over_time::show(ui, state, t, colors).or(action);
+        }
+    });
+    ui.add_space(4.0);
+    match view {
+        Shown::OverTime => return over_time::show(ui, state, t, colors).or(action),
+        Shown::ByFunction => return by_function::show(ui, state, t, colors).or(action),
+        Shown::Run => {}
     }
     // What is shown: the run going on, or one that ended.
     let shown = state.shown();

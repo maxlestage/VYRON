@@ -362,6 +362,12 @@ const KNOWN: &[Known] = &[
         why: "the builds kept of a project, in the folder of VYRON",
     },
     Known {
+        file: "vyron-understand/src/costs.rs",
+        functions: &["new", "drop", "record"],
+        settled: true,
+        why: "a recording, in the folder of VYRON, gone once it is read",
+    },
+    Known {
         file: "vyron-understand/src/speeds.rs",
         functions: &["clear"],
         settled: true,

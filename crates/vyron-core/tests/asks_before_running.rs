@@ -54,6 +54,8 @@ const STARTS: &[&str] = &[
     "test_radar::run_within",
     "test_radar::run_measured",
     "observatory::observe",
+    "costs::record",
+    ".functions.record(",
     "toolchain::look(",
     // What looks at the versions, from the window.
     "question.look(",
@@ -262,6 +264,24 @@ const KNOWN: &[Known] = &[
         functions: &["once"],
         settled: false,
         why: "a step, run by `vyron_workflow::run`: who calls it asks",
+    },
+    Known {
+        file: "vyron-tools/src/observatory/by_function.rs",
+        functions: &["recorded"],
+        settled: false,
+        why: "records a command in the background: the window asks just before",
+    },
+    Known {
+        file: "vyron-understand/src/costs.rs",
+        functions: &["run"],
+        settled: false,
+        why: "records a command: the tool that calls `costs::record` asks",
+    },
+    Known {
+        file: "vyron-understand/src/costs/time.rs",
+        functions: &["lines"],
+        settled: false,
+        why: "what recorded it, asked for the lines: the same tool asked",
     },
     Known {
         file: "vyron-understand/src/observatory.rs",

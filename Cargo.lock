@@ -6196,6 +6196,7 @@ dependencies = [
 name = "vyron-understand"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "jiff",
  "quick-xml 0.43.0",
  "regex",

@@ -51,6 +51,7 @@ pub mod change;
 pub mod changelog;
 pub mod ci;
 pub mod code;
+pub mod costs;
 pub mod covered;
 mod go;
 pub mod graph;

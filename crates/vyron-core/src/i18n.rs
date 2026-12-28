@@ -3882,6 +3882,61 @@ pub struct Strings {
     pub po_middle: &'static str,
     /// The shortest and the longest time.
     pub po_spread: &'static str,
+    /// The tab of what each function costs.
+    pub po_by_function: &'static str,
+    /// The button that tells which functions cost time.
+    pub po_record_time: &'static str,
+    /// The button that tells which functions hold memory.
+    pub po_record_memory: &'static str,
+    /// The functions that cost time, when both were recorded.
+    pub po_time_goes: &'static str,
+    /// The functions that hold memory, when both were recorded.
+    pub po_memory_goes: &'static str,
+    /// What the two do: the program that records.
+    pub po_record_help: &'static str,
+    /// Before anything was recorded.
+    pub po_functions_intro: &'static str,
+    /// The program is being built.
+    pub po_building: &'static str,
+    /// The program runs: what records it.
+    pub po_recording: &'static str,
+    /// What was recorded is being read.
+    pub po_reading: &'static str,
+    /// The function that takes the most time: its name, its hundredths, its line.
+    pub po_costs_time: &'static str,
+    /// The function that holds the most memory: its name, its hundredths, all the
+    /// memory, its line.
+    pub po_costs_memory: &'static str,
+    /// The command recorded, all it costs, the hundredths that come from no code
+    /// of the project.
+    pub po_costs_of: &'static str,
+    /// The functions, above their names.
+    pub po_function: &'static str,
+    /// What a function costs without those of the project it calls.
+    pub po_own: &'static str,
+    /// What it costs with those it calls.
+    pub po_with: &'static str,
+    /// The lines of a function: its name.
+    pub po_lines_of: &'static str,
+    /// A click on a line.
+    pub po_go_to_line: &'static str,
+    /// What records is not installed: its name. The command that installs it
+    /// comes after.
+    pub po_no_recorder: &'static str,
+    /// Memory cannot be recorded on this system.
+    pub po_memory_not_here: &'static str,
+    /// The command of Cargo runs no program.
+    pub po_runs_nothing: &'static str,
+    /// The command is more than one program.
+    pub po_not_one: &'static str,
+    /// The program does not build.
+    pub po_not_built: &'static str,
+    /// Linux refuses: its level. The command that allows it comes after.
+    pub po_refused: &'static str,
+    /// Nothing of the project was seen.
+    pub po_nothing_seen: &'static str,
+    /// Something else failed: what.
+    pub po_record_failed: &'static str,
     /// In the status bar, a command measured succeeded: the command, how long
     /// it took.
     pub run_done: &'static str,

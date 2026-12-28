@@ -247,6 +247,10 @@ const OTHERS: &[(&str, &str)] = &[
     ("vyron-ui/src/spell.rs", "a word on each line"),
     ("vyron-understand/src/build_flow.rs", "what Cargo writes"),
     (
+        "vyron-understand/src/costs/time.rs",
+        "a format written by others",
+    ),
+    (
         "vyron-understand/src/lines.rs",
         "how files are written, not what",
     ),

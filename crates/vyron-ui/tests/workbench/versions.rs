@@ -239,7 +239,7 @@ const NEWER: [Newer; 11] = [
 ];
 
 /// What else is kept there, and why no version is refused.
-const OTHERS: [&str; 19] = [
+const OTHERS: [&str; 20] = [
     // Its version is refused in the tests of `vyron-journal`.
     "ai-journal",
     // Its version is refused in the tests of `talk`: its name is the
@@ -269,6 +269,8 @@ const OTHERS: [&str; 19] = [
     "tried-lines",
     // Pictures, only ever shown.
     "test-shots",
+    // Read at once, then gone.
+    "recordings",
 ];
 
 /// Written by a newer VYRON, a file is the same to the byte after a whole
