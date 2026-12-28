@@ -987,6 +987,123 @@ fn the_links_to_a_markdown_title_are_listed_and_the_preview_opens_them_there() {
     assert_eq!(d.buffer.caret_position().0, 4);
 }
 
+/// Clicks a link, and gives what the system was asked to open.
+fn opened_by(h: &mut Harness<'static, Workbench>, label: &str) -> Vec<String> {
+    h.get_by_role_and_label(Role::Label, label).click();
+    let mut out = Vec::new();
+    for _ in 0..8 {
+        h.step();
+        for asked in &h.output().platform_output.commands {
+            if let egui::OutputCommand::OpenUrl(url) = asked {
+                out.push(url.url.clone());
+            }
+        }
+    }
+    settle(h);
+    out
+}
+
+/// `[Read me](file:///…/a.exe)` started the program: a document may come
+/// from anyone.
+#[test]
+fn a_link_of_a_document_opens_a_page_or_a_file_of_the_project_only() {
+    let dir = temp("markdown-links-out");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/café.rs"), "one\ntwo\nthree\n").unwrap();
+    std::fs::write(
+        dir.join("README.md"),
+        "[web](https://example.com/a)\n\n[mail](mailto:nora@example.com)\n\n[program](file:///C:/a.exe)\n\n[scheme](zoom-help://a)\n\n[computer](//server.example/share/a.md)\n\n[code](src/caf%C3%A9.rs#L3)\n\n[at](src/café.rs:2:3)\n\nhttps://example.com/b.\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let readme = dir.join("README.md");
+    h.state_mut().open_path(readme.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::MarkdownPreview);
+    h.run();
+    assert_eq!(opened_by(&mut h, "web"), ["https://example.com/a"]);
+    assert_eq!(opened_by(&mut h, "mail"), ["mailto:nora@example.com"]);
+    for label in ["program", "scheme", "computer"] {
+        assert_eq!(opened_by(&mut h, label), Vec::<String>::new(), "{label}");
+        assert_eq!(h.state().active_document().unwrap().title(), "README.md");
+        h.get_by_label_contains("This link leads nowhere: ");
+    }
+    for (label, line, column) in [("code", 2, 0), ("at", 1, 2)] {
+        assert_eq!(opened_by(&mut h, label), Vec::<String>::new());
+        let d = h.state().active_document().unwrap();
+        assert_eq!(d.title(), "café.rs", "{label}");
+        assert_eq!(d.buffer.caret_position(), (line, column), "{label}");
+        h.state_mut().open_path(readme.clone());
+        settle(&mut h);
+    }
+}
+
+/// Each quote in a quote takes some of the stack: a window has 1 MiB of it
+/// on Windows.
+#[test]
+fn a_document_of_quotes_in_quotes_does_not_stop_the_window() {
+    let dir = temp("markdown-deep");
+    let deep = dir.join("deep.md");
+    let text = format!(
+        "{}the end\n\n{}- another end\n",
+        "> ".repeat(3000),
+        "- ".repeat(3000)
+    );
+    std::fs::write(&deep, text).unwrap();
+    let window = std::thread::Builder::new().stack_size(1 << 20);
+    let shown = window.spawn(move || {
+        let mut h = harness(Options::default(), vec![]);
+        h.state_mut().open_path(deep);
+        settle(&mut h);
+        h.state_mut().run(CommandId::MarkdownPreview);
+        h.run();
+        h.get_by_label("the end");
+        h.get_by_label("another end");
+    });
+    shown.unwrap().join().unwrap();
+}
+
+#[test]
+fn the_links_of_a_notebook_are_followed() {
+    let dir = temp("notebook-links");
+    std::fs::write(dir.join("notes.md"), "# Notes\n").unwrap();
+    let book = r##"{"cells":[{"cell_type":"markdown","metadata":{},"source":["See [the notes](notes.md)"]},{"cell_type":"markdown","metadata":{},"source":["Plain"]}],"metadata":{},"nbformat":4,"nbformat_minor":5}"##;
+    std::fs::write(dir.join("a.ipynb"), book).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("a.ipynb"));
+    settle(&mut h);
+    // A double click still writes in the cell.
+    h.ctx
+        .options_mut(|o| o.input_options.max_double_click_delay = 60.0);
+    let plain = h.get_by_role_and_label(Role::Label, "Plain");
+    plain.click();
+    plain.click();
+    h.run();
+    assert!(
+        h.query_by_role_and_label(Role::Label, "Plain").is_none(),
+        "the cell is being written"
+    );
+    let at = h.get_by_role_and_label(Role::Label, "See the notes").rect();
+    let end = egui::pos2(at.right() - 4.0, at.center().y);
+    h.hover_at(end);
+    h.run();
+    for pressed in [true, false] {
+        h.event(Event::PointerButton {
+            pos: end,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::default(),
+        });
+        h.run();
+    }
+    settle(&mut h);
+    assert_eq!(h.state().active_document().unwrap().title(), "notes.md");
+}
+
 #[test]
 fn renaming_a_markdown_title_writes_its_links_again() {
     let dir = temp("markdown-rename-title");

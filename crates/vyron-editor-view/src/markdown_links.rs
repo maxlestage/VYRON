@@ -13,12 +13,13 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_core::links::decoded as decode;
 use vyron_editor::TextVersion;
 use vyron_filesystem::io::read_as_is;
 use vyron_filesystem::{Changes, DocumentAt, DocumentId, Door, LineEnding};
 use vyron_lsp::Value;
 use vyron_lsp::proto::{Diagnostic, Encoding, Range, Severity};
-use vyron_markdown::{Block, Placed, parse, slug};
+use vyron_markdown::{Placed, parse};
 use vyron_panel::task::Task;
 
 /// Past this, a file is not checked.
@@ -649,35 +650,10 @@ pub fn anchors(text: &str, blocks: &[Placed]) -> HashSet<String> {
 /// The titles of a document in their order, each with its anchor as
 /// GitHub makes it (`-1`, `-2` after a repeated one) and its text.
 pub fn titles(blocks: &[Placed]) -> Vec<(String, String)> {
-    fn walk(blocks: &[Block], seen: &mut HashMap<String, usize>, out: &mut Vec<(String, String)>) {
-        for b in blocks {
-            match b {
-                Block::Heading { text, .. } => {
-                    let base = slug(text);
-                    let n = seen.entry(base.clone()).or_insert(0);
-                    let anchor = if *n == 0 {
-                        base.clone()
-                    } else {
-                        format!("{base}-{n}")
-                    };
-                    *n += 1;
-                    out.push((anchor, vyron_markdown::plain(text)));
-                }
-                Block::Quote { blocks, .. } => walk(blocks, seen, out),
-                Block::List { items, .. } => {
-                    for item in items {
-                        walk(&item.blocks, seen, out);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    let mut seen = HashMap::new();
-    let mut out = Vec::new();
-    let top: Vec<Block> = blocks.iter().map(|p| p.block.clone()).collect();
-    walk(&top, &mut seen, &mut out);
-    out
+    vyron_markdown::titles(blocks)
+        .into_iter()
+        .map(|t| (t.anchor, t.text))
+        .collect()
 }
 
 /// The anchor being typed in a Markdown link before the caret, from the
@@ -723,28 +699,6 @@ pub fn elsewhere(url: &str) -> bool {
     // The links are looked at as soon as the document is open: Windows would
     // say to that computer who is reading, `%5C%5Cserver` or not.
     scheme || url.starts_with('/') || vyron_core::paths::on_network(&decode(url))
-}
-
-/// Decodes the `%20` and the like of a path.
-pub fn decode(path: &str) -> String {
-    let bytes = path.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && bytes[i + 1].is_ascii_hexdigit()
-            && bytes[i + 2].is_ascii_hexdigit()
-            && let Ok(b) = u8::from_str_radix(&path[i + 1..i + 3], 16)
-        {
-            out.push(b);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8(out).unwrap_or_else(|_| path.to_owned())
 }
 
 /// The broken links of a document whose folder is `base`; the titles of

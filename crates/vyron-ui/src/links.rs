@@ -2,8 +2,10 @@
 //! it in the browser, on the path of a file opens it, at its line.
 
 use crate::workbench::Workbench;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use vyron_core::i18n::fill;
 use vyron_core::links::{self, Link};
+use vyron_core::log::Level;
 
 /// Where a link leads.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +72,46 @@ impl Workbench {
             }
         };
         Some((line, range, target))
+    }
+
+    /// Follows a link written in a Markdown text whose folder is `base`: a
+    /// page in the browser, a file at the title or the line it names.
+    ///
+    /// A document may come from anyone, and an answer from a model: nothing
+    /// else is opened, neither a program nor a file of another computer.
+    pub(crate) fn follow_written(&mut self, ctx: &egui::Context, link: &str, base: Option<&Path>) {
+        use vyron_core::links::{decoded, on_web};
+        if on_web(link) {
+            ctx.open_url(egui::OpenUrl::new_tab(link));
+            return;
+        }
+        // A Markdown file opens at the title its anchor names.
+        if let Some(followed) =
+            crate::markdown_links::resolve("", link, base, &|p| self.online_has(p))
+            && let Some(path) = followed.path
+        {
+            self.open_at(path, followed.line, 0);
+            return;
+        }
+        let file = decoded(link.split(['#', '?']).next().unwrap_or_default());
+        // `src/main.rs:12:5`, as the answers of a model write it.
+        let (file, line, column) = match vyron_core::links::link_at(&file, 0) {
+            Some((_, Link::Path { path, line, column })) if line.is_some() => (path, line, column),
+            _ => (file, None, None),
+        };
+        let from_1 = |n: Option<usize>| n.unwrap_or(1).saturating_sub(1);
+        let found = base
+            .filter(|_| !file.is_empty() && !vyron_core::paths::on_network(&file))
+            .map(|b| b.join(&file))
+            .filter(|p| p.exists() || self.online_has(p));
+        match found {
+            Some(path) if line.is_some() => self.open_at(path, from_1(line), from_1(column)),
+            Some(path) => self.open_path(path),
+            None => {
+                let t = self.strings();
+                self.say(Level::Warn, fill(t.preview_no_link, &[&link]));
+            }
+        }
     }
 
     /// Follows the link at a character of a document; false when there is

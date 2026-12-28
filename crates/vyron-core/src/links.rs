@@ -36,47 +36,89 @@ fn path_char(c: char) -> bool {
 
 /// The link at a column of a line (in characters), and where it is.
 pub fn link_at(line: &str, column: usize) -> Option<(Range<usize>, Link)> {
-    let chars: Vec<char> = line.chars().collect();
-    if let Some(found) = url_at(&chars, column) {
+    if let Some(found) = url_at(line, column) {
         return Some(found);
     }
+    let chars: Vec<char> = line.chars().collect();
     path_at(&chars, column)
 }
 
-fn url_at(chars: &[char], column: usize) -> Option<(Range<usize>, Link)> {
-    let text: String = chars.iter().collect();
-    for scheme in ["https://", "http://"] {
-        let mut from = 0;
-        while let Some(found) = text[from..].find(scheme) {
-            let byte = from + found;
-            from = byte + scheme.len();
-            let start = text[..byte].chars().count();
-            let mut end = start;
-            while end < chars.len() && url_char(chars[end]) {
-                end += 1;
+/// The web addresses of a text, in bytes, without the punctuation that ends
+/// the sentence they are in.
+pub fn addresses(text: &str) -> Vec<Range<usize>> {
+    let mut out: Vec<Range<usize>> = Vec::new();
+    let mut from = 0;
+    while let Some(found) = text[from..].find("http") {
+        let start = from + found;
+        from = start + "http".len();
+        let rest = &text[start..];
+        let Some(scheme) = ["https://", "http://"]
+            .into_iter()
+            .find(|s| rest.starts_with(s))
+        else {
+            continue;
+        };
+        let mut address = &rest[..rest.find(|c| !url_char(c)).unwrap_or(rest.len())];
+        // Punctuation after an address ends the sentence, and a bracket
+        // closes what was opened before it.
+        while let Some(last) = address.chars().last() {
+            let closes = |o: char, c: char| {
+                last == c && address.matches(o).count() < address.matches(c).count()
+            };
+            if !matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | '*')
+                && !closes('(', ')')
+                && !closes('[', ']')
+            {
+                break;
             }
-            // Punctuation after an address ends the sentence, and a bracket
-            // closes what was opened before it.
-            while let Some(&last) = chars[start..end].last() {
-                let opened = |o: char, c: char| {
-                    chars[start..end].iter().filter(|x| **x == o).count()
-                        < chars[start..end].iter().filter(|x| **x == c).count()
-                };
-                let cut = matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | '*')
-                    || last == ')' && opened('(', ')')
-                    || last == ']' && opened('[', ']');
-                if !cut {
-                    break;
-                }
-                end -= 1;
+            address = &address[..address.len() - last.len_utf8()];
+        }
+        if address.len() > scheme.len() {
+            out.push(start..start + address.len());
+            from = start + address.len();
+        }
+    }
+    out
+}
+
+/// Whether a link leads to a page or to an e-mail, which the browser opens;
+/// any other scheme starts a program of the computer: a document must not.
+pub fn on_web(link: &str) -> bool {
+    link.split_once(':').is_some_and(|(scheme, rest)| {
+        let is = |s: &str| scheme.eq_ignore_ascii_case(s);
+        is("mailto") || (is("https") || is("http")) && rest.starts_with("//")
+    })
+}
+
+/// Reads the `%20` and the like of an address or a path.
+pub fn decoded(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let digit = |i: usize| bytes.get(i).and_then(|b| char::from(*b).to_digit(16));
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match (bytes[i], digit(i + 1), digit(i + 2)) {
+            (b'%', Some(a), Some(b)) => {
+                out.push((a * 16 + b) as u8);
+                i += 3;
             }
-            if end - start > scheme.len() && start <= column && column < end {
-                let url: String = chars[start..end].iter().collect();
-                return Some((start..end, Link::Url(url)));
+            (byte, ..) => {
+                out.push(byte);
+                i += 1;
             }
         }
     }
-    None
+    String::from_utf8(out).unwrap_or_else(|_| path.to_owned())
+}
+
+fn url_at(line: &str, column: usize) -> Option<(Range<usize>, Link)> {
+    addresses(line).into_iter().find_map(|r| {
+        let start = line[..r.start].chars().count();
+        let end = start + line[r.clone()].chars().count();
+        (start..end)
+            .contains(&column)
+            .then(|| (start..end, Link::Url(line[r].to_owned())))
+    })
 }
 
 fn path_at(chars: &[char], column: usize) -> Option<(Range<usize>, Link)> {
@@ -180,6 +222,33 @@ mod tests {
             at("let u = \"https://é.fr/ça\";", "https").map(|x| x.0),
             Some("https://é.fr/ça".to_owned())
         );
+    }
+
+    #[test]
+    fn only_a_page_and_an_email_leave_vyron() {
+        for good in [
+            "https://example.com",
+            "HTTP://a.b",
+            "mailto:nora@example.com",
+        ] {
+            assert!(on_web(good), "{good}");
+        }
+        for bad in [
+            "file:///C:/a.exe",
+            "vscode://a",
+            "javascript:alert(1)",
+            "https:a",
+            "//a/b",
+            "a.md",
+        ] {
+            assert!(!on_web(bad), "{bad}");
+        }
+        assert_eq!(decoded("caf%C3%A9%20a%2"), "café a%2");
+        assert_eq!(decoded("100%é"), "100%é");
+        assert_eq!(decoded("%FF"), "%FF", "not a text");
+        let text = "https://a.b, http:// and (http://c.d/é).";
+        let found: Vec<&str> = addresses(text).into_iter().map(|r| &text[r]).collect();
+        assert_eq!(found, ["https://a.b", "http://c.d/é"]);
     }
 
     #[test]

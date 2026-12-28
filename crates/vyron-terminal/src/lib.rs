@@ -25,6 +25,7 @@ use engine::grid::{Dimensions, Scroll};
 use engine::index::{Column, Direction, Line, Point, Side};
 use engine::selection::{Selection, SelectionType};
 use engine::sync::FairMutex;
+use engine::term::cell::Flags;
 use engine::term::search::{RegexIter, RegexSearch};
 use engine::term::{Config, Term, TermMode};
 use engine::tty;
@@ -604,6 +605,49 @@ impl Session {
         )
     }
 
+    /// What can be opened at a cell of what is shown: the address a program
+    /// gave to its text, or the link the text itself is. A long address goes
+    /// on over several lines, and a sign may take two columns.
+    pub fn link_at(&self, line: usize, column: usize) -> Option<links::Link> {
+        /// The lines read on each side: longer, it is not a link.
+        const AROUND: i32 = 40;
+        let term = self.lock();
+        let grid = term.grid();
+        let here = line as i32 - grid.display_offset() as i32;
+        let (top, bottom) = (term.topmost_line().0, term.bottommost_line().0);
+        let last = term.last_column();
+        if here < top || here > bottom || column > last.0 {
+            return None;
+        }
+        if let Some(given) = grid[Line(here)][Column(column)].hyperlink() {
+            return links::of_address(given.uri());
+        }
+        let goes_on = |line: i32| grid[Line(line)][last].flags.contains(Flags::WRAPLINE);
+        let (mut from, mut to) = (here, here);
+        while from > top.max(here - AROUND) && goes_on(from - 1) {
+            from -= 1;
+        }
+        while to < bottom.min(here + AROUND) && goes_on(to) {
+            to += 1;
+        }
+        let mut text = String::new();
+        let mut at = 0;
+        let mut signs = 0;
+        for line in from..=to {
+            for (i, cell) in grid[Line(line)].into_iter().enumerate() {
+                let filler = Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER;
+                if !cell.flags.intersects(filler) {
+                    text.push(cell.c);
+                    signs += 1;
+                }
+                if (line, i) == (here, column) {
+                    at = signs - 1;
+                }
+            }
+        }
+        links::at(&text, at)
+    }
+
     /// Whether anything is written on the screen.
     pub fn says_something(&self) -> bool {
         let lines = 0..usize::from(self.size.lines);
@@ -1164,6 +1208,53 @@ mod tests {
         let term = session.lock();
         let cell = &term.grid()[Point::new(Line(0), Column(0))];
         assert_eq!(cell.fg, Color::Named(engine::vte::ansi::NamedColor::Red));
+    }
+
+    /// Only its first line was opened, and after a sign of two columns the
+    /// link was looked for beside the pointer.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_goes_on_over_the_lines_and_after_wide_signs() {
+        let address = "https://example.com/a-long-one?for=this";
+        let given = "\x1b]8;;https://example.com/given\x1b\\here\x1b]8;;\x1b\\";
+        let wide = "🚀🚀 a.rs:3 🚀";
+        let text = format!("{address}\n{wide}\n{given}\nno");
+        let start = Start {
+            shell: Some((
+                "/usr/bin/env".into(),
+                vec!["printf".into(), "%s".into(), text],
+            )),
+            history: 100,
+            ..Start::default()
+        };
+        let size = Size {
+            lines: 8,
+            ..small()
+        };
+        let mut session = Session::start(&start, size, || {}).unwrap();
+        until_it_ends(&mut session);
+        let url = |s: &str| Some(links::Link::Url(s.to_owned()));
+        for (line, column) in [(0, 0), (0, 19), (1, 4), (1, 18)] {
+            assert_eq!(
+                session.link_at(line, column),
+                url(address),
+                "{line}, {column}"
+            );
+        }
+        let file = Some(links::Link::File {
+            path: "a.rs".into(),
+            line: Some(3),
+            column: None,
+        });
+        for column in [5, 8, 10] {
+            assert_eq!(session.link_at(2, column), file, "{column}");
+        }
+        assert_eq!(session.link_at(2, 1), None);
+        assert_eq!(session.link_at(2, 4), None);
+        assert_eq!(session.link_at(3, 2), url("https://example.com/given"));
+        assert_eq!(session.link_at(4, 0), None);
+        assert_eq!(session.link_at(7, 19), None);
+        assert_eq!(session.link_at(99, 99), None);
     }
 
     #[test]

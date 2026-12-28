@@ -26,6 +26,48 @@ fn edge(c: char) -> bool {
     )
 }
 
+/// What an address leads to: a file of this computer is opened here, never
+/// given to the system, which would start a program.
+pub fn of_address(address: &str) -> Option<Link> {
+    let of = |scheme: &str| {
+        let start = address.get(..scheme.len())?;
+        start
+            .eq_ignore_ascii_case(scheme)
+            .then(|| &address[scheme.len()..])
+    };
+    if of("https://").or_else(|| of("http://")).is_some() {
+        return Some(Link::Url(address.to_owned()));
+    }
+    // `file://nora-pc/home/nora/a.txt`: the name of the computer is left out.
+    let rest = of("file://")?;
+    let path = decoded(&rest[rest.find('/')?..]);
+    let bytes = path.as_bytes();
+    let drive = bytes.len() > 2 && bytes[1].is_ascii_alphabetic() && bytes[2] == b':';
+    Some(Link::File {
+        path: path[usize::from(drive)..].to_owned(),
+        line: None,
+        column: None,
+    })
+}
+
+/// Reads the `%20` and the like of an address.
+fn decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let digit = |i: usize| bytes.get(i).and_then(|b| char::from(*b).to_digit(16));
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if let (b'%', Some(a), Some(b)) = (bytes[i], digit(i + 1), digit(i + 2)) {
+            out.push((a * 16 + b) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
+}
+
 /// The link under column `at` of a line (columns counted in characters).
 pub fn at(line: &str, at: usize) -> Option<Link> {
     let chars: Vec<char> = line.chars().collect();
@@ -60,7 +102,13 @@ pub fn at(line: &str, at: usize) -> Option<Link> {
     let word: String = chars[start..end].iter().collect();
     for scheme in ["https://", "http://", "file://"] {
         if let Some(i) = word.find(scheme) {
-            return Some(Link::Url(word[i..].to_owned()));
+            // `href="https://a.b">` ends at its quote.
+            let address = word[i..]
+                .split(['"', '\'', '<', '>', '`', '|', '\\', '^', '{', '}'])
+                .next()
+                .unwrap_or_default();
+            let address = address.trim_end_matches(['.', ',', ';', ':', '!', '?']);
+            return of_address(address);
         }
     }
     // `path:line:column`, `path:line`, or `path(line,column)` (MSBuild).
@@ -138,5 +186,21 @@ mod tests {
             at("open <https://vyron.dev/docs>.", 12),
             Some(Link::Url("https://vyron.dev/docs".into()))
         );
+        assert_eq!(
+            at("<a href=\"https://vyron.dev/a?b=c\">", 20),
+            Some(Link::Url("https://vyron.dev/a?b=c".into()))
+        );
+        // Given to the system, this one would start.
+        assert_eq!(
+            at("see file:///C:/Nora%20Petit/a.exe", 10),
+            file("C:/Nora Petit/a.exe", None, None)
+        );
+        assert_eq!(
+            of_address("file://nora-pc/home/nora/a%C3%A9.txt"),
+            file("/home/nora/aé.txt", None, None)
+        );
+        for other in ["zoom-help://a", "javascript:a", "file://", "mailto:a@b.c"] {
+            assert_eq!(of_address(other), None, "{other}");
+        }
     }
 }

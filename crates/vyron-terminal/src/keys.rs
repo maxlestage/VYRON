@@ -161,11 +161,17 @@ pub fn encode(key: Key, mods: Mods, app_cursor: bool) -> Option<Vec<u8>> {
 
 /// Pasted text: inside the markers of bracketed paste when the program
 /// asked for them (the shell then does not run each line as it comes).
+///
+/// Its control characters are left out, but for tabs and lines: a text copied
+/// from a page can hide the mark that ends a paste, cut in two so that taking
+/// it out makes another, or a key such as Ctrl+C, then a command that runs.
 pub fn paste(text: &str, bracketed: bool) -> Vec<u8> {
     let text = text.replace("\r\n", "\r").replace('\n', "\r");
+    let text: String = text
+        .chars()
+        .filter(|c| !c.is_control() || matches!(c, '\r' | '\t'))
+        .collect();
     if bracketed {
-        // A pasted end marker must not end the paste early.
-        let text = text.replace("\x1b[201~", "");
         format!("\x1b[200~{text}\x1b[201~").into_bytes()
     } else {
         text.into_bytes()
@@ -237,6 +243,23 @@ mod tests {
     fn pasting() {
         assert_eq!(paste("a\nb", false), b"a\rb");
         assert_eq!(paste("ls", true), b"\x1b[200~ls\x1b[201~");
-        assert_eq!(paste("x\x1b[201~y", true), b"\x1b[200~xy\x1b[201~");
+        assert_eq!(paste("a\tb\r\nc", true), b"\x1b[200~a\tb\rc\x1b[201~");
+        // The end of the paste, cut in two around another; the short form of
+        // Escape and its bracket; keys.
+        for hidden in [
+            "x\x1b[201~y",
+            "x\x1b[20\x1b[201~1~y",
+            "x\u{9b}201~y",
+            "x\x03\x04\x7fy",
+        ] {
+            let sent = String::from_utf8(paste(hidden, true)).unwrap();
+            let inside = sent
+                .strip_prefix("\x1b[200~")
+                .and_then(|s| s.strip_suffix("\x1b[201~"))
+                .unwrap();
+            assert!(!inside.contains(char::is_control), "{hidden:?}: {sent:?}");
+            let alone = String::from_utf8(paste(hidden, false)).unwrap();
+            assert!(!alone.contains(char::is_control), "{hidden:?}: {alone:?}");
+        }
     }
 }

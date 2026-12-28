@@ -237,6 +237,8 @@ impl NotebookView {
 
 /// What a click in the notebook asked for.
 pub enum Ask {
+    /// Follow a link of a cell of text.
+    Follow(String),
     /// Run this cell.
     Run(usize),
     /// Run every cell of code, in order.

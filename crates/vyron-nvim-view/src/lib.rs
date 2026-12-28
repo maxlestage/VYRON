@@ -476,6 +476,17 @@ pub fn escape(text: &str) -> String {
     text.replace('<', "<lt>")
 }
 
+/// What a text typed sends, after `key` if one came just before it: with Alt,
+/// a letter comes twice, as a key then as a text. Nothing when the key said
+/// it all; `<M-é>` when no key has this name.
+fn text_notation(text: &str, alt: bool, key: bool) -> Option<String> {
+    if !alt {
+        return Some(escape(text));
+    }
+    let text = if text == " " { "Space" } else { text };
+    (!key).then(|| format!("<M-{}>", escape(text).replace("<lt>", "lt")))
+}
+
 fn mouse_modifiers(m: egui::Modifiers) -> String {
     let mut s = String::new();
     if m.ctrl {
@@ -973,6 +984,10 @@ pub fn show(ui: &mut Ui, view: &mut NvimView, size: f32) {
     view.last_frame = Some(now);
     if focused {
         handle_input(ui, view, inner, m.cell, now, &feel);
+    } else if let Some((button, grid, at)) = view.held.take() {
+        // Released elsewhere: else the text would go on being selected.
+        let target = on_grid(view.nvim.screen(), grid, at);
+        view.nvim.mouse(button, "release", "", target);
     }
     view.nvim.resize(cols, rows);
     if let Some(full) = view.nvim.var_bool("neovide_fullscreen")
@@ -1506,6 +1521,9 @@ fn handle_input(ui: &mut Ui, view: &mut NvimView, inner: Rect, cell: Vec2, now: 
     let modifiers = ui.input(|i| i.modifiers);
     let meta = mac && feel.option_is_meta;
     let mut keys = String::new();
+    // Alt makes keys of the letters; Option of a Mac makes characters, unless
+    // it is asked to be Meta.
+    let mut meta_key = false;
     // A window over the screen keeps the mouse for itself.
     let uncovered = |ui: &Ui, pos: Pos2| {
         let top = ui.ctx().layer_id_at(pos);
@@ -1514,10 +1532,10 @@ fn handle_input(ui: &mut Ui, view: &mut NvimView, inner: Rect, cell: Vec2, now: 
     for event in events {
         match event {
             egui::Event::Text(text) => {
-                // With Option as Meta, the key already went as <M-…>.
-                if !(meta && modifiers.alt) {
-                    keys.push_str(&escape(&text));
-                }
+                let said = std::mem::take(&mut meta_key);
+                let alt = said || (modifiers.alt && !mac);
+                let said = said || (modifiers.alt && meta);
+                keys.push_str(&text_notation(&text, alt || said, said).unwrap_or_default());
             }
             egui::Event::Ime(egui::ImeEvent::Commit(text)) if view.nvim.ime_allowed() => {
                 keys.push_str(&escape(&text))
@@ -1528,9 +1546,9 @@ fn handle_input(ui: &mut Ui, view: &mut NvimView, inner: Rect, cell: Vec2, now: 
                 modifiers,
                 ..
             } => {
-                if let Some(k) = key_notation(key, modifiers, mac, feel.option_is_meta) {
-                    keys.push_str(&k);
-                }
+                let sent = key_notation(key, modifiers, mac, feel.option_is_meta);
+                meta_key = sent.is_some() && modifiers.alt;
+                keys.push_str(&sent.unwrap_or_default());
             }
             // egui turns these shortcuts into clipboard events: Neovim gets the keys,
             // as in Neovide (`<C-v>` is the visual block).
@@ -1615,7 +1633,7 @@ fn handle_input(ui: &mut Ui, view: &mut NvimView, inner: Rect, cell: Vec2, now: 
                 let Some(pos) = ui.input(|i| i.pointer.hover_pos()) else {
                     continue;
                 };
-                if !inner.contains(pos) {
+                if !inner.contains(pos) || !uncovered(ui, pos) {
                     continue;
                 }
                 let rows = match unit {
@@ -1698,6 +1716,123 @@ mod tests {
             Some("<C-S-Left>")
         );
         assert_eq!(escape("a<b"), "a<lt>b");
+    }
+
+    #[test]
+    fn a_letter_with_alt_is_sent_once() {
+        assert_eq!(text_notation("a<b", false, true).as_deref(), Some("a<lt>b"));
+        assert_eq!(text_notation("x", true, true), None);
+        assert_eq!(text_notation("é", true, false).as_deref(), Some("<M-é>"));
+        assert_eq!(text_notation("<", true, false).as_deref(), Some("<M-lt>"));
+        assert_eq!(
+            text_notation(" ", true, false).as_deref(),
+            Some("<M-Space>")
+        );
+    }
+
+    /// With a real Neovim, when one is installed: what the window of the
+    /// system sends for a key, down to the text.
+    #[test]
+    fn alt_and_a_letter_run_the_shortcut_alone() {
+        let Some(program) = vyron_nvim::find_program("", &Default::default()) else {
+            eprintln!("no nvim: skipped");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("vyron-nvim-view-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let init = dir.join("init.lua");
+        let maps = "vim.o.swapfile = false\n\
+             for _, key in ipairs({ 'x', 'é', 'Space', 'lt' }) do\n\
+             vim.keymap.set('n', '<M-' .. key .. '>', 'A' .. key .. ';<Esc>0')\n\
+             end\n";
+        std::fs::write(&init, maps).unwrap();
+        let folders = ["XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"];
+        let nvim = Neovim::start(
+            vyron_nvim::Config {
+                program,
+                args: vec![
+                    "-u".into(),
+                    init.display().to_string(),
+                    "-i".into(),
+                    "NONE".into(),
+                ],
+                cwd: Some(dir.clone()),
+                size: (40, 12),
+                env: folders
+                    .iter()
+                    .map(|k| (k.to_string(), dir.join(k).display().to_string()))
+                    .collect(),
+                ..Default::default()
+            },
+            || {},
+        )
+        .expect("nvim starts");
+        let mut view = NvimView::new(nvim);
+        let ctx = egui::Context::default();
+        ctx.set_os(egui::os::OperatingSystem::Nix);
+        let mut fonts = egui::FontDefinitions::default();
+        let plain = fonts.families[&FontFamily::Monospace].clone();
+        for family in [FAMILY, FAMILY_BOLD, FAMILY_ITALIC] {
+            let name = FontFamily::Name(family.into());
+            fonts.families.insert(name, plain.clone());
+        }
+        ctx.set_fonts(fonts);
+        let mut time = 0.0;
+        let mut frame = |view: &mut NvimView, modifiers: Modifiers, events: Vec<egui::Event>| {
+            time += 0.02;
+            view.nvim.poll();
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0))),
+                time: Some(time),
+                events: std::iter::once(egui::Event::ModifiersChanged(modifiers))
+                    .chain(events)
+                    .collect(),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| show(ui, view, 14.0));
+            out.textures_delta.clear();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        let until = |view: &mut NvimView,
+                     frame: &mut dyn FnMut(&mut NvimView, Modifiers, Vec<egui::Event>),
+                     text: &str| {
+            let from = std::time::Instant::now();
+            while view.nvim.screen().row_text(0) != text {
+                let shown = view.nvim.screen().text();
+                assert!(from.elapsed().as_secs() < 20, "not {text:?}:\n{shown}");
+                frame(view, Modifiers::NONE, Vec::new());
+            }
+        };
+        let key = |key, modifiers| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        let text = |text: &str| egui::Event::Text(text.to_owned());
+        for _ in 0..3 {
+            frame(&mut view, Modifiers::NONE, Vec::new());
+        }
+        let none = Modifiers::NONE;
+        frame(&mut view, none, vec![text("iab<c")]);
+        frame(&mut view, none, vec![key(Key::Escape, none), text("0")]);
+        until(&mut view, &mut frame, "ab<c");
+        let alt = Modifiers::ALT;
+        // The key, then its text: the letter alone would delete the `a`.
+        frame(&mut view, alt, vec![key(Key::X, alt), text("x")]);
+        until(&mut view, &mut frame, "ab<cx;");
+        // Letters without a key of their own.
+        frame(&mut view, alt, vec![text("é")]);
+        until(&mut view, &mut frame, "ab<cx;é;");
+        frame(&mut view, alt, vec![key(Key::Space, alt), text(" ")]);
+        until(&mut view, &mut frame, "ab<cx;é;Space;");
+        // Without Alt again, a letter is itself.
+        frame(&mut view, none, vec![key(Key::X, none), text("x")]);
+        until(&mut view, &mut frame, "b<cx;é;Space;");
+        drop(view);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

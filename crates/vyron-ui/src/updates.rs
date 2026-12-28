@@ -550,7 +550,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     );
     // A link of the notes (a commit, a comparison) opens in the browser.
     if let Some(crate::markdown::Action::Link(url)) = clicked
-        && (url.starts_with("https://") || url.starts_with("http://"))
+        && vyron_core::links::on_web(&url)
     {
         page = Some(url);
     }

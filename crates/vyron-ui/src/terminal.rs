@@ -24,7 +24,7 @@ use vyron_settings::ThemeKind;
 use vyron_terminal::engine::selection::{Selection, SelectionType};
 use vyron_terminal::engine::term::TermMode;
 use vyron_terminal::keys::{self, Mods};
-use vyron_terminal::links::{self, Link};
+use vyron_terminal::links::Link;
 use vyron_terminal::shells::{self, Shell};
 use vyron_terminal::{Notice, Search, Session, Size};
 use vyron_understand::journal::{End, How};
@@ -1450,8 +1450,12 @@ fn keyboard(wb: &mut Workbench, ui: &mut Ui, focused: bool, mac: bool) -> bool {
     let mut copied = None;
     let lines = session.size().lines as i32;
     ui.input_mut(|i| {
-        let held = i.modifiers;
+        let mut held = i.modifiers;
         i.events.retain(|event| {
+            // Alt may be let go already, before this frame is drawn.
+            if let Event::Key { modifiers, .. } = event {
+                held = *modifiers;
+            }
             if ended {
                 // Enter starts a new shell; nothing else is sent.
                 if let Event::Key {
@@ -1581,19 +1585,29 @@ fn mouse(
                     button,
                     pressed,
                     modifiers,
-                } if response.rect.contains(pos) => {
+                } => {
                     let b = match button {
                         PointerButton::Primary => 0,
                         PointerButton::Middle => 1,
                         PointerButton::Secondary => 2,
                         _ => continue,
                     };
+                    // Not what is pressed on a menu or a window above it; and
+                    // a button it was told of is released wherever that is.
+                    let its = if pressed {
+                        response.contains_pointer() && response.rect.contains(pos)
+                    } else {
+                        state.held == Some(b)
+                    };
+                    if !its {
+                        continue;
+                    }
                     let (row, column, _) = g.cell(pos);
                     report(session, mode, b, modifiers, column, row, pressed);
                     state.held = pressed.then_some(b);
                 }
                 Event::PointerMoved(pos)
-                    if response.rect.contains(pos)
+                    if (state.held.is_some() || response.contains_pointer())
                         && mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION) =>
                 {
                     if let Some(b) = state.held {
@@ -1653,9 +1667,14 @@ fn mouse(
     let mut open = None;
     if link_held && let Some(pos) = hover {
         let (row, column, _) = g.cell(pos);
-        if let Some(link) = links::at(&session.line_text(row), column) {
+        if let Some(link) = session.link_at(row, column) {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-            response.clone().on_hover_text_at_pointer(t.term_open_hint);
+            // Where it leads: a program can give any address to its text.
+            let hint = match &link {
+                Link::Url(url) => format!("{}\n{url}", t.term_open_hint),
+                Link::File { .. } => t.term_open_hint.to_owned(),
+            };
+            response.clone().on_hover_text_at_pointer(hint);
             if response.clicked() {
                 open = Some(link);
             }
@@ -1806,7 +1825,6 @@ fn open_link(wb: &mut Workbench, ui: &Ui, link: Link, t: &Strings) {
     }
 }
 
-/// The search bar, at the top right of the terminal.
 /// A program asked to copy: what, and the answers.
 fn clipboard_ask(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
     let Some((terminal, text)) = &wb.running.terminal.clipboard_ask else {
@@ -1850,6 +1868,7 @@ fn clipboard_ask(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette)
     }
 }
 
+/// The search bar, at the top right of the terminal.
 fn find_bar(wb: &mut Workbench, ui: &mut Ui, rect: Rect, t: &Strings, colors: &Palette) {
     let Some(mut find) = wb.running.terminal.find.take() else {
         return;

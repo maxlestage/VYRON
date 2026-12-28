@@ -313,21 +313,32 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                                                         .color(colors.text_muted),
                                                 );
                                             } else {
-                                                crate::markdown::inline(
+                                                let clicked = crate::markdown::inline(
                                                     ui,
                                                     blocks,
                                                     colors,
                                                     t,
                                                     &mut |_, _, _| {},
                                                 );
+                                                if let Some(crate::markdown::Action::Link(to)) =
+                                                    clicked
+                                                {
+                                                    asks.push(Ask::Follow(to));
+                                                }
                                             }
                                         });
-                                        let r =
-                                            ui.interact(r.response.rect, id, egui::Sense::click());
-                                        if r.double_clicked() {
+                                        // Not a button over the cell: its
+                                        // links would not hear a click.
+                                        let here = ui.rect_contains_pointer(r.response.rect);
+                                        let (once, twice) = ui.input(|input| {
+                                            let main = egui::PointerButton::Primary;
+                                            let p = &input.pointer;
+                                            (p.primary_clicked(), p.button_double_clicked(main))
+                                        });
+                                        if here && twice {
                                             view.editing = Some(i);
                                             view.focus = Some(i);
-                                        } else if r.clicked() {
+                                        } else if here && once {
                                             select = Some(i);
                                         }
                                     }
@@ -454,11 +465,21 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         }
     }
     for ask in asks {
+        if let Ask::Follow(link) = &ask {
+            let path = wb.docs[index].path.clone();
+            wb.follow_written(
+                ui.ctx(),
+                link,
+                path.as_deref().and_then(std::path::Path::parent),
+            );
+            continue;
+        }
         let doc = &wb.docs[index];
         let Some(view) = wb.files.notebooks.get_mut(&doc_id) else {
             continue;
         };
         match ask {
+            Ask::Follow(_) => {}
             Ask::Run(i) => view.run(i, doc, wake.clone(), now),
             Ask::RunAll => {
                 let code: Vec<usize> = view.nb.as_ref().map_or(Vec::new(), |nb| {

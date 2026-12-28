@@ -6,6 +6,7 @@
 //! [`Block`]s once per version, then drawn at every frame.
 
 use vyron_filesystem::{DocumentId, TextVersion};
+mod html;
 pub mod picture;
 
 use egui::text::LayoutJob;
@@ -143,6 +144,8 @@ pub enum Block {
         url: String,
         /// Its text, for those who cannot see it.
         alt: String,
+        /// Where it leads, when it is in a link.
+        link: Option<String>,
     },
     /// A line across.
     Rule,
@@ -182,6 +185,11 @@ enum Open {
     },
 }
 
+/// The most quotes and lists shown one in another; deeper, what they hold is
+/// shown at the last one. Each takes some of the stack: a line of a thousand
+/// `>` would stop VYRON.
+const MOST_DEEP: usize = 24;
+
 /// Reads a document.
 struct Reader {
     out: Vec<Placed>,
@@ -198,8 +206,16 @@ struct Reader {
     /// The line where the last block opened, at any depth.
     at: usize,
     depth: usize,
-    /// The pictures of the paragraph being read.
-    images: Vec<String>,
+    /// The pictures of the paragraph being read, each with where it leads.
+    images: Vec<(String, Option<String>)>,
+    /// How many pictures are open: the text is what they show.
+    pictured: usize,
+    /// Whether the paragraph being read has something beside its pictures.
+    beside: bool,
+    /// The quotes and lists open too deep to be shown.
+    over: usize,
+    /// The tags of HTML open in the paragraph, with where they lead.
+    tags: Vec<(String, Option<String>)>,
     /// The footnotes written: name, line, blocks.
     notes: Vec<(String, usize, Vec<Block>)>,
     /// The footnotes referred to, by name: number, line of the first reference.
@@ -208,17 +224,27 @@ struct Reader {
 
 impl Reader {
     fn style(&self) -> Style {
+        let tag = |does| self.tags.iter().any(|(t, _)| html::does(t) == Some(does));
         Style {
-            bold: self.bold > 0,
-            italic: self.italic > 0,
-            code: false,
-            strike: self.strike > 0,
+            bold: self.bold > 0 || tag(html::Does::Bold),
+            italic: self.italic > 0 || tag(html::Does::Italic),
+            code: tag(html::Does::Code),
+            strike: self.strike > 0 || tag(html::Does::Strike),
             note: false,
         }
     }
 
+    /// Where what is being read leads.
+    fn link(&self) -> Option<String> {
+        self.links
+            .last()
+            .or_else(|| self.tags.iter().rev().find_map(|(_, to)| to.as_ref()))
+            .cloned()
+    }
+
     fn run(&mut self, text: &str, style: Style) {
-        let link = self.links.last().cloned();
+        let link = self.link();
+        self.beside |= self.pictured == 0 && !text.trim().is_empty();
         match self.text.last_mut() {
             Some(last) if last.style == style && last.link == link => last.text.push_str(text),
             _ => self.text.push(Run {
@@ -242,24 +268,172 @@ impl Reader {
         }
     }
 
-    /// Text left loose (the items of a tight list) becomes a paragraph.
+    /// Text left loose (the items of a tight list) becomes a paragraph; a
+    /// picture and nothing else, the picture itself.
     fn flush(&mut self) {
-        if self.code.is_none() && self.heading.is_none() && !self.text.is_empty() {
-            let text = std::mem::take(&mut self.text);
-            self.put(Block::Paragraph(text));
+        if self.code.is_some() || self.heading.is_some() {
+            return;
+        }
+        let text = std::mem::take(&mut self.text);
+        let images = std::mem::take(&mut self.images);
+        let beside = std::mem::take(&mut self.beside);
+        self.tags.clear();
+        match <[_; 1]>::try_from(images) {
+            Ok([(url, link)]) if !beside => {
+                let alt = plain(&text)
+                    .trim()
+                    .trim_start_matches('🖼')
+                    .trim()
+                    .to_owned();
+                self.put(Block::Image { url, alt, link });
+            }
+            _ if plain(&text).trim().is_empty() => {}
+            _ => self.put(Block::Paragraph(with_addresses(text))),
+        }
+    }
+
+    /// The mark of a picture, before what it shows.
+    fn picture(&mut self, url: String) {
+        let link = self.link();
+        // A picture alone leads to itself, one in a link where the link does.
+        self.links.push(link.clone().unwrap_or_else(|| url.clone()));
+        self.images.push((url, link));
+        self.pictured += 1;
+        let style = Style {
+            italic: true,
+            ..self.style()
+        };
+        self.run("🖼 ", style);
+    }
+
+    fn picture_read(&mut self) {
+        self.links.pop();
+        self.pictured = self.pictured.saturating_sub(1);
+    }
+
+    /// Ends a title.
+    fn title(&mut self) {
+        let level = self.heading.take().unwrap_or(1);
+        let text = with_addresses(std::mem::take(&mut self.text));
+        self.images.clear();
+        self.beside = false;
+        self.tags.clear();
+        self.put(Block::Heading { level, text });
+    }
+
+    /// Whether a quote or a list that opens is too deep to be one.
+    fn too_deep(&mut self) -> bool {
+        // An item is always in its list.
+        let deep = self.over > 0
+            || self.open.len() >= MOST_DEEP && !matches!(self.open.last(), Some(Open::List(..)));
+        if deep {
+            self.flush();
+            self.over += 1;
+        }
+        deep
+    }
+
+    /// HTML in the middle of a text. A tag that is not known stays as it is
+    /// written: `Vec<String>` is more often a type than a tag.
+    fn inline_html(&mut self, written: &str) {
+        match html::read(written) {
+            Some(pieces) => {
+                for piece in pieces {
+                    self.piece(piece, false);
+                }
+            }
+            None => self.run(written, self.style()),
+        }
+    }
+
+    /// A block of HTML; as code when it holds a tag that is not known.
+    fn block_html(&mut self, written: &str) {
+        let Some(pieces) = html::read(written) else {
+            let text = written.trim_end().to_owned();
+            self.put(Block::Code {
+                language: "html".to_owned(),
+                text,
+            });
+            return;
+        };
+        for piece in pieces {
+            self.piece(piece, true);
+        }
+        if self.heading.is_some() {
+            self.title();
+        }
+        self.flush();
+    }
+
+    /// A piece of HTML; in a `block`, some of them make blocks.
+    fn piece(&mut self, piece: html::Piece, block: bool) {
+        use html::{Does, Piece};
+        match piece {
+            Piece::Text(text) => {
+                // The spaces and the lines are those of the code.
+                let mut words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                if text.starts_with(char::is_whitespace) && !self.text.is_empty() {
+                    words.insert(0, ' ');
+                }
+                if text.ends_with(char::is_whitespace) && !words.ends_with(' ') {
+                    words.push(' ');
+                }
+                if !words.trim().is_empty() || !self.text.is_empty() {
+                    self.run(&words, self.style());
+                }
+            }
+            Piece::Open(tag, attributes) => match html::does(&tag) {
+                Some(Does::Break) => self.run("\n", self.style()),
+                Some(Does::Picture) => {
+                    let url = html::value(&attributes, "src").unwrap_or_default();
+                    if !url.is_empty() {
+                        self.picture(url.to_owned());
+                        let alt = html::value(&attributes, "alt").unwrap_or_default();
+                        self.run(alt, self.style());
+                        self.picture_read();
+                    }
+                }
+                Some(Does::Rule) if block => {
+                    self.flush();
+                    self.put(Block::Rule);
+                }
+                Some(Does::Block) if block => self.flush(),
+                Some(Does::Title(level)) if block => {
+                    self.flush();
+                    self.heading = Some(level);
+                }
+                Some(Does::Block | Does::Title(_) | Does::Rule | Does::Nothing) | None => {}
+                Some(_) => {
+                    let to = html::value(&attributes, "href").map(str::to_owned);
+                    self.tags.push((tag, to));
+                }
+            },
+            Piece::Close(tag) => {
+                match html::does(&tag) {
+                    Some(Does::Title(_)) if block && self.heading.is_some() => self.title(),
+                    Some(Does::Block) if block => self.flush(),
+                    _ => {}
+                }
+                if let Some(at) = self.tags.iter().rposition(|(t, _)| *t == tag) {
+                    self.tags.remove(at);
+                }
+                // What a `<details>` holds comes under its title.
+                if block && tag == "summary" {
+                    self.flush();
+                }
+            }
         }
     }
 
     fn start(&mut self, tag: Tag) {
         match tag {
-            Tag::Paragraph => {
-                self.flush();
-                self.images.clear();
-            }
+            Tag::Paragraph => self.flush(),
             Tag::Heading { level, .. } => {
                 self.flush();
                 self.heading = Some(level as u8);
             }
+            Tag::BlockQuote(_) | Tag::List(_) | Tag::Item | Tag::FootnoteDefinition(_)
+                if self.too_deep() => {}
             Tag::BlockQuote(kind) => {
                 self.flush();
                 let callout = kind.map(|k| match k {
@@ -283,7 +457,7 @@ impl Reader {
             }
             Tag::HtmlBlock => {
                 self.flush();
-                self.code = Some(("html".to_owned(), String::new()));
+                self.code = Some((String::new(), String::new()));
             }
             Tag::List(start) => {
                 self.flush();
@@ -323,10 +497,8 @@ impl Reader {
             Tag::Strikethrough => self.strike += 1,
             Tag::Link { dest_url, .. } => self.links.push(dest_url.into_string()),
             Tag::Image { dest_url, .. } => {
-                self.images.push(dest_url.to_string());
-                self.links.push(dest_url.into_string());
+                self.picture(dest_url.into_string());
                 self.italic += 1;
-                self.run("🖼 ", self.style());
             }
             _ => {}
         }
@@ -334,34 +506,13 @@ impl Reader {
 
     fn end(&mut self, tag: TagEnd) {
         match tag {
-            TagEnd::Paragraph => {
-                // A paragraph that is one picture and nothing else: the
-                // picture itself.
-                let images = std::mem::take(&mut self.images);
-                if let [url] = images.as_slice()
-                    && self.code.is_none()
-                    && self.heading.is_none()
-                    && !self.text.is_empty()
-                    && self
-                        .text
-                        .iter()
-                        .all(|r| r.link.as_deref() == Some(url.as_str()))
-                    && self.text[0].text.starts_with("🖼 ")
-                {
-                    let alt: String = self.text.iter().map(|r| r.text.as_str()).collect();
-                    let alt = alt.trim_start_matches("🖼 ").trim().to_owned();
-                    self.text.clear();
-                    self.put(Block::Image {
-                        url: url.clone(),
-                        alt,
-                    });
-                }
+            TagEnd::Paragraph => self.flush(),
+            TagEnd::Heading(_) => self.title(),
+            TagEnd::BlockQuote(_) | TagEnd::List(_) | TagEnd::Item | TagEnd::FootnoteDefinition
+                if self.over > 0 =>
+            {
                 self.flush();
-            }
-            TagEnd::Heading(_) => {
-                let level = self.heading.take().unwrap_or(1);
-                let text = std::mem::take(&mut self.text);
-                self.put(Block::Heading { level, text });
+                self.over -= 1;
             }
             TagEnd::BlockQuote(_) => {
                 self.flush();
@@ -369,7 +520,12 @@ impl Reader {
                     self.put(Block::Quote { callout, blocks });
                 }
             }
-            TagEnd::CodeBlock | TagEnd::HtmlBlock => {
+            TagEnd::HtmlBlock => {
+                if let Some((_, text)) = self.code.take() {
+                    self.block_html(&text);
+                }
+            }
+            TagEnd::CodeBlock => {
                 if let Some((language, mut text)) = self.code.take() {
                     if text.ends_with('\n') {
                         text.pop();
@@ -402,7 +558,10 @@ impl Reader {
                 }
             }
             TagEnd::TableCell => {
-                let cell = std::mem::take(&mut self.text);
+                let cell = with_addresses(std::mem::take(&mut self.text));
+                self.images.clear();
+                self.beside = false;
+                self.tags.clear();
                 if let Some(Open::Table { row, .. }) = self.open.last_mut() {
                     row.push(cell);
                 }
@@ -439,7 +598,7 @@ impl Reader {
                 self.links.pop();
             }
             TagEnd::Image => {
-                self.links.pop();
+                self.picture_read();
                 self.italic = self.italic.saturating_sub(1);
             }
             _ => {}
@@ -478,6 +637,63 @@ fn ends_block(tag: &TagEnd) -> bool {
     )
 }
 
+/// Makes links of the web addresses written as they are, as GitHub does.
+fn with_addresses(text: Text) -> Text {
+    let mut out = Text::new();
+    for run in text {
+        let found = if run.link.is_some() || run.style.code {
+            Vec::new()
+        } else {
+            vyron_core::links::addresses(&run.text)
+        };
+        let mut at = 0;
+        let mut push = |range: Range<usize>, link: Option<String>| {
+            if !range.is_empty() {
+                out.push(Run {
+                    text: run.text[range].to_owned(),
+                    style: run.style,
+                    link,
+                });
+            }
+        };
+        for address in found {
+            push(at..address.start, None);
+            at = address.end;
+            let to = run.text[address.clone()].to_owned();
+            push(address, Some(to));
+        }
+        push(at..run.text.len(), run.link.clone());
+    }
+    out
+}
+
+/// The facts written at the top of a document, between two lines of `---`
+/// (or `+++`): their language, their text, and where the document goes on.
+fn front_matter(source: &str) -> Option<(&'static str, &str, usize)> {
+    let mut lines = source.split_inclusive('\n');
+    let first = lines.next()?;
+    let (mark, language) = match first.trim_end() {
+        "---" => ("---", "yaml"),
+        "+++" => ("+++", "toml"),
+        _ => return None,
+    };
+    let mut end = first.len();
+    for (n, line) in lines.enumerate() {
+        let written = line.trim_end();
+        if written == mark || (mark == "---" && written == "...") {
+            // Two lines across are not facts, nor is a text between them.
+            let held = &source[first.len()..end];
+            let facts = held.lines().next().is_some_and(|l| {
+                let name = l.split([':', '=']).next().unwrap_or_default();
+                name.len() < l.len() && !name.trim().contains(char::is_whitespace)
+            });
+            return (n > 0 && facts).then(|| (language, held.trim_end(), end + line.len()));
+        }
+        end += line.len();
+    }
+    None
+}
+
 /// Reads Markdown into blocks.
 pub fn parse(source: &str) -> Vec<Placed> {
     let options = Options::ENABLE_TABLES
@@ -504,10 +720,23 @@ pub fn parse(source: &str) -> Vec<Placed> {
         at: 0,
         depth: 0,
         images: Vec::new(),
+        pictured: 0,
+        beside: false,
+        over: 0,
+        tags: Vec::new(),
         notes: Vec::new(),
         refs: HashMap::new(),
     };
-    for (event, range) in Parser::new_ext(source, options).into_offset_iter() {
+    let mut from = 0;
+    if let Some((language, text, end)) = front_matter(source) {
+        from = end;
+        r.put(Block::Code {
+            language: language.to_owned(),
+            text: text.to_owned(),
+        });
+    }
+    for (event, range) in Parser::new_ext(&source[from..], options).into_offset_iter() {
+        let range = range.start + from..range.end + from;
         match event {
             Event::Start(tag) => {
                 r.at = line_of(range.start);
@@ -541,7 +770,7 @@ pub fn parse(source: &str) -> Vec<Placed> {
                 };
                 r.run(&code, style);
             }
-            Event::InlineHtml(html) => r.run(&html, r.style()),
+            Event::InlineHtml(html) => r.inline_html(&html),
             Event::SoftBreak => r.run(" ", r.style()),
             Event::HardBreak => r.run("\n", r.style()),
             Event::Rule => {
@@ -552,7 +781,9 @@ pub fn parse(source: &str) -> Vec<Placed> {
                 r.put(Block::Rule);
             }
             Event::TaskListMarker(done) => {
-                if let Some(Open::Item(check, _, _)) = r.open.last_mut() {
+                if r.over == 0
+                    && let Some(Open::Item(check, _, _)) = r.open.last_mut()
+                {
                     *check = Some(done);
                 }
             }
@@ -622,6 +853,54 @@ pub fn slug(text: &Text) -> String {
     out
 }
 
+/// A title a link may lead to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Title {
+    /// Its anchor, as GitHub makes it: `-1`, `-2` after a repeated one.
+    pub anchor: String,
+    /// Its text.
+    pub text: String,
+    /// The block of the top that holds it.
+    pub block: usize,
+}
+
+/// The titles of a document, in their order, those of its quotes and lists
+/// with them.
+pub fn titles(blocks: &[Placed]) -> Vec<Title> {
+    fn walk(b: &Block, block: usize, seen: &mut HashMap<String, usize>, out: &mut Vec<Title>) {
+        match b {
+            Block::Heading { text, .. } => {
+                let base = slug(text);
+                let n = seen.entry(base.clone()).or_insert(0);
+                let anchor = if *n == 0 { base } else { format!("{base}-{n}") };
+                *n += 1;
+                out.push(Title {
+                    anchor,
+                    text: plain(text),
+                    block,
+                });
+            }
+            Block::Quote { blocks, .. } => {
+                for b in blocks {
+                    walk(b, block, seen, out);
+                }
+            }
+            Block::List { items, .. } => {
+                for b in items.iter().flat_map(|i| &i.blocks) {
+                    walk(b, block, seen, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut seen = HashMap::new();
+    let mut out = Vec::new();
+    for (i, placed) in blocks.iter().enumerate() {
+        walk(&placed.block, i, &mut seen, &mut out);
+    }
+    out
+}
+
 /// The text without its styles.
 pub fn plain(text: &Text) -> String {
     text.iter().map(|r| r.text.as_str()).collect()
@@ -664,11 +943,8 @@ pub fn picture_path(base: &Path, url: &str) -> Option<PathBuf> {
         return None;
     }
     let url = url.trim_start_matches('<').trim_end_matches('>');
-    let url = url
-        .split(['?', '#'])
-        .next()
-        .unwrap_or(url)
-        .replace("%20", " ");
+    let url = url.split(['?', '#']).next().unwrap_or(url);
+    let url = vyron_core::links::decoded(url);
     // The page of someone else would make Windows say who is reading it.
     if vyron_core::paths::on_network(&url) {
         return None;
@@ -748,13 +1024,16 @@ impl Preview {
     /// Brings a title into view, from its anchor, or the footnotes from
     /// `^name`; whether there was one.
     pub fn go_to_anchor(&mut self, anchor: &str, blocks: &[Placed]) -> bool {
+        let anchor = &vyron_core::links::decoded(anchor);
         let found = match anchor.strip_prefix('^') {
             Some(label) => blocks.iter().position(
                 |b| matches!(&b.block, Block::Notes(notes) if notes.iter().any(|n| n.label == label)),
             ),
-            None => blocks.iter().position(
-                |b| matches!(&b.block, Block::Heading { text, .. } if slug(text) == anchor),
-            ),
+            None => {
+                let titles = titles(blocks);
+                let of = |a: &str| titles.iter().find(|t| t.anchor == a).map(|t| t.block);
+                of(anchor).or_else(|| of(&anchor.to_lowercase()))
+            }
         };
         self.reveal = found.or(self.reveal);
         found.is_some()
@@ -988,7 +1267,11 @@ fn block(ui: &mut Ui, b: &Block, look: &Look, depth: usize) -> Option<Action> {
                     } else {
                         Sense::hover()
                     };
-                    let (marker, response) = ui.allocate_exact_size(vec2(22.0, BODY * 1.3), sense);
+                    // Wide enough for `1000.`, all the numbers of a list alike.
+                    let last = start.unwrap_or(0).saturating_add(items.len() as u64 - 1);
+                    let digits = last.checked_ilog10().unwrap_or(0) as f32 + 1.0;
+                    let wide = (digits * BODY * 0.6 + 6.0).max(22.0);
+                    let (marker, response) = ui.allocate_exact_size(vec2(wide, BODY * 1.3), sense);
                     if clickable {
                         // Named by its text, for screen readers.
                         let name = item
@@ -1045,7 +1328,7 @@ fn block(ui: &mut Ui, b: &Block, look: &Look, depth: usize) -> Option<Action> {
                             painter.text(
                                 pos2(marker.right(), marker.center().y),
                                 egui::Align2::RIGHT_CENTER,
-                                format!("{}.", first + n as u64),
+                                format!("{}.", first.saturating_add(n as u64)),
                                 FontId::proportional(BODY),
                                 colors.text_muted,
                             );
@@ -1085,7 +1368,8 @@ fn block(ui: &mut Ui, b: &Block, look: &Look, depth: usize) -> Option<Action> {
             }
             action
         }
-        Block::Image { url, alt } => {
+        Block::Image { url, alt, link } => {
+            let to = link.as_ref().unwrap_or(url);
             let texture = look
                 .pictures
                 .and_then(|p| p.borrow_mut().get(ui.ctx(), url));
@@ -1097,7 +1381,7 @@ fn block(ui: &mut Ui, b: &Block, look: &Look, depth: usize) -> Option<Action> {
                         italic: true,
                         ..Style::default()
                     },
-                    link: Some(url.clone()),
+                    link: Some(to.clone()),
                 }];
                 return rich(ui, &text, BODY, false, colors.text, look, true);
             };
@@ -1114,7 +1398,7 @@ fn block(ui: &mut Ui, b: &Block, look: &Look, depth: usize) -> Option<Action> {
                 .on_hover_cursor(CursorIcon::PointingHand);
             let label = if alt.is_empty() { url } else { alt };
             r.widget_info(|| WidgetInfo::labeled(Role::Image, true, label));
-            r.clicked().then(|| Action::Link(url.clone()))
+            r.clicked().then(|| Action::Link(to.clone()))
         }
         Block::Rule => {
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 12.0), Sense::hover());
@@ -1201,7 +1485,6 @@ fn code(ui: &mut Ui, language: &str, text: &str, look: &Look) {
         });
 }
 
-/// Shows text in its styles; a click on a link asks to follow it.
 /// The footnotes, under a line: each number leads to the note in the text,
 /// each ↩ back to where it is referred to.
 fn footnotes(ui: &mut Ui, notes: &[Note], look: &Look) -> Option<Action> {
@@ -1263,6 +1546,7 @@ fn footnotes(ui: &mut Ui, notes: &[Note], look: &Look) -> Option<Action> {
     action
 }
 
+/// Shows text in its styles; a click on a link asks to follow it.
 fn rich(
     ui: &mut Ui,
     text: &Text,
@@ -1335,7 +1619,12 @@ fn rich(
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, galley.text()));
     let mut action = None;
     if let Some(pos) = response.hover_pos() {
-        let index = galley.cursor_from_pos(pos - rect.min).index.0;
+        // The character under the pointer: past its middle, the caret is
+        // after it, and the end of a link was not one.
+        let at = pos - rect.min;
+        let caret = galley.cursor_from_pos(at);
+        let after = galley.pos_from_cursor(caret).left() > at.x;
+        let index = caret.index.0.saturating_sub(usize::from(after));
         if let Some((_, link)) = links.iter().find(|(r, _)| r.contains(&index)) {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
             response.clone().on_hover_text(*link);
@@ -1367,19 +1656,217 @@ mod tests {
             blocks[0].block,
             Block::Image {
                 url: "images/logo.png".into(),
-                alt: "The logo".into()
+                alt: "The logo".into(),
+                link: None,
             }
         );
         assert!(matches!(blocks[1].block, Block::Paragraph(_)));
         let base = Path::new("/notes");
         assert_eq!(
-            picture_path(base, "images/my%20logo.png?v=2"),
-            Some(PathBuf::from("/notes/images/my logo.png"))
+            picture_path(base, "images/my%20caf%C3%A9.png?v=2"),
+            Some(PathBuf::from("/notes/images/my café.png"))
         );
         assert_eq!(picture_path(base, "https://example.com/a.png"), None);
         // Another computer: Windows would tell it who is reading.
-        for url in ["//server/share/a.png", r"\\server\share\a.png"] {
+        for url in [
+            "//server/share/a.png",
+            r"\\server\share\a.png",
+            "%5C%5Cserver/a.png",
+        ] {
             assert_eq!(picture_path(base, url), None, "{url}");
+        }
+    }
+
+    /// The words of a text, each with where it leads.
+    fn links(text: &Text) -> Vec<(&str, Option<&str>)> {
+        text.iter()
+            .map(|r| (r.text.as_str(), r.link.as_deref()))
+            .collect()
+    }
+
+    fn paragraph(doc: &str) -> Text {
+        match &parse(doc)[..] {
+            [
+                Placed {
+                    block: Block::Paragraph(text),
+                    ..
+                },
+            ] => text.clone(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The picture of a link opened the picture, not the link.
+    #[test]
+    fn a_picture_in_a_link_leads_where_the_link_does() {
+        let build = Block::Image {
+            url: "b.svg".into(),
+            alt: "Build".into(),
+            link: Some("https://a.b/ci".into()),
+        };
+        let doc = "[![Build](b.svg)](https://a.b/ci)";
+        assert_eq!(parse(doc)[0].block, build);
+        // In a tight list, there is no paragraph around it.
+        let Block::List { items, .. } = &parse(&format!("- {doc}\n- two"))[0].block else {
+            panic!()
+        };
+        assert_eq!(items[0].blocks, [build]);
+        let two = paragraph(&format!("{doc} ![c](c.png)"));
+        assert_eq!(
+            links(&two),
+            [
+                ("🖼 Build", Some("https://a.b/ci")),
+                (" ", None),
+                ("🖼 c", Some("c.png"))
+            ]
+        );
+    }
+
+    #[test]
+    fn an_address_written_as_it_is_is_a_link() {
+        let text = paragraph("See https://a.b/x_y_z?c=1&d=2. `https://c.d` [https://e.f](g.md)");
+        assert_eq!(
+            links(&text),
+            [
+                ("See ", None),
+                (
+                    "https://a.b/x_y_z?c=1&d=2",
+                    Some("https://a.b/x_y_z?c=1&d=2")
+                ),
+                (". ", None),
+                ("https://c.d", None),
+                (" ", None),
+                ("https://e.f", Some("g.md")),
+            ]
+        );
+    }
+
+    /// Comments were shown, and the top of a page of GitHub was its code.
+    #[test]
+    fn html_is_shown_as_it_reads() {
+        assert_eq!(parse("<!-- a note\n\nof two lines -->\n"), []);
+        assert_eq!(paragraph("One<!-- not this -->, two."), [run("One, two.")]);
+        assert_eq!(paragraph("One<br>two<br/>three"), [run("One\ntwo\nthree")]);
+        let text =
+            paragraph("Press <kbd>Ctrl</kbd>, <b>now</b>: <a href=\"a.md\">a</a> H<sub>2</sub>O");
+        let styles: Vec<(&str, bool, bool, Option<&str>)> = text
+            .iter()
+            .map(|r| {
+                let s = r.style;
+                (r.text.as_str(), s.code, s.bold, r.link.as_deref())
+            })
+            .collect();
+        assert_eq!(
+            styles,
+            [
+                ("Press ", false, false, None),
+                ("Ctrl", true, false, None),
+                (", ", false, false, None),
+                ("now", false, true, None),
+                (": ", false, false, None),
+                ("a", false, false, Some("a.md")),
+                (" H2O", false, false, None),
+            ]
+        );
+        // A tag left open ends with its paragraph.
+        let blocks = parse("<b>One\n\ntwo\n");
+        assert_eq!(blocks[1].block, Block::Paragraph(vec![run("two")]));
+        let page = "<p align=\"center\">\n  <img src='logo.png' alt=\"R&eacute; &amp; &#233;\" width=80>\n</p>\n<h1 align=center>Caisse</h1>\n<p>One\n  two</p>\n\n<details>\n<summary>More</summary>\n\nHidden\n\n</details>\n";
+        let blocks: Vec<Block> = parse(page).into_iter().map(|p| p.block).collect();
+        let bold = Style {
+            bold: true,
+            ..Style::default()
+        };
+        assert_eq!(
+            blocks,
+            [
+                Block::Image {
+                    url: "logo.png".into(),
+                    alt: "R&eacute; & é".into(),
+                    link: None
+                },
+                Block::Heading {
+                    level: 1,
+                    text: vec![run("Caisse")]
+                },
+                Block::Paragraph(vec![run("One two")]),
+                Block::Paragraph(vec![Run {
+                    style: bold,
+                    ..run("More")
+                }]),
+                Block::Paragraph(vec![run("Hidden")]),
+            ]
+        );
+        // What is not known stays as it is written.
+        assert_eq!(paragraph("A Vec<String> here"), [run("A Vec<String> here")]);
+        assert_eq!(
+            parse("<table>\n<tr><td>1</td></tr>\n</table>\n")[0].block,
+            Block::Code {
+                language: "html".into(),
+                text: "<table>\n<tr><td>1</td></tr>\n</table>".into()
+            }
+        );
+        // Written halfway.
+        for doc in [
+            "<b",
+            "<img src=",
+            "<img src=\"a",
+            "<a href",
+            "<p>\n<b a='",
+            "<!--",
+            "&#x;",
+        ] {
+            parse(doc);
+            parse(&format!("<p>{doc}"));
+        }
+    }
+
+    /// `title: A` over `---` was read as a title of the document.
+    #[test]
+    fn the_facts_at_the_top_are_not_a_title() {
+        let blocks = parse("---\ntitle: A\ntags: [b]\n---\n\n# One\n");
+        assert_eq!(
+            blocks[0].block,
+            Block::Code {
+                language: "yaml".into(),
+                text: "title: A\ntags: [b]".into()
+            }
+        );
+        assert_eq!((blocks.len(), blocks[1].line), (2, 5));
+        let toml = parse("+++\r\ntitle = 1\r\n+++\r\ntext\r\n");
+        assert!(matches!(&toml[0].block, Block::Code { language, .. } if language == "toml"));
+        assert_eq!(toml[1].line, 3);
+        for doc in [
+            "---\n\nA text\n\n---\n",
+            "---\n---\n",
+            "---\nOne text\n---\n",
+        ] {
+            assert_eq!(parse(doc)[0].block, Block::Rule, "{doc:?}");
+        }
+    }
+
+    /// Each of them takes some of the stack: VYRON stopped.
+    #[test]
+    fn a_line_of_a_thousand_quotes_is_shown() {
+        fn deep(blocks: &[Block]) -> usize {
+            let inner = blocks.iter().map(|b| match b {
+                Block::Quote { blocks, .. } => 1 + deep(blocks),
+                Block::List { items, .. } => {
+                    1 + items.iter().map(|i| deep(&i.blocks)).max().unwrap_or(0)
+                }
+                _ => 0,
+            });
+            inner.max().unwrap_or(0)
+        }
+        for mark in ["> ", "- ", "1. ", "> - "] {
+            let blocks: Vec<Block> = parse(&format!("{}[x] the end\n\nafter\n", mark.repeat(5000)))
+                .into_iter()
+                .map(|p| p.block)
+                .collect();
+            assert!(deep(&blocks) <= MOST_DEEP, "{mark}");
+            assert!(format!("{blocks:?}").contains("the end"), "{mark}");
+            let after = Block::Paragraph(vec![run("after")]);
+            assert_eq!(blocks.last(), Some(&after), "{mark}");
         }
     }
 
@@ -1534,5 +2021,17 @@ mod tests {
         assert!(p.go_to_anchor("two-again", &blocks));
         assert_eq!(p.reveal, Some(2));
         assert!(!p.go_to_anchor("nowhere", &blocks));
+        // The second title of the same name, one in a list, one written as a
+        // browser does.
+        let blocks = parse("# Été\n\n# Été\n\n- # Item\n");
+        for (anchor, block) in [
+            ("été", 0),
+            ("été-1", 1),
+            ("item", 2),
+            ("%C3%89t%C3%A9-1", 1),
+        ] {
+            assert!(p.go_to_anchor(anchor, &blocks), "{anchor}");
+            assert_eq!(p.reveal, Some(block), "{anchor}");
+        }
     }
 }

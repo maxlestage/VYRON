@@ -18,6 +18,9 @@ pub type Rgb = u32;
 /// The global grid.
 pub const ROOT: u64 = 1;
 
+/// The cells of a grid, at most.
+const MOST_CELLS: usize = 4_000_000;
+
 /// How a piece of text looks (`:help ui-event-hl_attr_define`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Style {
@@ -717,6 +720,11 @@ impl Screen {
         match name {
             "grid_resize" => {
                 let (w, h) = (uint(a.get(1)), uint(a.get(2)));
+                // No screen is that large: a Neovim elsewhere can say
+                // anything, and the memory of this computer is not its own.
+                if w.checked_mul(h).is_none_or(|cells| cells > MOST_CELLS) {
+                    return;
+                }
                 self.grids.entry(grid).or_default().resize(w, h);
                 if self.cursor_grid == grid {
                     self.cursor.0 = self.cursor.0.min(h.saturating_sub(1));
@@ -966,6 +974,49 @@ mod tests {
 
     fn args(values: &[i64]) -> Vec<Value> {
         values.iter().map(|&v| Value::from(v)).collect()
+    }
+
+    /// A Neovim elsewhere can send anything: nothing of it stops VYRON.
+    #[test]
+    fn events_that_make_no_sense_change_nothing() {
+        let mut s = Screen::default();
+        let huge = i64::MAX;
+        s.apply(&[
+            ev("grid_resize", vec![args(&[1, 10, 3])]),
+            ev(
+                "grid_resize",
+                vec![args(&[1, huge, huge]), args(&[2, huge, 1])],
+            ),
+            ev(
+                "grid_line",
+                vec![line(1, huge, huge, vec![cell("a", &[1, huge])])],
+            ),
+            ev(
+                "grid_line",
+                vec![line(1, 0, 8, vec![cell("a", &[1, huge])])],
+            ),
+            ev(
+                "grid_scroll",
+                vec![
+                    args(&[1, 0, huge, 0, huge, huge, 0]),
+                    args(&[1, 0, huge, 0, huge, i64::MIN, 0]),
+                    args(&[1, 2, 1, 5, 2, 1, 0]),
+                    args(&[1, -5, -1, -1, -1, -1, 0]),
+                ],
+            ),
+            ev("grid_cursor_goto", vec![args(&[9, huge, huge])]),
+            ev("win_pos", vec![args(&[7, 0, huge, huge])]),
+            ev("mode_change", vec![vec!["normal".into(), huge.into()]]),
+            Value::from("no event"),
+            Value::Array(vec![]),
+            ev("flush", vec![vec![]]),
+        ]);
+        assert_eq!((s.width(), s.height()), (10, 3));
+        assert_eq!(s.row_text(0), "        aa");
+        assert!(!s.grids.contains_key(&2));
+        assert_eq!(s.cursor_cell(), None);
+        assert_eq!(s.current_mode(), Mode::default());
+        let _ = (s.layers(), s.cursor_on_screen(), s.grid_at(2, 9));
     }
 
     #[test]

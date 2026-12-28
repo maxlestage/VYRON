@@ -4,6 +4,8 @@
 //! notifications are gathered up to each `flush` and handed over as one
 //! batch, so that the interface never draws half a screen, and requests of
 //! Neovim (the clipboard of the plugins) are answered by a [`Handler`].
+//! Another thread writes: a Neovim that is busy, or far away, reads nothing
+//! for a while, and the window never waits for it.
 
 use rmpv::Value;
 use std::collections::HashMap;
@@ -35,7 +37,7 @@ pub type Handler = Box<dyn FnMut(&str, &[Value]) -> Answer + Send>;
 /// The writing side of the connection; cheap to clone.
 #[derive(Clone)]
 pub struct Client {
-    writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    writer: Sender<Vec<u8>>,
     pending: Pending,
     next: Arc<AtomicU64>,
 }
@@ -58,8 +60,14 @@ impl Client {
     ) -> (Client, Receiver<Incoming>) {
         let pending: Pending = Arc::default();
         let (tx, rx) = channel();
+        let (to_write, messages) = channel();
+        let unanswered = pending.clone();
+        std::thread::Builder::new()
+            .name("vyron-nvim-writer".into())
+            .spawn(move || write_loop(writer, messages, unanswered))
+            .expect("a thread can be started");
         let client = Client {
-            writer: Arc::new(Mutex::new(Box::new(BufWriter::new(writer)))),
+            writer: to_write,
             pending: pending.clone(),
             next: Arc::new(AtomicU64::new(1)),
         };
@@ -74,9 +82,10 @@ impl Client {
     }
 
     fn send(&self, message: &Value) -> std::io::Result<()> {
-        let mut w = self.writer.lock().unwrap_or_else(|e| e.into_inner());
-        rmpv::encode::write_value(&mut *w, message).map_err(std::io::Error::other)?;
-        w.flush()
+        let mut bytes = Vec::new();
+        rmpv::encode::write_value(&mut bytes, message).map_err(std::io::Error::other)?;
+        let gone = |_| std::io::Error::from(std::io::ErrorKind::BrokenPipe);
+        self.writer.send(bytes).map_err(gone)
     }
 
     /// Calls a method; the answer comes on the returned channel.
@@ -115,6 +124,28 @@ impl Client {
         };
         let message = Value::Array(vec![1.into(), id, error, result]);
         let _ = self.send(&message);
+    }
+}
+
+fn write_loop(writer: impl Write, messages: Receiver<Vec<u8>>, pending: Pending) {
+    let mut writer = BufWriter::new(writer);
+    let mut write = || -> std::io::Result<()> {
+        while let Ok(message) = messages.recv() {
+            writer.write_all(&message)?;
+            for message in messages.try_iter() {
+                writer.write_all(&message)?;
+            }
+            writer.flush()?;
+        }
+        Ok(())
+    };
+    let Err(e) = write() else { return };
+    tracing::trace!("neovim: nothing more can be written: {e}");
+    // In this order: what is asked from now on is refused at once, and what
+    // was asked before is known here.
+    drop(messages);
+    for (_, waiting) in pending.lock().unwrap_or_else(|e| e.into_inner()).drain() {
+        let _ = waiting.send(Err(Value::from(e.to_string())));
     }
 }
 
@@ -299,7 +330,18 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(matches!(rx.recv().unwrap(), Incoming::Closed));
-        let sent = written.lock().unwrap().clone();
+        // Another thread writes them, a little later.
+        let from = std::time::Instant::now();
+        let sent = loop {
+            let sent = written.lock().unwrap().clone();
+            let mut all = Cursor::new(&sent);
+            let count = std::iter::from_fn(|| rmpv::decode::read_value(&mut all).ok()).count();
+            if count == 2 {
+                break sent;
+            }
+            assert!(from.elapsed().as_secs() < 20, "{count} messages");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
         let mut sent = Cursor::new(sent);
         let v = rmpv::decode::read_value(&mut sent).unwrap();
         assert_eq!(v[2].as_str(), Some("nvim_eval"));
@@ -309,5 +351,51 @@ mod tests {
             Value::Array(vec![1.into(), 7.into(), Value::Nil, 42.into()]),
             "Neovim's request is answered"
         );
+    }
+
+    /// A Neovim that computes, or far away on a slow network, reads nothing:
+    /// what the window sends waits, never the window.
+    #[test]
+    fn nobody_waits_for_a_neovim_that_reads_nothing() {
+        struct Stuck(Receiver<()>);
+        impl Write for Stuck {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                let _ = self.0.recv();
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        struct Silent(Receiver<()>);
+        impl Read for Silent {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                let _ = self.0.recv();
+                Ok(0)
+            }
+        }
+        let (frees, stuck) = channel();
+        let (_speaks, silent) = channel();
+        let (client, _rx) = Client::connect(
+            Silent(silent),
+            Stuck(stuck),
+            || {},
+            Box::new(|_, _| Ok(Value::Nil)),
+        );
+        let (done, sent) = channel();
+        let asking = client.clone();
+        std::thread::spawn(move || {
+            for _ in 0..50 {
+                asking.notify("nvim_paste", vec!["text".repeat(10_000).into()]);
+            }
+            let _ = done.send(asking.request("nvim_eval", vec!["1".into()]));
+        });
+        let patience = std::time::Duration::from_secs(20);
+        let answer = sent.recv_timeout(patience).expect("the window waited");
+        // Nobody will answer: it is said, then and afterwards.
+        frees.send(()).unwrap();
+        assert!(answer.recv_timeout(patience).unwrap().is_err());
+        let after = client.request("nvim_eval", vec!["1".into()]);
+        assert!(after.recv_timeout(patience).unwrap().is_err());
     }
 }

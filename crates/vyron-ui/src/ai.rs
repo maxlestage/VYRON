@@ -903,7 +903,10 @@ pub(crate) fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     let (place, action) = conversation(wb, ui, t, colors);
     match action {
         Some(Action::Insert(code)) => wb.insert_code(&code),
-        Some(Action::Link(link)) => ui.ctx().open_url(egui::OpenUrl::new_tab(link)),
+        Some(Action::Link(link)) => {
+            let base = (wb.explorer.tree.as_ref()).map(|t| t.root().to_path_buf());
+            wb.follow_written(ui.ctx(), &link, base.as_deref());
+        }
         Some(Action::Agent(asked)) => wb.agent_asked(asked),
         Some(Action::External(asked)) => wb.external_asked(place, asked),
         Some(Action::Solutions(asked)) => wb.solutions_asked(asked),
