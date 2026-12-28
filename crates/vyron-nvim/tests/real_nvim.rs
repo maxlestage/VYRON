@@ -437,14 +437,14 @@ fn a_neovim_already_running_as_neovide_server() {
         return;
     };
     let dir = folder("server");
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let address = format!("127.0.0.1:{port}");
+    // Neovim chooses its port and writes it: one chosen here could be taken by
+    // another program before it listens.
+    let said = dir.join("address");
+    let tell =
+        "call writefile([v:servername], 'address.new') | call rename('address.new', 'address')";
     let mut server = std::process::Command::new(program)
-        .args(["--headless", "--clean", "-i", "NONE", "--listen", &address])
+        .args(["--headless", "--clean", "-i", "NONE"])
+        .args(["--listen", "127.0.0.1:0", "-c", tell])
         .current_dir(&dir)
         .envs(["XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"].map(|k| (k, dir.join(k))))
         .stdin(std::process::Stdio::null())
@@ -453,6 +453,13 @@ fn a_neovim_already_running_as_neovide_server() {
         .spawn()
         .expect("nvim --listen");
     let start = Instant::now();
+    let address = loop {
+        if let Ok(text) = std::fs::read_to_string(&said) {
+            break text.trim().to_owned();
+        }
+        assert!(start.elapsed() < Duration::from_secs(15), "no address");
+        std::thread::sleep(Duration::from_millis(20));
+    };
     let mut nvim = loop {
         match Neovim::start(
             Config {
