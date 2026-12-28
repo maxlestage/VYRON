@@ -1,6 +1,7 @@
-version 1.1
+version 1.2
 Entry.api: Api
 Entry.author: String #[serde(default)]
+Entry.category: Category #[serde(default,deserialize_with="category",skip_serializing_if="is_default")]
 Entry.description: String #[serde(default)]
 Entry.descriptions: BTreeMap<String,String> #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
 Entry.id: String

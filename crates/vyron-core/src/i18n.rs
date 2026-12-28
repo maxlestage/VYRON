@@ -6419,6 +6419,28 @@ pub struct Strings {
     pub ext_other_new: &'static str,
     /// Extensions: How to take it all the same.
     pub ext_other_how: &'static str,
+    /// Extensions: The categories of the catalog: what is seen, what works on the text, what joins VYRON to something else.
+    pub ext_categories: [&'static str; 3],
+    /// Extensions: The other extensions an extension needs: a list, as in “nora.lists >=1.2”.
+    pub ext_needs: &'static str,
+    /// Extensions: Something it needs is not there: name, versions.
+    pub ext_need_absent: &'static str,
+    /// Extensions: It is there in another version: name, the version there, the versions needed.
+    pub ext_need_version: &'static str,
+    /// Extensions: It is there and turned off: name.
+    pub ext_need_off: &'static str,
+    /// Extensions: Two or more need each other: their names, from the first to the first.
+    pub ext_need_loop: &'static str,
+    /// Extensions: The window that says an extension was not installed for what it needs: name.
+    pub ext_need_title: &'static str,
+    /// Extensions: What it says first.
+    pub ext_need_lead: &'static str,
+    /// Extensions: What to do, when none of them is in a catalog read here.
+    pub ext_need_how: &'static str,
+    /// Extensions: The button that installs one it needs, then comes back to it: name, version.
+    pub ext_need_install: &'static str,
+    /// Extensions: In the question before an extension is removed: those that need it.
+    pub ext_uninstall_needed: &'static str,
     /// Extensions: An extension that asks for nothing.
     pub ext_no_permission: &'static str,
     /// Extensions: Asks before installing: the name.

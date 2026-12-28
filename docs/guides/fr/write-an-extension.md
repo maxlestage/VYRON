@@ -111,7 +111,7 @@ languages = ["python", "markdown"]
 - **Jamais** pour l'enregistrement automatique, un agent ou les onglets de la dernière fois, ni sur un fichier privé (`.env`, clés), ni dans un dossier non approuvé. Une réponse qui arrive après une frappe est laissée de côté.
 - **Mise de côté** : au premier dépassement de temps ou de mémoire, ou après trois échecs de suite, elle ne se lance plus toute seule dans cette fenêtre. Le bas de la fenêtre le dit, et sa carte permet de la reprendre.
 
-## L'interface, API 1.6
+## L'interface, API 1.7
 
 Ce que le SDK écrit pour vous, pour qui écrit un module dans un autre langage ([le panneau](extension-panels.md#en-rust-et-dans-un-autre-langage), depuis la 1.4, [les vérifications](extension-checks.md#en-rust-et-dans-un-autre-langage), depuis la 1.5, et [le service](extension-services.md#en-rust-et-dans-un-autre-langage), depuis la 1.6, ont leur page) :
 
@@ -122,7 +122,7 @@ Ce que le SDK écrit pour vous, pour qui écrit un module dans un autre langage 
 
 ## Compatibilité
 
-L'API 1.1 a ajouté les extensions en Rythme, la 1.2 ce qu'une extension garde, la 1.3 les commandes qui se lancent toutes seules, la 1.4 les panneaux, la 1.5 [les problèmes trouvés](extension-checks.md), la 1.6 [le service](extension-services.md). Le SDK écrit pour 1.0 avec `extension!`. Le manifeste (`api = "1.0"`, 1.0 s'il est absent) et le module (`vyron_api`) disent la même version ; VYRON la vérifie à l'installation et à chaque démarrage, et la carte l'affiche. Une extension fonctionne quand sa version majeure est celle de VYRON et que sa version mineure n'est pas plus récente :
+L'API 1.1 a ajouté Rythme, la 1.2 ce qu'on garde, la 1.3 les commandes qui se lancent seules, la 1.4 les panneaux, la 1.5 [les problèmes trouvés](extension-checks.md), la 1.6 [le service](extension-services.md), la 1.7 [ce qu'elle demande](extensions.md#en-écrire-une). Le SDK écrit pour 1.0 avec `extension!`. Le manifeste (`api = "1.0"`, 1.0 s'il est absent) et le module (`vyron_api`) disent la même version ; VYRON la vérifie à l'installation et à chaque démarrage, et la carte l'affiche. Il faut la version majeure de VYRON, et une version mineure pas plus récente :
 
 - une version mineure ne fait qu'ajouter : un champ facultatif, un nouvel import. Une extension faite pour 1.0 fonctionne sur tout VYRON d'API 1.x ;
 - une version majeure peut tout changer ou retirer : une extension faite pour une autre version majeure est refusée, et le message dit quoi mettre à jour, VYRON ou l'extension, à reconstruire avec le SDK de cette version.

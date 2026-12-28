@@ -1,4 +1,4 @@
-version 1.6
+version 1.7
 Address.host: String
 Address.under: String
 Answer.body: String
@@ -18,6 +18,9 @@ Call.body: Option<String>
 Call.kind: String #[serde(rename="type")]
 Call.method: String
 Call.path: String
+Category::Engine 
+Category::Platform 
+Category::Ui 
 Command.id: String
 Command.languages: Vec<String> #[serde(default)]
 Command.on: Vec<Moment> #[serde(default)]
@@ -68,6 +71,7 @@ Loose.value: Option<String>
 Loose.with: String
 Manifest.api: Api #[serde(default="first_api")]
 Manifest.author: String #[serde(default)]
+Manifest.category: Option<Category> #[serde(default)]
 Manifest.commands: Vec<Command> #[serde(default)]
 Manifest.description: String #[serde(default)]
 Manifest.descriptions: BTreeMap<String,String> #[serde(default)]
@@ -75,6 +79,7 @@ Manifest.id: String
 Manifest.main: String #[serde(default="default_main")]
 Manifest.name: String
 Manifest.names: BTreeMap<String,String> #[serde(default)]
+Manifest.needs: BTreeMap<String,semver::VersionReq> #[serde(default)]
 Manifest.panel: Option<String> #[serde(default)]
 Manifest.permissions: Vec<Permission> #[serde(default)]
 Manifest.service: Option<Service> #[serde(default)]
@@ -216,6 +221,7 @@ const TIME:Duration=Duration::from_secs(3)
 const VYRON_VERSION:&str=env!("CARGO_PKG_VERSION")
 const WAITS:Duration=Duration::from_secs(30)
 const fn __api_of(version:&str)->u32
+enum Category #[serde(rename_all="lowercase")]
 enum KeepError
 enum Moment
 enum PanelError

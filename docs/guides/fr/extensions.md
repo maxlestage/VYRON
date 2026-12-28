@@ -28,6 +28,12 @@ Une extension peut demander à se lancer quand vous ouvrez un fichier, ou quand 
 
 Trop lente, ou en échec trois fois de suite, elle est mise de côté : un message le dit, sa carte dit pourquoi, et *Reprendre* la relance.
 
+## Celles qui en demandent une autre
+
+Une extension peut avoir besoin d'une autre. Si elle manque, si elle est trop ancienne ou désactivée, VYRON le dit avant d'installer quoi que ce soit ; quand un catalogue l'a, un bouton l'installe d'abord, puis revient à la vôtre. Deux extensions qui se demandent l'une l'autre sont refusées : seul leur auteur peut le corriger. Et avant d'en retirer une, VYRON nomme celles qui s'en servent ; elles restent, et leur carte dit ce qui leur manque.
+
+Dans le catalogue, elles sont rangées en trois catégories : *Interface*, ce qui se voit, *Moteur*, ce qui travaille sur le texte, et *Plateforme*, ce qui joint un service.
+
 ## Son panneau
 
 Une extension peut montrer un panneau à droite du code : une liste, un formulaire. Elle en demande la permission, et le panneau ne vient que si vous lancez une de ses commandes, ou *Voir son panneau* dans sa carte. VYRON le dessine, dans votre thème, toujours sous *Extension « … »* : quoi que dise un panneau, c'est l'extension qui parle, jamais VYRON. La croix le ferme.
@@ -35,3 +41,15 @@ Une extension peut montrer un panneau à droite du code : une liste, un formulai
 ## En écrire une
 
 En Rust, ou en Rythme, où il n'y a rien à construire : deux fichiers dans un dossier suffisent. [Écrire une extension](write-an-extension.md) montre un exemple de chaque, ce qu'elle peut garder, et comment elle se lance toute seule ; [la signer](sign-an-extension.md) avant de la donner demande une commande.
+
+Pour en demander une autre, ou choisir sa catégorie, son `extension.toml` le dit :
+
+```toml
+api = "1.7"
+category = "engine"
+
+[needs]
+"nora.lists" = ">=1.2"
+```
+
+À gauche l'identifiant, à droite les versions qui conviennent. `category` vaut `ui`, `engine` ou `platform` ; sans elle, c'est ce que ses permissions disent : un service la met dans *Plateforme*, un panneau dans *Interface*. Une extension ne peut pas encore en appeler une autre : elle dit seulement qu'elle ne sert à rien sans elle.

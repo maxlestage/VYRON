@@ -26,8 +26,11 @@
 //! With `api = "1.4"` and the permission `panel`, `panel = "show"` names the
 //! command that describes the panel of the extension ([`crate::panel`]), and
 //! a command with `palette = false` is only run from it.
+//!
+//! With `api = "1.7"`, `[needs]` names the extensions this one needs
+//! ([`crate::needs`]), and `category` where the catalog puts it.
 
-use crate::api::{API, Api, FIRST, MOMENTS, PANELS, RYTHME, SERVICE, STORAGE, Side};
+use crate::api::{API, Api, FIRST, MOMENTS, NEEDS, PANELS, RYTHME, SERVICE, STORAGE, Side};
 use crate::service::Service;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -104,6 +107,31 @@ impl Permission {
     }
 
     /// Its place in [`Permission::ALL`].
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Where the catalog puts an extension.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, serde::Serialize, Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Category {
+    /// What it adds is seen: a panel, a form.
+    Ui,
+    /// It works on the text and the files: it checks, counts, rewrites.
+    #[default]
+    Engine,
+    /// It joins VYRON to something else: a service, a tool.
+    Platform,
+}
+
+impl Category {
+    /// Every category, in the order they are shown.
+    pub const ALL: [Category; 3] = [Category::Ui, Category::Engine, Category::Platform];
+
+    /// Its place in [`Category::ALL`].
     pub fn index(self) -> usize {
         self as usize
     }
@@ -214,6 +242,12 @@ pub struct Manifest {
     /// The one service it talks to: none without one.
     #[serde(default)]
     pub service: Option<Service>,
+    /// Where the catalog puts it: by what it may do, when it does not say.
+    #[serde(default)]
+    pub category: Option<Category>,
+    /// The other extensions it needs, by their ids, and the versions that do.
+    #[serde(default)]
+    pub needs: BTreeMap<String, semver::VersionReq>,
     /// The commands it adds.
     #[serde(default)]
     pub commands: Vec<Command>,
@@ -262,6 +296,11 @@ pub enum ManifestError {
     /// It says a service without the permission for it, or the permission and
     /// no service.
     BadService,
+    /// It says what it needs, or its category, for a version of the interface
+    /// that had none: which.
+    NoNeeds(Api),
+    /// It needs itself, or what cannot be the id of an extension: which.
+    BadNeed(String),
     /// One of its commands runs by itself without the permission for it.
     Unasked(Permission),
     /// It has no command, or two with the same id, or one without a title.
@@ -304,6 +343,11 @@ impl fmt::Display for ManifestError {
             ManifestError::BadService => f.write_str(
                 "a service needs the permission \"service\", and [service] with its address",
             ),
+            ManifestError::NoNeeds(api) => write!(
+                f,
+                "extension API {api} has no needs nor category: write api = \"{NEEDS}\""
+            ),
+            ManifestError::BadNeed(id) => write!(f, "invalid need: {id:?}"),
             ManifestError::Unasked(p) => write!(
                 f,
                 "a command runs by itself: write the permission \"{}\"",
@@ -392,6 +436,13 @@ impl Manifest {
         if service != talks {
             return Err(ManifestError::BadService);
         }
+        if manifest.api < NEEDS && (manifest.category.is_some() || !manifest.needs.is_empty()) {
+            return Err(ManifestError::NoNeeds(manifest.api));
+        }
+        let bad = |id: &&String| !valid_id(id) || **id == manifest.id;
+        if let Some(id) = manifest.needs.keys().find(bad) {
+            return Err(ManifestError::BadNeed(id.clone()));
+        }
         let mut moments = manifest.commands.iter().flat_map(|c| &c.on);
         if let Some(moment) = moments.find(|m| !manifest.may(m.permission())) {
             return Err(ManifestError::Unasked(moment.permission()));
@@ -426,6 +477,16 @@ impl Manifest {
     /// What it does in a language, in English when it has no translation.
     pub fn description_in(&self, language: &str) -> &str {
         self.descriptions.get(language).unwrap_or(&self.description)
+    }
+
+    /// Where the catalog puts it. One that does not say is of the platform when
+    /// it talks to a service, of the interface when it shows a panel.
+    pub fn category(&self) -> Category {
+        self.category.unwrap_or(match () {
+            _ if self.may(Permission::Service) => Category::Platform,
+            _ if self.may(Permission::Panel) => Category::Ui,
+            _ => Category::Engine,
+        })
     }
 
     /// Whether it is written in Rythme, and not a module of its own.

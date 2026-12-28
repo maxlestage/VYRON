@@ -3,13 +3,14 @@
 //! install and at load; and the guide that tells it, held to the code.
 
 use std::path::{Path, PathBuf};
-use vyron_extensions::api::{MODULE, PANELS, PROBLEMS, RYTHME, SERVICE};
+use vyron_extensions::api::{MODULE, NEEDS, PANELS, PROBLEMS, RYTHME, SERVICE};
 use vyron_extensions::panel::{MOST_CHARS, MOST_ITEMS, MOST_PANEL};
 use vyron_extensions::sandbox::{MEMORY, MOST_BYTES, MOST_LOGS, MOST_PROBLEM, MOST_PROBLEMS, TIME};
 use vyron_extensions::service::{ANSWERS_IN, MOST_CALLS, MOST_READ, MOST_SENT, WAITS};
 use vyron_extensions::storage::{MOST_KEPT, MOST_NAME};
 use vyron_extensions::{
-    API, Api, InstallError, Library, Manifest, Moment, Package, RunError, Sandbox, catalog,
+    API, Api, Category, InstallError, Library, Manifest, Moment, Package, RunError, Sandbox,
+    catalog,
 };
 
 /// A folder of its own for a test, empty.
@@ -233,6 +234,12 @@ fn the_guide_tells_the_interface_as_the_code_has_it() {
             panels.contains(&format!("api = \"{PANELS}\"")),
             "{language}"
         );
+        let needs = guide(language, "extensions.md");
+        assert!(needs.contains(&format!("api = \"{NEEDS}\"")), "{language}");
+        for category in Category::ALL {
+            let word = format!("`{}`", format!("{category:?}").to_lowercase());
+            assert!(needs.contains(&word), "{language}: {word}");
+        }
         let says = |what: &str| {
             assert!(
                 text.contains(what),

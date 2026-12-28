@@ -111,7 +111,7 @@ languages = ["python", "markdown"]
 - **Nunca** por el guardado automático, un agente o las pestañas de la última vez, ni en un archivo privado (`.env`, claves), ni en una carpeta que no es de confianza. Una respuesta que llega después de escribir algo se descarta.
 - **Apartada**: la primera vez que se pasa de tiempo o de memoria, o tras tres fallos seguidos, ya no se ejecuta sola en esta ventana. La parte de abajo de la ventana lo dice, y su tarjeta permite recuperarla.
 
-## La interfaz, API 1.6
+## La interfaz, API 1.7
 
 Lo que el SDK escribe por ti, para quien escribe un módulo en otro lenguaje ([el panel](extension-panels.md#en-rust-y-en-otro-lenguaje), desde la 1.4, [las comprobaciones](extension-checks.md#en-rust-y-en-otro-lenguaje), desde la 1.5, y [el servicio](extension-services.md#en-rust-y-en-otro-lenguaje), desde la 1.6, tienen su página):
 
@@ -122,7 +122,7 @@ Lo que el SDK escribe por ti, para quien escribe un módulo en otro lenguaje ([e
 
 ## Compatibilidad
 
-La API 1.1 añadió las extensiones en Rythme, la 1.2 lo que una extensión guarda, la 1.3 los comandos que se ejecutan solos, la 1.4 los paneles, la 1.5 [los problemas encontrados](extension-checks.md), la 1.6 [el servicio](extension-services.md). El SDK escribe para 1.0 con `extension!`. El manifiesto (`api = "1.0"`, 1.0 si falta) y el módulo (`vyron_api`) dicen la misma versión; VYRON la comprueba al instalar y en cada arranque, y la tarjeta la muestra. Una extensión funciona cuando su versión mayor es la de VYRON y su versión menor no es posterior:
+La API 1.1 añadió Rythme, la 1.2 lo que se guarda, la 1.3 los comandos que se ejecutan solos, la 1.4 los paneles, la 1.5 [los problemas encontrados](extension-checks.md), la 1.6 [el servicio](extension-services.md), la 1.7 [lo que pide](extensions.md#escribir-una). El SDK escribe para 1.0 con `extension!`. El manifiesto (`api = "1.0"`, 1.0 si falta) y el módulo (`vyron_api`) dicen la misma versión; VYRON la comprueba al instalar y en cada arranque, y la tarjeta la muestra. Una extensión funciona cuando su versión mayor es la de VYRON y su versión menor no es posterior:
 
 - una versión menor solo añade: un campo opcional, una nueva importación. Una extensión hecha para 1.0 funciona en todo VYRON de API 1.x;
 - una versión mayor puede cambiar o quitar cualquier cosa: una extensión hecha para otra versión mayor se rechaza, y el mensaje dice qué actualizar, VYRON o la extensión, que se reconstruye con el SDK de esa versión.

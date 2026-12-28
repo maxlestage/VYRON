@@ -8,6 +8,7 @@
 
 use crate::kept::{self, Found, Held};
 use crate::manifest::{MANIFEST, Manifest, ManifestError, Moment, Permission};
+use crate::needs::{self, Unmet};
 use crate::sandbox::{Code, Means, Outcome, Ran, Reply, Request, RunError, Sandbox};
 use crate::service::Talk;
 use crate::signature::{self, BadSignature, SIGNATURE, Signer};
@@ -132,6 +133,8 @@ pub enum InstallError {
         /// Who answers for the one refused.
         new: Signer,
     },
+    /// Something it needs of the others is missing: what.
+    Needs(Vec<Unmet>),
 }
 
 impl From<BadSignature> for InstallError {
@@ -152,6 +155,10 @@ impl fmt::Display for InstallError {
             InstallError::Signature(why) => why.fmt(f),
             InstallError::Another { .. } => {
                 f.write_str("it is not from the one who made the version installed")
+            }
+            InstallError::Needs(list) => {
+                let list: Vec<String> = list.iter().map(Unmet::to_string).collect();
+                f.write_str(&list.join("; "))
             }
         }
     }
@@ -606,6 +613,10 @@ impl Library {
     pub fn install(&mut self, package: &Package) -> Result<Change, InstallError> {
         self.may_change()?;
         self.may_install(package)?;
+        let unmet = self.unmet(&package.manifest, &[]);
+        if !unmet.is_empty() {
+            return Err(InstallError::Needs(unmet));
+        }
         let id = &package.manifest.id;
         let disk = |e: std::io::Error| InstallError::Disk(e.to_string());
         let partial = self.folder.join(format!("{id}.partial"));
@@ -693,6 +704,19 @@ impl Library {
             there,
             new: package.signer.clone(),
         })
+    }
+
+    /// What an extension misses of the others; `offered` are those that can be
+    /// installed, to know what they would need.
+    pub fn unmet(&self, manifest: &Manifest, offered: &[&Manifest]) -> Vec<Unmet> {
+        needs::unmet(manifest, &self.list, offered)
+    }
+
+    /// The extensions that need this one, turned on or not.
+    pub fn needed_by(&self, id: &str) -> impl Iterator<Item = &Installed> {
+        self.list
+            .iter()
+            .filter(move |e| e.manifest.needs.contains_key(id))
     }
 
     /// Looks again at the size of what an extension keeps and at what it did

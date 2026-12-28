@@ -21,8 +21,8 @@ use vyron_core::i18n::{Strings, fill};
 use vyron_core::log::Level;
 use vyron_extensions::api::Side;
 use vyron_extensions::{
-    API, Change, Entry, Index, InstallError, Moment, OnlineError, Package, Permission, Pressed,
-    Problem, Reply, Request, RunError, Signer, catalog, online,
+    API, Change, Entry, Index, InstallError, Library, Manifest, Moment, OnlineError, Package,
+    Permission, Pressed, Problem, Reply, Request, RunError, Signer, Unmet, catalog, online,
 };
 use vyron_filesystem::project::Job;
 use vyron_panel::task::{Ended, Task};
@@ -181,6 +181,18 @@ impl Workbench {
         self.app.extensions.refused = Some(Refused { name, there, new });
     }
 
+    /// Says what an extension misses of the others, in a window that installs
+    /// what a catalog has of it.
+    fn misses(&mut self, package: Package, list: Vec<Unmet>) {
+        let locale = code(self.config.settings.locale());
+        let title = fill(
+            self.strings().ext_need_title,
+            &[&package.manifest.name_in(locale)],
+        );
+        self.say(Level::Warn, title);
+        self.app.extensions.missing = Some(Missing { package, list });
+    }
+
     /// Installs an extension, once its permissions are granted: asked
     /// for when it wants one it was not given before, or when what is
     /// installed was modified.
@@ -190,6 +202,12 @@ impl Workbench {
             library.map(|library| library.may_install(&package))
         {
             return self.refuse_extension(&package, there, new);
+        }
+        let offered = self.app.extensions.catalog.iter().flatten();
+        let offered: Vec<&Manifest> = offered.map(|p| &p.manifest).collect();
+        let unmet = library.map(|library| library.unmet(&package.manifest, &offered));
+        if let Some(list) = unmet.filter(|list| !list.is_empty()) {
+            return self.misses(package, list);
         }
         let there = library
             .and_then(|l| l.get(&package.manifest.id))
@@ -248,9 +266,15 @@ impl Workbench {
             Err(InstallError::Another { there, new }) => {
                 return self.refuse_extension(package, there, new);
             }
+            Err(InstallError::Needs(list)) => return self.misses(package.clone(), list),
             Err(e) => return self.not_installed(&e),
         }
         self.key_of_installed(before.as_ref(), m);
+        // The one that was waiting for it, unless it was not this one.
+        let next = self.app.extensions.next.take();
+        if let Some(next) = next.filter(|next| next.manifest.needs.contains_key(&m.id)) {
+            self.offer_extension(next);
+        }
     }
 
     /// Says that a newer VYRON wrote the list of the extensions, if it did.
@@ -261,11 +285,13 @@ impl Workbench {
         }
     }
 
-    /// Removes an extension, once what it keeps is agreed to be lost, if it
-    /// keeps something.
+    /// Removes an extension, once it is agreed to: asked when it keeps
+    /// something, or when others need it.
     pub(crate) fn ask_to_uninstall(&mut self, id: &str) {
         let library = self.app.extensions.library.as_ref();
-        if library.and_then(|l| l.get(id)).is_some_and(|e| e.kept > 0) {
+        let asks =
+            |l: &Library| l.get(id).is_some_and(|e| e.kept > 0) || l.needed_by(id).next().is_some();
+        if library.is_some_and(asks) {
             self.app.extensions.erasing = Some((id.to_owned(), true));
         } else {
             self.uninstall_extension(id);
@@ -674,6 +700,11 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                     if e.kept > 0 && kept(ui, e.kept, !runs, colors, t) {
                         act = Some(Act::Erase(id.clone()));
                     }
+                    for unmet in library.unmet(&e.manifest, &[]) {
+                        let text = wb.app.extensions.told(&unmet, locale, t);
+                        let text = format!("{} {text}", icons::WARNING);
+                        ui.label(RichText::new(text).color(colors.warning).small());
+                    }
                     let newer = library.newer.is_some();
                     if newer && !e.enabled {
                         // Nothing says what it is, and it cannot be changed.
@@ -767,12 +798,17 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             section_title(ui, t.ext_catalog, colors);
             ui.add_space(4.0);
             let mut offered = 0;
-            for p in wb.app.extensions.catalog.iter().flatten() {
+            let mut catalog: Vec<&Package> = wb.app.extensions.catalog.iter().flatten().collect();
+            // As they come, in each category.
+            catalog.sort_by_key(|p| p.manifest.category());
+            let mut last = None;
+            for p in catalog {
                 let installed = library.get(&p.manifest.id);
                 if installed.is_some_and(|e| e.manifest.version >= p.manifest.version) {
                     continue;
                 }
                 offered += 1;
+                category(ui, &mut last, p.manifest.category(), colors, t);
                 card(ui, colors, ("vyron-ext-cat", &p.manifest.id), |ui| {
                     header(ui, &p.manifest, locale, colors, t);
                     describe(ui, &p.manifest, locale, colors, t);
@@ -807,20 +843,29 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             ui.label(RichText::new(t.ext_sdk).color(colors.text_muted).small());
         });
     match act {
-        Some(Act::Install(p)) => wb.offer_extension(*p),
+        Some(Act::Install(p)) => {
+            wb.app.extensions.next = None;
+            wb.offer_extension(*p);
+        }
         Some(Act::Uninstall(id)) => wb.ask_to_uninstall(&id),
         Some(Act::Erase(id)) => wb.app.extensions.erasing = Some((id, false)),
         Some(Act::Resume(id)) => wb.app.extensions.alone.resume(&id),
         Some(Act::Key(id)) => wb.ask_extension_key(&id),
         Some(Act::Show(id)) => wb.describe_extension_panel(&id),
         Some(Act::Enable(id, on)) => wb.enable_extension(&id, on),
-        Some(Act::FromFolder) => wb.install_extension_from_folder(),
+        Some(Act::FromFolder) => {
+            wb.app.extensions.next = None;
+            wb.install_extension_from_folder();
+        }
         Some(Act::ClearLog(id)) => {
             wb.app.extensions.logs.remove(&id);
         }
         Some(Act::LookOnline) => wb.look_online(),
-        Some(Act::Download(entry)) => wb.download_extension(*entry),
-        None => {}
+        Some(Act::Download(entry)) => {
+            wb.app.extensions.next = None;
+            wb.download_extension(*entry);
+        }
+        Some(Act::Close) | None => {}
     }
 }
 
@@ -881,7 +926,10 @@ fn online_section(
     };
     let library = wb.app.extensions.library.as_ref();
     let mut offered = 0;
-    for e in &index.extensions {
+    let mut entries: Vec<&Entry> = index.extensions.iter().collect();
+    entries.sort_by_key(|e| e.category);
+    let mut last = None;
+    for e in entries {
         let Some(version) = e.semver() else {
             continue;
         };
@@ -900,6 +948,7 @@ fn online_section(
             continue;
         }
         offered += 1;
+        category(ui, &mut last, e.category, colors, t);
         card(ui, colors, ("vyron-ext-online", &e.id), |ui| {
             entry(ui, e, locale, colors, t);
             ui.add_space(6.0);
@@ -966,6 +1015,7 @@ pub(crate) fn windows(
     ask_to_erase(wb, ctx, t, colors);
     key::window(wb, ctx, t, colors);
     tell_refused(wb, ctx, t, colors);
+    tell_missing(wb, ctx, t, colors);
     let Some(package) = &wb.app.extensions.asking else {
         return;
     };
@@ -1016,6 +1066,8 @@ pub(crate) fn windows(
         };
         if yes {
             wb.install_extension(&package);
+        } else {
+            wb.app.extensions.next = None;
         }
     }
 }
@@ -1037,6 +1089,38 @@ fn tell_refused(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
     }
 }
 
+/// That an extension was not installed, for it misses others.
+fn tell_missing(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    let locale = code(wb.config.settings.locale());
+    let view = &wb.app.extensions;
+    let Some(why) = &view.missing else {
+        return;
+    };
+    let mut act = None;
+    let modal = crate::modal::ask(ctx, Id::unique("vyron-extension-missing"), |ui| {
+        ui.set_max_width(420.0);
+        let name = why.package.manifest.name_in(locale);
+        crate::modal::is_title(&ui.heading(fill(t.ext_need_title, &[&name])));
+        ui.add_space(6.0);
+        act = missing(ui, view, why, locale, colors, t);
+    });
+    if act.is_none() && !modal.should_close() {
+        return;
+    }
+    let waiting = wb.app.extensions.missing.take().map(|why| why.package);
+    match act {
+        Some(Act::Install(package)) => {
+            wb.app.extensions.next = waiting;
+            wb.offer_extension(*package);
+        }
+        Some(Act::Download(entry)) => {
+            wb.app.extensions.next = waiting;
+            wb.download_extension(*entry);
+        }
+        _ => {}
+    }
+}
+
 /// The question before what an extension keeps is erased, with it or not.
 fn ask_to_erase(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
     let Some((id, with_it)) = wb.app.extensions.erasing.clone() else {
@@ -1047,7 +1131,11 @@ fn ask_to_erase(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
         wb.app.extensions.erasing = None;
         return;
     };
-    let name = e.manifest.name_in(code(wb.config.settings.locale()));
+    let locale = code(wb.config.settings.locale());
+    let name = e.manifest.name_in(locale);
+    let needed = library.iter().flat_map(|library| library.needed_by(&id));
+    let needed = needed.map(|e| e.manifest.name_in(locale).to_owned());
+    let needed: Vec<String> = needed.collect();
     let (title, lead, yes) = if with_it {
         (t.ext_uninstall_title, t.ext_uninstall_lead, t.ext_uninstall)
     } else {
@@ -1058,7 +1146,14 @@ fn ask_to_erase(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
         ui.set_max_width(420.0);
         crate::modal::is_title(&ui.heading(fill(title, &[&name])));
         ui.add_space(6.0);
-        ui.label(RichText::new(fill(lead, &[&t.size(e.kept)])).color(colors.text));
+        if e.kept > 0 {
+            ui.label(RichText::new(fill(lead, &[&t.size(e.kept)])).color(colors.text));
+        }
+        if with_it && !needed.is_empty() {
+            ui.add_space(4.0);
+            let needed = fill(t.ext_uninstall_needed, &[&needed.join(", ")]);
+            ui.label(RichText::new(needed).color(colors.warning));
+        }
         ui.add_space(12.0);
         ui.horizontal(|ui| {
             if ui.button(t.cancel).clicked() {

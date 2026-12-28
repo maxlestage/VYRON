@@ -28,6 +28,12 @@ Una extensión puede pedir ejecutarse cuando abres un archivo, o cuando lo guard
 
 Demasiado lenta, o con tres fallos seguidos, se aparta: un mensaje lo dice, su tarjeta dice por qué, y *Recuperarla* la vuelve a ejecutar.
 
+## Las que necesitan otra
+
+Una extensión puede necesitar otra. Si falta, si es demasiado antigua o está desactivada, VYRON lo dice antes de instalar nada; cuando un catálogo la tiene, un botón la instala primero y luego vuelve a la tuya. Dos extensiones que se piden una a otra se rechazan: solo su autor puede corregirlo. Y antes de quitar una, VYRON nombra las que la usan; se quedan, y sus tarjetas dicen lo que les falta.
+
+En el catálogo están en tres categorías: *Interfaz*, lo que se ve, *Motor*, lo que trabaja sobre el texto, y *Plataforma*, lo que llega a un servicio.
+
 ## Su panel
 
 Una extensión puede mostrar un panel a la derecha del código: una lista, un formulario. Pide el permiso para ello, y el panel solo aparece si ejecutas uno de sus comandos, o *Ver su panel* en su tarjeta. VYRON lo dibuja, en tu tema, siempre bajo *Extensión «…»*: diga lo que diga un panel, es la extensión la que habla, nunca VYRON. La cruz lo cierra.
@@ -35,3 +41,15 @@ Una extensión puede mostrar un panel a la derecha del código: una lista, un fo
 ## Escribir una
 
 En Rust, o en Rythme, donde no hay nada que construir: bastan dos archivos en una carpeta. [Escribir una extensión](write-an-extension.md) muestra un ejemplo de cada una, lo que puede guardar, y cómo se ejecuta sola; [firmarla](sign-an-extension.md) antes de darla pide un comando.
+
+Para necesitar otra, o elegir su categoría, su `extension.toml` lo dice:
+
+```toml
+api = "1.7"
+category = "engine"
+
+[needs]
+"nora.lists" = ">=1.2"
+```
+
+A la izquierda el identificador, a la derecha las versiones que sirven. `category` vale `ui`, `engine` o `platform`; sin ella, lo dicen sus permisos: un servicio la pone en *Plataforma*, un panel en *Interfaz*. Una extensión todavía no puede llamar a otra: solo dice que no sirve de nada sin ella.

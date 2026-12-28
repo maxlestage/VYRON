@@ -28,6 +28,12 @@ An extension may ask to run when you open a file, or when you save it, to tidy a
 
 Too slow, or failing three times in a row, it is put aside: a message says so, its card says why, and *Take it back* lets it run again.
 
+## Those that need another
+
+An extension may need another one. If that one is missing, too old or turned off, VYRON says so before anything is installed; when a catalog has it, a button installs it first, then comes back to yours. Two extensions that need each other are refused: only their author can fix it. And before one is removed, VYRON names those that use it; they stay, and their cards say what they miss.
+
+In the catalog, they are put in three categories: *Interface*, what is seen, *Engine*, what works on the text, and *Platform*, what reaches a service.
+
 ## Its panel
 
 An extension can show a panel to the right of the code: a list, a form. It asks for the permission, and the panel comes only when you run one of its commands, or press *See its panel* in its card. VYRON draws it, in your theme, always under *Extension “…”*: whatever a panel says, it is the extension that speaks, never VYRON. The cross closes it.
@@ -35,3 +41,15 @@ An extension can show a panel to the right of the code: a list, a form. It asks 
 ## Write one
 
 In Rust, or in Rythme, where there is nothing to build: two files in a folder are enough. [Write an extension](write-an-extension.md) shows an example of each, what it can keep, and how it runs by itself; [signing it](sign-an-extension.md) before you give it away takes one command.
+
+To need another one, or to choose its category, its `extension.toml` says so:
+
+```toml
+api = "1.7"
+category = "engine"
+
+[needs]
+"nora.lists" = ">=1.2"
+```
+
+On the left the id, on the right the versions that do. `category` is `ui`, `engine` or `platform`; without it, its permissions tell: a service puts it in *Platform*, a panel in *Interface*. An extension cannot call another one yet: it only says that it is of no use without it.

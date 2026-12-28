@@ -15,7 +15,7 @@
 
 use crate::api::{API, Api};
 use crate::library::{Files, InstallError, Package, fingerprint};
-use crate::manifest::{MANIFEST, Manifest};
+use crate::manifest::{Category, MANIFEST, Manifest};
 use crate::sandbox::Sandbox;
 use crate::signature::{MOST_SIGNATURE, SIGNATURE};
 use serde::{Deserialize, Serialize};
@@ -91,10 +91,32 @@ pub struct Entry {
     /// Its `extension.sig`, if its author signed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<File>,
+    /// Where the catalog puts it: among those of the engine, when an index
+    /// written before does not say.
+    #[serde(
+        default,
+        deserialize_with = "category",
+        skip_serializing_if = "is_default"
+    )]
+    pub category: Category,
     /// Whether the index it was read from is signed by VYRON. Never written:
     /// an index does not say it of itself.
     #[serde(skip)]
     pub vouched: bool,
+}
+
+fn is_default(category: &Category) -> bool {
+    *category == Category::default()
+}
+
+/// A category this VYRON knows; the first one meant for any, when a later one
+/// added others.
+fn category<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Category, D::Error> {
+    use serde::de::IntoDeserializer;
+    let word = String::deserialize(from)?;
+    let word: serde::de::value::StrDeserializer<'_, serde::de::value::Error> =
+        word.as_str().into_deserializer();
+    Ok(Category::deserialize(word).unwrap_or_default())
 }
 
 /// A file of the catalog: where it is, beside the index, and what it must
@@ -194,6 +216,7 @@ impl Index {
                         .signature
                         .as_ref()
                         .map(|s| file(p, SIGNATURE, s.as_bytes())),
+                    category: m.category(),
                     vouched: false,
                 }
             })

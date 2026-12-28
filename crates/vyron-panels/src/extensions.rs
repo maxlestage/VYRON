@@ -11,8 +11,8 @@ use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use vyron_core::i18n::{Locale, Strings, fill};
 use vyron_extensions::{
-    BadSignature, Entry, Index, InstallError, Installed, Library, Manifest, OnlineError, Package,
-    Permission, Reply, RunError, Service, Signer, Use,
+    BadSignature, Category, Entry, Index, InstallError, Installed, Library, Manifest, OnlineError,
+    Package, Permission, Reply, RunError, Service, Signer, Unmet, Use,
 };
 use vyron_filesystem::project::Job;
 use vyron_filesystem::{DocumentId, TextVersion};
@@ -43,6 +43,10 @@ pub struct Extensions {
     pub asking: Option<Package>,
     /// An extension that was refused, for the one installed is from another.
     pub refused: Option<Refused>,
+    /// An extension that was refused, for it misses others.
+    pub missing: Option<Missing>,
+    /// The one to come back to, once one it misses is installed.
+    pub next: Option<Package>,
     /// An extension whose data the person asked to erase, by its id, and
     /// whether it is uninstalled with them: asked before.
     pub erasing: Option<(String, bool)>,
@@ -81,6 +85,20 @@ pub struct Refused {
     pub there: Signer,
     /// Who answers for the one refused.
     pub new: Signer,
+}
+
+/// An extension refused: something it needs of the others is not there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Missing {
+    /// It, ready to be offered again.
+    pub package: Package,
+    /// What it misses.
+    pub list: Vec<Unmet>,
+}
+
+/// The versions that do, for a person: “1” for what a manifest reads as “^1”.
+fn plain(wants: &impl std::fmt::Display) -> String {
+    wants.to_string().replace('^', "")
 }
 
 /// A command of an extension that runs.
@@ -140,6 +158,56 @@ impl Extensions {
             }
         };
         self.looked = Some((at, frame));
+    }
+
+    /// The name of an extension, installed or offered: its id when it is
+    /// neither.
+    pub fn name_of(&self, id: &str, locale: &str) -> String {
+        let here = self.library.iter().flat_map(|l| &l.list);
+        let offered = self.catalog.iter().flatten().map(|p| &p.manifest);
+        let mut known = here.map(|e| &e.manifest).chain(offered);
+        let online = self.online.iter().flatten().flat_map(|i| &i.extensions);
+        match known.find(|m| m.id == id) {
+            Some(m) => m.name_in(locale).to_owned(),
+            None => online
+                .clone()
+                .find(|e| e.id == id)
+                .map_or_else(|| id.to_owned(), |e| e.name_in(locale).to_owned()),
+        }
+    }
+
+    /// What this extension misses, in words.
+    pub fn told(&self, unmet: &Unmet, locale: &str, t: &Strings) -> String {
+        let name = |id: &str| self.name_of(id, locale);
+        match unmet {
+            Unmet::Absent { id, wants } => fill(t.ext_need_absent, &[&name(id), &plain(wants)]),
+            Unmet::Version { id, wants, has } => {
+                fill(t.ext_need_version, &[&name(id), has, &plain(wants)])
+            }
+            Unmet::Off { id } => fill(t.ext_need_off, &[&name(id)]),
+            Unmet::Loop(ids) => {
+                let names: Vec<String> = ids.iter().map(|id| name(id)).collect();
+                fill(t.ext_need_loop, &[&names.join(" → ")])
+            }
+        }
+    }
+
+    /// What installs one that is missing, when a catalog read here has it.
+    pub fn found(&self, unmet: &Unmet) -> Option<Act> {
+        let (Unmet::Absent { id, wants } | Unmet::Version { id, wants, .. }) = unmet else {
+            return None;
+        };
+        let mut catalog = self.catalog.iter().flatten();
+        let here = catalog.find(|p| &p.manifest.id == id && wants.matches(&p.manifest.version));
+        if let Some(package) = here {
+            return Some(Act::Install(Box::new(package.clone())));
+        }
+        let mut online = self.online.iter().flatten().flat_map(|i| &i.extensions);
+        let does = |e: &&Entry| {
+            &e.id == id && e.runs_here() && e.semver().is_some_and(|v| wants.matches(&v))
+        };
+        let entry = online.find(does)?;
+        Some(Act::Download(Box::new(entry.clone())))
     }
 
     /// Whether a command runs.
@@ -264,8 +332,55 @@ pub fn refused(ui: &mut Ui, refused: &Refused, colors: &Palette, t: &Strings) ->
     ui.button(t.close).clicked()
 }
 
+/// That an extension was not installed, for it misses others: what a click
+/// asks for, [`Act::Close`] for nothing.
+pub fn missing(
+    ui: &mut Ui,
+    view: &Extensions,
+    missing: &Missing,
+    locale: &str,
+    colors: &Palette,
+    t: &Strings,
+) -> Option<Act> {
+    let mut act = None;
+    ui.label(t.ext_need_lead);
+    ui.add_space(6.0);
+    for unmet in &missing.list {
+        let text = view.told(unmet, locale, t);
+        ui.label(RichText::new(format!("{} {text}", icons::WARNING)).color(colors.warning));
+    }
+    let found: Vec<Act> = missing.list.iter().filter_map(|u| view.found(u)).collect();
+    // One whose author must change something is not helped by installing.
+    let circle = |unmet: &Unmet| matches!(unmet, Unmet::Loop(_));
+    let hopeless = missing.list.iter().any(circle);
+    if found.is_empty() && !hopeless {
+        ui.add_space(6.0);
+        ui.label(RichText::new(t.ext_need_how).color(colors.text_muted));
+    }
+    ui.add_space(12.0);
+    ui.horizontal_wrapped(|ui| {
+        for one in found.into_iter().filter(|_| !hopeless) {
+            let (name, version) = match &one {
+                Act::Install(p) => (p.manifest.name_in(locale), p.manifest.version.to_string()),
+                Act::Download(e) => (e.name_in(locale), e.version.clone()),
+                _ => continue,
+            };
+            let label = fill(t.ext_need_install, &[&name, &version]);
+            if ui.button(RichText::new(label).strong()).clicked() {
+                act = Some(one);
+            }
+        }
+        if ui.button(t.close).clicked() {
+            act = Some(Act::Close);
+        }
+    });
+    act
+}
+
 /// What a click in the view asks for.
 pub enum Act {
+    /// Close the window, and nothing else.
+    Close,
     /// Install this extension of the catalog.
     Install(Box<Package>),
     /// Uninstall this extension, by its id.
@@ -460,6 +575,22 @@ pub fn entry(ui: &mut Ui, e: &Entry, locale: &str, colors: &Palette, t: &Strings
     }
 }
 
+/// The name of a category, above the first of its extensions.
+pub fn category(
+    ui: &mut Ui,
+    last: &mut Option<Category>,
+    now: Category,
+    colors: &Palette,
+    t: &Strings,
+) {
+    if last.replace(now) != Some(now) {
+        ui.add_space(4.0);
+        let name = RichText::new(t.ext_categories[now.index()]).strong();
+        ui.label(name.color(colors.text_muted));
+        ui.add_space(2.0);
+    }
+}
+
 /// What it does, what it may do, its commands.
 pub fn describe(ui: &mut Ui, m: &Manifest, locale: &str, colors: &Palette, t: &Strings) {
     let description = m.description_in(locale);
@@ -469,6 +600,15 @@ pub fn describe(ui: &mut Ui, m: &Manifest, locale: &str, colors: &Palette, t: &S
     ui.add_space(4.0);
     let service = m.service.as_ref();
     permissions(ui, &m.permissions_sorted(), service, colors, t);
+    if !m.needs.is_empty() {
+        let needs = m
+            .needs
+            .iter()
+            .map(|(id, wants)| format!("{id} {}", plain(wants)));
+        let needs: Vec<String> = needs.collect();
+        let needs = fill(t.ext_needs, &[&needs.join(", ")]);
+        ui.label(RichText::new(needs).color(colors.text_muted).small());
+    }
     ui.label(
         RichText::new(match m.commands.iter().filter(|c| c.palette).count() {
             1 => t.ext_command_one.to_owned(),

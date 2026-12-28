@@ -15,6 +15,7 @@ pub mod catalog;
 mod kept;
 pub mod library;
 pub mod manifest;
+pub mod needs;
 pub mod online;
 pub mod panel;
 mod rythme;
@@ -27,7 +28,10 @@ pub mod used;
 pub use api::{API, Api, Side};
 pub use catalog::catalog;
 pub use library::{Change, InstallError, Installed, Library, Package, Runner};
-pub use manifest::{Command, MANIFEST, Manifest, ManifestError, Moment, Permission, VYRON_VERSION};
+pub use manifest::{
+    Category, Command, MANIFEST, Manifest, ManifestError, Moment, Permission, VYRON_VERSION,
+};
+pub use needs::Unmet;
 pub use online::{CATALOG_URL, Entry, Index, OnlineError};
 pub use panel::{Panel, Pressed};
 pub use sandbox::{Outcome, Problem, Reply, Request, RunError, Sandbox, TABLE_ELEMENTS, TIME};
