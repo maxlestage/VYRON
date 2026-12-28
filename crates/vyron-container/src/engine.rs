@@ -4,7 +4,8 @@
 //! Its `docker` is given words, never a line for a shell, and what it answers
 //! is read as data. All this works on the thread that calls it.
 
-use crate::description::{self, Command, Description, Moment, OfImage, Source, Variable};
+use crate::compose::{Compose, Model, Unfit};
+use crate::description::{self, Ask, Command, Description, Moment, OfImage, Source, Variable};
 use crate::tools::bring::Finder;
 use crate::tools::{self, Content, People, Refused, Tools};
 use serde_json::Value;
@@ -24,6 +25,9 @@ const FILE: &str = "dev.vyron.file";
 
 /// What its description was when it was made.
 const PRINT: &str = "dev.vyron.description";
+
+/// The containers that Compose started together.
+const GROUP: &str = "com.docker.compose.project";
 
 /// Where an image keeps what it says of itself.
 const METADATA: &str = "devcontainer.metadata";
@@ -57,6 +61,8 @@ pub struct Docker {
 pub enum Phase {
     /// The command of the project on this computer.
     Here,
+    /// The files of Compose are read.
+    Reading,
     /// The image comes.
     Getting,
     /// The image is made.
@@ -103,6 +109,10 @@ pub enum Fault {
     /// The tools ask more of this computer than the description says: the
     /// person has to see it first. Nothing was made.
     Asks(Tools),
+    /// The Compose files ask more than what was shown: the same.
+    More(Vec<Ask>),
+    /// The containers of the Compose files do not fit.
+    Unfit(Unfit),
     /// The person stopped it.
     Stopped,
 }
@@ -116,6 +126,26 @@ pub enum Again {
     Anew,
 }
 
+/// What the person was shown before a start, beside the description.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Seen<'a> {
+    /// The tools that came, with what they ask.
+    pub tools: Option<&'a Tools>,
+    /// What the Compose files ask.
+    pub asks: &'a [Ask],
+}
+
+/// Several containers that start together, before they do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Together {
+    /// Their names, that of the project first.
+    pub names: Vec<String>,
+    /// The folder where commands run in the latter.
+    pub folder: String,
+    /// What they ask of this computer.
+    pub asks: Vec<Ask>,
+}
+
 /// The container of a project, as Docker has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct There {
@@ -127,6 +157,8 @@ pub struct There {
     pub file: PathBuf,
     /// What its description was.
     pub print: String,
+    /// What Compose calls it and those that started with it.
+    pub group: Option<String>,
 }
 
 /// A container that runs, ready for commands.
@@ -134,6 +166,8 @@ pub struct There {
 pub struct Inside {
     /// Its number for Docker.
     pub id: String,
+    /// What Compose calls it and those that started with it.
+    pub group: Option<String>,
     /// Who runs the commands.
     pub user: String,
     /// The folder of the project there.
@@ -173,8 +207,8 @@ pub fn is_mark(mark: &str) -> bool {
 struct Config {
     user: Option<String>,
     env: Vec<(String, String)>,
-    /// What the image starts by itself.
-    starts: Vec<String>,
+    /// What the image starts by itself: its entry, then its command.
+    starts: [Vec<String>; 2],
     /// What it says of itself, as it says it.
     metadata: String,
     of_image: OfImage,
@@ -299,7 +333,11 @@ impl Docker {
         args: Vec<String>,
         stop: &AtomicBool,
     ) -> Result<Result<String, String>, Fault> {
-        let (ended, said) = self.ask(Asked::new(args), stop, &mut |_| {})?;
+        self.answer_of(Asked::new(args), stop)
+    }
+
+    fn answer_of(&self, asked: Asked, stop: &AtomicBool) -> Result<Result<String, String>, Fault> {
+        let (ended, said) = self.ask(asked, stop, &mut |_| {})?;
         let said = String::from_utf8_lossy(&said).into_owned();
         match ended {
             Ended::Succeeded => Ok(Ok(said)),
@@ -319,7 +357,8 @@ impl Docker {
     pub fn there(&self, root: &Path, stop: &AtomicBool) -> Result<Option<There>, Fault> {
         let mut asked = words(&["ps", "--all", "--no-trunc", "--format"]);
         asked.push(format!(
-            "vyron {{{{.ID}}}} {{{{.State}}}} {{{{.Label \"{PRINT}\"}}}} {{{{.Label \"{FILE}\"}}}}"
+            "vyron {{{{.ID}}}} {{{{.State}}}} {{{{.Label \"{PRINT}\"}}}} \
+             {{{{.Label \"{GROUP}\"}}}}|{{{{.Label \"{FILE}\"}}}}"
         ));
         asked.push("--filter".into());
         asked.push(format!("label={PROJECT}={}", project(root)));
@@ -330,7 +369,11 @@ impl Docker {
                 id: parts.next()?.to_owned(),
                 running: parts.next()? == "running",
                 print: parts.next()?.to_owned(),
-                file: PathBuf::from(parts.next()?),
+                group: {
+                    let group = parts.clone().next()?.split_once('|')?.0;
+                    (!group.is_empty()).then(|| group.to_owned())
+                },
+                file: PathBuf::from(parts.next()?.split_once('|')?.1),
             })
         });
         // The one made last comes first.
@@ -339,16 +382,18 @@ impl Docker {
 
     /// Starts the container of a project: makes it when there is none, or
     /// when it is asked anew. The person has been shown what it asks of this
-    /// computer, and what `tools` ask; without them, those of the description
-    /// come, and [`Fault::Asks`] says when they ask for more.
+    /// computer, and what was `seen` beside. Tools that were not come first,
+    /// and [`Fault::Asks`] says when they ask for more; [`Fault::More`] does
+    /// for the Compose files.
     pub fn start(
         &self,
         root: &Path,
         described: &Description,
-        (again, tools): (Again, Option<&Tools>),
+        (again, seen): (Again, Seen),
         stop: &AtomicBool,
         say: &mut dyn FnMut(Step),
     ) -> Result<Inside, Fault> {
+        let tools = seen.tools;
         self.answers(stop)?;
         let there = self.there(root, stop)?;
         let made = there.is_none() || again == Again::Anew;
@@ -383,40 +428,143 @@ impl Docker {
             let done = follow(line, through, Vec::new(), root, None, stop, &mut tell)?;
             finished(Phase::Here, done)?;
         }
+        // The command just above can write some of these files.
+        let several = match &described.source {
+            Source::Compose(compose) => {
+                say(Step::Begins(Phase::Reading));
+                let (model, asks) = self.composed(root, described, (compose, true), stop)?;
+                if made && asks.iter().any(|ask| !seen.asks.contains(ask)) {
+                    return Err(Fault::More(asks));
+                }
+                Some((compose, model))
+            }
+            Source::Image(_) | Source::Build(_) => None,
+        };
+        let place = several.as_ref().map(|(_, model)| model.place.clone());
         let kept = match (there, again) {
             (Some(there), Again::AsItIs) => {
-                if !there.running {
+                // Those beside it may have stopped alone.
+                if !there.running || there.group.is_some() {
                     say(Step::Begins(Phase::Starting));
+                    let asked = match &there.group {
+                        Some(group) => words(&["compose", "-p", group, "start"]),
+                        None => words(&["start", &there.id]),
+                    };
                     let asked = Asked {
                         limit: None,
-                        ..Asked::new(words(&["start", &there.id]))
+                        ..Asked::new(asked)
                     };
                     self.told(Phase::Starting, asked, stop, say)?;
                 }
-                there.id
+                there
             }
             (there, _) => {
-                let made = self.make(root, described, (there, tools), stop, say);
+                let made = match several {
+                    Some(several) => {
+                        self.make_several(root, described, several, (there, tools), stop, say)
+                    }
+                    None => self.make(root, described, (there, tools), stop, say),
+                };
                 if made.is_err() {
-                    self.clear(root);
+                    self.clear(root, described);
                 }
                 made?
             }
         };
-        let joined = self.join(root, described, &kept, stop, say);
+        let joined = self.join(root, described, (&kept, place), stop, say);
         // Stopped before it was ready, it is of no use.
-        if joined == Err(Fault::Stopped) && !self.is_ready(&kept) {
-            self.clear(root);
+        if joined == Err(Fault::Stopped) && !self.is_ready(&kept.id) {
+            self.clear(root, described);
         }
         joined
     }
 
     /// Takes away what was being made. Not stopped: it would be left there.
-    fn clear(&self, root: &Path) {
+    fn clear(&self, root: &Path, described: &Description) {
         let go_on = AtomicBool::new(false);
         if let Ok(Some(there)) = self.there(root, &go_on) {
-            let _ = self.remove(&there.id);
+            let _ = self.remove(&there);
         }
+        // Some of several can be there without that of the project.
+        if matches!(described.source, Source::Compose(_)) {
+            let _ = self.down(&image_name(root, &described.file));
+        }
+    }
+
+    /// The containers of a description that has several, and what their files
+    /// ask of this computer. This starts nothing, and reads nothing that is
+    /// not on this computer.
+    pub fn together(
+        &self,
+        root: &Path,
+        described: &Description,
+        stop: &AtomicBool,
+    ) -> Option<Result<Together, Fault>> {
+        let Source::Compose(compose) = &described.source else {
+            return None;
+        };
+        let read = self.composed(root, described, (compose, false), stop);
+        Some(read.map(|(model, asks)| Together {
+            names: model.names().map(str::to_owned).collect(),
+            folder: match described.folder.is_empty() {
+                true => model.place,
+                false => described.folder.clone(),
+            },
+            asks,
+        }))
+    }
+
+    /// Several containers, as their files say, and what they ask.
+    fn composed(
+        &self,
+        root: &Path,
+        described: &Description,
+        (compose, afar): (&Compose, bool),
+        stop: &AtomicBool,
+    ) -> Result<(Model, Vec<Ask>), Fault> {
+        let read = |more: &[&str]| {
+            let mut asked = of_files(root, described, &compose.files, more);
+            if !afar {
+                // They can take others from elsewhere.
+                let never = |name: &str| (name.to_owned(), Some("false".to_owned()));
+                asked.env.push(never("COMPOSE_EXPERIMENTAL_GIT_REMOTE"));
+                asked.env.push(never("COMPOSE_EXPERIMENTAL_OCI_REMOTE"));
+            }
+            self.answer_of(asked, stop)
+        };
+        // Those that wait to be asked for can be asked for by the description.
+        let said = match read(&["--profile", "*", "config", "--format", "json"])? {
+            Ok(said) => said,
+            Err(_) if self.answer(words(&["compose", "version"]), stop)?.is_err() => {
+                return Err(Fault::Unfit(Unfit::Absent));
+            }
+            Err(said) => {
+                return Err(Fault::Failed {
+                    phase: Phase::Reading,
+                    code: None,
+                    said,
+                });
+            }
+        };
+        let model = Model::read(root, described, compose, &said).map_err(Fault::Unfit)?;
+        let as_written = [
+            "--profile",
+            "*",
+            "config",
+            "--no-interpolate",
+            "--no-normalize",
+            "--no-consistency",
+            "--no-env-resolution",
+            "--format",
+            "json",
+        ];
+        let written = match read(&as_written)? {
+            Ok(written) => written,
+            // A number that is a variable is refused.
+            Err(_) => read(&["config", "--variables"])?.unwrap_or_default(),
+        };
+        let asks = model.asks(root, &written, &|name| std::env::var(name).ok());
+        Ok((model, asks))
     }
 
     fn is_ready(&self, id: &str) -> bool {
@@ -437,7 +585,32 @@ impl Docker {
         finished(phase, self.ask(asked, stop, &mut tell)?)
     }
 
-    /// Makes the image, then the container. Gives the number of the latter.
+    /// Brings an image. One that is known and does not come again is kept:
+    /// it was made on this computer, or there is no network.
+    fn get(
+        &self,
+        image: &str,
+        known: bool,
+        stop: &AtomicBool,
+        say: &mut dyn FnMut(Step),
+    ) -> Result<(), Fault> {
+        say(Step::Begins(Phase::Getting));
+        let asked = Asked {
+            limit: None,
+            ..Asked::new(words(&["pull", image]))
+        };
+        match self.told(Phase::Getting, asked, stop, say) {
+            Err(Fault::Failed { .. }) if known => Ok(()),
+            other => other,
+        }
+    }
+
+    fn has(&self, image: &str, stop: &AtomicBool) -> Result<bool, Fault> {
+        let asked = words(&["image", "inspect", image]);
+        Ok(self.answer(asked, stop)?.is_ok())
+    }
+
+    /// Makes the image, then the container, and gives the latter.
     fn make(
         &self,
         root: &Path,
@@ -445,27 +618,17 @@ impl Docker {
         (there, tools): (Option<There>, Option<&Tools>),
         stop: &AtomicBool,
         say: &mut dyn FnMut(Step),
-    ) -> Result<String, Fault> {
+    ) -> Result<There, Fault> {
         let (mut image, asked) = image(root, described);
-        let has = |name: &str| self.answer(words(&["image", "inspect", name]), stop);
         match asked {
             Some(asked) => {
                 say(Step::Begins(Phase::Building));
                 self.told(Phase::Building, asked, stop, say)?;
             }
             None => {
-                let known = has(&image)?.is_ok();
+                let known = self.has(&image, stop)?;
                 if !known || there.is_some() {
-                    say(Step::Begins(Phase::Getting));
-                    let asked = Asked {
-                        limit: None,
-                        ..Asked::new(words(&["pull", &image]))
-                    };
-                    match self.told(Phase::Getting, asked, stop, say) {
-                        // Made on this computer, or no network: it is there.
-                        Err(Fault::Failed { .. }) if known => {}
-                        other => other?,
-                    }
+                    self.get(&image, known, stop, say)?;
                 }
             }
         }
@@ -475,7 +638,7 @@ impl Docker {
         }
         // The one that is there goes once the new image is known to be good.
         if let Some(there) = there {
-            self.remove(&there.id)?;
+            self.remove(&there)?;
         }
         say(Step::Begins(Phase::Starting));
         let config = self.config(root, described, "image", &image, stop)?;
@@ -486,12 +649,80 @@ impl Docker {
             ..Asked::new(args)
         };
         self.told(Phase::Starting, asked, stop, say)?;
-        let there = self.there(root, stop)?;
-        there.map(|t| t.id).ok_or_else(|| Fault::Failed {
+        self.made(root, stop)
+    }
+
+    /// The container just made.
+    fn made(&self, root: &Path, stop: &AtomicBool) -> Result<There, Fault> {
+        self.there(root, stop)?.ok_or_else(|| Fault::Failed {
             phase: Phase::Starting,
             code: None,
             said: String::new(),
         })
+    }
+
+    /// The same for several containers: that of the project gets what the
+    /// description says, and the others are as their files say.
+    fn make_several(
+        &self,
+        root: &Path,
+        described: &Description,
+        (compose, mut model): (&Compose, Model),
+        (there, tools): (Option<There>, Option<&Tools>),
+        stop: &AtomicBool,
+        say: &mut dyn FnMut(Step),
+    ) -> Result<There, Fault> {
+        let group = image_name(root, &described.file);
+        let anew = there.is_some();
+        let ran = |phase: Phase, model: &Model, more: &[&str], say: &mut dyn FnMut(Step)| {
+            // What Compose reads holds the variables of the containers.
+            let folder = Folder::empty("compose").and_then(|folder| {
+                std::fs::write(folder.0.join("compose.json"), model.text())?;
+                Ok(folder)
+            });
+            let folder = folder.map_err(|e| Fault::Failed {
+                phase,
+                code: None,
+                said: e.to_string(),
+            })?;
+            let more: Vec<&str> = more.iter().copied().chain(model.names()).collect();
+            let files = [folder.0.join("compose.json")];
+            let asked = Asked {
+                limit: None,
+                ..of_files(root, described, &files, &more)
+            };
+            say(Step::Begins(phase));
+            self.told(phase, asked, stop, say)
+        };
+        if model.builds() {
+            ran(Phase::Building, &model, &["build"], say)?;
+        }
+        let (mut image, built) = model.image(&group);
+        if !built {
+            let known = self.has(&image, stop)?;
+            if !known || anew {
+                self.get(&image, known, stop, say)?;
+            }
+        }
+        if let Some(tools) = tools {
+            say(Step::Begins(Phase::Adding));
+            image = self.add(root, described, &image, tools, stop, say)?;
+            model.use_image(&image);
+        }
+        // Those of another description, or a container alone.
+        if let Some(there) = there.filter(|there| there.group.as_ref() != Some(&group)) {
+            self.remove(&there)?;
+        }
+        let config = self.config(root, described, "image", &image, stop)?;
+        let labels = labels(root, described);
+        let starts = [config.starts[0].as_slice(), config.starts[1].as_slice()];
+        model.complete(described, compose, &config.of_image, starts, &labels, WAIT);
+        let mut more = vec!["up", "--detach", "--no-build", "--remove-orphans"];
+        if anew {
+            more.push("--force-recreate");
+        }
+        ran(Phase::Starting, &model, &more, say)?;
+        self.made(root, stop)
     }
 
     /// Adds its tools to an image, and gives the name of the one it makes.
@@ -530,10 +761,11 @@ impl Docker {
         &self,
         root: &Path,
         described: &Description,
-        id: &str,
+        (there, place): (&There, Option<String>),
         stop: &AtomicBool,
         say: &mut dyn FnMut(Step),
     ) -> Result<Inside, Fault> {
+        let id = there.id.as_str();
         let config = self.config(root, described, "container", id, stop)?;
         let of_image = &config.of_image;
         let user = people(described, &config).remote;
@@ -552,8 +784,12 @@ impl Docker {
         }
         let mut inside = Inside {
             id: id.to_owned(),
+            group: there.group.clone(),
             user,
-            folder: described.folder.clone(),
+            folder: match &place {
+                Some(place) if described.folder.is_empty() => place.clone(),
+                _ => described.folder.clone(),
+            },
             shell: "/bin/sh".into(),
             env: env_of(described, &config),
             shell_env: Vec::new(),
@@ -610,6 +846,10 @@ impl Docker {
                 self.told(Phase::Inside(moment), asked, stop, say)?;
             }
         }
+        // These commands run in a folder that can be deeper, or beside.
+        if let Some(place) = place {
+            inside.folder = place;
+        }
         Ok(inside)
     }
 
@@ -662,12 +902,14 @@ impl Docker {
         let env = config["Env"].as_array().into_iter().flatten();
         let env = env.filter_map(|v| v.as_str()?.split_once('='));
         let metadata = config["Labels"][METADATA].as_str().unwrap_or_default();
-        let starts = ["Entrypoint", "Cmd"].into_iter();
-        let starts = starts.flat_map(|name| config[name].as_array().into_iter().flatten());
-        Ok(Config {
-            starts: starts
+        let starts = ["Entrypoint", "Cmd"].map(|name| {
+            let words = config[name].as_array().into_iter().flatten();
+            words
                 .filter_map(|w| w.as_str().map(str::to_owned))
-                .collect(),
+                .collect()
+        });
+        Ok(Config {
+            starts,
             metadata: metadata.to_owned(),
             user: config["User"].as_str().map(str::to_owned),
             env: env.map(|(n, v)| (n.to_owned(), v.to_owned())).collect(),
@@ -752,23 +994,38 @@ impl Docker {
         self.short(&["cp", "-L", &format!("{id}:{there}"), &to])
     }
 
-    /// Stops the container; it is kept.
-    pub fn stop(&self, id: &str) -> Result<(), Fault> {
-        self.short(&["stop", "-t", "3", id])
+    /// Stops the container, and those that started with it; they are kept.
+    pub fn stop(&self, there: &There) -> Result<(), Fault> {
+        self.short(&stops(&there.id, there.group.as_deref()))
     }
 
-    /// Takes the container away, and what was put in it outside the project.
-    pub fn remove(&self, id: &str) -> Result<(), Fault> {
-        self.short(&["rm", "--force", "--volumes", id])
+    /// Takes the container away, and what was put in it outside the project;
+    /// those that started with it too. The volumes that have a name stay.
+    pub fn remove(&self, there: &There) -> Result<(), Fault> {
+        match &there.group {
+            Some(group) => self.down(group),
+            None => self.short(&["rm", "--force", "--volumes", &there.id]),
+        }
+    }
+
+    fn down(&self, group: &str) -> Result<(), Fault> {
+        self.short(&["compose", "-p", group, "down", "-t", "3"])
     }
 
     /// Takes away the images made from this description, once its container is
     /// gone. One that was brought stays: other projects may use it.
     pub fn remove_images(&self, root: &Path, file: &Path) -> Result<(), Fault> {
-        for name in [with_tools(root, file), image_name(root, file)] {
-            let known =
-                self.answer(words(&["image", "inspect", &name]), &AtomicBool::new(false))?;
-            if known.is_ok() {
+        let go_on = AtomicBool::new(false);
+        let group = image_name(root, file);
+        let mut names = vec![with_tools(root, file), group.clone()];
+        // Those that Compose made say so.
+        let mut asked = words(&["image", "ls", "--format", "vyron {{.Repository}}:{{.Tag}}"]);
+        asked.extend(["--filter".into(), format!("label={GROUP}={group}")]);
+        let said = self.answer(asked, &go_on)?.unwrap_or_default();
+        let made = said.lines().filter_map(|l| l.strip_prefix("vyron "));
+        names.extend(made.map(str::to_owned));
+        for name in names {
+            if self.has(&name, &go_on)? {
                 self.short(&["image", "rm", &name])?;
             }
         }
@@ -782,10 +1039,10 @@ impl Docker {
 
     /// Stops the container without waiting for the answer: VYRON closes, and
     /// the `docker` that does it goes on after.
-    pub fn stop_behind(&self, id: &str) {
+    pub fn stop_behind(&self, inside: &Inside) {
         let mut command = std::process::Command::new(&self.program);
         process::no_window(&mut command)
-            .args(["stop", "-t", "3", id])
+            .args(stops(&inside.id, inside.group.as_deref()))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -794,6 +1051,43 @@ impl Docker {
         // Not started, the container goes on: it is seen again at the next
         // opening of the project.
         let _ = command.spawn();
+    }
+}
+
+/// The words that stop a container, and those that started with it.
+fn stops<'a>(id: &'a str, group: Option<&'a str>) -> Vec<&'a str> {
+    match group {
+        Some(group) => vec!["compose", "-p", group, "stop", "-t", "3"],
+        None => vec!["stop", "-t", "3", id],
+    }
+}
+
+/// What Compose is asked about these files. The settings of the person for
+/// their own projects would choose others.
+fn of_files<'a>(
+    root: &Path,
+    described: &'a Description,
+    files: &[PathBuf],
+    more: &[&str],
+) -> Asked<'a> {
+    let path = |path: &Path| process::plain(path).to_string_lossy().into_owned();
+    let mut args = words(&["compose", "-p", &image_name(root, &described.file)]);
+    // Where the `.env` is, and what the paths start from.
+    let first = match &described.source {
+        Source::Compose(compose) => compose.files.first(),
+        Source::Image(_) | Source::Build(_) => None,
+    };
+    if let Some(folder) = first.and_then(|file| file.parent()) {
+        args.extend(["--project-directory".into(), path(folder)]);
+    }
+    for file in files {
+        args.extend(["-f".into(), path(file)]);
+    }
+    args.extend(words(more));
+    let theirs = ["COMPOSE_FILE", "COMPOSE_PROFILES", "COMPOSE_PROJECT_NAME"];
+    Asked {
+        env: theirs.map(|name| (name.to_owned(), None)).into(),
+        ..Asked::new(args)
     }
 }
 
@@ -892,15 +1186,20 @@ fn people(described: &Description, config: &Config) -> People {
 struct Folder(PathBuf);
 
 impl Folder {
-    fn new(recipe: &tools::Recipe) -> std::io::Result<Folder> {
+    /// One that nobody else can read.
+    fn empty(what: &str) -> std::io::Result<Folder> {
         let id = TaskId::random().map_err(std::io::Error::other)?;
-        let path = std::env::temp_dir().join(format!("vyron-tools-{id}"));
+        let path = std::env::temp_dir().join(format!("vyron-{what}-{id}"));
         #[cfg_attr(not(unix), allow(unused_mut))]
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
         builder.create(&path)?;
-        let folder = Folder(path);
+        Ok(Folder(path))
+    }
+
+    fn new(recipe: &tools::Recipe) -> std::io::Result<Folder> {
+        let folder = Folder::empty("tools")?;
         let path = &folder.0;
         std::fs::write(path.join("Dockerfile"), &recipe.file)?;
         std::fs::write(path.join("add"), tools::ADD)?;
@@ -949,6 +1248,7 @@ fn copied(from: &Path, to: &Path, files: &mut usize) -> std::io::Result<()> {
 fn image<'a>(root: &'a Path, described: &Description) -> (String, Option<Asked<'a>>) {
     let build = match &described.source {
         Source::Image(image) => return (image.clone(), None),
+        Source::Compose(_) => return (String::new(), None),
         Source::Build(build) => build,
     };
     let image = image_name(root, &described.file);
@@ -969,6 +1269,15 @@ fn image<'a>(root: &'a Path, described: &Description) -> (String, Option<Asked<'
     (image, Some(asked))
 }
 
+/// What the container of a project carries: VYRON finds it by these.
+fn labels(root: &Path, described: &Description) -> [(&'static str, String); 3] {
+    [
+        (PROJECT, project(root)),
+        (PRINT, described.print.clone()),
+        (FILE, described.file.to_string_lossy().into_owned()),
+    ]
+}
+
 type Env = Vec<(String, Option<String>)>;
 
 /// The words that make the container and start it.
@@ -980,15 +1289,10 @@ fn run_words(
 ) -> (Vec<String>, Env) {
     let mut args = words(&["run", "-d"]);
     let mut env = Vec::new();
-    let labels = [
-        (PROJECT, project(root)),
-        (PRINT, described.print.clone()),
-        (FILE, described.file.to_string_lossy().into_owned()),
-    ];
-    for (name, value) in labels {
+    for (name, value) in labels(root, described) {
         args.extend(["--label".into(), format!("{name}={value}")]);
     }
-    for mount in std::iter::once(&described.project).chain(&described.mounts) {
+    for mount in described.project.iter().chain(&described.mounts) {
         args.extend(["--mount".into(), mount.told.clone()]);
     }
     if described.init || config.of_image.init {
@@ -1023,7 +1327,7 @@ fn run_words(
         args.push(image.to_owned());
         let script = format!("{entries}\nexec \"$@\"");
         args.extend(words(&["-c", &script, "vyron"]));
-        args.extend(config.starts.iter().cloned());
+        args.extend(config.starts.iter().flatten().cloned());
     } else {
         args.push(image.to_owned());
     }

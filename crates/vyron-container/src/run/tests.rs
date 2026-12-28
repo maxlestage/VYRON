@@ -10,6 +10,7 @@ fn joined() -> Joined {
     Joined {
         docker: Docker::at("/usr/bin/docker".into()),
         inside: Inside {
+            group: None,
             id: "abc".into(),
             user: "nora".into(),
             folder: "/workspaces/shop".into(),

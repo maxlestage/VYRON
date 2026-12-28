@@ -63,7 +63,7 @@ fn a_project_without_one_says_so_and_a_wrong_one_why() {
 
     let folder = Folder::with(&[(FILE, r#"{ "dockerComposeFile": "a.yml" }"#)]);
     let stage = open(&folder, folder.0.join("no-docker"));
-    stage.assert_shows(&["with Compose: VYRON cannot start them yet."]);
+    stage.assert_shows(&["In the description, “service” does not have the expected shape."]);
 }
 
 #[test]
@@ -103,6 +103,11 @@ mod run {
 
         fn asked(&self) -> String {
             std::fs::read_to_string(self.docker.0.join("asked")).unwrap()
+        }
+
+        /// What Compose says of the files.
+        fn answers(&self, model: &str) {
+            std::fs::write(self.docker.0.join("model"), model).unwrap();
         }
 
         fn fails(&self, command: &str, said: &str) {
@@ -234,6 +239,115 @@ mod run {
 
     fn stage_text(of: fn(&Strings) -> &'static str) -> &'static str {
         of(Fake::default().strings())
+    }
+
+    /// A project of two containers, and what Compose says of them.
+    const SEVERAL: &str = r#"{
+        "name": "Shop", "dockerComposeFile": "../compose.yaml", "service": "web",
+        "initializeCommand": "echo from here", "forwardPorts": ["db:5432"]
+    }"#;
+
+    const MODEL: &str = r#"{ "services": {
+        "web": { "image": "shop:1", "environment": { "A": "1" },
+                 "volumes": [{ "type": "bind", "source": "ROOT", "target": "/workspaces/shop" }] },
+        "db": { "image": "db:1", "cap_add": ["SYS_ADMIN"] },
+        "mail": { "profiles": ["later"], "privileged": true }
+    } }"#;
+
+    fn several(model: &str) -> Bench {
+        let bench = Bench::new(&[(FILE, SEVERAL), ("compose.yaml", "services:")]);
+        bench.answers(model);
+        bench
+    }
+
+    #[test]
+    fn several_containers_show_what_they_ask_and_start_together() {
+        let bench = several(MODEL);
+        let mut stage = bench.open();
+        stage.assert_shows(&[
+            "With Compose (compose.yaml), in the container “web” · \
+             the project is in /workspaces/shop there",
+            "Other containers start with it: db",
+            "Run on your computer, outside the container: echo from here",
+            "SYS_ADMIN",
+            "Open this port: 5432",
+            "Not made yet",
+        ]);
+        stage.assert_hides(&["Have all rights"]);
+        for word in [" up ", " build ", "pull"] {
+            assert!(!bench.asked().contains(word), "{word}");
+        }
+        // All was shown: one press is enough.
+        stage.click("  Start");
+        stage.wait(|p| !p.view.is_busy());
+        stage.assert_shows(&["Running"]);
+        let root = &bench.project.0;
+        let joined = room(&mut stage, root).unwrap();
+        assert_eq!(joined.inside.folder, "/workspaces/shop");
+        let made = std::fs::read_to_string(bench.docker.0.join("made")).unwrap();
+        assert!(made.contains("127.0.0.1:5432:5432"), "{made}");
+        let asked = bench.asked();
+        let up = asked.lines().find(|l| l.contains(" up ")).unwrap();
+        assert!(up.ends_with(" web db"), "{up}");
+
+        stage.click("Stop");
+        stage.wait(|p| !p.view.is_busy());
+        stage.assert_shows(&["Stopped"]);
+        stage.click("  Start");
+        stage.wait(|p| !p.view.is_busy());
+        stage.assert_shows(&["Running"]);
+        assert_eq!(bench.asked().matches(" up ").count(), 1);
+        stage.click("Delete");
+        stage.click("Delete : Really?");
+        stage.wait(|p| !p.view.is_busy());
+        stage.assert_shows(&["Not made yet"]);
+        assert!(bench.asked().contains(" down "));
+    }
+
+    #[test]
+    fn what_the_compose_files_ask_since_waits_for_a_second_yes() {
+        let bench = several(MODEL);
+        let mut stage = bench.open();
+        bench.answers(&MODEL.replace("SYS_ADMIN", "SYS_RAWIO"));
+        stage.click("  Start");
+        stage.wait(|p| !p.view.is_busy());
+        let ask = stage_text(|t| t.cn_compose_asks);
+        stage.assert_shows(&[ask, "SYS_RAWIO", "Not made yet"]);
+        assert!(!bench.asked().contains(" up "));
+        stage.click("  Start");
+        stage.wait(|p| !p.view.is_busy());
+        stage.assert_shows(&["Running"]);
+        stage.assert_hides(&[ask]);
+    }
+
+    #[test]
+    fn compose_files_that_cannot_be_read_say_why() {
+        // Nothing of a folder that is not trusted is read by Docker.
+        let bench = several(MODEL);
+        let mut stage = bench.open();
+        std::fs::remove_file(bench.docker.0.join("asked")).unwrap();
+        stage.host().held = vec![bench.project.0.clone()];
+        stage.click(vyron_panel::icons::REFRESH);
+        stage.wait(|p| !p.view.is_busy());
+        stage.assert_shows(&[stage_text(|t| t.cn_compose_unread)]);
+        assert!(!bench.asked().contains("compose -p"));
+
+        let bench = several(&MODEL.replace("ROOT", "ROOT/src"));
+        let mut stage = bench.open();
+        let why = "The container “web” does not see the files of the project";
+        stage.assert_shows(&[why]);
+        stage.click("  Start");
+        stage.wait(|p| !p.view.is_busy());
+        stage.assert_shows(&[why, "Not made yet"]);
+
+        let bench = several(MODEL);
+        std::fs::remove_file(bench.project.0.join("compose.yaml")).unwrap();
+        let mut stage = bench.open();
+        stage.assert_shows(&[stage_text(|t| t.cn_compose_unread), "compose.yaml"]);
+        bench.fails("compose", "unknown command: compose\n");
+        stage.click("  Start");
+        stage.wait(|p| !p.view.is_busy());
+        stage.assert_shows(&[stage_text(|t| t.cn_no_compose), "Not made yet"]);
     }
 
     #[test]

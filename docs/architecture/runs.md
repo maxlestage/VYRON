@@ -56,6 +56,7 @@ Un projet peut décrire son environnement dans `.devcontainer/devcontainer.json`
 - **Un ordre sans commande** lance `through` tel quel, sans shell : `docker` et ses mots ne sont jamais recollés dans une ligne.
 - **Aucune valeur n'est dans les mots** : `docker` reçoit les variables qui peuvent porter un secret par son environnement, et la ligne n'a que leur nom.
 - **Finir `docker exec` ne finit pas ce qu'il a lancé.** Chaque terminal porte donc une marque dans l'environnement du conteneur, et VYRON y arrête tout ce qui la porte.
+- **Plusieurs conteneurs, avec Compose** : `docker compose config` réunit les fichiers, VYRON y lit ce qui est demandé, y ajoute ce que dit la description, et donne ce résultat à `docker compose up`. Ce qui démarre est donc ce qui a été lu. Ils portent un nom de groupe à VYRON : ceux que vous lancez vous-même pour ce projet ne sont pas touchés.
 - Ce qui a été démarré pendant la séance s'arrête quand VYRON se ferme, sans l'attendre, sauf si le projet dit `"shutdownAction": "none"`.
 - **Le moteur sait qu'on peut lancer ailleurs.** `Order.room` reçoit un `process::Room` : il dit comment y lancer la commande, traduit les chemins de là-bas dans ce qui revient, prête et rapporte un dossier, et finit ce qui reste. Test Radar, Build Center, les enchaînements et l'agent de VYRON s'en servent, sans rien savoir de Docker.
 - **L'agent le demande comme d'habitude** : la question dit que la commande part dans le conteneur. Dans une copie, il reste sur l'ordinateur, derrière son mur : le conteneur n'a que le projet.

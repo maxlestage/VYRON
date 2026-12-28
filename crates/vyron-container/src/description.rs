@@ -1,10 +1,11 @@
 //! What a project says of its development container, in the format of
 //! containers.dev. Reading starts nothing and writes nothing.
 
+use crate::compose::{self, Compose};
 use crate::tools::{self, Wanted};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use vyron_core::json;
 
 /// A description is a page of settings: a longer one is not read.
@@ -20,6 +21,8 @@ pub enum Source {
     Image(String),
     /// Made here from a file of the project.
     Build(Build),
+    /// One of several, that start together.
+    Compose(Compose),
 }
 
 /// How an image is made.
@@ -159,9 +162,10 @@ pub struct Description {
     pub name: String,
     /// Where it comes from.
     pub source: Source,
-    /// How the project is seen from the container.
-    pub project: Mount,
-    /// The folder where commands run there.
+    /// How the project is seen from the container; the Compose files say it
+    /// when there are several.
+    pub project: Option<Mount>,
+    /// The folder where commands run there; empty for that of the project.
     pub folder: String,
     /// Who runs the container; its image says it when nobody does.
     pub container_user: Option<String>,
@@ -215,8 +219,6 @@ pub enum Wrong {
     Unreadable(String),
     /// It is not JSON: the line that is wrong.
     NotJson(usize),
-    /// It is made of several containers, with Compose.
-    Compose,
     /// It gives neither an image nor a file to make one.
     NoImage,
     /// This value does not have the shape it should.
@@ -304,39 +306,49 @@ struct Reader<'a> {
 
 impl Reader<'_> {
     fn read(&mut self, text: &str) -> Result<Description, Wrong> {
-        if self.given.contains_key("dockerComposeFile") {
-            return Err(Wrong::Compose);
-        }
+        let several = !self.given.get("dockerComposeFile").is_none_or(is_empty);
         let base = self.base();
         self.folder = format!("/workspaces/{base}");
         // The mount may name the folder, and the folder is that of the mount
         // when nothing else says it.
         let project = match self.given.get("workspaceMount") {
+            _ if several => {
+                self.folder.clear();
+                None
+            }
             Some(Value::String(told)) if !told.is_empty() => {
                 if let Some(folder) = self.text("workspaceFolder")? {
                     self.folder = folder;
                 }
                 let told = self.filled(told);
-                mount(told)
+                Some(mount(told))
             }
             None | Some(Value::Null) => {
                 let source = vyron_core::process::plain(self.root);
-                bind(&source.to_string_lossy(), &self.folder)
+                Some(bind(&source.to_string_lossy(), &self.folder))
             }
             Some(_) => return Err(Wrong::Shape("workspaceMount")),
         };
         if let Some(folder) = self.text("workspaceFolder")? {
             self.folder = folder;
-        } else if let Some(target) = &project.target {
+        } else if let Some(target) = project.as_ref().and_then(|p| p.target.as_ref()) {
             self.folder.clone_from(target);
         }
 
-        let source = self.source()?;
+        let mut source = match several {
+            true => Source::Compose(self.compose()?),
+            false => self.source()?,
+        };
         let mut print = Sha256::new();
         print.update(text.as_bytes());
-        if let Source::Build(build) = &source {
+        let files = match &source {
+            Source::Image(_) => &[],
+            Source::Build(build) => std::slice::from_ref(&build.file),
+            Source::Compose(compose) => compose.files.as_slice(),
+        };
+        for file in files {
             print.update([0]);
-            print.update(text_of(&build.file).unwrap_or_default().as_bytes());
+            print.update(text_of(file).unwrap_or_default().as_bytes());
         }
         let tools = self.tools()?;
         let beside = self.root.join(self.file);
@@ -350,7 +362,20 @@ impl Reader<'_> {
             }
         }
         let mut ports = self.published()?;
-        let left = self.forwarded(&mut ports)?;
+        let mut left = self.forwarded(&mut ports)?;
+        if let Source::Compose(compose) = &mut source {
+            // Another container has its own doors.
+            left.retain(|door| {
+                let known = door.rsplit_once(':').and_then(|(name, port)| {
+                    let port = port.parse().ok()?;
+                    Some((name.to_owned(), port))
+                });
+                let known = known.filter(|(name, _)| !name.is_empty());
+                compose.doors.extend(known.clone());
+                known.is_none()
+            });
+        }
+        let left = left.iter().map(|door| format!("forwardPorts ({door})"));
         let mut inside = Vec::new();
         for (moment, name) in Moment::ALL {
             let commands = self.commands(name)?;
@@ -370,6 +395,10 @@ impl Reader<'_> {
             })
             .collect();
         left_out.extend(left);
+        // These are words for `docker run`.
+        if several && self.given.get("runArgs").is_some_and(|v| !is_empty(v)) {
+            left_out.push("runArgs".into());
+        }
         let name = self.text("name")?.filter(|n| !n.trim().is_empty());
         Ok(Description {
             file: self.file.to_path_buf(),
@@ -384,7 +413,10 @@ impl Reader<'_> {
             container_env: self.variables(self.given.get("containerEnv"), "containerEnv")?,
             remote_env: self.variables(self.given.get("remoteEnv"), "remoteEnv")?,
             mounts: self.mounts()?,
-            options: self.texts(self.given.get("runArgs"), "runArgs")?,
+            options: match several {
+                true => Vec::new(),
+                false => self.texts(self.given.get("runArgs"), "runArgs")?,
+            },
             privileged: self.flag("privileged", false)?,
             init: self.flag("init", false)?,
             rights: self.texts(self.given.get("capAdd"), "capAdd")?,
@@ -392,7 +424,7 @@ impl Reader<'_> {
             ports,
             here: self.commands("initializeCommand")?,
             inside,
-            waits: self.flag("overrideCommand", true)?,
+            waits: self.flag("overrideCommand", !several)?,
             goes_on: self.text("shutdownAction")?.as_deref() == Some("none"),
             first: self.texts(
                 self.given.get("overrideFeatureInstallOrder"),
@@ -441,6 +473,31 @@ impl Reader<'_> {
     fn base(&self) -> String {
         let name = self.root.file_name();
         name.map_or_else(|| "project".into(), |n| n.to_string_lossy().into_owned())
+    }
+
+    /// The files of several containers, and which one is that of the project.
+    fn compose(&mut self) -> Result<Compose, Wrong> {
+        const FILES: &str = "dockerComposeFile";
+        let files = match self.given.get(FILES) {
+            Some(Value::String(one)) => vec![self.filled(one)],
+            many => self.texts(many, FILES)?,
+        };
+        let folder = self.root.join(self.file);
+        let folder = folder.parent().unwrap_or(self.root).to_path_buf();
+        let service = self.text("service")?.filter(|s| is_service(s));
+        let run = match self.given.get("runServices") {
+            None | Some(Value::Null) => None,
+            list => Some(self.texts(list, "runServices")?),
+        };
+        if run.iter().flatten().any(|name| !is_service(name)) {
+            return Err(Wrong::Shape("runServices"));
+        }
+        Ok(Compose {
+            files: files.iter().map(|file| beside(&folder, file)).collect(),
+            service: service.ok_or(Wrong::Shape("service"))?,
+            run,
+            doors: Vec::new(),
+        })
     }
 
     fn source(&mut self) -> Result<Source, Wrong> {
@@ -593,7 +650,7 @@ impl Reader<'_> {
                 Value::Number(port) => port
                     .as_u64()
                     .and_then(|p| u16::try_from(p).ok())
-                    .map(own_port)
+                    .map(compose::own)
                     .ok_or(Wrong::Shape("appPort")),
                 Value::String(told) if !told.starts_with('-') => Ok(self.filled(told)),
                 _ => Err(Wrong::Shape("appPort")),
@@ -616,14 +673,14 @@ impl Reader<'_> {
                 Value::String(told) => {
                     let port = told.strip_prefix("localhost:").unwrap_or(told).parse();
                     if port.is_err() {
-                        left.push(format!("forwardPorts ({told})"));
+                        left.push(told.clone());
                         continue;
                     }
                     port.ok()
                 }
                 _ => None,
             };
-            let port = own_port(port.ok_or(Wrong::Shape("forwardPorts"))?);
+            let port = compose::own(port.ok_or(Wrong::Shape("forwardPorts"))?);
             if !ports.contains(&port) {
                 ports.push(port);
             }
@@ -841,6 +898,25 @@ pub(crate) fn replaced(
     out
 }
 
+/// A path from this folder, without its steps up: Compose does the same.
+fn beside(folder: &Path, file: &str) -> PathBuf {
+    let mut path = PathBuf::new();
+    for part in folder.join(file).components() {
+        match part {
+            Component::ParentDir => drop(path.pop()),
+            Component::CurDir => {}
+            part => path.push(part),
+        }
+    }
+    path
+}
+
+/// Whether this can name a container of several: it is a word for Docker.
+fn is_service(name: &str) -> bool {
+    let good = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.');
+    !name.starts_with('-') && !name.is_empty() && name.chars().all(good)
+}
+
 fn is_empty(value: &Value) -> bool {
     match value {
         Value::Null => true,
@@ -848,11 +924,6 @@ fn is_empty(value: &Value) -> bool {
         Value::Array(all) => all.is_empty(),
         _ => false,
     }
-}
-
-/// A door of the container, seen from this computer alone.
-fn own_port(port: u16) -> String {
-    format!("127.0.0.1:{port}:{port}")
 }
 
 /// A folder of this computer, for Docker.
@@ -926,7 +997,7 @@ impl Description {
             asks.push(Ask::AllRights);
         }
         let own = vyron_core::process::plain(root);
-        for mount in std::iter::once(&self.project).chain(&self.mounts) {
+        for mount in self.project.iter().chain(&self.mounts) {
             let Some(source) = mount.source.as_ref().filter(|_| mount.bound) else {
                 continue;
             };
@@ -937,7 +1008,7 @@ impl Description {
         // The options for the build come from the same file.
         let build = match &self.source {
             Source::Build(build) => build.options.as_slice(),
-            Source::Image(_) => &[],
+            Source::Image(_) | Source::Compose(_) => &[],
         };
         let options = self.options.iter().chain(build);
         asks.extend(options.map(|o| Ask::Option(o.clone())));
@@ -945,6 +1016,10 @@ impl Description {
         asks.extend(rights.map(|r| Ask::Right(r.clone())));
         asks.extend(self.reads.iter().map(|v| Ask::Variable(v.clone())));
         asks.extend(self.ports.iter().map(|p| Ask::Port(p.clone())));
+        if let Source::Compose(compose) = &self.source {
+            let doors = compose.doors.iter();
+            asks.extend(doors.map(|(_, port)| Ask::Port(compose::own(*port))));
+        }
         asks
     }
 }

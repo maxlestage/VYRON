@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use vyron_container::{
-    Again, Ask, Command, Description, Docker, Fault, Inside, Joined, Moment, Phase, Refused,
-    Source, Step, There, Tools, Wrong,
+    Again, Ask, Command, Description, Docker, Fault, Inside, Joined, Moment, Phase, Refused, Seen,
+    Source, Step, There, Together, Tools, Unfit, Wrong,
 };
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -34,6 +34,8 @@ struct Looked {
     file: Option<PathBuf>,
     described: Option<Result<Description, Wrong>>,
     there: Result<Option<There>, Fault>,
+    /// Its containers, when it has several and they could be read.
+    together: Option<Result<Together, Fault>>,
 }
 
 /// What is being done with a container.
@@ -54,12 +56,12 @@ struct Going {
     lines: VecDeque<String>,
 }
 
-/// The tools of a description that ask more of this computer than it says.
+/// What was found to ask more of this computer than was shown.
 struct More {
     /// The description, as it was read.
     of: Description,
     asks: Vec<Ask>,
-    tools: Tools,
+    tools: Option<Tools>,
     /// Whether nothing was made with them yet.
     waits: bool,
 }
@@ -81,7 +83,7 @@ pub struct DevContainerState {
     going: HashMap<PathBuf, Going>,
     /// How it failed last, for the project open.
     fault: Option<Fault>,
-    /// What its tools ask too, once they came.
+    /// What its tools and its Compose files ask too, once they came.
     more: Option<More>,
     /// What is asked a second time.
     sure: Option<Sure>,
@@ -94,7 +96,12 @@ enum Sure {
     Remove,
 }
 
-fn look(root: &Path, chosen: Option<&Path>, docker: Option<&Docker>, stop: &Stop) -> Looked {
+fn look(
+    root: &Path,
+    chosen: Option<&Path>,
+    (docker, held): (Option<&Docker>, bool),
+    stop: &Stop,
+) -> Looked {
     let files = vyron_container::found(root);
     let there = match docker {
         Some(docker) if !files.is_empty() => docker.there(root, stop),
@@ -109,13 +116,22 @@ fn look(root: &Path, chosen: Option<&Path>, docker: Option<&Docker>, stop: &Stop
     let file = file.or(files.first().map(PathBuf::as_path));
     let file = file.map(Path::to_path_buf);
     let here = |name: &str| std::env::var(name).ok();
+    let described = file
+        .as_ref()
+        .map(|file| vyron_container::read(root, file, &here));
+    let together = match (docker, &described, &there) {
+        // Docker reads those of a folder that is trusted.
+        (Some(docker), Some(Ok(described)), Ok(_)) if !held => {
+            docker.together(root, described, stop)
+        }
+        _ => None,
+    };
     Looked {
-        described: file
-            .as_ref()
-            .map(|file| vyron_container::read(root, file, &here)),
+        described,
         files,
         file,
         there,
+        together,
     }
 }
 
@@ -138,12 +154,14 @@ impl DevContainerState {
         let (Some(root), Some(rooms)) = (self.root.clone(), host.rooms()) else {
             return;
         };
+        let held = host.is_held(&root);
         self.looking = Some(Task::spawn(
             "vyron-container-look",
             &host.repaint(),
             move |w| {
                 let docker = rooms.docker();
-                look(&root, chosen.as_deref(), docker.as_ref(), w.stop_flag())
+                let docker = (docker.as_ref(), held);
+                look(&root, chosen.as_deref(), docker, w.stop_flag())
             },
         ));
     }
@@ -174,8 +192,10 @@ impl DevContainerState {
         let (Some(root), Some(rooms)) = (self.root.clone(), host.rooms()) else {
             return;
         };
-        let described = self.looked.as_ref().and_then(|l| l.described.as_ref());
-        let Some(Ok(described)) = described else {
+        let Some(looked) = &self.looked else {
+            return;
+        };
+        let Some(Ok(described)) = &looked.described else {
             return;
         };
         if self.going.contains_key(&root) || !host.may_run(&root) {
@@ -192,7 +212,8 @@ impl DevContainerState {
             .more
             .take_if(|more| more.of != described || !more.waits);
         drop(more);
-        let tools = self.more.as_ref().map(|more| more.tools.clone());
+        let tools = self.more.as_ref().and_then(|more| more.tools.clone());
+        let asks = all_asks(&root, looked, self.more.as_ref());
         let place = host.runs().enter(Who::DevContainer, &root);
         let project = root.clone();
         let task = Task::spawn("vyron-container-start", &host.repaint(), move |w| {
@@ -204,13 +225,12 @@ impl DevContainerState {
                 w.send(step);
             };
             // Asked just above, and shown before.
-            let inside = docker.start(
-                &project,
-                &described,
-                (again, tools.as_ref()),
-                w.stop_flag(),
-                &mut say,
-            )?;
+            let seen = Seen {
+                tools: tools.as_ref(),
+                asks: &asks,
+            };
+            let stop = w.stop_flag();
+            let inside = docker.start(&project, &described, (again, seen), stop, &mut say)?;
             rooms.enter(Joined {
                 docker,
                 inside,
@@ -256,9 +276,9 @@ impl DevContainerState {
         let task = Task::spawn("vyron-container-end", &host.repaint(), move |_| {
             let docker = rooms.docker().ok_or(Fault::NoDocker)?;
             if doing == Doing::Stop {
-                docker.stop(&there.id)?;
+                docker.stop(&there)?;
             } else {
-                docker.remove(&there.id)?;
+                docker.remove(&there)?;
                 // Made here, from a file or with tools, it has its own images.
                 docker.remove_images(&project, &there.file)?;
             }
@@ -298,17 +318,12 @@ impl DevContainerState {
                     }
                     Some((Level::Info, fill(t.cn_ready, &[&name])))
                 }
-                Ended::Done(Err(Fault::Asks(tools))) => {
-                    let described = self.looked.as_ref().and_then(|l| l.described.as_ref());
-                    if let Some(Ok(described)) = described.filter(|_| mine) {
-                        self.more = Some(More {
-                            of: described.clone(),
-                            asks: tools.asks(&root, described),
-                            tools,
-                            waits: true,
-                        });
+                Ended::Done(Err(fault @ (Fault::Asks(_) | Fault::More(_)))) => {
+                    let said = told(&fault, t);
+                    if mine {
+                        self.asks_more(&root, fault);
                     }
-                    Some((Level::Warn, t.cn_tools_ask.to_owned()))
+                    Some((Level::Warn, said))
                 }
                 Ended::Done(Ok(None) | Err(Fault::Stopped)) => None,
                 Ended::Done(Err(fault)) => {
@@ -329,6 +344,30 @@ impl DevContainerState {
                 self.look_again(host);
             }
         }
+    }
+
+    /// Keeps what was just found, with what was before for this description.
+    fn asks_more(&mut self, root: &Path, fault: Fault) {
+        let described = self.looked.as_ref().and_then(|l| l.described.as_ref());
+        let Some(Ok(described)) = described else {
+            return;
+        };
+        let kept = self.more.take().filter(|more| more.of == *described);
+        let mut more = kept.unwrap_or_else(|| More {
+            of: described.clone(),
+            asks: Vec::new(),
+            tools: None,
+            waits: true,
+        });
+        match fault {
+            Fault::Asks(tools) => {
+                more.asks.extend(tools.asks(root, described));
+                more.tools = Some(tools);
+            }
+            Fault::More(asks) => more.asks.extend(asks),
+            _ => {}
+        }
+        self.more = Some(more);
     }
 
     fn poll_look(&mut self, host: &mut dyn Host) {
@@ -430,6 +469,10 @@ fn told(fault: &Fault, t: &Strings) -> String {
         }
         Fault::Tool(name, why) => fill(t.cn_tool_failed, &[name, &refused(why, t)]),
         Fault::Asks(_) => t.cn_tools_ask.to_owned(),
+        Fault::More(_) => t.cn_compose_asks.to_owned(),
+        Fault::Unfit(Unfit::Absent) => t.cn_no_compose.to_owned(),
+        Fault::Unfit(Unfit::NoService(name)) => fill(t.cn_no_service, &[name]),
+        Fault::Unfit(Unfit::NoProject(name)) => fill(t.cn_no_project, &[name]),
         Fault::Stopped => t.cn_stopped.to_owned(),
     }
 }
@@ -448,6 +491,7 @@ fn refused(why: &Refused, t: &Strings) -> String {
 fn at(phase: Phase, t: &Strings) -> String {
     match phase {
         Phase::Here => t.cn_p_here.to_owned(),
+        Phase::Reading => t.cn_p_reading.to_owned(),
         Phase::Getting => t.cn_p_getting.to_owned(),
         Phase::Building => t.cn_p_building.to_owned(),
         Phase::Fetching => t.cn_p_fetching.to_owned(),
@@ -461,10 +505,29 @@ fn wrong(wrong: &Wrong, t: &Strings) -> String {
     match wrong {
         Wrong::Unreadable(why) => fill(t.cn_w_unreadable, &[why]),
         Wrong::NotJson(line) => fill(t.cn_w_json, &[line]),
-        Wrong::Compose => t.cn_w_compose.to_owned(),
         Wrong::NoImage => t.cn_w_no_image.to_owned(),
         Wrong::Shape(name) => fill(t.cn_w_shape, &[name]),
     }
+}
+
+/// All that a start asks of this computer, as far as is known, once each: what
+/// opens it comes first.
+fn all_asks(root: &Path, looked: &Looked, more: Option<&More>) -> Vec<Ask> {
+    let Some(Ok(described)) = &looked.described else {
+        return Vec::new();
+    };
+    let together = looked.together.as_ref().and_then(|read| read.as_ref().ok());
+    let more = more.filter(|more| more.of == *described);
+    let mut asks: Vec<Ask> = Vec::new();
+    let found = together.into_iter().flat_map(|together| &together.asks);
+    let found = found.chain(more.into_iter().flat_map(|more| &more.asks));
+    for ask in described.asks(root).iter().chain(found) {
+        if !asks.contains(ask) {
+            asks.push(ask.clone());
+        }
+    }
+    asks.sort_by_key(|ask| !ask.is_serious());
+    asks
 }
 
 fn asked(ask: &Ask, t: &Strings) -> String {
@@ -640,9 +703,30 @@ fn contents(
     let from = match &described.source {
         Source::Image(image) => fill(t.cn_from_image, &[image]),
         Source::Build(build) => fill(t.cn_from_file, &[&shown(&build.file, Some(&root))]),
+        Source::Compose(compose) => {
+            let files = compose.files.iter().map(|file| shown(file, Some(&root)));
+            let files = files.collect::<Vec<_>>().join(", ");
+            fill(t.cn_from_compose, &[&files, &compose.service])
+        }
     };
-    let folder = fill(t.cn_folder, &[&described.folder]);
-    ui.label(muted(format!("{from} · {folder}"), colors));
+    let together = looked.together.as_ref();
+    let folder = match together {
+        Some(Ok(together)) => &together.folder,
+        _ => &described.folder,
+    };
+    ui.label(muted(
+        match folder.is_empty() {
+            true => from,
+            false => format!("{from} · {}", fill(t.cn_folder, &[folder])),
+        },
+        colors,
+    ));
+    if let Some(Ok(together)) = together
+        && together.names.len() > 1
+    {
+        let others = together.names[1..].join(", ");
+        ui.label(muted(fill(t.cn_with, &[&others]), colors));
+    }
     ui.add_space(8.0);
     match &looked.there {
         Err(fault) => {
@@ -670,17 +754,35 @@ fn contents(
         ui.add_space(8.0);
     }
     let more = state.more.as_ref().filter(|more| more.of == *described);
-    if more.is_some_and(|more| more.waits) {
-        ui.label(plain(t.cn_tools_ask, colors.warning));
+    if let Some(more) = more.filter(|more| more.waits) {
+        let text = match more.tools {
+            Some(_) => t.cn_tools_ask,
+            None => t.cn_compose_asks,
+        };
+        ui.label(plain(text, colors.warning));
         ui.add_space(8.0);
     }
-    let more = more.map_or(&[][..], |more| &more.asks);
+    if state.fault.is_none() && matches!(described.source, Source::Compose(_)) {
+        match &looked.together {
+            Some(Ok(_)) => {}
+            Some(Err(fault @ Fault::Unfit(_))) => {
+                ui.label(plain(told(fault, t), colors.warning));
+            }
+            // A command of the project may write what is not there yet.
+            other => {
+                ui.label(plain(t.cn_compose_unread, colors.warning));
+                if let Some(Err(Fault::Failed { said, .. })) = other {
+                    output(ui, "vyron-container-compose", said.lines(), colors);
+                }
+            }
+        }
+        ui.add_space(4.0);
+    }
+    let asks = all_asks(&root, looked, state.more.as_ref());
     ScrollArea::vertical()
         .id_salt("vyron-container-asks")
         .auto_shrink([false, true])
-        .show(ui, |ui| {
-            details(ui, (described, more), &root, joined, t, colors)
-        });
+        .show(ui, |ui| details(ui, (described, &asks), joined, t, colors));
     action
 }
 
@@ -802,8 +904,7 @@ fn output<'a>(ui: &mut Ui, id: &str, lines: impl Iterator<Item = &'a str>, color
 /// What the description says: what it asks, what it runs, what is not done.
 fn details(
     ui: &mut Ui,
-    (described, more): (&Description, &[Ask]),
-    root: &Path,
+    (described, asks): (&Description, &[Ask]),
     joined: Option<&Inside>,
     t: &Strings,
     colors: &Palette,
@@ -823,14 +924,10 @@ fn details(
         ui.label(muted(t.cn_used_by, colors));
     }
     title(ui, t.cn_asks);
-    let mut asks = described.asks(root);
-    asks.extend_from_slice(more);
-    // What opens this computer comes first.
-    asks.sort_by_key(|ask| !ask.is_serious());
     if asks.is_empty() {
         ui.label(muted(t.cn_asks_nothing, colors));
     }
-    for ask in &asks {
+    for ask in asks {
         let look = match ask.is_serious() {
             true => (icons::WARNING, colors.warning),
             false => (icons::INFO, colors.text_muted),

@@ -61,7 +61,7 @@ fn a_short_description_says_enough() {
         "type=bind,source={},target=/workspaces/shop",
         project.root()
     );
-    assert_eq!(read.project.told, told);
+    assert_eq!(read.project.as_ref().unwrap().told, told);
     assert!(read.waits && read.same_number && !read.privileged && !read.goes_on);
     assert!(read.inside.is_empty() && read.left_out.is_empty());
     // It asks nothing of the computer but the project itself.
@@ -167,7 +167,7 @@ fn the_folders_of_the_container_follow_each_other() {
     let read = project.read().unwrap();
     assert_eq!(read.folder, "/srv/shop");
     assert_eq!(
-        read.project.source.as_deref(),
+        read.project.as_ref().unwrap().source.as_deref(),
         Some(project.root().as_str())
     );
     assert_eq!(
@@ -186,6 +186,34 @@ fn the_folders_of_the_container_follow_each_other() {
 }
 
 #[test]
+fn several_containers_are_described_together() {
+    let project = Project::new(
+        "several",
+        r#"{ "dockerComposeFile": ["../compose.yaml", "compose.yaml"], "service": "web",
+             "runServices": ["db"], "forwardPorts": [80, "db:5432", "nothing"],
+             "workspaceMount": "source=/,target=/x,type=bind", "runArgs": ["--privileged"] }"#,
+    );
+    project.write("compose.yaml", "services:\n");
+    let read = project.read().unwrap();
+    let folder = project.0.join(".devcontainer");
+    let files = [project.0.join("compose.yaml"), folder.join("compose.yaml")];
+    let compose = Compose {
+        files: files.to_vec(),
+        service: "web".into(),
+        run: Some(vec!["db".into()]),
+        doors: vec![("db".into(), 5432)],
+    };
+    assert_eq!(read.source, Source::Compose(compose));
+    // Its files say where the project is, and it goes on by itself.
+    assert!(read.project.is_none() && read.folder.is_empty() && !read.waits);
+    assert_eq!(read.left_out, ["forwardPorts (nothing)", "runArgs"]);
+    let doors = ["127.0.0.1:80:80", "127.0.0.1:5432:5432"];
+    assert_eq!(read.asks(&project.0), doors.map(|p| Ask::Port(p.into())));
+    project.write("compose.yaml", "services: {}\n");
+    assert_ne!(project.read().unwrap().print, read.print);
+}
+
+#[test]
 fn what_cannot_be_followed_is_said() {
     assert_eq!(
         wrong("not", "{\n  \"image\": \"x\"\n  \"name\": 1 }"),
@@ -193,8 +221,10 @@ fn what_cannot_be_followed_is_said() {
     );
     assert_eq!(wrong("list", "[1]"), Wrong::NotJson(1));
     assert_eq!(wrong("empty", "{}"), Wrong::NoImage);
-    let compose = r#"{ "dockerComposeFile": "compose.yaml", "service": "web" }"#;
-    assert_eq!(wrong("compose", compose), Wrong::Compose);
+    let compose = r#"{ "dockerComposeFile": "compose.yaml", "service": "--web" }"#;
+    assert_eq!(wrong("compose", compose), Wrong::Shape("service"));
+    let compose = r#"{ "dockerComposeFile": "a.yaml", "service": "web", "runServices": ["--x"] }"#;
+    assert_eq!(wrong("others", compose), Wrong::Shape("runServices"));
     let shape = r#"{ "image": "x", "mounts": "a" }"#;
     assert_eq!(wrong("shape", shape), Wrong::Shape("mounts"));
     // Docker would read them as options.

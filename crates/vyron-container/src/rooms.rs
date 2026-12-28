@@ -81,7 +81,7 @@ impl Drop for List {
     fn drop(&mut self) {
         for joined in self.all().drain(..) {
             if !joined.inside.goes_on {
-                joined.docker.stop_behind(&joined.inside.id);
+                joined.docker.stop_behind(&joined.inside);
             }
         }
     }

@@ -27,6 +27,12 @@ Un triángulo marca lo que merece una lectura atenta. Si la imagen pide más que
 
 Las herramientas que añade la descripción (*features*) también aparecen con su nombre. VYRON las descarga cuando arrancas, desde la dirección escrita, y las instala en la imagen. Si una pide a tu ordenador más de lo que dice la descripción, no se hace nada: la lista crece y hay que hacer clic otra vez. Un proyecto que guarda un `devcontainer-lock.json` recibe exactamente las versiones escritas en él.
 
+## Con varios contenedores
+
+Algunos proyectos describen varios contenedores con Compose: el sitio en uno, su base de datos en otro. Trabajas en el que nombra la descripción; los demás arrancan, se detienen y desaparecen con él.
+
+La ventana los nombra y muestra lo que cada uno pide a tu ordenador, una vez leídos todos los archivos Compose. Si eso cambia entre tu lectura y tu clic, no arranca nada: la lista se actualiza y hay que hacer clic otra vez. Hace falta «docker compose», que viene con Docker Desktop.
+
 ## Trabajar en él
 
 - *Nuevo terminal* y las tareas se abren en el contenedor. Su nombre está en la pestaña, y en verde en la barra de estado.
@@ -44,10 +50,9 @@ Las herramientas que añade la descripción (*features*) también aparecen con s
 
 - *Detener* conserva lo que se instaló en el contenedor. Al cerrar VYRON también se detiene, salvo que el proyecto pida lo contrario.
 - *Rehacer* sigue una descripción que cambió. Lo que habías instalado a mano se pierde.
-- *Eliminar* quita el contenedor y la imagen hecha para él. Ninguno de los tres toca los archivos del proyecto.
+- *Eliminar* quita el contenedor y la imagen hecha para él. Los volúmenes con nombre se quedan, con los datos de una base por ejemplo. Ninguno de los tres toca los archivos del proyecto.
 
 ## Lo que todavía no se sigue
 
-- Los proyectos hechos de varios contenedores con Compose: VYRON lo dice y no arranca nada.
 - Una herramienta añadida que está en un registro privado: VYRON no inicia sesión en ninguno.
 - Podman, y un proyecto que está en otro ordenador.

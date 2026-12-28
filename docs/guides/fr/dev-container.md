@@ -27,6 +27,12 @@ Un triangle marque ce qui mérite une vraie lecture. Si l'image demande plus que
 
 Les outils que la description ajoute (*features*) sont nommés aussi. VYRON les télécharge quand vous démarrez, depuis l'adresse écrite, et les installe dans l'image. Si l'un d'eux demande plus à votre ordinateur que la description ne le dit, rien n'est fait : la liste s'allonge, et il faut cliquer à nouveau. Un projet qui garde un `devcontainer-lock.json` reçoit exactement les versions écrites dedans.
 
+## Avec plusieurs conteneurs
+
+Certains projets décrivent plusieurs conteneurs avec Compose : le site dans l'un, sa base de données dans l'autre. Vous travaillez dans celui que la description nomme ; les autres démarrent, s'arrêtent et disparaissent avec lui.
+
+La fenêtre les nomme, et montre ce que chacun demande à votre ordinateur, une fois tous les fichiers Compose lus. Si cela change entre votre lecture et votre clic, rien ne démarre : la liste est mise à jour, et il faut cliquer à nouveau. Il faut « docker compose », qui vient avec Docker Desktop.
+
 ## Y travailler
 
 - *Nouveau terminal* et les tâches s'ouvrent dans le conteneur. Son nom est sur l'onglet, et en vert dans la barre d'état.
@@ -44,10 +50,9 @@ Les outils que la description ajoute (*features*) sont nommés aussi. VYRON les 
 
 - *Arrêter* garde ce qui a été installé dans le conteneur. Quand vous fermez VYRON, il s'arrête aussi, sauf si le projet demande le contraire.
 - *Refaire* suit une description qui a changé. Ce que vous y aviez installé à la main est perdu.
-- *Supprimer* enlève le conteneur et l'image faite pour lui. Aucun des trois ne touche aux fichiers du projet.
+- *Supprimer* enlève le conteneur et l'image faite pour lui. Les volumes qui ont un nom restent, avec les données d'une base par exemple. Aucun des trois ne touche aux fichiers du projet.
 
 ## Ce qui n'est pas encore suivi
 
-- Les projets faits de plusieurs conteneurs avec Compose : VYRON le dit, et ne démarre rien.
 - Un outil ajouté qui se trouve sur un registre privé : VYRON ne s'y connecte pas.
 - Podman, et un projet qui se trouve sur une autre machine.

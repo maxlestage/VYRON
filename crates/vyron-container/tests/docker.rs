@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use vyron_container::{
-    Again, Docker, Fault, Inside, Joined, Moment, Phase, Rooms, Run, Step, read,
+    Again, Ask, Description, Docker, Fault, Inside, Joined, Moment, Phase, Rooms, Run, Seen, Step,
+    Unfit, read,
 };
 use vyron_core::process::{self, Ended, Order, Outputs, no_window};
 use vyron_platform_core::TaskId;
@@ -30,6 +31,8 @@ struct Project {
     root: PathBuf,
     docker: Docker,
     said: Vec<Step>,
+    /// What the person was shown.
+    asks: Vec<Ask>,
 }
 
 impl Project {
@@ -47,6 +50,7 @@ impl Project {
             root,
             docker: Docker::here().expect("Docker is on this computer"),
             said: Vec::new(),
+            asks: Vec::new(),
         }
     }
 
@@ -58,6 +62,11 @@ impl Project {
         self.start_until(again, &AtomicBool::new(false), &|_| false)
     }
 
+    fn described(&self) -> Description {
+        let here = |name: &str| (name == "TOKEN").then(|| "of nora".to_owned());
+        read(&self.root, &description(), &here).unwrap()
+    }
+
     /// Starts it, and stops as soon as `at` says so.
     fn start_until(
         &mut self,
@@ -65,12 +74,16 @@ impl Project {
         stop: &AtomicBool,
         at: &dyn Fn(&Step) -> bool,
     ) -> Result<Inside, Fault> {
-        let here = |name: &str| (name == "TOKEN").then(|| "of nora".to_owned());
-        let described = read(&self.root, &description(), &here).unwrap();
+        let described = self.described();
+        let asks = self.asks.clone();
+        let seen = Seen {
+            tools: None,
+            asks: &asks,
+        };
         self.said.clear();
         let said = &mut self.said;
         self.docker
-            .start(&self.root, &described, (again, None), stop, &mut |step| {
+            .start(&self.root, &described, (again, seen), stop, &mut |step| {
                 if at(&step) {
                     stop.store(true, Ordering::Relaxed);
                 }
@@ -124,7 +137,7 @@ impl Project {
 impl Drop for Project {
     fn drop(&mut self) {
         if let Ok(Some(there)) = self.docker.there(&self.root, &AtomicBool::new(false)) {
-            let _ = self.docker.remove(&there.id);
+            let _ = self.docker.remove(&there);
         }
         // Only some of them made one.
         let _ = self.docker.remove_images(&self.root, &description());
@@ -190,7 +203,7 @@ fn a_project_works_in_its_container() {
     let again = shop.start(Again::AsItIs).unwrap();
     assert_eq!(again, inside);
     assert_eq!(shop.lines(), ["start as nora"]);
-    shop.docker.stop(&inside.id).unwrap();
+    shop.docker.stop(&shop.there().unwrap()).unwrap();
     assert!(!shop.there().unwrap().running);
     let again = shop.start(Again::AsItIs).unwrap();
     assert_eq!(again.id, inside.id);
@@ -200,7 +213,7 @@ fn a_project_works_in_its_container() {
     let anew = shop.start(Again::Anew).unwrap();
     assert_ne!(anew.id, inside.id);
     assert_eq!(shop.lines().len(), 4);
-    shop.docker.remove(&anew.id).unwrap();
+    shop.docker.remove(&shop.there().unwrap()).unwrap();
     assert_eq!(shop.there(), None);
 }
 
@@ -507,13 +520,193 @@ chmod +x /opt/till/*
         format!("{greeting} true nobody {folder} root\n1\n/kept")
     );
     // Started again, its entry runs again, and what runs once does not.
-    shop.docker.stop(&inside.id).unwrap();
+    shop.docker.stop(&shop.there().unwrap()).unwrap();
     let inside = shop.start(Again::AsItIs).unwrap();
     assert!(shop.lines().is_empty());
     assert_eq!(shop.run(&inside, "wc -l < /started"), "2");
-    shop.docker.remove(&inside.id).unwrap();
+    shop.docker.remove(&shop.there().unwrap()).unwrap();
     // Its image goes, and that it has no other is no failure.
     let file = description();
     shop.docker.remove_images(&shop.root, &file).unwrap();
     shop.docker.remove_images(&shop.root, &file).unwrap();
+}
+
+/// The containers of Compose that Docker has for this project, one a line.
+fn together(shop: &Project, all: bool) -> String {
+    let id = shop.there().unwrap().group.unwrap();
+    let filter = format!("label=com.docker.compose.project={id}");
+    let mut command = std::process::Command::new("docker");
+    no_window(&mut command).args(["ps", "--filter", &filter]);
+    command.args(["--format", "{{.Label \"com.docker.compose.service\"}}"]);
+    if all {
+        command.arg("--all");
+    }
+    let said = String::from_utf8(command.output().unwrap().stdout).unwrap();
+    let mut names: Vec<&str> = said.lines().collect();
+    names.sort_unstable();
+    names.join(" ")
+}
+
+#[test]
+#[ignore = "asks for Docker"]
+fn several_containers_start_and_stop_together() {
+    let mut shop = Project::new("several");
+    shop.write("a.txt", "from here\n");
+    shop.write(".devcontainer/.env", "WORD=of the file\n");
+    shop.write(
+        ".devcontainer/Dockerfile",
+        &format!(
+            "FROM {IMAGE}\nRUN useradd -m nora && echo made > /made\nCMD [\"sleep\", \"300\"]\n"
+        ),
+    );
+    // Nothing here needs a network, that the Docker of a test may not have.
+    let compose = format!(
+        r#"services:
+  web:
+    build: {{ context: ., network: host }}
+    volumes: ["..:/work", "kept:/kept"]
+    network_mode: none
+    environment: {{ WORD: "${{WORD}}", PRICE: "5$$" }}
+    depends_on: [db]
+  db:
+    image: {IMAGE}
+    command: ["sh", "-c", "echo ready > /tmp/said; sleep 300"]
+    network_mode: none
+  left:
+    image: {IMAGE}
+    profiles: ["later"]
+    privileged: true
+volumes:
+  kept:
+"#
+    );
+    shop.write(".devcontainer/compose.yaml", &compose);
+    shop.write(
+        ".devcontainer/devcontainer.json",
+        r#"{ "dockerComposeFile": "compose.yaml", "service": "web",
+             "containerEnv": { "TOKEN": "${localEnv:TOKEN} $" }, "remoteUser": "nora",
+             "updateRemoteUserUID": false,
+             "onCreateCommand": "echo create in $PWD", "postStartCommand": "echo start" }"#,
+    );
+    // What the files ask is shown first, and nothing is made before.
+    let ask = Ask::Option("web.build.network: host".into());
+    let asked = shop.start(Again::AsItIs);
+    assert_eq!(asked, Err(Fault::More(vec![ask.clone()])));
+    assert_eq!(shop.there(), None);
+    let stop = AtomicBool::new(false);
+    let read = shop.docker.together(&shop.root, &shop.described(), &stop);
+    let read = read.unwrap().unwrap();
+    assert_eq!((read.folder.as_str(), &read.asks), ("/work", &vec![ask]));
+    assert_eq!(read.names, ["web", "db"]);
+
+    shop.asks = read.asks;
+    let inside = shop.start(Again::AsItIs).unwrap();
+    assert_eq!((&*inside.folder, &*inside.user), ("/work", "nora"));
+    assert_eq!(shop.lines(), ["create in /work", "start"]);
+    assert_eq!(together(&shop, false), "db web");
+    let said = shop.run(&inside, "cat a.txt /made; echo \"$WORD, $TOKEN, $PRICE\"");
+    assert_eq!(said, "from here\nmade\nof the file, of nora $, 5$");
+    let mut command = std::process::Command::new("docker");
+    let as_root = ["exec", &inside.id, "sh", "-c", "echo mine > /kept/a"];
+    assert!(
+        no_window(&mut command)
+            .args(as_root)
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    // They stop together, and start again as they were.
+    shop.docker.stop(&shop.there().unwrap()).unwrap();
+    assert_eq!(together(&shop, false), "");
+    let again = shop.start(Again::AsItIs).unwrap();
+    assert_eq!(again.id, inside.id);
+    assert_eq!(shop.lines(), ["start"]);
+    assert_eq!(together(&shop, false), "db web");
+
+    // Made anew, what is in the volume that has a name is still there.
+    let anew = shop.start(Again::Anew).unwrap();
+    assert_ne!(anew.id, inside.id);
+    assert_eq!(shop.lines(), ["create in /work", "start"]);
+    assert_eq!(shop.run(&anew, "cat /kept/a"), "mine");
+    assert_eq!(together(&shop, true), "db web");
+
+    // As VYRON closes, they stop.
+    let rooms = Rooms::default();
+    rooms.enter(Joined {
+        docker: shop.docker.clone(),
+        inside: anew,
+        name: "Shop".into(),
+        root: shop.root.clone(),
+    });
+    drop(rooms);
+    let from = std::time::Instant::now();
+    while !together(&shop, false).is_empty() {
+        assert!(from.elapsed().as_secs() < 60);
+    }
+
+    // What Compose does not find is said.
+    let there = shop.there().unwrap();
+    shop.docker.remove(&there).unwrap();
+    assert_eq!(shop.there(), None);
+    let volume = format!("{}_kept", there.group.unwrap());
+    let mut command = std::process::Command::new("docker");
+    let gone = no_window(&mut command).args(["volume", "rm", &volume]);
+    assert!(
+        gone.output().unwrap().status.success(),
+        "it was still there"
+    );
+    shop.write(
+        ".devcontainer/compose.yaml",
+        &compose.replace("..:/work", "/work"),
+    );
+    let failed = shop.start(Again::AsItIs);
+    assert_eq!(failed, Err(Fault::Unfit(Unfit::NoProject("web".into()))));
+    shop.write(".devcontainer/compose.yaml", "services: [");
+    let failed = shop.start(Again::AsItIs);
+    let reading = |fault: &Fault| {
+        matches!(
+            fault,
+            Fault::Failed {
+                phase: Phase::Reading,
+                ..
+            }
+        )
+    };
+    assert!(failed.as_ref().is_err_and(reading), "{failed:?}");
+}
+
+#[test]
+#[ignore = "asks for Docker"]
+fn tools_are_added_to_the_container_of_the_project_among_several() {
+    let mut shop = Project::new("both");
+    let folder = shop.root.join(".devcontainer").join("till");
+    std::fs::create_dir_all(&folder).unwrap();
+    let given = r#"{ "id": "till", "entrypoint": "/till", "init": true }"#;
+    std::fs::write(folder.join("devcontainer-feature.json"), given).unwrap();
+    let install = "echo 'date >> /started' > /till; chmod +x /till";
+    std::fs::write(folder.join("install.sh"), install).unwrap();
+    let compose = format!(
+        "services:\n  web:\n    image: {IMAGE}\n    network_mode: none\n    \
+         command: [\"sleep\", \"301\"]\n    volumes: [\".:/work/shop\"]\n"
+    );
+    shop.write("compose.yaml", &compose);
+    shop.write(
+        ".devcontainer/devcontainer.json",
+        r#"{ "dockerComposeFile": "../compose.yaml", "service": "web",
+             "workspaceFolder": "/work", "features": { "./till": {} },
+             "postCreateCommand": "pwd" }"#,
+    );
+    let inside = shop.start(Again::AsItIs).unwrap();
+    // The commands run where it is said; the project is where it is.
+    assert_eq!(shop.lines(), ["/work"]);
+    assert_eq!(inside.folder, "/work/shop");
+    let said = shop.run(
+        &inside,
+        "wc -l < /started; cat /proc/[0-9]*/cmdline | tr '\\0' ' '",
+    );
+    assert!(
+        said.starts_with('1') && said.contains("sleep 301"),
+        "{said}"
+    );
 }

@@ -27,6 +27,12 @@ A triangle marks what deserves a real reading. If the image asks for more than t
 
 The tools the description adds (*features*) are named too. VYRON downloads them when you start, from the address written there, and installs them in the image. If one of them asks more of your computer than the description says, nothing is done: the list grows, and you have to click again. A project that keeps a `devcontainer-lock.json` gets exactly the versions written in it.
 
+## With several containers
+
+Some projects describe several containers with Compose: the site in one, its database in another. You work in the one the description names; the others start, stop and go with it.
+
+The window names them, and shows what each asks of your computer, once all the Compose files are read. If that changes between your reading and your click, nothing starts: the list is brought up to date, and you have to click again. It takes “docker compose”, which comes with Docker Desktop.
+
 ## Work in it
 
 - *New terminal* and the tasks open in the container. Its name is on the tab, and in green in the status bar.
@@ -44,10 +50,9 @@ The tools the description adds (*features*) are named too. VYRON downloads them 
 
 - *Stop* keeps what was installed in the container. When you close VYRON it stops too, unless the project asks otherwise.
 - *Make again* follows a description that changed. What you had installed in it by hand is lost.
-- *Delete* removes the container and the image made for it. None of the three touches the files of the project.
+- *Delete* removes the container and the image made for it. Volumes that have a name stay, with the data of a database for example. None of the three touches the files of the project.
 
 ## What is not followed yet
 
-- Projects made of several containers with Compose: VYRON says so, and starts nothing.
 - An added tool that is on a private registry: VYRON does not sign in to one.
 - Podman, and a project that is on another computer.

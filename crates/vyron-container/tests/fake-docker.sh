@@ -3,7 +3,8 @@
 # beside it; what runs "in" it runs here, in the folder of the project, with
 # IN_THE_CONTAINER=yes and the programs of the folder `there` beside it. The
 # file `root` beside it names that folder of the project, and each file
-# `no-<command>` makes that command fail with what it holds.
+# `no-<command>` makes that command fail with what it holds. Compose answers
+# with the file `model`, where ROOT is the folder of the project.
 here=$(dirname "$0")
 said=$1
 echo "$*" >>"$here/asked"
@@ -22,6 +23,36 @@ image)
     esac
     ;;
 container) echo "$config" ;;
+compose)
+    file=''
+    group=''
+    while [ $# -gt 1 ]; do
+        case $1 in
+        -p) group=$2 && shift ;;
+        -f) file=$2 && shift ;;
+        --project-directory | --profile) shift ;;
+        config | build | up | start | stop | down | version) break ;;
+        esac
+        shift
+    done
+    case $1 in
+    config)
+        cat "$file" >/dev/null || exit 1
+        sed "s|ROOT|$(cat "$here/root")|g" "$here/model"
+        ;;
+    up)
+        cp "$file" "$here/made"
+        rm -f "$here/ready"
+        print=$(sed 's/.*"dev.vyron.description":"\([^"]*\)".*/\1/' "$file")
+        kept=$(sed 's/.*"dev.vyron.file":"\([^"]*\)".*/\1/' "$file")
+        echo "$print $group|$kept" >"$here/of"
+        echo running >"$here/state"
+        ;;
+    start) echo running >"$here/state" ;;
+    stop) echo exited >"$here/state" ;;
+    down) rm -f "$here/state" ;;
+    esac
+    ;;
 pull)
     echo "Pulling $2"
     : >"$here/image"
@@ -35,7 +66,7 @@ run)
         dev.vyron.file=*) file=${word#*=} ;;
         esac
     done
-    echo "$print $file" >"$here/of"
+    echo "$print |$file" >"$here/of"
     echo running >"$here/state"
     echo abc
     ;;

@@ -6,16 +6,18 @@
 //! description asks of the computer is told by [`Description::asks`], to be
 //! shown before.
 
+mod compose;
 mod description;
 mod engine;
 mod rooms;
 mod run;
 mod tools;
 
+pub use compose::{Compose, Unfit};
 pub use description::{
     Ask, Build, Command, Description, Moment, Mount, Source, Variable, Wrong, found, id, read,
 };
-pub use engine::{Again, Docker, Exec, Fault, Inside, Phase, Step, There, is_mark};
+pub use engine::{Again, Docker, Exec, Fault, Inside, Phase, Seen, Step, There, Together, is_mark};
 pub use rooms::Rooms;
 pub use run::{Joined, Run};
 pub use tools::{Refused, Tools, Wanted};

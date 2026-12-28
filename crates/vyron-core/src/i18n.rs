@@ -4254,6 +4254,10 @@ pub struct Strings {
     pub cn_from_image: &'static str,
     /// Development container: where it comes from: a file of the project.
     pub cn_from_file: &'static str,
+    /// Development container: where it comes from: the Compose files, and the container of the project.
+    pub cn_from_compose: &'static str,
+    /// Development container: the other containers that start.
+    pub cn_with: &'static str,
     /// Development container: the folder of the project in it.
     pub cn_folder: &'static str,
     /// Development container: above what it asks of the computer.
@@ -4320,6 +4324,8 @@ pub struct Strings {
     pub cn_silent: &'static str,
     /// Development container: going on: the command here.
     pub cn_p_here: &'static str,
+    /// Development container: going on: the Compose files are read.
+    pub cn_p_reading: &'static str,
     /// Development container: going on: the image comes.
     pub cn_p_getting: &'static str,
     /// Development container: going on: the image is made.
@@ -4332,6 +4338,16 @@ pub struct Strings {
     pub cn_tools: &'static str,
     /// Development container: its tools ask more of the computer than was shown.
     pub cn_tools_ask: &'static str,
+    /// Development container: its Compose files ask more of the computer than was shown.
+    pub cn_compose_asks: &'static str,
+    /// Development container: what its Compose files ask is not known yet.
+    pub cn_compose_unread: &'static str,
+    /// Development container: Docker has no Compose.
+    pub cn_no_compose: &'static str,
+    /// Development container: the Compose files have no container of this name.
+    pub cn_no_service: &'static str,
+    /// Development container: this container does not see the files of the project.
+    pub cn_no_project: &'static str,
     /// Development container: this tool cannot be added, and why.
     pub cn_tool_failed: &'static str,
     /// Development container, why a tool is not added: its name is not one VYRON follows.
@@ -4358,8 +4374,6 @@ pub struct Strings {
     pub cn_w_unreadable: &'static str,
     /// Development container: it is not JSON.
     pub cn_w_json: &'static str,
-    /// Development container: it needs Compose.
-    pub cn_w_compose: &'static str,
     /// Development container: it names no image.
     pub cn_w_no_image: &'static str,
     /// Development container: a value has another shape.
