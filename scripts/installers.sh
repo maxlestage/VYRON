@@ -162,12 +162,17 @@ macos() {
     codesign --force --deep --sign - "$app"
     ln -s /Applications "$work/dmg/Applications"
     local dmg=$out/VYRON-${LABEL}-${arch}.dmg
-    # hdiutil sometimes finds the disk still busy: it is tried again.
-    for attempt in 1 2 3 4 5; do
-        hdiutil create -quiet -volname VYRON -srcfolder "$work/dmg" -ov -format UDZO "$dmg" && return
-        [ "$attempt" = 5 ] && exit 1
+    # hdiutil sometimes finds the disk still busy: it is tried again, then
+    # asked for an image it makes without opening a disk. It says why.
+    local attempt
+    for attempt in 1 2 3; do
+        hdiutil create -volname VYRON -srcfolder "$work/dmg" -ov -format UDZO "$dmg" && return
+        echo "hdiutil could not make $dmg (attempt $attempt)" >&2
         sleep 5
     done
+    df -h "$work" >&2
+    hdiutil makehybrid -hfs -hfs-volume-name VYRON -o "$work/plain.dmg" "$work/dmg"
+    hdiutil convert "$work/plain.dmg" -ov -format UDZO -o "$dmg"
 }
 
 windows() {
