@@ -4,6 +4,7 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::time::Duration;
 use toml::Spanned;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -19,7 +20,13 @@ pub const FORMAT: i64 = 1;
 /// not written by a person.
 const MOST: usize = 100;
 
-/// A chain of steps, in the order they run.
+/// The most tries of a step: past that, it is the step that is wrong.
+const MOST_TRIES: i64 = 10;
+
+/// The most steps that run at the same time.
+const MOST_AT_ONCE: i64 = 16;
+
+/// Steps, and what each of them waits for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Workflow {
     /// What names it in the file and in a command.
@@ -30,6 +37,8 @@ pub struct Workflow {
     pub line: usize,
     /// Each after all those it needs.
     pub steps: Vec<Step>,
+    /// How many steps may run at the same time, when the file says it.
+    pub at_once: Option<usize>,
 }
 
 /// One step.
@@ -41,9 +50,17 @@ pub struct Step {
     pub name: String,
     /// What it does.
     pub act: Act,
-    /// The steps that have to succeed before, by their place in
+    /// The steps that have to be over before, by their place in
     /// [`Workflow::steps`].
     pub needs: Vec<usize>,
+    /// Whether it wants them to have passed.
+    pub when: When,
+    /// The systems it is for: all of them when empty.
+    pub on: Vec<System>,
+    /// The longest one try of its command lasts.
+    pub limit: Option<Duration>,
+    /// How many times its command is tried at most, from 1.
+    pub tries: u32,
     /// The line of the file it starts at, from 1.
     pub line: usize,
 }
@@ -55,6 +72,87 @@ pub enum Act {
     Command(String),
     /// Looks at the files, without running anything.
     Check(Check),
+}
+
+impl Step {
+    /// A step that only does this, after nobody.
+    pub fn new(id: &str, act: Act) -> Step {
+        Step {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            act,
+            needs: Vec::new(),
+            when: When::Passed,
+            on: Vec::new(),
+            limit: None,
+            tries: 1,
+            line: 1,
+        }
+    }
+}
+
+/// When a step runs, once those it needs are over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum When {
+    /// If nothing failed.
+    Passed,
+    /// If one it needs, near or far, did not pass.
+    Failed,
+    /// In any case.
+    Always,
+}
+
+impl When {
+    /// All of them.
+    pub const ALL: [When; 3] = [When::Passed, When::Failed, When::Always];
+
+    /// Its name in the file.
+    pub fn word(self) -> &'static str {
+        match self {
+            When::Passed => "passed",
+            When::Failed => "failed",
+            When::Always => "always",
+        }
+    }
+}
+
+/// A system VYRON runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum System {
+    /// Linux.
+    Linux,
+    /// macOS.
+    MacOs,
+    /// Windows.
+    Windows,
+}
+
+impl System {
+    /// All of them.
+    pub const ALL: [System; 3] = [System::Linux, System::MacOs, System::Windows];
+
+    /// Its name in the file, the one Rust gives it.
+    pub fn word(self) -> &'static str {
+        match self {
+            System::Linux => "linux",
+            System::MacOs => "macos",
+            System::Windows => "windows",
+        }
+    }
+
+    /// Its name for the person.
+    pub fn name(self) -> &'static str {
+        match self {
+            System::Linux => "Linux",
+            System::MacOs => "macOS",
+            System::Windows => "Windows",
+        }
+    }
+
+    /// Whether VYRON runs on it now.
+    pub fn is_here(self) -> bool {
+        self.word() == std::env::consts::OS
+    }
 }
 
 /// What VYRON checks by itself.
@@ -118,6 +216,13 @@ pub enum Wrong {
     NoCheck(String),
     /// A step needs one that is not there.
     NoNeed(String),
+    /// A value that a word cannot have: the word, the value, and what it can
+    /// have.
+    BadValue(&'static str, String, String),
+    /// A word that says how to run a command, in a step that runs none.
+    OnlyCommand(&'static str),
+    /// A step that waits for a failure, and for no step.
+    WaitsNobody(String),
     /// Steps that wait for each other: the first one again at the end.
     Circle(Vec<String>),
 }
@@ -143,6 +248,9 @@ impl Fault {
                 fill(t.wf_no_check, &[word, &all])
             }
             Wrong::NoNeed(id) => fill(t.wf_no_need, &[id]),
+            Wrong::BadValue(word, value, can) => fill(t.wf_bad_value, &[value, word, can]),
+            Wrong::OnlyCommand(word) => fill(t.wf_only_command, &[word]),
+            Wrong::WaitsNobody(id) => fill(t.wf_waits_nobody, &[id]),
             Wrong::Circle(ids) => fill(t.wf_circle, &[&ids.join(" → ")]),
         };
         fill(t.wf_line, &[&self.line, &what])
@@ -170,6 +278,7 @@ struct Written {
 struct WrittenWorkflow {
     id: Spanned<String>,
     name: Option<String>,
+    at_once: Option<Spanned<i64>>,
     #[serde(default)]
     step: Vec<WrittenStep>,
 }
@@ -184,6 +293,11 @@ struct WrittenStep {
     check: Option<Spanned<String>>,
     /// Without it, the step just before; with an empty list, none.
     needs: Option<Vec<Spanned<String>>>,
+    when: Option<Spanned<String>>,
+    #[serde(default)]
+    on: Vec<Spanned<String>>,
+    limit: Option<Spanned<String>>,
+    tries: Option<Spanned<i64>>,
 }
 
 /// The workflows of a file, or all that is wrong in it. `tasks`: those of the
@@ -295,6 +409,7 @@ impl Reader<'_> {
     fn workflow(&mut self, written: WrittenWorkflow) -> Option<Workflow> {
         let id = written.id.get_ref().clone();
         let line = self.place.line(&written.id.span());
+        let at_once = self.number("at_once", written.at_once.as_ref(), MOST_AT_ONCE);
         if written.step.is_empty() {
             self.fault(&written.id.span(), Wrong::NoStep(id));
             return None;
@@ -348,7 +463,42 @@ impl Reader<'_> {
             id,
             line,
             steps: steps.collect(),
+            at_once: at_once.map(|n| n as usize),
         })
+    }
+
+    /// A number from 1 to `most`.
+    fn number(
+        &mut self,
+        word: &'static str,
+        said: Option<&Spanned<i64>>,
+        most: i64,
+    ) -> Option<u32> {
+        let said = said?;
+        let number = *said.get_ref();
+        if (1..=most).contains(&number) {
+            return u32::try_from(number).ok();
+        }
+        let can = format!("1 – {most}");
+        self.fault(&said.span(), Wrong::BadValue(word, number.to_string(), can));
+        None
+    }
+
+    /// One of the values a word can have.
+    fn one_of<T: Copy>(
+        &mut self,
+        word: &'static str,
+        said: &Spanned<String>,
+        all: &[T],
+        name: impl Fn(T) -> &'static str,
+    ) -> Option<T> {
+        let found = all.iter().find(|one| name(**one) == said.get_ref());
+        if found.is_none() {
+            let can: Vec<&str> = all.iter().map(|one| name(*one)).collect();
+            let wrong = Wrong::BadValue(word, said.get_ref().clone(), can.join(", "));
+            self.fault(&said.span(), wrong);
+        }
+        found.copied()
     }
 
     fn step(&mut self, at: usize, written: WrittenStep, ids: &HashMap<String, usize>) -> Step {
@@ -364,6 +514,36 @@ impl Reader<'_> {
                         None => self.fault(&need.span(), Wrong::NoNeed(need.get_ref().clone())),
                     }
                 }
+            }
+        }
+        let when = written.when.as_ref();
+        let when = when.and_then(|word| self.one_of("when", word, &When::ALL, When::word));
+        let when = when.unwrap_or(When::Passed);
+        if when == When::Failed
+            && needs.is_empty()
+            && written.needs.as_ref().is_none_or(Vec::is_empty)
+        {
+            self.fault(&written.id.span(), Wrong::WaitsNobody(id.clone()));
+        }
+        let mut on = Vec::new();
+        for word in &written.on {
+            on.extend(self.one_of("on", word, &System::ALL, System::word));
+        }
+        let limit = written.limit.as_ref().and_then(|said| {
+            let limit = span(said.get_ref());
+            if limit.is_none() {
+                let can = "30s, 10m, 2h… (≤ 24h)".to_owned();
+                let wrong = Wrong::BadValue("limit", said.get_ref().clone(), can);
+                self.fault(&said.span(), wrong);
+            }
+            limit
+        });
+        let tries = self.number("tries", written.tries.as_ref(), MOST_TRIES);
+        if written.check.is_some() {
+            let limit = written.limit.as_ref().map(|said| ("limit", said.span()));
+            let tries = written.tries.as_ref().map(|said| ("tries", said.span()));
+            for (word, at) in limit.into_iter().chain(tries) {
+                self.fault(&at, Wrong::OnlyCommand(word));
             }
         }
         // Each fault of the step is told, not the first one only.
@@ -398,9 +578,28 @@ impl Reader<'_> {
             // Never run: a file with a fault gives nothing.
             act: act.unwrap_or(Act::Command(String::new())),
             needs,
+            when,
+            on,
+            limit,
+            tries: tries.unwrap_or(1),
             line: self.place.line(&written.id.span()),
         }
     }
+}
+
+/// A time as a person writes it: a whole number, then `s`, `m` or `h`. At
+/// most a day.
+fn span(text: &str) -> Option<Duration> {
+    let (number, one) = [("s", 1), ("m", 60), ("h", 3600)]
+        .into_iter()
+        .find_map(|(unit, one)| Some((text.strip_suffix(unit)?, one)))?;
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let seconds = number.parse::<u64>().ok()?.checked_mul(one)?;
+    (1..=24 * 3600)
+        .contains(&seconds)
+        .then(|| Duration::from_secs(seconds))
 }
 
 /// The steps in an order where each comes after those it needs, that of the

@@ -15,7 +15,7 @@ use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::{modal, spinner};
 use vyron_understand::observatory::duration;
-use vyron_workflow::{Act, Check, FILE, Fault, Found, How, Step, Workflow};
+use vyron_workflow::{Act, Aside, Check, FILE, Fault, Found, How, Step, When, Workflow};
 
 /// The height of a line of an output: all the same, so that only those in
 /// sight are drawn.
@@ -95,14 +95,15 @@ pub(super) fn window(
 fn state(going: &Going, t: &Strings) -> String {
     let name = &going.workflow.name;
     if going.running() {
-        let step = going.at() + 1;
+        let over = going.steps.iter().filter(|step| step.left.is_some());
         let took = duration(t, going.started.elapsed());
-        return fill(t.wf_going, &[name, &step, &going.steps.len(), &took]);
+        let all = going.steps.len();
+        return fill(t.wf_going, &[name, &over.count(), &all, &took]);
     }
     let Some((over, _)) = &going.over else {
         return name.clone();
     };
-    match over.broken() {
+    match over.broken {
         None => fill(t.wf_done, &[name, &duration(t, over.took)]),
         Some(at) if over.steps[at].how == How::Stopped => fill(t.wf_stopped, &[name]),
         Some(at) => fill(t.wf_broken, &[name, &going.workflow.steps[at].name]),
@@ -261,7 +262,8 @@ fn chain(
                 .show(ui, |ui| {
                     for (at, step) in workflow.steps.iter().enumerate() {
                         let shown = going.and_then(|g| g.steps.get(at));
-                        if row(ui, step, shown, at == looked, t, colors) {
+                        let terms = terms(workflow, at, t);
+                        if row(ui, step, &terms, shown, at == looked, t, colors) {
                             asked = Some(Asked::Step(at));
                         }
                         ui.add_space(4.0);
@@ -315,31 +317,92 @@ fn how(how: &How, t: &Strings, colors: &Palette) -> (&'static str, String, Color
         How::NotAll => failed(t.wf_h_not_all.to_owned()),
         How::NotStarted(why) => failed(fill(t.wf_h_not_started, &[&t.plain(why)])),
         How::Lost => failed(t.wf_h_lost.to_owned()),
+        How::TimedOut(limit) => failed(fill(t.wf_h_timed_out, &[&time(t, *limit)])),
         How::Stopped => (icons::STOP, t.wf_h_stopped.to_owned(), colors.warning),
         How::Skipped(_) => (
             icons::CIRCLE_SLASH,
             t.wf_h_skipped.to_owned(),
             colors.text_muted,
         ),
+        How::Aside(why) => {
+            let why = match why {
+                Aside::Elsewhere => t.wf_h_elsewhere,
+                Aside::NoFailure => t.wf_h_no_failure,
+            };
+            (icons::CIRCLE_SLASH, why.to_owned(), colors.text_muted)
+        }
     }
+}
+
+/// A time a person wrote: whole, without its zeros.
+fn time(t: &Strings, time: Duration) -> String {
+    match time.as_secs() {
+        s if s % 3600 == 0 => format!("{} h", s / 3600),
+        s if s % 60 == 0 => format!("{} min", s / 60),
+        _ => duration(t, time),
+    }
+}
+
+/// When a step runs, and how far: what the list does not show by its order,
+/// nothing for most of them.
+fn terms(workflow: &Workflow, at: usize, t: &Strings) -> String {
+    let step = &workflow.steps[at];
+    let mut said = Vec::new();
+    // The one just above goes without saying.
+    let above: Vec<usize> = at.checked_sub(1).into_iter().collect();
+    if step.needs != above && !step.needs.is_empty() {
+        let names = step.needs.iter().map(|need| &*workflow.steps[*need].name);
+        let names: Vec<&str> = names.collect();
+        said.push(fill(t.wf_t_after, &[&names.join(", ")]));
+    } else if at > 0 && step.needs.is_empty() {
+        said.push(t.wf_t_start.to_owned());
+    }
+    match step.when {
+        When::Passed => {}
+        When::Failed => said.push(t.wf_t_failed.to_owned()),
+        When::Always => said.push(t.wf_t_always.to_owned()),
+    }
+    if !step.on.is_empty() {
+        let names: Vec<&str> = step.on.iter().map(|system| system.name()).collect();
+        said.push(fill(t.wf_t_on, &[&names.join(", ")]));
+    }
+    if let Some(limit) = step.limit {
+        said.push(fill(t.wf_t_limit, &[&time(t, limit)]));
+    }
+    if step.tries > 1 {
+        said.push(fill(t.wf_t_tries, &[&step.tries]));
+    }
+    said.join(" · ")
+}
+
+/// The sign of a step, as wide whatever it is: the names do not move when a
+/// step starts.
+fn mark(ui: &mut Ui, draw: impl FnOnce(&mut Ui) -> egui::Response) {
+    let size = egui::vec2(16.0, 16.0);
+    ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Center), |ui| {
+        ui.set_min_size(size);
+        ui.spacing_mut().interact_size.y = size.y;
+        draw(ui);
+    });
 }
 
 /// A step in the list; whether it was clicked.
 fn row(
     ui: &mut Ui,
     step: &Step,
+    terms: &str,
     shown: Option<&Shown>,
     looked: bool,
     t: &Strings,
     colors: &Palette,
 ) -> bool {
-    let fill = if looked {
+    let ground = if looked {
         mix(colors.surface, colors.accent, 0.14)
     } else {
         colors.background
     };
     let drawn = Frame::new()
-        .fill(fill)
+        .fill(ground)
         .corner_radius(8)
         .inner_margin(Margin::symmetric(10, 7))
         .show(ui, |ui| {
@@ -349,9 +412,13 @@ fn row(
                 let started = shown.and_then(|s| s.started);
                 let state = match (left, started) {
                     (Some(left), _) => {
-                        let (icon, text, color) = how(&left.how, t, colors);
-                        ui.label(RichText::new(icon).color(color));
-                        let ran = !matches!(left.how, How::Skipped(_));
+                        let (icon, mut text, color) = how(&left.how, t, colors);
+                        if left.tries > 1 {
+                            let tries = left.tries.to_string();
+                            text = fill(t.wf_h_tries, &[&text, &tries]);
+                        }
+                        mark(ui, |ui| ui.label(RichText::new(icon).color(color)));
+                        let ran = !matches!(left.how, How::Skipped(_) | How::Aside(_));
                         let took = ran.then(|| duration(t, left.took));
                         Some((
                             took.map_or(text.clone(), |d| format!("{text} · {d}")),
@@ -359,12 +426,13 @@ fn row(
                         ))
                     }
                     (None, Some(started)) => {
-                        spinner::spinner(ui);
+                        mark(ui, spinner::spinner);
                         let took = duration(t, started.elapsed());
                         Some((format!("{} · {took}", t.wf_h_going), colors.accent))
                     }
                     (None, None) => {
-                        ui.label(RichText::new(icons::PLAY).color(colors.text_muted));
+                        let play = RichText::new(icons::PLAY).color(colors.text_muted);
+                        mark(ui, |ui| ui.label(play));
                         None
                     }
                 };
@@ -377,6 +445,10 @@ fn row(
                         does = does.monospace();
                     }
                     ui.add(Label::new(does.color(colors.text_muted)).truncate());
+                    if !terms.is_empty() {
+                        let terms = RichText::new(terms).size(11.0);
+                        ui.add(Label::new(terms.color(colors.text_muted)).wrap());
+                    }
                     if let Some((state, color)) = state {
                         let state = RichText::new(state).size(11.5).color(color);
                         ui.add(Label::new(state).wrap());

@@ -48,6 +48,7 @@ run = "cargo build --release"
 ```
 
 - Une étape porte `run` (une commande), `task` (une tâche du projet) ou `check` (un contrôle de VYRON : `secrets` ou `security`). Avec `needs = ["tests"]`, elle attend l'étape nommée plutôt que celle du dessus.
+- Des étapes qui n'attendent pas les mêmes avancent en même temps. `limit = "10m"` arrête une commande trop longue, `tries = 3` lui donne trois essais, `when = "failed"` ou `"always"` la lance après un échec, `on = ["linux"]` la garde pour un système.
 - Une étape dans la liste montre ce qu'elle a écrit ; un secret trouvé mène à sa ligne.
 - Un fichier faux, ou dont les étapes s'attendent en rond, ne lance rien : chaque erreur est montrée avec sa ligne, et un clic y mène.
 - Si le fichier a changé depuis que vous l'avez vu, VYRON montre le nouveau et attend que vous relanciez.

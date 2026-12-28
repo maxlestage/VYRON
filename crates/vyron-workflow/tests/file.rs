@@ -1,9 +1,10 @@
 //! What a file of workflows says, and what is refused before anything runs.
 
 use std::path::Path;
+use std::time::Duration;
 use vyron_core::i18n::Locale;
 use vyron_filesystem::tasks::{self, Task};
-use vyron_workflow::{Act, Check, Fault, Workflow, Wrong, read, starter};
+use vyron_workflow::{Act, Check, Fault, Step, System, When, Workflow, Wrong, read, starter};
 
 /// The tasks of a project of Cargo.
 fn cargo(name: &str) -> Vec<Task> {
@@ -158,7 +159,9 @@ fn a_word_that_is_not_known_is_a_fault_not_a_silence() {
     let word = str::to_owned;
     // A misspelt `needs` would run steps in an order nobody asked for.
     let text = chain(&[("a", None)]) + "need = [\"b\"]\n";
-    let known = ["id", "name", "run", "task", "check", "needs"];
+    let known = [
+        "id", "name", "run", "task", "check", "needs", "when", "on", "limit", "tries",
+    ];
     let known = known.map(str::to_owned).to_vec();
     assert_eq!(wrong(&text), [(9, Wrong::NoWord(word("need"), known))]);
     // Neither is one that is missing.
@@ -214,6 +217,81 @@ fn vyron_builds_itself_so() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let text = std::fs::read_to_string(root.join(vyron_workflow::FILE)).unwrap();
     let all = read(&text, &tasks::detect(&root).0).unwrap();
-    let steps = ["format", "analysis", "secrets", "tests", "scripts", "build"];
+    let steps = ["format", "secrets", "scripts", "analysis", "tests", "build"];
     assert_eq!(ids(&all[0]), steps);
+    // The program is built only from what passed all the rest.
+    let build = all[0].steps.last().unwrap();
+    for at in 0..5 {
+        assert!(comes_before(&all[0], at, build), "{at}");
+    }
+}
+
+/// Whether the step at `at` is over before `step` starts.
+fn comes_before(all: &Workflow, at: usize, step: &Step) -> bool {
+    let waits = |&n: &usize| n == at || comes_before(all, at, &all.steps[n]);
+    step.needs.iter().any(waits)
+}
+
+#[test]
+fn a_step_says_when_and_how_it_runs() {
+    let text = chain(&[("a", None), ("b", None)]);
+    let text = text.replacen("id = \"w\"", "id = \"w\"\nat_once = 2", 1)
+        + "when = \"failed\"\non = [\"linux\", \"macos\"]\nlimit = \"10m\"\ntries = 3\n";
+    let all = read(&text, &[]).unwrap();
+    assert_eq!(all[0].at_once, Some(2));
+    let [first, last] = all[0].steps.as_slice() else {
+        panic!("{all:?}");
+    };
+    assert_eq!(
+        (first.when, first.tries, first.limit),
+        (When::Passed, 1, None)
+    );
+    assert_eq!(last.when, When::Failed);
+    assert_eq!(last.on, [System::Linux, System::MacOs]);
+    assert_eq!(last.limit, Some(Duration::from_secs(600)));
+    assert_eq!(last.tries, 3);
+}
+
+#[test]
+fn a_value_that_does_not_suit_its_word_is_told_with_those_that_do() {
+    let head = "format = 1\n[[workflow]]\nid = \"w\"\nat_once = 0\n[[workflow.step]]\nid = \"a\"\n";
+    let text = format!(
+        "{head}run = \"true\"\nwhen = \"later\"\non = [\"linux\", \"moon\"]\nlimit = \"10\"\ntries = 11\n"
+    );
+    let bad = |word, value: &str, can: &str| Wrong::BadValue(word, value.into(), can.into());
+    assert_eq!(
+        wrong(&text),
+        [
+            (4, bad("at_once", "0", "1 – 16")),
+            (8, bad("when", "later", "passed, failed, always")),
+            (9, bad("on", "moon", "linux, macos, windows")),
+            (10, bad("limit", "10", "30s, 10m, 2h… (≤ 24h)")),
+            (11, bad("tries", "11", "1 – 10")),
+        ]
+    );
+    for limit in [
+        "0s",
+        "25h",
+        "-1s",
+        "+1s",
+        "1.5h",
+        "m",
+        "",
+        "99999999999999999999h",
+    ] {
+        let text =
+            format!("{head}run = \"true\"\nlimit = \"{limit}\"\n").replace("at_once = 0", "");
+        assert_eq!(wrong(&text)[0].0, 8, "{limit}");
+    }
+    // A check runs no command, and the first step has no failure to wait for.
+    let head = head.replace("at_once = 0", "at_once = 1");
+    let text = format!("{head}check = \"secrets\"\nlimit = \"1s\"\ntries = 2\nwhen = \"failed\"\n");
+    assert_eq!(
+        wrong(&text),
+        [
+            (6, Wrong::WaitsNobody("a".into())),
+            (8, Wrong::OnlyCommand("limit")),
+            (9, Wrong::OnlyCommand("tries")),
+        ]
+    );
 }

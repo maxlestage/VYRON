@@ -1,13 +1,18 @@
-version 1.0
+version 1.1
 Head.format: Option<Spanned<i64>>
 Written._format: i64 #[serde(rename="format")]
 Written.workflow: Vec<WrittenWorkflow> #[serde(default)]
 WrittenStep.check: Option<Spanned<String>>
 WrittenStep.id: Spanned<String>
+WrittenStep.limit: Option<Spanned<String>>
 WrittenStep.name: Option<String>
 WrittenStep.needs: Option<Vec<Spanned<String>>>
+WrittenStep.on: Vec<Spanned<String>> #[serde(default)]
 WrittenStep.run: Option<Spanned<String>>
 WrittenStep.task: Option<Spanned<String>>
+WrittenStep.tries: Option<Spanned<i64>>
+WrittenStep.when: Option<Spanned<String>>
+WrittenWorkflow.at_once: Option<Spanned<i64>>
 WrittenWorkflow.id: Spanned<String>
 WrittenWorkflow.name: Option<String>
 WrittenWorkflow.step: Vec<WrittenStep> #[serde(default)]

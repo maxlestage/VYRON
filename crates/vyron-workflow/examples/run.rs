@@ -34,9 +34,16 @@ fn main() -> Result<(), String> {
         &AtomicBool::new(false),
         &mut |said| match said {
             Said::Starts(at) => println!("── {}", chosen.steps[at].name),
-            Said::Line(_, line) => print!("{line}"),
+            // Several write at the same time: each line says whose it is.
+            Said::Line(at, line) => print!("{} | {line}", chosen.steps[at].id),
             Said::Goes(_) => {}
-            Said::Ends(_, left) => println!("   {:?} in {:.1?}", left.how, left.took),
+            Said::Again(at, tried) => println!("── {} · try {tried}", chosen.steps[at].name),
+            Said::Ends(at, left) => {
+                println!(
+                    "── {}: {:?} in {:.1?}",
+                    chosen.steps[at].name, left.how, left.took
+                );
+            }
         },
     );
     if over.passed() {

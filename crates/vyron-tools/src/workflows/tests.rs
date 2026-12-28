@@ -207,7 +207,7 @@ fn the_person_stops_it() {
     run(&mut stage);
     stage::ticks(&folder.0);
     stage.draw();
-    stage.assert_shows(&["The one · step 1 of 1 · "]);
+    stage.assert_shows(&["The one · 0 steps over of 1 · "]);
     stage.click(&format!("{}  Stop", vyron_panel::icons::STOP));
     stage.wait(|p| p.view.over().is_some());
     stage::ticks_no_more(&folder.0);
@@ -255,4 +255,68 @@ fn a_project_left_too_long_is_stopped_and_said() {
     stage::ticks_no_more(&folder.0);
     let said = &stage.host().said;
     assert!(said[0].1.contains("Stopped: The one"), "{said:?}");
+}
+
+#[test]
+fn several_steps_run_at_the_same_time_and_say_when_they_run() {
+    let ticking = stage::ticking();
+    let text = format!(
+        "format = 1\n[[workflow]]\nid = \"w\"\nname = \"The one\"\nat_once = 2\n\
+         [[workflow.step]]\nid = \"a\"\nrun = '{ticking}'\n\
+         [[workflow.step]]\nid = \"b\"\nneeds = []\nlimit = \"2m\"\ntries = 3\nrun = '{ticking}'\n\
+         [[workflow.step]]\nid = \"end\"\nneeds = [\"a\", \"b\"]\nwhen = \"always\"\nrun = \"echo end\"\n"
+    );
+    let (folder, mut stage) = open(&[(FILE, &text)]);
+    stage.assert_shows(&[
+        "from the start · at most 2 min · 3 tries at most",
+        "after a, b · even after a failure",
+    ]);
+    run(&mut stage);
+    stage::ticks(&folder.0);
+    stage.wait(|p| {
+        let going = p.view.going.as_ref().unwrap();
+        going.steps[1].started.is_some()
+    });
+    stage.draw();
+    let shown = stage.texts();
+    let both = shown.iter().filter(|text| text.starts_with("running · "));
+    assert_eq!(both.count(), 2, "{shown:?}");
+    // What runs is in line with what waits.
+    let placed = stage.placed();
+    let left = |name: &str| {
+        let left = |(text, rect): &(String, egui::Rect)| (text == name).then_some(rect.left());
+        placed.iter().find_map(left).unwrap()
+    };
+    assert_eq!(left("b"), left("end"));
+    stage.click(&format!("{}  Stop", vyron_panel::icons::STOP));
+    stage.wait(|p| p.view.over().is_some());
+    stage::ticks_no_more(&folder.0);
+    stage.assert_shows(&["not run"]);
+}
+
+#[test]
+fn what_is_tried_again_and_what_is_left_aside_are_said() {
+    let other = if cfg!(windows) { "linux" } else { "windows" };
+    let text = format!(
+        "format = 1\n[[workflow]]\nid = \"w\"\nname = \"The one\"\n\
+         [[workflow.step]]\nid = \"far\"\non = [\"{other}\"]\nrun = \"echo far\"\n\
+         [[workflow.step]]\nid = \"poor\"\ntries = 2\nrun = \"echo poor& exit 5\"\n\
+         [[workflow.step]]\nid = \"sorry\"\nwhen = \"failed\"\nrun = \"echo sorry\"\n"
+    );
+    let text = if cfg!(windows) {
+        text
+    } else {
+        text.replace("poor& exit", "poor; exit")
+    };
+    let (_folder, mut stage) = open(&[(FILE, &text)]);
+    run(&mut stage);
+    stage.wait(|p| p.view.over().is_some());
+    stage.draw();
+    stage.assert_shows(&[
+        "left aside: not for this system",
+        "failed (code 5) · 2 tries · ",
+        "── try 2 of 2 ──",
+        "The one: stopped at \u{201c}poor\u{201d}",
+        "passed · ",
+    ]);
 }

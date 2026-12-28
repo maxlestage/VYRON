@@ -1,5 +1,5 @@
-# How VYRON checks and builds itself, in one gesture. The steps go in order,
-# and the first that fails stops the rest.
+# How VYRON checks and builds itself, in one gesture. What waits for nobody
+# goes at the same time, and nothing starts after a failure.
 
 format = 1
 
@@ -13,26 +13,32 @@ name = "Format"
 run = "cargo fmt --all --check"
 
 [[workflow.step]]
-id = "analysis"
-name = "Analysis"
-run = "cargo clippy --workspace --all-targets --locked -- -D warnings"
-
-[[workflow.step]]
 id = "secrets"
 name = "No secret in the files"
+needs = []
 check = "secrets"
-
-[[workflow.step]]
-id = "tests"
-name = "Tests"
-run = "cargo test --workspace --locked"
 
 [[workflow.step]]
 id = "scripts"
 name = "Tests of the scripts"
+needs = []
 task = "Test the scripts"
+limit = "10m"
+
+[[workflow.step]]
+id = "analysis"
+name = "Analysis"
+needs = ["format"]
+run = "cargo clippy --workspace --all-targets --locked -- -D warnings"
+
+[[workflow.step]]
+id = "tests"
+name = "Tests"
+limit = "2h"
+run = "cargo test --workspace --locked"
 
 [[workflow.step]]
 id = "build"
+needs = ["tests", "secrets", "scripts"]
 name = "The program"
 run = "cargo build --release --locked -p vyron-app"

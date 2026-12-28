@@ -9151,6 +9151,12 @@ pub struct Strings {
     /// A text of the workflows.
     pub wf_missing: &'static str,
     /// A text of the workflows.
+    pub wf_bad_value: &'static str,
+    /// A text of the workflows.
+    pub wf_only_command: &'static str,
+    /// A text of the workflows.
+    pub wf_waits_nobody: &'static str,
+    /// A text of the workflows.
     pub wf_no_format: &'static str,
     /// A text of the workflows.
     pub wf_format: &'static str,
@@ -9248,6 +9254,30 @@ pub struct Strings {
     pub wf_no_output: &'static str,
     /// A text of the workflows.
     pub wf_cut: &'static str,
+    /// A text of the workflows.
+    pub wf_h_timed_out: &'static str,
+    /// A text of the workflows.
+    pub wf_h_elsewhere: &'static str,
+    /// A text of the workflows.
+    pub wf_h_no_failure: &'static str,
+    /// A text of the workflows.
+    pub wf_h_tries: &'static str,
+    /// A text of the workflows.
+    pub wf_again: &'static str,
+    /// A text of the workflows.
+    pub wf_t_start: &'static str,
+    /// A text of the workflows.
+    pub wf_t_after: &'static str,
+    /// A text of the workflows.
+    pub wf_t_failed: &'static str,
+    /// A text of the workflows.
+    pub wf_t_always: &'static str,
+    /// A text of the workflows.
+    pub wf_t_on: &'static str,
+    /// A text of the workflows.
+    pub wf_t_limit: &'static str,
+    /// A text of the workflows.
+    pub wf_t_tries: &'static str,
     /// The guide's page about workflows.
     pub gi_workflows: &'static str,
 }

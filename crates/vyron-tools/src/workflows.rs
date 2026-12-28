@@ -60,6 +60,16 @@ struct Shown {
     cut: bool,
 }
 
+impl Shown {
+    fn writes(&mut self, line: String) {
+        if self.output.len() == LINES {
+            self.output.pop_front();
+            self.cut = true;
+        }
+        self.output.push_back(line);
+    }
+}
+
 /// What a workflow gives at its end: what is left of its steps, and who ran
 /// something meanwhile.
 type Given = (Over, Vec<Who>);
@@ -275,10 +285,16 @@ impl Going {
         })
     }
 
-    /// The step that runs, the one that broke it, or the last one.
+    /// The step that broke it, the last one that runs, or the last one that
+    /// ran.
     fn at(&self) -> usize {
-        let started = self.steps.iter().rposition(|s| s.started.is_some());
-        started.unwrap_or_default()
+        let broken = self.over.as_ref().and_then(|(over, _)| over.broken);
+        let started = |s: &Shown| s.started.is_some();
+        let runs = |s: &Shown| started(s) && s.left.is_none();
+        broken
+            .or_else(|| self.steps.iter().rposition(runs))
+            .or_else(|| self.steps.iter().rposition(started))
+            .unwrap_or_default()
     }
 
     /// Takes what it said; tells the window when it is over.
@@ -288,21 +304,21 @@ impl Going {
         };
         // Asked before the last words are taken: none comes after.
         let ended = task.poll();
+        let t = host.strings();
         for said in task.items().into_iter().flatten() {
-            self.hear(said);
+            self.hear(said, t);
         }
         let Some(ended) = ended else {
             return;
         };
         self.task = None;
-        let t = host.strings();
         let name = &self.workflow.name;
         let said = match ended {
             Ended::Done((over, beside)) => {
                 for (step, left) in self.steps.iter_mut().zip(&over.steps) {
                     step.left = Some(left.clone());
                 }
-                let said = match over.broken() {
+                let said = match over.broken {
                     None => Some((
                         Level::Info,
                         fill(t.wf_done, &[name, &duration(t, over.took)]),
@@ -320,11 +336,7 @@ impl Going {
             Ended::Lost => {
                 // What did not say its end is not shown as going on.
                 for step in self.steps.iter_mut().filter(|s| s.left.is_none()) {
-                    step.left = Some(Left {
-                        id: None,
-                        how: How::Lost,
-                        took: Duration::ZERO,
-                    });
+                    step.left = Some(Left::nothing(How::Lost));
                 }
                 Some((Level::Error, fill(t.task_lost, &[&t.wf_title])))
             }
@@ -332,20 +344,20 @@ impl Going {
         host.run_over(root, said);
     }
 
-    fn hear(&mut self, said: Said) {
-        let (Said::Starts(at) | Said::Line(at, _) | Said::Goes(at) | Said::Ends(at, _)) = &said;
+    fn hear(&mut self, said: Said, t: &Strings) {
+        let (Said::Starts(at)
+        | Said::Line(at, _)
+        | Said::Goes(at)
+        | Said::Again(at, _)
+        | Said::Ends(at, _)) = &said;
+        let most = self.workflow.steps.get(*at).map_or(1, |step| step.tries);
         let Some(step) = self.steps.get_mut(*at) else {
             return;
         };
         match said {
             Said::Starts(_) => step.started = Some(Instant::now()),
-            Said::Line(_, line) => {
-                if step.output.len() == LINES {
-                    step.output.pop_front();
-                    step.cut = true;
-                }
-                step.output.push_back(shown(&line));
-            }
+            Said::Line(_, line) => step.writes(shown(&line)),
+            Said::Again(_, tried) => step.writes(fill(t.wf_again, &[&tried, &most])),
             Said::Goes(_) => {}
             Said::Ends(_, left) => step.left = Some(left),
         }

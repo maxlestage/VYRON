@@ -48,6 +48,7 @@ run = "cargo build --release"
 ```
 
 - Un paso lleva `run` (un comando), `task` (una tarea del proyecto) o `check` (una comprobación de VYRON: `secrets` o `security`). Con `needs = ["tests"]`, espera al paso nombrado y no al de arriba.
+- Los pasos que no esperan a los mismos avanzan a la vez. `limit = "10m"` detiene un comando demasiado largo, `tries = 3` le da tres intentos, `when = "failed"` o `"always"` lo lanza después de un fallo, `on = ["linux"]` lo reserva a un sistema.
 - Un paso de la lista muestra lo que ha escrito; un secreto encontrado lleva a su línea.
 - Un archivo con errores, o cuyos pasos se esperan en círculo, no lanza nada: cada error se muestra con su línea, y un clic lleva allí.
 - Si el archivo ha cambiado desde que lo viste, VYRON muestra el nuevo y espera a que lo lances otra vez.

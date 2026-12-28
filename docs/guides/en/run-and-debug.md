@@ -48,6 +48,7 @@ run = "cargo build --release"
 ```
 
 - A step has `run` (a command), `task` (a task of the project) or `check` (a check of VYRON: `secrets` or `security`). With `needs = ["tests"]`, it waits for the step named rather than for the one above.
+- Steps that do not wait for the same ones run at the same time. `limit = "10m"` stops a command that lasts too long, `tries = 3` gives it three tries, `when = "failed"` or `"always"` runs it after a failure, `on = ["linux"]` keeps it for one system.
 - A step in the list shows what it wrote; a secret that was found leads to its line.
 - A file with a mistake, or whose steps wait for each other in a circle, runs nothing: each mistake is shown with its line, and a click leads there.
 - If the file changed since you saw it, VYRON shows the new one and waits for you to run it again.

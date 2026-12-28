@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use vyron_filesystem::Exclude;
-use vyron_workflow::{Act, Check, How, Over, Said, Step, With, Workflow, run};
+use vyron_workflow::{Act, Aside, Check, How, Over, Said, Step, System, When, With, Workflow, run};
 
 struct Folder(PathBuf);
 
@@ -30,18 +30,52 @@ impl Drop for Folder {
 
 fn workflow(acts: Vec<Act>) -> Workflow {
     let step = |(at, act): (usize, Act)| Step {
-        id: format!("s{at}"),
-        name: format!("s{at}"),
-        act,
         needs: at.checked_sub(1).into_iter().collect(),
-        line: at + 1,
+        ..Step::new(&format!("s{at}"), act)
     };
+    of(acts.into_iter().enumerate().map(step).collect())
+}
+
+fn of(steps: Vec<Step>) -> Workflow {
     Workflow {
         id: "w".into(),
         name: "w".into(),
         line: 1,
-        steps: acts.into_iter().enumerate().map(step).collect(),
+        steps,
+        at_once: Some(4),
     }
+}
+
+/// A step that runs this once those are over.
+fn after(needs: &[usize], text: &str) -> Step {
+    Step {
+        needs: needs.to_vec(),
+        ..Step::new("s", command(text))
+    }
+}
+
+/// Writes a line in `name` again and again, and says that it goes on.
+fn ticks(name: &str) -> String {
+    if cfg!(windows) {
+        format!("for /L %i in (1,1,60) do @(echo tick>>{name}& echo on& ping -n 2 127.0.0.1 >NUL)")
+    } else {
+        format!("while :; do echo tick >> {name}; echo on; sleep 0.1; done")
+    }
+}
+
+/// Whether nothing writes in these files any more.
+fn quiet(root: &Path, names: &[&str]) -> bool {
+    let sizes = || -> Vec<u64> {
+        let size = |name: &&str| std::fs::metadata(root.join(name)).map_or(0, |m| m.len());
+        names.iter().map(size).collect()
+    };
+    let before = sizes();
+    std::thread::sleep(Duration::from_millis(if cfg!(windows) {
+        2_500
+    } else {
+        600
+    }));
+    before == sizes()
 }
 
 fn command(text: &str) -> Act {
@@ -49,13 +83,17 @@ fn command(text: &str) -> Act {
 }
 
 fn go(root: &Path, acts: Vec<Act>, stop: &AtomicBool) -> (Over, Vec<Said>) {
+    all(root, &workflow(acts), stop)
+}
+
+fn all(root: &Path, workflow: &Workflow, stop: &AtomicBool) -> (Over, Vec<Said>) {
     let with = With {
         root,
         exclude: &Exclude::default(),
         may: &|| true,
     };
     let mut said = Vec::new();
-    let over = run(&workflow(acts), &with, stop, &mut |one| said.push(one));
+    let over = run(workflow, &with, stop, &mut |one| said.push(one));
     (over, said)
 }
 
@@ -73,13 +111,13 @@ fn it_goes_to_its_end_and_tells_each_step() {
     ];
     let (over, said) = go(&folder.0, acts, &AtomicBool::new(false));
     assert!(over.passed(), "{over:?}");
-    assert_eq!(over.broken(), None);
+    assert_eq!(over.broken, None);
     let short: Vec<String> = said
         .iter()
         .filter_map(|said| match said {
             Said::Starts(at) => Some(format!("{at} starts")),
             Said::Line(at, line) => Some(format!("{at} {}", line.trim())),
-            Said::Goes(_) => None,
+            Said::Goes(_) | Said::Again(..) => None,
             Said::Ends(at, left) => Some(format!("{at} {:?}", left.how)),
         })
         .collect();
@@ -104,7 +142,7 @@ fn the_first_failure_stops_the_rest() {
     ];
     let (over, said) = go(&folder.0, acts, &AtomicBool::new(false));
     assert!(!over.passed());
-    assert_eq!(over.broken(), Some(1));
+    assert_eq!(over.broken, Some(1));
     let wanted = [
         &How::Passed,
         &How::Failed(Some(3)),
@@ -199,5 +237,194 @@ fn nothing_starts_once_it_may_not() {
     let chain = workflow(vec![command("echo never > never.txt")]);
     let over = run(&chain, &with, &AtomicBool::new(false), &mut |_| {});
     assert!(matches!(over.steps[0].how, How::NotStarted(_)), "{over:?}");
+    assert!(!folder.0.join("never.txt").exists());
+}
+
+/// Which steps start and end, in order: `0+`, `0-`.
+fn order(said: &[Said]) -> Vec<String> {
+    let word = |said: &Said| match said {
+        Said::Starts(at) => Some(format!("{at}+")),
+        Said::Ends(at, _) => Some(format!("{at}-")),
+        Said::Line(..) | Said::Goes(_) | Said::Again(..) => None,
+    };
+    said.iter().filter_map(word).collect()
+}
+
+#[test]
+fn the_steps_that_wait_for_nobody_run_together() {
+    let folder = Folder::new("together");
+    let steps = vec![
+        after(&[], "echo one"),
+        after(&[], "echo two"),
+        after(&[0, 1], "echo three"),
+    ];
+    let mut chain = of(steps);
+    let (over, said) = all(&folder.0, &chain, &AtomicBool::new(false));
+    assert!(over.passed(), "{over:?}");
+    let seen = order(&said);
+    assert_eq!(seen[..2], ["0+", "1+"], "{seen:?}");
+    assert_eq!(seen[4..], ["2+", "2-"], "{seen:?}");
+    // As many as the file says, and no more.
+    chain.at_once = Some(1);
+    let (over, said) = all(&folder.0, &chain, &AtomicBool::new(false));
+    assert!(over.passed());
+    assert_eq!(order(&said), ["0+", "0-", "1+", "1-", "2+", "2-"]);
+}
+
+#[test]
+fn a_branch_that_fails_lets_the_others_end_and_starts_nothing_more() {
+    let folder = Folder::new("branch");
+    let long = if cfg!(windows) {
+        "ping -n 3 127.0.0.1 >NUL& echo end>end.txt"
+    } else {
+        "sleep 1; echo end > end.txt"
+    };
+    let steps = vec![
+        after(&[], long),
+        after(&[], "exit 3"),
+        // On the branch that goes well, and on the other one.
+        after(&[0], "echo never > never.txt"),
+        after(&[1], "echo never > never.txt"),
+        Step {
+            when: When::Failed,
+            ..after(&[3], "echo sorry")
+        },
+        Step {
+            when: When::Failed,
+            ..after(&[0], "echo never > never.txt")
+        },
+        Step {
+            when: When::Always,
+            ..after(&[2, 4], "echo clean")
+        },
+    ];
+    let (over, said) = all(&folder.0, &of(steps), &AtomicBool::new(false));
+    let wanted = [
+        &How::Passed,
+        &How::Failed(Some(3)),
+        &How::Skipped(1),
+        &How::Skipped(1),
+        &How::Passed,
+        &How::Aside(Aside::NoFailure),
+        &How::Passed,
+    ];
+    assert_eq!(hows(&over), wanted, "{said:?}");
+    assert_eq!(over.broken, Some(1));
+    assert!(folder.0.join("end.txt").exists(), "it ended by itself");
+    assert!(!folder.0.join("never.txt").exists());
+}
+
+#[test]
+fn stopped_while_several_run_it_leaves_no_program() {
+    let folder = Folder::new("several");
+    let stop = AtomicBool::new(false);
+    let steps = vec![
+        after(&[], &ticks("a")),
+        after(&[], &ticks("b")),
+        Step {
+            when: When::Always,
+            ..after(&[0, 1], "echo never > never.txt")
+        },
+    ];
+    let with = With {
+        root: &folder.0,
+        exclude: &Exclude::default(),
+        may: &|| true,
+    };
+    let mut heard = [false; 2];
+    let over = run(&of(steps), &with, &stop, &mut |said| {
+        if let Said::Line(at, _) = said {
+            heard[at] = true;
+        }
+        stop.store(heard == [true; 2], Ordering::Relaxed);
+    });
+    assert_eq!(hows(&over)[..2], [&How::Stopped, &How::Stopped]);
+    assert!(matches!(over.steps[2].how, How::Skipped(_)), "{over:?}");
+    assert!(quiet(&folder.0, &["a", "b"]));
+    assert!(!folder.0.join("never.txt").exists());
+}
+
+#[test]
+fn a_step_over_its_limit_is_stopped_with_all_it_started() {
+    let folder = Folder::new("limit");
+    let limit = Duration::from_secs(1);
+    let steps = vec![
+        Step {
+            limit: Some(limit),
+            ..after(&[], &ticks("a"))
+        },
+        after(&[0], "echo never > never.txt"),
+    ];
+    let (over, _) = all(&folder.0, &of(steps), &AtomicBool::new(false));
+    assert_eq!(hows(&over), [&How::TimedOut(limit), &How::Skipped(0)]);
+    assert!(over.steps[0].took >= limit);
+    assert!(quiet(&folder.0, &["a"]));
+}
+
+#[test]
+fn a_step_is_tried_again_as_many_times_as_it_says() {
+    let folder = Folder::new("again");
+    let second = if cfg!(windows) {
+        "if exist a (exit 0) else (echo a>a& exit 1)"
+    } else {
+        "test -f a || { echo a > a; exit 1; }"
+    };
+    let tries = |tries: u32, text: &str| Step {
+        tries,
+        ..after(&[], text)
+    };
+    let chain = of(vec![tries(3, second)]);
+    let (over, said) = all(&folder.0, &chain, &AtomicBool::new(false));
+    assert!(over.passed(), "{over:?}");
+    assert_eq!(over.steps[0].tries, 2);
+    assert!(said.contains(&Said::Again(0, 2)));
+    let chain = of(vec![tries(2, "exit 5")]);
+    let (over, _) = all(&folder.0, &chain, &AtomicBool::new(false));
+    assert_eq!(over.steps[0].how, How::Failed(Some(5)));
+    assert_eq!(over.steps[0].tries, 2);
+    // Stopped between two tries, it does not try again.
+    let stop = AtomicBool::new(false);
+    let with = With {
+        root: &folder.0,
+        exclude: &Exclude::default(),
+        may: &|| true,
+    };
+    let chain = of(vec![tries(9, "echo a line& exit 5"), after(&[], "echo b")]);
+    let over = run(&chain, &with, &stop, &mut |said| {
+        // The other step is over: nothing else says anything.
+        if matches!(said, Said::Again(0, 2)) {
+            stop.store(true, Ordering::Relaxed);
+        }
+    });
+    assert_eq!(over.steps[0].how, How::Stopped);
+    assert!(over.steps[0].tries <= 2, "{over:?}");
+}
+
+#[test]
+fn a_step_for_another_system_is_left_aside_and_stops_nobody() {
+    let folder = Folder::new("system");
+    let others = System::ALL.into_iter().filter(|s| !s.is_here()).collect();
+    let steps = vec![
+        Step {
+            on: others,
+            ..after(&[], "echo never > never.txt")
+        },
+        Step {
+            on: System::ALL.to_vec(),
+            ..after(&[0], "echo here")
+        },
+        Step {
+            when: When::Failed,
+            ..after(&[1], "echo never > never.txt")
+        },
+    ];
+    let (over, _) = all(&folder.0, &of(steps), &AtomicBool::new(false));
+    let wanted = [
+        &How::Aside(Aside::Elsewhere),
+        &How::Passed,
+        &How::Aside(Aside::NoFailure),
+    ];
+    assert_eq!(hows(&over), wanted);
+    assert!(over.passed());
     assert!(!folder.0.join("never.txt").exists());
 }

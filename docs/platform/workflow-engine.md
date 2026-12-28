@@ -1,9 +1,9 @@
 # VYRON — les enchaînements
 
-*P3-01 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 27/12/2026. Le code : `crates/vyron-workflow` (le fichier et son exécution) et `crates/vyron-tools/src/workflows.rs` (la fenêtre).*
+*P3-01 et P3-02 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 27/12/2026. Le code : `crates/vyron-workflow` (le fichier et son exécution) et `crates/vyron-tools/src/workflows.rs` (la fenêtre).*
 
 ## Ce que cela change
-Mise en forme, analyse, recherche de secrets, tests, construction : chacun se lançait à part, et c'était à vous de penser à tous. Un geste les lance maintenant dans l'ordre, et s'arrête au premier qui échoue. Le projet le décrit dans un fichier, que toute l'équipe partage.
+Mise en forme, analyse, recherche de secrets, tests, construction : chacun se lançait à part, et c'était à vous de penser à tous. Un geste les lance maintenant dans l'ordre, et s'arrête au premier qui échoue ; ce qui n'attend personne avance en même temps. Le projet le décrit dans un fichier, que toute l'équipe partage.
 
 ## Le fichier
 `vyron.workflow.toml`, à la racine du projet :
@@ -27,8 +27,15 @@ task = "cargo: test"
 [[workflow.step]]
 id = "build"
 run = "cargo build --release"
-needs = ["tests"]
+limit = "30m"
+
+[[workflow.step]]
+id = "notes"
+run = "cargo doc --no-deps"
+needs = ["secrets"]
 ```
+
+Ici, `tests` et `notes` n'attendent que `secrets` : elles avancent en même temps, et `build` suit `tests`.
 
 | Mot | Ce qu'il dit |
 |---|---|
@@ -38,15 +45,25 @@ needs = ["tests"]
 | `run` | une commande, lancée à la racine du projet |
 | `task` | une tâche du projet, par le nom que montre *Lancer une tâche…* |
 | `check` | un contrôle de VYRON : `secrets`, ou `security` (les secrets et les problèmes graves). Rien n'est lancé, les fichiers de tests sont laissés de côté |
-| `needs` | les étapes à réussir avant. Sans lui, l'étape juste au-dessus ; avec `[]`, aucune |
+| `needs` | les étapes à finir avant. Sans lui, l'étape juste au-dessus ; avec `[]`, aucune |
+| `when` | `passed` : si rien n'a échoué, c'est la règle sans lui. `failed` : si une étape qu'elle attend, de près ou de loin, n'a pas réussi. `always` : dans tous les cas |
+| `on` | les systèmes où elle se lance : `linux`, `macos`, `windows`. Ailleurs, elle est laissée de côté |
+| `limit` | le temps le plus long d'un essai de sa commande : `30s`, `10m`, `2h` ; un jour au plus |
+| `tries` | combien d'essais au plus, de 1 à 10 |
+| `at_once` | dans l'enchaînement : combien d'étapes en même temps, de 1 à 16. Sans lui, quatre, ou moins sur un petit ordinateur |
 
 Une étape porte `run`, `task` ou `check`, un seul des trois. Un fichier tient au plus cent enchaînements de cent étapes.
 
 ## Refusé avant de commencer
-Le fichier est lu en entier d'abord. **Toutes** ses erreurs sont montrées, chacune avec sa ligne, et rien ne se lance : un mot inconnu (un `needs` mal écrit changerait l'ordre sans le dire), une étape sans travail ou avec deux, un nom donné deux fois, une tâche ou un contrôle qui n'existe pas, et des étapes qui s'attendent l'une l'autre, montrées dans l'ordre où elles tournent.
+Le fichier est lu en entier d'abord. **Toutes** ses erreurs sont montrées, chacune avec sa ligne, et rien ne se lance : un mot inconnu (un `needs` mal écrit changerait l'ordre sans le dire), une étape sans travail ou avec deux, un nom donné deux fois, une tâche ou un contrôle qui n'existe pas, une valeur qui ne convient pas, un délai sur un contrôle, une étape qui attend un échec sans attendre d'étape, et des étapes qui s'attendent l'une l'autre, montrées dans l'ordre où elles tournent.
 
 ## Une exécution
-- Les étapes passent une par une, chacune après celles qu'elle attend. La première qui ne réussit pas arrête le reste, dit « pas lancé ».
+- Une étape part dès que celles qu'elle attend sont finies ; celles qui n'attendent personne avancent ensemble.
+- **Après un premier échec, rien de nouveau ne part**, sauf ce qui le demande (`when`). Ce qui tournait déjà va à son terme : ce qu'il dit vaut la peine d'être lu. Le reste est dit « pas lancé ».
+- **Arrêter arrête tout** : chaque commande en cours s'arrête avec ce qu'elle a lancé, et plus rien ne part, même `when = "always"`.
+- Une commande qui dépasse son délai s'arrête de même, et le dit.
+- Un nouvel essai attend une seconde, puis deux, quatre… trente-deux au plus. Il ne sert qu'à une commande en échec ou trop longue ; ce que vous arrêtez n'est jamais relancé.
+- Une étape laissée de côté (un autre système, aucun échec) n'empêche pas les suivantes.
 - Une commande passe par [le lancement unique](../architecture/runs.md) : elle finit toujours, et on sait comment. Une fin inconnue n'est jamais une réussite.
 - Un contrôle qui n'a pas pu lire tous les fichiers ne dit pas « réussi ».
 - **Ce qui se lance est ce que vous avez vu.** Si le fichier a changé depuis, la fenêtre montre le nouveau et attend un second clic.
@@ -61,7 +78,6 @@ cargo run -p vyron-workflow --example run -- .
 ```
 
 ## Ce qui n'y est pas encore
-- Étapes en parallèle, conditions, délais et nouveaux essais : P3-02.
 - Reprendre après une fermeture, et garder l'historique : P3-03. Une exécution s'oublie quand vous fermez VYRON.
 - Donner une clé à une étape, et demander un accord en chemin : P3-04. Une étape reçoit aujourd'hui les mêmes variables que VYRON.
 - Partir tout seul : P3-05. Rien ne se lance sans un clic.
