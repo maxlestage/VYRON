@@ -15,6 +15,7 @@
 | `settings` | 1.5 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
 | `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
+| `project-workflows` | 1.0 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
 | `project-memory` | 1.0 | `.vyron/memory.json`, les notes d'un projet | vos projets, et votre équipe | [Comprendre un projet](../guides/fr/understand-a-project.md) |
 | `state` | 1.2 | `state.toml` : dossiers récents, session, dossiers approuvés | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `api-keys` | 1.0 | Les clés des fournisseurs, quand le trousseau du système manque | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
@@ -66,6 +67,7 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `settings` | 1.0 | 27/12/2026 | Première version suivie par le test |
 | `theme` | 1.0 | 27/12/2026 | Première version suivie par le test |
 | `project-tasks` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `project-workflows` | 1.0 | 27/12/2026 | Première version suivie par le test. Un mot inconnu y est refusé : tout ajout monte aussi `FORMAT` |
 | `project-memory` | 1.0 | 27/12/2026 | Première version suivie par le test |
 | `state` | 1.0 | 27/12/2026 | Première version suivie par le test |
 | `api-keys` | 1.0 | 27/12/2026 | Première version suivie par le test |

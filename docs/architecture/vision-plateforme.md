@@ -210,7 +210,7 @@ Un workflow est un enchaînement d'étapes : format, analyse, sécurité, tests,
 
 Demandé aussi : éditeur visuel, déclenchement manuel ou automatique, conditions, branches, tâches parallèles, cache, reprise, annulation, historique, variables et secrets protégés, connecteurs, exécution locale ou distante.
 
-*Aujourd'hui* : le moteur n'existe pas. Les tâches de `.vyron/tasks.toml` se lancent une par une dans un terminal, sans que leur résultat soit gardé (`vyron-filesystem`) ; Visual Pipeline (`vyron-tools`) dessine les CI de GitHub, GitLab, Forgejo et Gitea, en lecture seule.
+*Aujourd'hui* : commencé (P3-01, `vyron-workflow`). `vyron.workflow.toml` est vérifié en entier avant de partir, puis ses étapes passent une par une jusqu'au premier échec : [les enchaînements](../platform/workflow-engine.md). Le parallèle, la reprise, l'historique, les secrets et le départ automatique viennent avec P3-02 à P3-05. Les tâches de `.vyron/tasks.toml` se lancent aussi une par une dans un terminal (`vyron-filesystem`) ; Visual Pipeline (`vyron-tools`) dessine les CI de GitHub, GitLab, Forgejo et Gitea, en lecture seule.
 
 ### 5.5 Collaboration Platform
 Comptes et équipes, espaces partagés, présence en temps réel, commentaires, revue de code, discussions liées aux changements, partage des tâches, notifications, historique des décisions, permissions par projet, synchronisation entre appareils, sessions partagées. La synchronisation se fait par événements et opérations versionnées, **sans fusion automatique généralisée dès le départ** ; chaque type de fichier garde sa stratégie.

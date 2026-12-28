@@ -43,7 +43,7 @@ python3 -B -W error -m unittest discover -s scripts/tests
 
 Cada envío comprueba el formato, las dependencias (`cargo deny`: ningún fallo conocido, ninguna versión retirada, las licencias y fuentes de `deny.toml`), pasa Clippy, los tests de los scripts de Python y los de VYRON (algunos manejan la ventana: clics, teclas, escritura), y luego compila VYRON y sus instaladores para Linux, Windows y macOS.
 
-En VYRON, *Ejecutar una tarea…* muestra también los controles del sitio y de los scripts (`.vyron/tasks.toml`).
+En VYRON, *Ejecutar una tarea…* muestra también los controles del sitio y de los scripts (`.vyron/tasks.toml`). *Flujos* lo hace todo en orden, del formato al programa (`vyron.workflow.toml`).
 
 `scripts/mesures.sh ruta/a/vyron` mide el procesador, la memoria y el tiempo de los fotogramas con archivos de prueba; `scripts/delais.py`, el tiempo que espera una persona, con [sus objetivos](../../quality/performance-targets.md) (en francés); `scripts/mesures-site.py` rehace las cifras de la página de rendimiento del sitio (`site/mesures.json`), que la CI sustituye por las de cada versión compilada; `scripts/chiffres.sh > docs/chiffres.md` vuelve a contar los commits, los crates, las líneas y los tests.
 

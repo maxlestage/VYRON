@@ -573,6 +573,8 @@ pub enum CommandId {
     ShowObservatory,
     /// Opens Build Flow: a Rust build crate by crate, and its critical path.
     ShowBuildFlow,
+    /// Opens the workflows of the project: its steps, run in one gesture.
+    ShowWorkflows,
     /// Opens Parallel Workspaces: branches checked out side by side, each with its tabs.
     ShowWorkspaces,
     /// Opens the Knowledge Map: who knows which part of the code.
@@ -878,7 +880,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 398] = [
+    pub const ALL: [CommandId; 399] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1141,6 +1143,7 @@ impl CommandId {
         CommandId::AddTourStep,
         CommandId::ShowObservatory,
         CommandId::ShowBuildFlow,
+        CommandId::ShowWorkflows,
         CommandId::ShowWorkspaces,
         CommandId::ShowKnowledgeMap,
         CommandId::ShowLogLens,
@@ -1559,6 +1562,7 @@ impl CommandId {
             CommandId::AddTourStep => "tours.add_step",
             CommandId::ShowObservatory => "tools.observatory",
             CommandId::ShowBuildFlow => "tools.build_flow",
+            CommandId::ShowWorkflows => "tools.workflows",
             CommandId::ShowWorkspaces => "tools.workspaces",
             CommandId::ShowKnowledgeMap => "tools.knowledge_map",
             CommandId::ShowLogLens => "tools.log_lens",

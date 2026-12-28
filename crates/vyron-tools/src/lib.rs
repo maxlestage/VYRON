@@ -48,6 +48,7 @@ pub mod timeline;
 pub mod unicode_guard;
 pub mod web_security;
 pub mod work_journal;
+pub mod workflows;
 
 #[cfg(test)]
 mod in_part;

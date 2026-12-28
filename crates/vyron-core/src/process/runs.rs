@@ -26,6 +26,8 @@ pub enum Who {
     Observatory,
     /// Build Flow.
     BuildFlow,
+    /// A workflow of the project.
+    Workflow,
     /// The agent.
     Agent,
 }
@@ -37,6 +39,7 @@ impl Who {
             Who::TestRadar => t.tr_title,
             Who::Observatory => t.po_title,
             Who::BuildFlow => t.bf_title,
+            Who::Workflow => t.wf_title,
             Who::Agent => t.agent,
         }
     }
@@ -47,6 +50,7 @@ impl Who {
             Who::TestRadar => "Test Radar",
             Who::Observatory => "Performance Observatory",
             Who::BuildFlow => "Build Flow",
+            Who::Workflow => "a workflow of the project",
             Who::Agent => "another command of the agent",
         }
     }
@@ -270,7 +274,13 @@ mod tests {
             (folder("shop-2"), false),
             (folder("till"), false),
         ] {
-            for who in [Who::TestRadar, Who::Observatory, Who::BuildFlow, Who::Agent] {
+            for who in [
+                Who::TestRadar,
+                Who::Observatory,
+                Who::BuildFlow,
+                Who::Workflow,
+                Who::Agent,
+            ] {
                 let runs = Runs::default();
                 let going = runs.enter(who, &other);
                 let turn = at_once(&runs, &shop);

@@ -19,6 +19,7 @@ vyron-security.workspace = true
 vyron-panel.workspace = true
 vyron-journal.workspace = true
 vyron-deps.workspace = true
+vyron-workflow.workspace = true
 regex.workspace = true
 serde_json.workspace = true
 sysinfo.workspace = true

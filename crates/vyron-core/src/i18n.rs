@@ -129,7 +129,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 398],
+    pub commands: [&'static str; 399],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -9142,6 +9142,114 @@ pub struct Strings {
     pub ss_closed: &'static str,
     /// Another computer (SSH): Things ({}) that cannot be opened here, and their names ({}).
     pub ss_odd: &'static str,
+    /// The line of the workflow file where something is wrong, and what.
+    pub wf_line: &'static str,
+    /// A text of the workflows.
+    pub wf_unreadable: &'static str,
+    /// A text of the workflows.
+    pub wf_no_word: &'static str,
+    /// A text of the workflows.
+    pub wf_missing: &'static str,
+    /// A text of the workflows.
+    pub wf_no_format: &'static str,
+    /// A text of the workflows.
+    pub wf_format: &'static str,
+    /// A text of the workflows.
+    pub wf_empty: &'static str,
+    /// A text of the workflows.
+    pub wf_no_step: &'static str,
+    /// A text of the workflows.
+    pub wf_too_many: &'static str,
+    /// A text of the workflows.
+    pub wf_bad_id: &'static str,
+    /// A text of the workflows.
+    pub wf_same_id: &'static str,
+    /// A text of the workflows.
+    pub wf_not_one_act: &'static str,
+    /// A text of the workflows.
+    pub wf_no_task: &'static str,
+    /// A text of the workflows.
+    pub wf_no_check: &'static str,
+    /// A text of the workflows.
+    pub wf_no_need: &'static str,
+    /// A text of the workflows.
+    pub wf_circle: &'static str,
+    /// The first line of a first workflow file.
+    pub wf_starter: &'static str,
+    /// A text of the workflows.
+    pub wf_starter_name: &'static str,
+    /// A text of the workflows.
+    pub wf_format_step: &'static str,
+    /// A text of the workflows.
+    pub wf_analysis_step: &'static str,
+    /// A text of the workflows.
+    pub wf_secrets_step: &'static str,
+    /// A text of the workflows.
+    pub wf_tests_step: &'static str,
+    /// A text of the workflows.
+    pub wf_build_step: &'static str,
+    /// The window of the workflows.
+    pub wf_title: &'static str,
+    /// A text of the workflows.
+    pub wf_no_folder: &'static str,
+    /// A text of the workflows.
+    pub wf_intro: &'static str,
+    /// The button that writes the first file.
+    pub wf_create: &'static str,
+    /// A text of the workflows.
+    pub wf_created: &'static str,
+    /// Over the faults of the file.
+    pub wf_faults: &'static str,
+    /// A text of the workflows.
+    pub wf_open_file: &'static str,
+    /// A text of the workflows.
+    pub wf_unsaved: &'static str,
+    /// A text of the workflows.
+    pub wf_changed: &'static str,
+    /// A text of the workflows.
+    pub wf_run: &'static str,
+    /// A workflow that runs: the step, its number, how many there are, how long.
+    pub wf_going: &'static str,
+    /// A text of the workflows.
+    pub wf_done: &'static str,
+    /// A text of the workflows.
+    pub wf_broken: &'static str,
+    /// A text of the workflows.
+    pub wf_stopped: &'static str,
+    /// A text of the workflows.
+    pub wf_h_passed: &'static str,
+    /// A text of the workflows.
+    pub wf_h_failed: &'static str,
+    /// A text of the workflows.
+    pub wf_h_failed_no_code: &'static str,
+    /// A text of the workflows.
+    pub wf_h_found_one: &'static str,
+    /// A text of the workflows.
+    pub wf_h_found: &'static str,
+    /// A text of the workflows.
+    pub wf_h_not_all: &'static str,
+    /// A text of the workflows.
+    pub wf_h_stopped: &'static str,
+    /// A text of the workflows.
+    pub wf_h_not_started: &'static str,
+    /// A text of the workflows.
+    pub wf_h_lost: &'static str,
+    /// A text of the workflows.
+    pub wf_h_skipped: &'static str,
+    /// A text of the workflows.
+    pub wf_h_going: &'static str,
+    /// What a check does, under its name.
+    pub wf_check_secrets: &'static str,
+    /// A text of the workflows.
+    pub wf_check_security: &'static str,
+    /// A text of the workflows.
+    pub wf_found_more: &'static str,
+    /// A text of the workflows.
+    pub wf_no_output: &'static str,
+    /// A text of the workflows.
+    pub wf_cut: &'static str,
+    /// The guide's page about workflows.
+    pub gi_workflows: &'static str,
 }
 
 impl Strings {

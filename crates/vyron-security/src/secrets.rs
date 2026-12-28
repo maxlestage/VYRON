@@ -61,7 +61,7 @@ pub const ALLOW: &str = "vyron:allow-secret";
 /// Whether a file is one of tests, by its path: a `tests`, `test`,
 /// `__tests__`, `spec` or `fixtures` folder, or a name such as
 /// `user_test.go`, `test_user.py`, `user.test.ts`, `user.spec.js`,
-/// `user_spec.rb`.
+/// `user_spec.rb`, `tests.rs`.
 pub fn is_test_path(path: &Path) -> bool {
     let parts: Vec<String> = path
         .components()
@@ -84,7 +84,12 @@ pub fn is_test_path(path: &Path) -> bool {
         || stem.starts_with("test_")
         || name.contains(".test.")
         || name.contains(".spec.")
+        || TESTS_BESIDE.contains(&name.as_str())
 }
+
+/// The files that hold the tests of the code beside them, by the custom of
+/// their language: `mod tests;` in Rust, those of an application of Django.
+pub(crate) const TESTS_BESIDE: [&str; 2] = ["tests.rs", "tests.py"];
 
 struct Rule {
     what: What,
@@ -918,6 +923,8 @@ mod tests {
     #[test]
     fn the_files_of_tests_are_known() {
         for p in [
+            "crates/toolkit/src/tests.rs",
+            "shop/tests.py",
             "tests/login.rs",
             "crates/db/tests/real.rs",
             "src/__tests__/a.js",
@@ -931,6 +938,8 @@ mod tests {
             assert!(is_test_path(Path::new(p)), "{p}");
         }
         for p in [
+            "src/contests.rs",
+            "src/test_radar_view/tests_seen.rs",
             "src/lib.rs",
             "src/contest.rs",
             "latest/notes.md",
@@ -938,6 +947,11 @@ mod tests {
         ] {
             assert!(!is_test_path(Path::new(p)), "{p}");
         }
+        // The scanner knows them too: what they hold is made up.
+        for p in ["crates/toolkit/src/tests.rs", "shop/tests.py"] {
+            assert!(crate::security::in_tests(Path::new(p)), "{p}");
+        }
+        assert!(!crate::security::in_tests(Path::new("src/contests.rs")));
     }
 
     #[test]

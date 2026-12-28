@@ -23,6 +23,35 @@ command = "cargo run -- --port 8080"
 group = "run"   # build, test, run ou other
 ```
 
+## Tout vérifier en un geste
+
+*Outils › Enchaînements* lance plusieurs étapes l'une après l'autre (mise en forme, analyse, secrets, tests, construction) et s'arrête à la première qui échoue. Le projet les écrit dans `vyron.workflow.toml`, à sa racine ; s'il n'en a pas, la fenêtre vous en propose un, fait de ce que le projet sait déjà faire.
+
+```toml
+format = 1
+
+[[workflow]]
+id = "verify"
+name = "Tout vérifier"
+
+[[workflow.step]]
+id = "secrets"
+check = "secrets"
+
+[[workflow.step]]
+id = "tests"
+task = "cargo: test"
+
+[[workflow.step]]
+id = "build"
+run = "cargo build --release"
+```
+
+- Une étape porte `run` (une commande), `task` (une tâche du projet) ou `check` (un contrôle de VYRON : `secrets` ou `security`). Avec `needs = ["tests"]`, elle attend l'étape nommée plutôt que celle du dessus.
+- Une étape dans la liste montre ce qu'elle a écrit ; un secret trouvé mène à sa ligne.
+- Un fichier faux, ou dont les étapes s'attendent en rond, ne lance rien : chaque erreur est montrée avec sa ligne, et un clic y mène.
+- Si le fichier a changé depuis que vous l'avez vu, VYRON montre le nouveau et attend que vous relanciez.
+
 ## Déboguer
 
 1. Cliquez dans la marge (ou `F9`) pour poser un point d'arrêt.

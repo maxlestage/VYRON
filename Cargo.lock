@@ -6126,6 +6126,7 @@ dependencies = [
  "vyron-security",
  "vyron-settings",
  "vyron-understand",
+ "vyron-workflow",
 ]
 
 [[package]]
@@ -6212,6 +6213,18 @@ dependencies = [
  "sha2 0.11.3",
  "ureq",
  "vyron-net",
+]
+
+[[package]]
+name = "vyron-workflow"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "toml",
+ "vyron-core",
+ "vyron-filesystem",
+ "vyron-platform-core",
+ "vyron-security",
 ]
 
 [[package]]

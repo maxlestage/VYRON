@@ -476,6 +476,7 @@ fn tools_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
         CommandId::ShowPipeline,
         CommandId::ShowObservatory,
         CommandId::ShowBuildFlow,
+        CommandId::ShowWorkflows,
         CommandId::ShowWorkspaces,
         CommandId::ShowLogLens,
         CommandId::ShowDataViewer,

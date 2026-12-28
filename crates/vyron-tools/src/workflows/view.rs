@@ -1,0 +1,467 @@
+//! What the window of the workflows shows.
+
+use super::{Going, LINES, Page, Shown, WorkflowsState};
+use crate::measured;
+use crate::security_scanner::texts;
+use egui::{Align, Button, Color32, Frame, Label, Layout, Margin, RichText, ScrollArea, Sense, Ui};
+use egui::{CornerRadius, vec2};
+use std::path::PathBuf;
+use std::time::Duration;
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
+use vyron_panel::host::Host;
+use vyron_panel::icons;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::{modal, spinner};
+use vyron_understand::observatory::duration;
+use vyron_workflow::{Act, Check, FILE, Fault, Found, How, Step, Workflow};
+
+/// The height of a line of an output: all the same, so that only those in
+/// sight are drawn.
+const LINE: f32 = 16.0;
+
+/// What a click asks for.
+enum Asked {
+    Create,
+    Run,
+    Stop,
+    Choose(String),
+    Step(usize),
+    /// A file of the project, at this line, from 1.
+    Open(PathBuf, usize),
+}
+
+/// Shows the window.
+pub(super) fn window(
+    me: &mut WorkflowsState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
+    }
+    if me.running() {
+        ctx.request_repaint_after(Duration::from_millis(150));
+    }
+    // Over a file that says something else, how it went would mislead.
+    let told = me
+        .going
+        .as_ref()
+        .filter(|g| g.running() || me.workflow().is_some_and(|w| *w == g.workflow));
+    let subtitle = told.map(|going| state(going, t));
+    let mut asked = None;
+    let header = modal::show(
+        ctx,
+        "vyron-workflows",
+        t,
+        colors,
+        (icons::WORKFLOW, t.wf_title, &subtitle.unwrap_or_default()),
+        (1080.0, 700.0),
+        None,
+        |ui| asked = contents(ui, me, t, colors),
+    );
+    let mut close = header.close;
+    match asked {
+        Some(Asked::Create) => me.create(host),
+        Some(Asked::Run) => me.start(host),
+        Some(Asked::Stop) => {
+            if let Some(task) = me.going.as_ref().and_then(|g| g.task.as_ref()) {
+                task.stop();
+            }
+        }
+        Some(Asked::Choose(id)) => {
+            me.chosen = Some(id);
+            me.step = None;
+        }
+        Some(Asked::Step(at)) => me.step = Some(at),
+        Some(Asked::Open(file, line)) => {
+            if let Some(root) = &me.root {
+                host.open_file(root.join(file), line.saturating_sub(1), 0);
+                close = true;
+            }
+        }
+        None => {}
+    }
+    if close {
+        me.open = false;
+    }
+    close
+}
+
+/// How a workflow goes, or how it went, in a line.
+fn state(going: &Going, t: &Strings) -> String {
+    let name = &going.workflow.name;
+    if going.running() {
+        let step = going.at() + 1;
+        let took = duration(t, going.started.elapsed());
+        return fill(t.wf_going, &[name, &step, &going.steps.len(), &took]);
+    }
+    let Some((over, _)) = &going.over else {
+        return name.clone();
+    };
+    match over.broken() {
+        None => fill(t.wf_done, &[name, &duration(t, over.took)]),
+        Some(at) if over.steps[at].how == How::Stopped => fill(t.wf_stopped, &[name]),
+        Some(at) => fill(t.wf_broken, &[name, &going.workflow.steps[at].name]),
+    }
+}
+
+fn contents(ui: &mut Ui, me: &WorkflowsState, t: &Strings, colors: &Palette) -> Option<Asked> {
+    let left = me.elsewhere.iter();
+    let left = left.filter_map(|(project, going)| going.away(project));
+    measured::away(ui, left, t, colors);
+    // One that runs is shown as it started, whatever its file became.
+    if let Some(going) = me.going.as_ref().filter(|g| g.running()) {
+        return chain(ui, me, &going.workflow, Some(going), t, colors);
+    }
+    match &me.page {
+        Page::NoFolder => {
+            ui.label(RichText::new(t.wf_no_folder).color(colors.text_muted));
+            None
+        }
+        Page::First(text) => first(ui, text, t, colors),
+        Page::Unreadable(why) => faults(ui, &[], Some(why), t, colors),
+        Page::Faults(all) => faults(ui, all, None, t, colors),
+        Page::Read(_) => {
+            let workflow = me.workflow()?;
+            // What is left of a run is that of these steps, or of none.
+            let same = me.going.as_ref().filter(|g| g.workflow == *workflow);
+            chain(ui, me, workflow, same, t, colors)
+        }
+    }
+}
+
+/// The main button of a page.
+fn main_button(ui: &mut Ui, icon: &str, text: &str, fill: Color32, colors: &Palette) -> bool {
+    let text = RichText::new(format!("{icon}  {text}"));
+    let button = Button::new(text.size(13.0).color(colors.accent_text))
+        .fill(fill)
+        .corner_radius(CornerRadius::same(8))
+        .min_size(vec2(130.0, 26.0));
+    ui.add(button).clicked()
+}
+
+/// A project without a file: the first one it could have.
+fn first(ui: &mut Ui, text: &str, t: &Strings, colors: &Palette) -> Option<Asked> {
+    ui.add(Label::new(RichText::new(t.wf_intro).size(13.0)).wrap());
+    ui.add_space(8.0);
+    let create = fill(t.wf_create, &[&FILE]);
+    let create = main_button(ui, icons::CHECK, &create, colors.accent, colors);
+    ui.add_space(8.0);
+    framed(ui, colors, |ui| {
+        ScrollArea::both()
+            .id_salt("wf-first")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let text = RichText::new(text).monospace().size(12.0);
+                ui.add(Label::new(text.color(colors.text)).extend());
+            });
+    });
+    create.then_some(Asked::Create)
+}
+
+/// What keeps the file from being run.
+fn faults(
+    ui: &mut Ui,
+    all: &[Fault],
+    why: Option<&str>,
+    t: &Strings,
+    colors: &Palette,
+) -> Option<Asked> {
+    let mut asked = None;
+    let said = fill(t.wf_faults, &[&FILE]);
+    ui.label(RichText::new(said).size(13.0).color(colors.error));
+    if let Some(why) = why {
+        ui.add(Label::new(why).wrap());
+    }
+    ui.add_space(6.0);
+    let line = all.first().map_or(1, |fault| fault.line);
+    if ui.button(t.wf_open_file).clicked() {
+        asked = Some(Asked::Open(FILE.into(), line));
+    }
+    ui.add_space(6.0);
+    ScrollArea::vertical()
+        .id_salt("wf-faults")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for fault in all {
+                let text = RichText::new(fault.said(t)).size(13.0);
+                let row = Label::new(text).wrap().sense(Sense::click());
+                if ui.add(row).on_hover_text(t.wf_open_file).clicked() {
+                    asked = Some(Asked::Open(FILE.into(), fault.line));
+                }
+                ui.add_space(4.0);
+            }
+        });
+    asked
+}
+
+/// The steps of a workflow, and what one of them said.
+fn chain(
+    ui: &mut Ui,
+    me: &WorkflowsState,
+    workflow: &Workflow,
+    going: Option<&Going>,
+    t: &Strings,
+    colors: &Palette,
+) -> Option<Asked> {
+    let mut asked = None;
+    let running = me.running();
+    let looked = me.step.or(going.map(Going::at)).unwrap_or_default();
+    let looked = looked.min(workflow.steps.len().saturating_sub(1));
+    ui.horizontal(|ui| {
+        let (icon, text, fill, ask) = if running {
+            (icons::STOP, t.po_stop, colors.error, Asked::Stop)
+        } else {
+            (icons::PLAY, t.wf_run, colors.accent, Asked::Run)
+        };
+        if main_button(ui, icon, text, fill, colors) {
+            asked = Some(ask);
+        }
+        if let Page::Read(all) = &me.page {
+            for one in all.iter().filter(|_| all.len() > 1) {
+                let chosen = Button::selectable(one.id == workflow.id, &one.name);
+                if ui.add_enabled(!running, chosen).clicked() {
+                    asked = Some(Asked::Choose(one.id.clone()));
+                }
+            }
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui.button(t.wf_open_file).clicked() {
+                let line = workflow.steps.get(looked).map_or(1, |step| step.line);
+                asked = Some(Asked::Open(FILE.into(), line));
+            }
+        });
+    });
+    let beside = going.and_then(|g| g.over.as_ref());
+    let beside = beside.and_then(|(_, beside)| t.ran_beside(beside));
+    let beside = beside.map(|text| (Level::Warn, text));
+    for (level, note) in me.note.iter().chain(&beside) {
+        let color = match level {
+            Level::Error => colors.error,
+            Level::Warn => colors.warning,
+            _ => colors.success,
+        };
+        ui.add_space(4.0);
+        let note = RichText::new(note).size(12.0).color(color);
+        ui.add(Label::new(note).wrap());
+    }
+    ui.add_space(8.0);
+    let (width, height) = (ui.available_width(), ui.available_height());
+    ui.horizontal_top(|ui| {
+        let left = vec2(width * 0.42, height);
+        ui.allocate_ui_with_layout(left, Layout::top_down(Align::Min), |ui| {
+            ui.set_width(left.x);
+            ScrollArea::vertical()
+                .id_salt("wf-steps")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for (at, step) in workflow.steps.iter().enumerate() {
+                        let shown = going.and_then(|g| g.steps.get(at));
+                        if row(ui, step, shown, at == looked, t, colors) {
+                            asked = Some(Asked::Step(at));
+                        }
+                        ui.add_space(4.0);
+                    }
+                });
+        });
+        let right = vec2(ui.available_width(), height);
+        ui.allocate_ui_with_layout(right, Layout::top_down(Align::Min), |ui| {
+            let Some(step) = workflow.steps.get(looked) else {
+                return;
+            };
+            let shown = going.and_then(|g| g.steps.get(looked));
+            framed(ui, colors, |ui| {
+                // As large as its place, whatever it holds.
+                ui.set_min_size(ui.available_size());
+                if let Some(open) = said(ui, step, shown, t, colors) {
+                    asked = Some(open);
+                }
+            });
+        });
+    });
+    asked
+}
+
+fn framed(ui: &mut Ui, colors: &Palette, add: impl FnOnce(&mut Ui)) {
+    Frame::new()
+        .fill(colors.background)
+        .corner_radius(8)
+        .inner_margin(Margin::same(10))
+        .show(ui, add);
+}
+
+/// What a step does, in a line.
+fn does(step: &Step, t: &Strings) -> String {
+    match &step.act {
+        Act::Command(command) => command.clone(),
+        Act::Check(Check::Secrets) => t.wf_check_secrets.to_owned(),
+        Act::Check(Check::Security) => t.wf_check_security.to_owned(),
+    }
+}
+
+/// How a step ended: its sign, its words, its colour.
+fn how(how: &How, t: &Strings, colors: &Palette) -> (&'static str, String, Color32) {
+    let failed = |text: String| (icons::ERROR, text, colors.error);
+    match how {
+        How::Passed => (icons::CHECK, t.wf_h_passed.to_owned(), colors.success),
+        How::Failed(Some(code)) => failed(fill(t.wf_h_failed, &[code])),
+        How::Failed(None) => failed(t.wf_h_failed_no_code.to_owned()),
+        How::Found(_, 1) => failed(t.wf_h_found_one.to_owned()),
+        How::Found(_, all) => failed(fill(t.wf_h_found, &[&t.count(*all)])),
+        How::NotAll => failed(t.wf_h_not_all.to_owned()),
+        How::NotStarted(why) => failed(fill(t.wf_h_not_started, &[&t.plain(why)])),
+        How::Lost => failed(t.wf_h_lost.to_owned()),
+        How::Stopped => (icons::STOP, t.wf_h_stopped.to_owned(), colors.warning),
+        How::Skipped(_) => (
+            icons::CIRCLE_SLASH,
+            t.wf_h_skipped.to_owned(),
+            colors.text_muted,
+        ),
+    }
+}
+
+/// A step in the list; whether it was clicked.
+fn row(
+    ui: &mut Ui,
+    step: &Step,
+    shown: Option<&Shown>,
+    looked: bool,
+    t: &Strings,
+    colors: &Palette,
+) -> bool {
+    let fill = if looked {
+        mix(colors.surface, colors.accent, 0.14)
+    } else {
+        colors.background
+    };
+    let drawn = Frame::new()
+        .fill(fill)
+        .corner_radius(8)
+        .inner_margin(Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let left = shown.and_then(|s| s.left.as_ref());
+                let started = shown.and_then(|s| s.started);
+                let state = match (left, started) {
+                    (Some(left), _) => {
+                        let (icon, text, color) = how(&left.how, t, colors);
+                        ui.label(RichText::new(icon).color(color));
+                        let ran = !matches!(left.how, How::Skipped(_));
+                        let took = ran.then(|| duration(t, left.took));
+                        Some((
+                            took.map_or(text.clone(), |d| format!("{text} · {d}")),
+                            color,
+                        ))
+                    }
+                    (None, Some(started)) => {
+                        spinner::spinner(ui);
+                        let took = duration(t, started.elapsed());
+                        Some((format!("{} · {took}", t.wf_h_going), colors.accent))
+                    }
+                    (None, None) => {
+                        ui.label(RichText::new(icons::PLAY).color(colors.text_muted));
+                        None
+                    }
+                };
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    let name = RichText::new(&step.name).size(13.0).strong();
+                    ui.add(Label::new(name).truncate());
+                    let mut does = RichText::new(does(step, t)).size(11.0);
+                    if matches!(step.act, Act::Command(_)) {
+                        does = does.monospace();
+                    }
+                    ui.add(Label::new(does.color(colors.text_muted)).truncate());
+                    if let Some((state, color)) = state {
+                        let state = RichText::new(state).size(11.5).color(color);
+                        ui.add(Label::new(state).wrap());
+                    }
+                });
+            });
+        });
+    let id = ui.scope_id().with(("wf-step", &step.id));
+    let click = ui.interact(drawn.response.rect, id, Sense::click());
+    click.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, looked, &step.name)
+    });
+    click.clicked()
+}
+
+/// What a step said, or what its check found.
+fn said(
+    ui: &mut Ui,
+    step: &Step,
+    shown: Option<&Shown>,
+    t: &Strings,
+    colors: &Palette,
+) -> Option<Asked> {
+    ui.add(Label::new(RichText::new(&step.name).size(13.0).strong()).truncate());
+    let does = RichText::new(does(step, t)).size(12.0);
+    ui.add(Label::new(does.color(colors.text_muted)).wrap());
+    ui.add_space(6.0);
+    let shown = shown?;
+    if let Some(How::Found(found, all)) = shown.left.as_ref().map(|left| &left.how) {
+        return places(ui, found, *all, t, colors);
+    }
+    if shown.output.is_empty() {
+        if shown.left.as_ref().is_some_and(|left| left.id.is_some()) {
+            ui.label(RichText::new(t.wf_no_output).color(colors.text_muted));
+        }
+        return None;
+    }
+    if shown.cut {
+        let cut = fill(t.wf_cut, &[&t.count(LINES)]);
+        ui.label(RichText::new(cut).size(11.5).color(colors.text_muted));
+    }
+    ui.spacing_mut().item_spacing.y = 0.0;
+    ScrollArea::both()
+        .id_salt(("wf-output", &step.id))
+        .auto_shrink([false, false])
+        .stick_to_bottom(true)
+        .show_rows(ui, LINE, shown.output.len(), |ui, rows| {
+            for line in shown.output.range(rows) {
+                let line = RichText::new(line).monospace().size(11.5);
+                let line = Label::new(line.color(colors.text)).extend();
+                ui.horizontal(|ui| {
+                    ui.set_height(LINE);
+                    ui.add(line);
+                });
+            }
+        });
+    None
+}
+
+/// The places a check found, each led to by a click.
+fn places(
+    ui: &mut Ui,
+    found: &[Found],
+    all: usize,
+    t: &Strings,
+    colors: &Palette,
+) -> Option<Asked> {
+    let mut asked = None;
+    ScrollArea::vertical()
+        .id_salt("wf-found")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for place in found {
+                let (title, _) = texts(t, place.rule);
+                ui.add(Label::new(RichText::new(title).size(12.5)).wrap());
+                let at = format!("{}:{}", place.file.display(), place.line);
+                if ui.link(RichText::new(at).monospace().size(11.5)).clicked() {
+                    asked = Some(Asked::Open(place.file.clone(), place.line));
+                }
+                ui.add_space(6.0);
+            }
+            if all > found.len() {
+                let more = fill(t.wf_found_more, &[&t.count(all - found.len())]);
+                ui.add(Label::new(RichText::new(more).color(colors.text_muted)).wrap());
+            }
+        });
+    asked
+}

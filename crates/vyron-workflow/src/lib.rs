@@ -1,0 +1,18 @@
+//! The workflows of a project: format, analysis, search of secrets, tests,
+//! build, in one gesture.
+//!
+//! The project writes them in [`FILE`]. [`read`] checks the file whole and
+//! tells every fault with its line: nothing starts from a file that has one.
+//! [`run`] then goes through the steps, one after the other, and stops at the
+//! first that fails. The commands go through `process::run`, as any program
+//! VYRON starts: the caller has asked the person before.
+//!
+//! [`starter`] writes a first file from what the project already does.
+
+mod file;
+mod run;
+mod start;
+
+pub use file::{Act, Check, FILE, FORMAT, Fault, Step, Workflow, Wrong, read};
+pub use run::{Found, How, Left, Over, Said, With, run};
+pub use start::starter;

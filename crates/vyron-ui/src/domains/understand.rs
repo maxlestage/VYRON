@@ -1,7 +1,7 @@
 //! Understanding the project: its health, its memory, the search by
 //! meaning, and the tools that
 //! read it and show what they find (Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project
-//! Graph, Visual Pipeline, Performance Observatory, Build Flow, Knowledge
+//! Graph, Visual Pipeline, Performance Observatory, Build Flow, the workflows, Knowledge
 //! Map, Test Radar, Changelog Writer, Repo Weight), what they keep, their
 //! commands and their windows.
 
@@ -41,6 +41,8 @@ pub struct Understand {
     pub observatory: crate::observatory::ObservatoryState,
     /// The Build Flow window.
     pub build_flow: crate::build_flow::BuildFlowState,
+    /// The workflows of the project.
+    pub workflows: vyron_tools::workflows::WorkflowsState,
     /// The Knowledge Map.
     pub knowledge: crate::knowledge::KnowledgeState,
     /// Test Radar.
@@ -70,6 +72,7 @@ impl Workbench {
             CommandId::ShowPipeline => self.show_tool(|w| &mut w.understand.pipeline),
             CommandId::ShowObservatory => self.show_tool(|w| &mut w.understand.observatory),
             CommandId::ShowBuildFlow => self.show_tool(|w| &mut w.understand.build_flow),
+            CommandId::ShowWorkflows => self.show_tool(|w| &mut w.understand.workflows),
             CommandId::ShowKnowledgeMap => self.show_tool(|w| &mut w.understand.knowledge),
             CommandId::ShowTestRadar => self.show_tool(|w| &mut w.understand.test_radar),
             CommandId::ShowChangelogWriter => self.show_tool(|w| &mut w.understand.changelog),
@@ -183,6 +186,9 @@ pub(crate) fn tools(wb: &mut Workbench, each: &mut impl Each) {
     });
     each.tool(wb, Id::ShowBuildFlow, Files, |w| {
         &mut w.understand.build_flow
+    });
+    each.tool(wb, Id::ShowWorkflows, Files, |w| {
+        &mut w.understand.workflows
     });
     each.tool(wb, Id::ShowKnowledgeMap, Git, |w| {
         &mut w.understand.knowledge

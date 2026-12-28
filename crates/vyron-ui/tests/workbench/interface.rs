@@ -1143,6 +1143,7 @@ fn the_views_that_understand_the_project_have_a_menu_and_the_tools_keep_theirs()
         CommandId::ShowPipeline,
         CommandId::ShowObservatory,
         CommandId::ShowBuildFlow,
+        CommandId::ShowWorkflows,
         CommandId::ShowWorkspaces,
         CommandId::ShowLogLens,
         CommandId::ShowDataViewer,

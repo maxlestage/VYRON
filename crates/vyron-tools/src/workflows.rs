@@ -1,0 +1,433 @@
+//! Workflows: format, analysis, search for secrets, tests and build of the
+//! project in one gesture, as its file says (`vyron_workflow`).
+//!
+//! What is wrong in the file is shown with its line, and nothing starts. A
+//! workflow going on is not stopped when the person goes to another project:
+//! it is found again with what it said.
+
+mod view;
+
+use crate::measured::{AWAY, Away};
+use std::collections::{HashMap, VecDeque};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
+use vyron_core::process::{Place, Who};
+use vyron_filesystem::{Exclude, tasks};
+use vyron_panel::host::Host;
+use vyron_panel::look::Palette;
+use vyron_panel::task::{Ended, Repaint, Task};
+use vyron_panel::tool::Tool;
+use vyron_understand::observatory::{duration, shown};
+use vyron_workflow::{FILE, Fault, How, Left, Over, Said, With, Workflow, read, starter};
+
+/// How many lines of a step are kept: the last ones say why it failed.
+const LINES: usize = 5_000;
+
+/// How often what a workflow says is given to the window.
+const EVERY: Duration = Duration::from_millis(100);
+
+/// The largest file read: a longer one was not written by a person.
+const LARGEST: u64 = 1024 * 1024;
+
+/// What the file of the project says.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Page {
+    /// No folder is open.
+    #[default]
+    NoFolder,
+    /// There is no file: a first one, that the person can have.
+    First(String),
+    /// It could not be read, and why.
+    Unreadable(String),
+    /// What is wrong in it.
+    Faults(Vec<Fault>),
+    /// Its workflows.
+    Read(Vec<Workflow>),
+}
+
+/// A step, as it goes.
+#[derive(Debug, Default)]
+struct Shown {
+    started: Option<Instant>,
+    left: Option<Left>,
+    output: VecDeque<String>,
+    /// Whether its first lines are not kept.
+    cut: bool,
+}
+
+/// What a workflow gives at its end: what is left of its steps, and who ran
+/// something meanwhile.
+type Given = (Over, Vec<Who>);
+
+/// A workflow that runs, or that ran.
+struct Going {
+    workflow: Workflow,
+    steps: Vec<Shown>,
+    started: Instant,
+    /// Until it is over.
+    task: Option<Task<Given, Vec<Said>>>,
+    over: Option<Given>,
+    /// Since when its project is left.
+    left: Option<Instant>,
+}
+
+/// The window of the workflows.
+#[derive(Default)]
+pub struct WorkflowsState {
+    /// Whether it is open.
+    pub open: bool,
+    /// What the file says.
+    pub page: Page,
+    /// The id of the workflow chosen: the first one until then.
+    pub chosen: Option<String>,
+    /// The step whose output is shown: the one that runs until then.
+    pub step: Option<usize>,
+    /// What to say over the steps, and whether it is a warning.
+    note: Option<(Level, String)>,
+    root: Option<PathBuf>,
+    going: Option<Going>,
+    /// Those of the projects left.
+    elsewhere: HashMap<PathBuf, Going>,
+}
+
+impl WorkflowsState {
+    /// Whether one runs for the project shown.
+    pub fn running(&self) -> bool {
+        self.going.as_ref().is_some_and(Going::running)
+    }
+
+    /// How the last one ended, once it is over.
+    pub fn over(&self) -> Option<&Over> {
+        let going = self.going.as_ref()?;
+        going.over.as_ref().map(|(over, _)| over)
+    }
+
+    /// The workflow chosen, or the first one.
+    fn workflow(&self) -> Option<&Workflow> {
+        let Page::Read(all) = &self.page else {
+            return None;
+        };
+        let chosen = self.chosen.as_ref();
+        let found = chosen.and_then(|id| all.iter().find(|w| w.id == *id));
+        found.or(all.first())
+    }
+
+    /// Reads the file of the project as it is on the disk.
+    fn look(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        self.note = None;
+        self.page = match &self.root {
+            None => Page::NoFolder,
+            Some(root) => page(root, t),
+        };
+        let unsaved = |root: &PathBuf| host.is_unsaved(&root.join(FILE));
+        if self.root.as_ref().is_some_and(unsaved) {
+            self.note = Some((Level::Warn, t.wf_unsaved.to_owned()));
+        }
+    }
+
+    /// Writes the first file of the project, the one that is shown.
+    fn create(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let (Some(root), Page::First(text)) = (&self.root, &self.page) else {
+            return;
+        };
+        let path = root.join(FILE);
+        if host.keeps_from_writing(&path) {
+            return;
+        }
+        let mut door = host.door(root);
+        // Never in the place of one written meanwhile.
+        let done = door.create(&path, text.as_bytes());
+        host.changed(door.close());
+        self.look(host);
+        match done {
+            Ok(()) => self.note = Some((Level::Info, fill(t.wf_created, &[&FILE]))),
+            Err(e) => {
+                let why = t.plain(&e.to_string());
+                host.say(Level::Error, fill(t.file_error, &[&FILE, &why]));
+            }
+        }
+    }
+
+    /// Runs the workflow chosen.
+    fn start(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let Some(root) = self.root.clone().filter(|_| !self.running()) else {
+            return;
+        };
+        // What runs is what the person saw, and what the disk holds.
+        let seen = std::mem::take(&mut self.page);
+        self.look(host);
+        if self.page != seen {
+            self.note = Some((Level::Warn, t.wf_changed.to_owned()));
+            return;
+        }
+        let Some(workflow) = self.workflow().cloned() else {
+            return;
+        };
+        // Its commands are those of the project.
+        if !host.may_run(&root) {
+            return;
+        }
+        if let Some(why) = t.no_shell_in(&root) {
+            self.note = Some((Level::Error, why));
+            return;
+        }
+        let place = host.runs().enter(Who::Workflow, &root);
+        let exclude = Exclude::clone(&host.exclude());
+        let steps = workflow.steps.iter().map(|_| Shown::default()).collect();
+        let task = go(workflow.clone(), root, exclude, place, &host.repaint());
+        self.step = None;
+        self.going = Some(Going {
+            workflow,
+            steps,
+            started: Instant::now(),
+            task: Some(task),
+            over: None,
+            left: None,
+        });
+    }
+
+    /// Takes what goes on in the projects left, and stops it after `most`.
+    fn poll_away(&mut self, host: &mut dyn Host, most: Duration) {
+        let t = host.strings();
+        for (project, going) in &mut self.elsewhere {
+            let too_long = going.away(project).and_then(|a| a.too_long(most, t));
+            if let Some((level, text)) = too_long {
+                host.say(level, text);
+            }
+            going.listen(project, host);
+        }
+    }
+}
+
+/// What the file of a project says now.
+fn page(root: &Path, t: &Strings) -> Page {
+    let path = root.join(FILE);
+    let tasks = tasks::detect(root).0;
+    let file = match std::fs::File::open(&path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Page::First(starter(&tasks, t));
+        }
+        Err(e) => return Page::Unreadable(t.plain(&e.to_string())),
+    };
+    let mut text = String::new();
+    match file.take(LARGEST + 1).read_to_string(&mut text) {
+        Ok(_) if text.len() as u64 > LARGEST => {
+            Page::Unreadable(fill(t.wf_too_many, &[&t.size(LARGEST)]))
+        }
+        Ok(_) => read(&text, &tasks).map_or_else(Page::Faults, Page::Read),
+        Err(e) => Page::Unreadable(t.plain(&e.to_string())),
+    }
+}
+
+/// Runs a workflow in the background. The person asked for it just before.
+fn go(
+    workflow: Workflow,
+    root: PathBuf,
+    exclude: Exclude,
+    place: Place,
+    repaint: &Repaint,
+) -> Task<Given, Vec<Said>> {
+    Task::spawn("vyron-workflow", repaint, move |w| {
+        let with = With {
+            root: &root,
+            exclude: &exclude,
+            may: &|| !place.told_to_stop(),
+        };
+        let mut all = Vec::new();
+        let mut given = Instant::now();
+        let over = vyron_workflow::run(&workflow, &with, w.stop_flag(), &mut |said| {
+            if place.told_to_stop() {
+                w.stop_flag().store(true, Ordering::Relaxed);
+            }
+            if !matches!(said, Said::Goes(_)) {
+                all.push(said);
+            }
+            if !all.is_empty() && given.elapsed() >= EVERY {
+                w.send(std::mem::take(&mut all));
+                given = Instant::now();
+            }
+        });
+        w.send(all);
+        (over, place.beside())
+    })
+}
+
+impl Going {
+    fn running(&self) -> bool {
+        self.task.is_some()
+    }
+
+    fn away<'a>(&'a self, project: &'a PathBuf) -> Option<Away<'a, Given, Vec<Said>>> {
+        Some(Away {
+            project,
+            command: &self.workflow.name,
+            run: self.task.as_ref()?,
+            since: self.left?,
+        })
+    }
+
+    /// The step that runs, the one that broke it, or the last one.
+    fn at(&self) -> usize {
+        let started = self.steps.iter().rposition(|s| s.started.is_some());
+        started.unwrap_or_default()
+    }
+
+    /// Takes what it said; tells the window when it is over.
+    fn listen(&mut self, root: &Path, host: &mut dyn Host) {
+        let Some(task) = &mut self.task else {
+            return;
+        };
+        // Asked before the last words are taken: none comes after.
+        let ended = task.poll();
+        for said in task.items().into_iter().flatten() {
+            self.hear(said);
+        }
+        let Some(ended) = ended else {
+            return;
+        };
+        self.task = None;
+        let t = host.strings();
+        let name = &self.workflow.name;
+        let said = match ended {
+            Ended::Done((over, beside)) => {
+                for (step, left) in self.steps.iter_mut().zip(&over.steps) {
+                    step.left = Some(left.clone());
+                }
+                let said = match over.broken() {
+                    None => Some((
+                        Level::Info,
+                        fill(t.wf_done, &[name, &duration(t, over.took)]),
+                    )),
+                    // The person knows.
+                    Some(at) if over.steps[at].how == How::Stopped => None,
+                    Some(at) => {
+                        let step = &self.workflow.steps[at].name;
+                        Some((Level::Warn, fill(t.wf_broken, &[name, step])))
+                    }
+                };
+                self.over = Some((over, beside));
+                said
+            }
+            Ended::Lost => {
+                // What did not say its end is not shown as going on.
+                for step in self.steps.iter_mut().filter(|s| s.left.is_none()) {
+                    step.left = Some(Left {
+                        id: None,
+                        how: How::Lost,
+                        took: Duration::ZERO,
+                    });
+                }
+                Some((Level::Error, fill(t.task_lost, &[&t.wf_title])))
+            }
+        };
+        host.run_over(root, said);
+    }
+
+    fn hear(&mut self, said: Said) {
+        let (Said::Starts(at) | Said::Line(at, _) | Said::Goes(at) | Said::Ends(at, _)) = &said;
+        let Some(step) = self.steps.get_mut(*at) else {
+            return;
+        };
+        match said {
+            Said::Starts(_) => step.started = Some(Instant::now()),
+            Said::Line(_, line) => {
+                if step.output.len() == LINES {
+                    step.output.pop_front();
+                    step.cut = true;
+                }
+                step.output.push_back(shown(&line));
+            }
+            Said::Goes(_) => {}
+            Said::Ends(_, left) => step.left = Some(left),
+        }
+    }
+}
+
+impl Tool for WorkflowsState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        self.poll(host);
+        self.open = true;
+        if self.root != root {
+            self.leave_with(false);
+            self.going = root.as_ref().and_then(|root| self.elsewhere.remove(root));
+            if let Some(going) = &mut self.going {
+                going.left = None;
+                self.chosen = Some(going.workflow.id.clone());
+            }
+            self.root = root;
+        }
+        self.look(host);
+    }
+
+    fn at_work(&self, _t: &'static Strings) -> Option<String> {
+        let going = self.going.as_ref().filter(|g| g.running())?;
+        Some(going.workflow.name.clone())
+    }
+
+    fn away(&self, left: &Path) -> Option<String> {
+        let going = self.elsewhere.get(left).filter(|g| g.running())?;
+        Some(going.workflow.name.clone())
+    }
+
+    fn leave(&mut self, host: &mut dyn Host, left: &Path) {
+        self.leave_with(host.goes_on(left));
+    }
+
+    fn close(&mut self) {
+        *self = Self {
+            elsewhere: std::mem::take(&mut self.elsewhere),
+            ..Self::default()
+        };
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        if let (Some(root), Some(going)) = (&self.root, &mut self.going) {
+            going.listen(root, host);
+        }
+        self.poll_away(host, AWAY);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        view::window(self, host, ctx, t, colors)
+    }
+}
+
+impl WorkflowsState {
+    /// Lets go of the project: what runs for it is stopped unless it `goes_on`.
+    fn leave_with(&mut self, goes_on: bool) {
+        // Let go of, it stops.
+        let going = self.going.take().filter(|g| goes_on && g.running());
+        if let (Some(mut going), Some(root)) = (going, self.root.take()) {
+            going.left = Some(Instant::now());
+            self.elsewhere.insert(root, going);
+        }
+        self.root = None;
+        self.page = Page::default();
+        self.chosen = None;
+        self.step = None;
+        self.note = None;
+    }
+}
+
+#[cfg(test)]
+mod tests;

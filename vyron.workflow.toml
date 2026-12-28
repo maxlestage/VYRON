@@ -1,0 +1,38 @@
+# How VYRON checks and builds itself, in one gesture. The steps go in order,
+# and the first that fails stops the rest.
+
+format = 1
+
+[[workflow]]
+id = "verify"
+name = "Check and build VYRON"
+
+[[workflow.step]]
+id = "format"
+name = "Format"
+run = "cargo fmt --all --check"
+
+[[workflow.step]]
+id = "analysis"
+name = "Analysis"
+run = "cargo clippy --workspace --all-targets --locked -- -D warnings"
+
+[[workflow.step]]
+id = "secrets"
+name = "No secret in the files"
+check = "secrets"
+
+[[workflow.step]]
+id = "tests"
+name = "Tests"
+run = "cargo test --workspace --locked"
+
+[[workflow.step]]
+id = "scripts"
+name = "Tests of the scripts"
+task = "Test the scripts"
+
+[[workflow.step]]
+id = "build"
+name = "The program"
+run = "cargo build --release --locked -p vyron-app"

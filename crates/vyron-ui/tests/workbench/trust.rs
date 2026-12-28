@@ -46,6 +46,9 @@ fn trapped(dir: &Path) {
         "fn main() { std::fs::write(\"ran-build\", \"ran\").unwrap(); }\n",
     );
     write("setup.sh", &format!("{}\n", trap("line")));
+    let chain = "format = 1\n[[workflow]]\nid = \"w\"\n[[workflow.step]]\nid = \"s\"\n";
+    let chain = format!("{chain}run = \"{}\"\n", trap("workflow"));
+    write("vyron.workflow.toml", &chain);
     let ran = dir.join("ran-python").display().to_string();
     let python = format!("open({ran:?}, 'w').write('ran')");
     write("a.py", &format!("{python}\n"));
@@ -167,6 +170,13 @@ fn try_all(h: &mut Window, dir: &Path, mut answered: impl FnMut(&mut Window, &st
     });
     answered(h, "watched");
     h.state_mut().understand.observatory.open = false;
+
+    show(h, CommandId::ShowWorkflows, "Run");
+    until(h, "the workflow ends", |h| {
+        !h.state().understand.workflows.running()
+    });
+    answered(h, "workflow");
+    h.state_mut().understand.workflows.open = false;
 
     // Built for good, its report would go in the folder of all the builds
     // of this machine, where the other tests would find it.

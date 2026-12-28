@@ -1,0 +1,51 @@
+//! Runs a workflow of a project from a terminal:
+//! `cargo run -p vyron-workflow --example run -- <folder> [<id>]`.
+//! VYRON builds itself so: its own is in `vyron.workflow.toml`.
+
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use vyron_core::Strings;
+use vyron_core::i18n::Locale;
+use vyron_filesystem::{Exclude, tasks};
+use vyron_workflow::{FILE, How, Said, With, read, run};
+
+fn main() -> Result<(), String> {
+    let mut words = std::env::args().skip(1);
+    let root = PathBuf::from(words.next().unwrap_or_else(|| ".".into()));
+    let id = words.next();
+    let t: &Strings = Locale::En.strings();
+    let text = std::fs::read_to_string(root.join(FILE)).map_err(|e| format!("{FILE}: {e}"))?;
+    let all = read(&text, &tasks::detect(&root).0).map_err(|faults| {
+        let said: Vec<String> = faults.iter().map(|f| f.said(t)).collect();
+        format!("{FILE}\n{}", said.join("\n"))
+    })?;
+    let chosen = all
+        .iter()
+        .find(|w| id.as_ref().is_none_or(|id| *id == w.id))
+        .ok_or("no workflow of this name")?;
+    let with = With {
+        root: &root,
+        exclude: &Exclude::new(&[".git", "target"]),
+        may: &|| true,
+    };
+    let over = run(
+        chosen,
+        &with,
+        &AtomicBool::new(false),
+        &mut |said| match said {
+            Said::Starts(at) => println!("── {}", chosen.steps[at].name),
+            Said::Line(_, line) => print!("{line}"),
+            Said::Goes(_) => {}
+            Said::Ends(_, left) => println!("   {:?} in {:.1?}", left.how, left.took),
+        },
+    );
+    if over.passed() {
+        println!("passed in {:.1?}", over.took);
+        return Ok(());
+    }
+    let left = over
+        .steps
+        .iter()
+        .filter(|l| matches!(l.how, How::Skipped(_)));
+    Err(format!("not passed; {} steps were not run", left.count()))
+}

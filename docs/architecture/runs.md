@@ -42,7 +42,7 @@ Les textes disent donc « arrêté », jamais « il ne reste rien ». Tout tenir
 - **Un dossier qui s'en va arrête ce qui y tourne** (`stop_in`) : un dossier refusé, un espace de travail supprimé. Cette suppression attend la fin (`wait_stopped`), car Windows garde le dossier d'un programme en cours.
 
 ## Un court passage dans un autre projet
-Ce que mesurent Performance Observatory et Build Flow continue quand vous ouvrez un autre projet, et reste au leur. La fenêtre en décide (`Host::goes_on`) : **non** si vous fermez le dossier, s'il n'est plus approuvé, ou si le projet est en ligne, car sa copie peut être retirée.
+Un [enchaînement](../platform/workflow-engine.md), et ce que mesurent Performance Observatory et Build Flow, continuent quand vous ouvrez un autre projet, et restent au leur. La fenêtre en décide (`Host::goes_on`) : **non** si vous fermez le dossier, s'il n'est plus approuvé, ou si le projet est en ligne, car sa copie peut être retirée.
 
 - La barre du bas le dit au départ, puis à la fin, avec le nom du projet. Dans l'autre projet, la fenêtre de l'outil garde une ligne et un bouton *Arrêter* : un programme qui tourne n'est jamais hors de vue.
 - Au retour, vous le retrouvez en cours, ou avec son résultat.

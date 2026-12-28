@@ -465,6 +465,7 @@ impl Domain {
             | CommandId::ShowPipeline
             | CommandId::ShowObservatory
             | CommandId::ShowBuildFlow
+            | CommandId::ShowWorkflows
             | CommandId::ShowKnowledgeMap
             | CommandId::ShowTestRadar
             | CommandId::ShowChangelogWriter

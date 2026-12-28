@@ -54,14 +54,14 @@ pub(crate) fn measure(command: &str, root: &Path, repaint: &Repaint, place: Plac
 pub(crate) const AWAY: Duration = Duration::from_secs(30 * 60);
 
 /// A command that goes on for a project left.
-pub(crate) struct Away<'a> {
+pub(crate) struct Away<'a, T = Figures, P = Vec<Event>> {
     pub(crate) project: &'a PathBuf,
     pub(crate) command: &'a str,
-    pub(crate) run: &'a Measured,
+    pub(crate) run: &'a Task<T, P>,
     pub(crate) since: Instant,
 }
 
-impl Away<'_> {
+impl<T, P> Away<'_, T, P> {
     /// Stops it when its project was left for `most`; what to say then, once.
     pub(crate) fn too_long(&self, most: Duration, t: &Strings) -> Option<(Level, String)> {
         if self.since.elapsed() < most || self.run.stopping() {
@@ -79,9 +79,9 @@ impl Away<'_> {
 
 /// What goes on in the projects left, each with what stops it: a program that
 /// runs is never out of sight.
-pub(crate) fn away<'a>(
+pub(crate) fn away<'a, T: 'a, P: 'a>(
     ui: &mut egui::Ui,
-    all: impl Iterator<Item = Away<'a>>,
+    all: impl Iterator<Item = Away<'a, T, P>>,
     t: &Strings,
     colors: &Palette,
 ) {

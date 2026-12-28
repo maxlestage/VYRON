@@ -23,6 +23,35 @@ command = "cargo run -- --port 8080"
 group = "run"   # build, test, run or other
 ```
 
+## Check everything in one gesture
+
+*Tools › Workflows* runs several steps one after the other (format, analysis, secrets, tests, build) and stops at the first that fails. The project writes them in `vyron.workflow.toml`, at its root; if it has none, the window offers you one, made from what the project already knows how to do.
+
+```toml
+format = 1
+
+[[workflow]]
+id = "verify"
+name = "Check everything"
+
+[[workflow.step]]
+id = "secrets"
+check = "secrets"
+
+[[workflow.step]]
+id = "tests"
+task = "cargo: test"
+
+[[workflow.step]]
+id = "build"
+run = "cargo build --release"
+```
+
+- A step has `run` (a command), `task` (a task of the project) or `check` (a check of VYRON: `secrets` or `security`). With `needs = ["tests"]`, it waits for the step named rather than for the one above.
+- A step in the list shows what it wrote; a secret that was found leads to its line.
+- A file with a mistake, or whose steps wait for each other in a circle, runs nothing: each mistake is shown with its line, and a click leads there.
+- If the file changed since you saw it, VYRON shows the new one and waits for you to run it again.
+
 ## Debug
 
 1. Click in the margin (or `F9`) to put a breakpoint.

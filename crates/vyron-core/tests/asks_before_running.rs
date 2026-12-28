@@ -50,6 +50,8 @@ const STARTS: &[&str] = &[
     "test_radar::run_within",
     "observatory::observe",
     "measured::measure(",
+    "vyron_workflow::run(",
+    "= go(workflow",
     "ssh.commands(",
     "Connecting::for_commands(",
     "ssh.terminal(",
@@ -202,6 +204,18 @@ const KNOWN: &[Known] = &[
         functions: &["measure"],
         settled: false,
         why: "measures a command for two windows, in the background: they ask just before",
+    },
+    Known {
+        file: "vyron-tools/src/workflows.rs",
+        functions: &["go"],
+        settled: false,
+        why: "runs the steps in the background: `start` asks just before",
+    },
+    Known {
+        file: "vyron-workflow/src/run.rs",
+        functions: &["one"],
+        settled: false,
+        why: "a step, run by `vyron_workflow::run`: who calls it asks",
     },
     Known {
         file: "vyron-understand/src/observatory.rs",

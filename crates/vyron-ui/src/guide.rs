@@ -388,6 +388,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowBuildFlow],
     },
     Topic {
+        icon: icons::WORKFLOW,
+        title: |t| t.wf_title,
+        intro: |t| t.gi_workflows,
+        commands: &[C::ShowWorkflows],
+    },
+    Topic {
         icon: icons::WORKTREE,
         title: |t| t.pw_title,
         intro: |t| t.gi_workspaces,

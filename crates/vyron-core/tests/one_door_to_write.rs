@@ -615,6 +615,14 @@ const WAYS: &[Way] = &[
         ),
     },
     Way {
+        file: "vyron-tools/src/workflows.rs",
+        function: "create",
+        test: (
+            "vyron-tools/src/workflows/tests.rs",
+            "a_first_file_is_offered_written_once_asked_and_can_run",
+        ),
+    },
+    Way {
         file: "vyron-ui/src/agent.rs",
         function: "agent_poll",
         test: (

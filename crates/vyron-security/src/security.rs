@@ -920,7 +920,10 @@ pub fn in_tests(rel: &Path) -> bool {
         || s.contains(".spec.")
         || s.ends_with("_test.go")
         || s.ends_with("_test.py")
-        || (s.ends_with(".py") && s.rsplit('/').next().is_some_and(|n| n.starts_with("test_")))
+        || s.rsplit('/').next().is_some_and(|name| {
+            (name.ends_with(".py") && name.starts_with("test_"))
+                || crate::secrets::TESTS_BESIDE.contains(&name)
+        })
 }
 
 /// What a rule found on a line: the rule and the column.

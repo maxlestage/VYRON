@@ -23,6 +23,35 @@ command = "cargo run -- --port 8080"
 group = "run"   # build, test, run u other
 ```
 
+## Comprobarlo todo en un gesto
+
+*Herramientas › Flujos* lanza varios pasos uno tras otro (formato, análisis, secretos, tests, construcción) y se detiene en el primero que falla. El proyecto los escribe en `vyron.workflow.toml`, en su raíz; si no tiene ninguno, la ventana te propone uno, hecho de lo que el proyecto ya sabe hacer.
+
+```toml
+format = 1
+
+[[workflow]]
+id = "verify"
+name = "Comprobar todo"
+
+[[workflow.step]]
+id = "secrets"
+check = "secrets"
+
+[[workflow.step]]
+id = "tests"
+task = "cargo: test"
+
+[[workflow.step]]
+id = "build"
+run = "cargo build --release"
+```
+
+- Un paso lleva `run` (un comando), `task` (una tarea del proyecto) o `check` (una comprobación de VYRON: `secrets` o `security`). Con `needs = ["tests"]`, espera al paso nombrado y no al de arriba.
+- Un paso de la lista muestra lo que ha escrito; un secreto encontrado lleva a su línea.
+- Un archivo con errores, o cuyos pasos se esperan en círculo, no lanza nada: cada error se muestra con su línea, y un clic lleva allí.
+- Si el archivo ha cambiado desde que lo viste, VYRON muestra el nuevo y espera a que lo lances otra vez.
+
 ## Depurar
 
 1. Haz clic en el margen (o `F9`) para poner un punto de interrupción.

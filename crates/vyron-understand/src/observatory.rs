@@ -152,10 +152,13 @@ pub fn observe(
     })
 }
 
-/// A line of an output, as it is shown.
 fn said(line: &[u8]) -> String {
-    let text = String::from_utf8_lossy(line);
-    let text = strip_ansi(text.trim_end_matches(['\n', '\r']));
+    shown(&String::from_utf8_lossy(line))
+}
+
+/// A line of an output, as it is shown.
+pub fn shown(line: &str) -> String {
+    let text = strip_ansi(line.trim_end_matches(['\n', '\r']));
     // Progress bars redraw themselves with `\r`: the last state.
     text.rsplit('\r').next().unwrap_or_default().to_owned()
 }
