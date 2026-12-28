@@ -435,6 +435,8 @@ struct Tally<'a> {
     /// Which function each place is in.
     places: HashMap<(PathBuf, usize), usize>,
     named: HashMap<(PathBuf, usize), usize>,
+    /// Which function what a compiler gives no line to is in, by its name.
+    lineless: HashMap<(PathBuf, String), usize>,
     functions: Vec<Function>,
     /// What each line of each function costs.
     lines: Vec<BTreeMap<usize, u64>>,
@@ -452,6 +454,7 @@ impl<'a> Tally<'a> {
             files: HashMap::new(),
             places: HashMap::new(),
             named: HashMap::new(),
+            lineless: HashMap::new(),
             functions: Vec::new(),
             lines: Vec::new(),
             total: 0,
@@ -486,19 +489,27 @@ impl<'a> Tally<'a> {
     /// The function of the project a place is in, and its line.
     fn found(&mut self, place: &Place) -> Option<(usize, usize)> {
         let file = self.file(place.file.as_deref()?)?;
-        let key = (file, place.line);
-        if let Some(at) = self.places.get(&key) {
-            return Some((*at, place.line));
+        let line = place.line;
+        // The line 0 is that of no line: it says nothing of the function.
+        let bare = short(&place.function);
+        let (known, lineless) = match line {
+            0 => {
+                let key = (file.clone(), bare.to_owned());
+                (self.lineless.get(&key).copied(), Some(key))
+            }
+            _ => (self.places.get(&(file.clone(), line)).copied(), None),
+        };
+        if let Some(at) = known {
+            return Some((at, line));
         }
-        let (file, line) = key;
         let path = self.root.join(&file);
         let text = self.texts.entry(file.clone());
         let text = text.or_insert_with(|| std::fs::read_to_string(path).ok());
-        let written = text
-            .as_ref()
-            .and_then(|text| code::written_at(&file, text, line));
-        let (name, first) =
-            written.unwrap_or_else(|| (short(&place.function).to_owned(), line.max(1)));
+        let written = text.as_ref().and_then(|text| match line {
+            0 => code::written_as(&file, text, bare),
+            _ => code::written_at(&file, text, line),
+        });
+        let (name, first) = written.unwrap_or_else(|| (bare.to_owned(), line.max(1)));
         let at = *self.named.entry((file.clone(), first)).or_insert_with(|| {
             self.lines.push(BTreeMap::new());
             self.functions.push(Function {
@@ -511,7 +522,10 @@ impl<'a> Tally<'a> {
             });
             self.functions.len() - 1
         });
-        self.places.insert((file, line), at);
+        match lineless {
+            Some(key) => self.lineless.insert(key, at),
+            None => self.places.insert((file, line), at),
+        };
         Some((at, line))
     }
 

@@ -34,6 +34,23 @@ pub struct Programs {
     reading: Option<Task<Vec<Program>>>,
 }
 
+impl Programs {
+    /// Those a query finds by their file, their command or their number, best
+    /// first. A number typed whole is that of a program: the digits of
+    /// another's command line do not come before it.
+    pub(crate) fn found(&self, query: &str) -> Vec<&Program> {
+        let list = self.list.iter().flatten();
+        let all: Vec<(String, &Program)> = list
+            .map(|p| (format!("{} {} {}", p.name, p.command, p.target.pid), p))
+            .collect();
+        let found = crate::palette::filter(query, &all, |(words, _)| words.as_str());
+        let mut found: Vec<&Program> = found.into_iter().map(|(_, p)| *p).collect();
+        let number = query.trim().parse::<u32>().ok();
+        found.sort_by_key(|p| Some(p.target.pid) != number);
+        found
+    }
+}
+
 /// Where the systems keep their own programs, and what is installed.
 const INSTALLED: &[&str] = if cfg!(target_os = "macos") {
     &[
@@ -220,6 +237,34 @@ mod tests {
         assert!(!line.contains(&key), "{line}");
         assert!(line.starts_with("shop --token ") && line.ends_with(" --port 80"));
         assert_eq!(shown(&"é".repeat(500)).chars().count(), SHOWN + 1);
+    }
+
+    #[test]
+    fn a_number_typed_whole_finds_its_program() {
+        let program = |pid, name: &str, command: &str| Program {
+            name: name.into(),
+            command: command.into(),
+            started: 0,
+            here: pid != 1189,
+            target: Target {
+                pid,
+                ..Target::default()
+            },
+        };
+        let programs = Programs {
+            list: Some(vec![
+                program(7, "1189", "1189 --port 1189"),
+                program(1189, "shop", "shop --token 7 --port 80"),
+            ]),
+            reading: None,
+        };
+        let found = |query: &str| -> Vec<u32> {
+            let found = programs.found(query).into_iter();
+            found.map(|p| p.target.pid).collect()
+        };
+        assert_eq!(found("1189"), [1189, 7]);
+        assert_eq!(found("7"), [7, 1189]);
+        assert_eq!(found("port 80"), [1189]);
     }
 
     #[test]

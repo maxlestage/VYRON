@@ -518,13 +518,9 @@ fn program_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> F
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    // Found by its file, its command or its number.
-    let all: Vec<(String, &crate::attach::Program)> = (list.iter())
-        .map(|p| (format!("{} {} {}", p.name, p.command, p.target.pid), p))
-        .collect();
-    let items = filter(&state.query, &all, |(words, _)| words.as_str())
+    let items = (wb.running.programs.found(&state.query))
         .into_iter()
-        .map(|(_, program)| {
+        .map(|program| {
             let since = i64::try_from(now.saturating_sub(program.started)).unwrap_or(0);
             let since = vyron_panel::ago(t, since);
             Item {

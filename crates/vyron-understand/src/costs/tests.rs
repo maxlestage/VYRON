@@ -90,6 +90,24 @@ fn place(function: &str, file: &str, line: usize) -> Place {
     }
 }
 
+/// A compiler gives no line to some of what it makes, as a loop it unrolls.
+#[test]
+fn what_has_no_line_is_charged_to_the_function_it_names() {
+    let project = Project::new("lineless");
+    let main = project.0.join("src/main.rs");
+    let main = main.to_string_lossy();
+    let mut tally = Tally::new(&project.0);
+    let total = place("caisse::Panier::total", &main, 5);
+    tally.add([&place("caisse::Panier::total", &main, 0)].into_iter(), 10);
+    tally.add([&place("caisse::trier", &main, 0), &total].into_iter(), 60);
+    tally.add([&place("caisse::trier", &main, 12), &total].into_iter(), 30);
+    let costs = tally.costs(What::Time).unwrap();
+    let told: Vec<_> = (costs.functions.iter())
+        .map(|f| (f.name.as_str(), f.own, f.with, f.worst_line()))
+        .collect();
+    assert_eq!(told, [("trier", 90, 90, 12), ("Panier.total", 10, 100, 5)]);
+}
+
 #[test]
 fn the_code_of_others_is_charged_to_who_calls_it() {
     let project = Project::new("others");

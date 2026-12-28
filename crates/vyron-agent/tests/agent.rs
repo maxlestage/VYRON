@@ -33,7 +33,7 @@ use std::sync::{Arc, mpsc};
 use vyron_agent::context::{self, Piece};
 use vyron_agent::door::Part;
 use vyron_agent::review::{Unwritten, Written};
-use vyron_agent::verdict::{Proof, Unchecked, Verdict};
+use vyron_agent::verdict::{Proof, Verdict};
 use vyron_agent::{Act, Approval, Copying, Held, Outcome, Permit, Task, Update, run};
 use vyron_agent::{Autonomy, Budget, Limit, Reach, Spent};
 use vyron_agent::{Change, NotReverted};
@@ -591,6 +591,8 @@ fn verdict(name: &str, replies: Vec<&'static str>) -> Verdict {
 #[cfg(unix)]
 #[test]
 fn a_mission_without_a_test_after_its_changes_is_not_proved() {
+    use vyron_agent::verdict::Unchecked;
+
     const TESTS: &str = "```json\n{\"tool\":\"run_tests\",\"command\":\"sh check.sh\"}\n```";
     const EDIT: &str = "```json\n{\"tool\":\"edit_file\",\"path\":\"src/lib.rs\",\"old\":\"    a - b\",\"new\":\"    a + b\"}\n```";
     const RUN: &str = "```json\n{\"tool\":\"run\",\"command\":\"sh check.sh\"}\n```";

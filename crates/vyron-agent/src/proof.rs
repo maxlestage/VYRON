@@ -457,7 +457,6 @@ fn radar(run: &Run, history: &[Run]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
     use vyron_understand::test_radar::TestResult;
 
     fn folder(name: &str) -> std::path::PathBuf {
@@ -957,7 +956,7 @@ mod tests {
         assert!(!late);
         assert_eq!(run.count(Outcome::Passed), 1);
         assert_eq!(run.count(Outcome::Failed), 1);
-        let start = Instant::now();
+        let start = std::time::Instant::now();
         let (run, late) = run_slow(&dir, &cancel);
         assert!(late, "{run:?}");
         assert!(start.elapsed() < Duration::from_secs(5));

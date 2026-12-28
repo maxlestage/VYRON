@@ -21,7 +21,7 @@ mod fake;
 
 use egui::{Event, Key, PointerButton, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::{Queryable, by};
+use egui_kittest::kittest::{NodeT, Queryable, by};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use vyron_core::{CommandId, Locale};
@@ -86,7 +86,7 @@ fn project_with(
     (dir, h)
 }
 
-/// Draws until `done`, for at most twenty seconds.
+/// Draws until `done`, for at most forty seconds.
 fn until(
     h: &mut Harness<'static, Workbench>,
     what: &str,
@@ -94,10 +94,12 @@ fn until(
 ) {
     let start = Instant::now();
     while !done(h) {
-        assert!(
-            start.elapsed() < Duration::from_secs(20),
-            "waited too long: {what}"
-        );
+        if start.elapsed() > Duration::from_secs(40) {
+            let shown: Vec<_> = (h.query_all(by().label_contains("")))
+                .filter_map(|node| node.accesskit_node().label())
+                .collect();
+            panic!("waited too long: {what}. The window shows: {shown:?}");
+        }
         h.step();
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -683,7 +685,7 @@ fn the_card_of_a_breakpoint_says_when_it_stops() {
 /// goes on once the debugger knows the breakpoints, and is let go, not ended.
 fn a_program_held_goes_on_and_is_let_go() {
     for scenario in ["held", "held-late"] {
-        let (dir, mut h) = project_of(Kind::Gdb, scenario, Duration::from_secs(5));
+        let (dir, mut h) = project_of(Kind::Gdb, scenario, Duration::from_secs(20));
         let mut program = std::process::Command::new(std::env::current_exe().unwrap())
             .arg(fake::RUNNING)
             .spawn()

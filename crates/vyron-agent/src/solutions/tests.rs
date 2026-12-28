@@ -1,6 +1,5 @@
 use super::*;
 use crate::Proposed;
-use vyron_understand::test_radar::Outcome;
 
 /// A project whose tests are a script of the shell, and where its copies go.
 struct Bench {
@@ -88,7 +87,12 @@ fn the_one_that_breaks_a_test_is_told() {
     let tests = bad.tests.unwrap();
     assert!(!tests.passed);
     assert_eq!((tests.broken, tests.still), (vec!["total".to_owned()], 0));
-    assert_eq!(tests.run.count(Outcome::Failed), 1);
+    assert_eq!(
+        tests
+            .run
+            .count(vyron_understand::test_radar::Outcome::Failed),
+        1
+    );
     assert!(bad.health < 0, "{}", bad.health);
     assert_eq!(bad.worse, [(health::Kind::Failing, 1)]);
     // The project as it is runs last, only because one fails.

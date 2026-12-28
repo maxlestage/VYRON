@@ -655,11 +655,12 @@ fn a_check_nobody_waits_for_is_seen() {
 #[test]
 fn the_crates_that_wait_exist() {
     /// Their tests run on Windows and macOS: they never wait again.
-    const THERE: [&str; 37] = [
+    const THERE: [&str; 41] = [
         "vyron-acp",
         "vyron-agent",
         "vyron-ai",
         "vyron-app",
+        "vyron-artifacts",
         "vyron-core",
         "vyron-dap",
         "vyron-database-studio",
@@ -675,6 +676,7 @@ fn the_crates_that_wait_exist() {
         "vyron-game-studio",
         "vyron-git",
         "vyron-highlight",
+        "vyron-journal",
         "vyron-lsp",
         "vyron-markdown",
         "vyron-model-studio",
@@ -688,11 +690,13 @@ fn the_crates_that_wait_exist() {
         "vyron-security",
         "vyron-security-toolkit",
         "vyron-settings",
+        "vyron-ssh",
         "vyron-terminal",
         "vyron-tools",
         "vyron-ui",
         "vyron-understand",
         "vyron-update",
+        "vyron-workflow",
     ];
     let text = std::fs::read_to_string(root().join(LIST)).unwrap();
     let waiting = waiting();

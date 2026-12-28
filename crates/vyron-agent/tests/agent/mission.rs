@@ -3,8 +3,6 @@
 
 use super::*;
 use serde_json::json;
-use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
 const END: &str = "```json\n{\"tool\":\"finish\",\"summary\":\"Done.\"}\n```";
 
@@ -164,6 +162,8 @@ fn what_was_spent_before_counts() {
 #[cfg(unix)]
 #[test]
 fn stopping_a_mission_stops_all_it_started() {
+    use std::time::{Duration, Instant};
+
     let root = project("stop-all");
     let command = "(sleep 2; echo late > late.txt) & echo $! > child.txt; sleep 60";
     let (endpoint, _server) = model(vec![act(json!({"tool": "run", "command": command}))]);
@@ -179,7 +179,7 @@ fn stopping_a_mission_stops_all_it_started() {
                 assert!(began.elapsed() < Duration::from_secs(30), "never started");
                 std::thread::sleep(Duration::from_millis(20));
             }
-            cancel.store(true, Ordering::Relaxed);
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         });
         run(task, &cancel, &answers, |u| {
             if matches!(u, Update::Approve { .. }) {

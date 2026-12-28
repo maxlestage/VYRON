@@ -16,7 +16,7 @@ const MAIN: &str = r#"mod panier;
 fn main() {
     let tickets = panier::garder(4000);
     let mut total = 0u64;
-    for client in 0..40 {
+    for client in 0..100 {
         total = total.wrapping_add(panier::remises(client));
         total = total.wrapping_add(panier::ligne(client));
     }
@@ -63,7 +63,7 @@ static char *gardes[4000];\n
 static void garder(void) {\n    for (int n = 0; n < 4000; n++) {\n        gardes[n] = malloc(10000);
         memset(gardes[n], n, 10000);\n    }\n}\n
 static unsigned lente(unsigned c) {\n    for (unsigned n = 0; n < 200000000; n++)
-        c = c * 31 + n;\n    return c;\n}\n
+        c = c * 31 + (n ^ c >> 3);\n    return c;\n}\n
 int main(void) {\n    garder();\n    printf(\"%u %d\\n\", lente(3), gardes[7][3]);\n}\n";
 
 /// A folder of its own, gone at the end.

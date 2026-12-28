@@ -537,11 +537,10 @@ jobs:
           path: ${{ steps.installers.outputs.dmg_x86_64 }}
           archive: false
           retention-days: 30
-      # The `ssh` of macOS, against the sshd it comes with. Not required until
-      # it was seen to start there: without it, its tests say « skipped ».
+      # The `ssh` of macOS, against the sshd it comes with.
       - name: A real SSH server on macOS, for the projects on another computer
         if: matrix.name == 'macos'
-        run: scripts/ssh-server.sh "$RUNNER_TEMP/ssh" >> "$GITHUB_ENV" || echo "::warning::no SSH server on macOS"
+        run: scripts/ssh-server.sh "$RUNNER_TEMP/ssh" >> "$GITHUB_ENV"
       # How a program is started, stopped with all it started, and given its
       # paths, and how VYRON replaces itself, differ on each system: tried
       # here too (Windows has jobs of its own). Last: the packages are

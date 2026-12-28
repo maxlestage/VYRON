@@ -221,6 +221,20 @@ pub fn written_at(rel: &Path, text: &str, line: usize) -> Option<(String, usize)
     Some((found.full_name(), found.line))
 }
 
+/// The definition of this name in the text of a file, when only one has it:
+/// its full name, and its first line.
+pub fn written_as(rel: &Path, text: &str, name: &str) -> Option<(String, usize)> {
+    let last = |name: &str| name.rsplit(['.', ':']).next().unwrap_or(name).to_owned();
+    let wanted = last(name);
+    let items = read::written(rel, text);
+    let mut found = (items.iter())
+        .filter(|i| i.kind != "file")
+        .map(|i| (i.full_name(), i.line))
+        .filter(|(full, _)| last(full) == wanted);
+    let only = found.next()?;
+    found.next().is_none().then_some(only)
+}
+
 /// Reads the project in `root`. Blocks: run it on a thread.
 pub fn build(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Code {
     of_graph(
