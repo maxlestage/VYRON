@@ -229,6 +229,7 @@ impl BuildCenterState {
         }
         self.shown = None;
         let (dir, project) = (host.kept_file("builds"), host.project_now(&asked.root));
+        let room = host.rooms().and_then(|rooms| rooms.room(&asked.root));
         let place = host.runs().enter(Who::BuildCenter, &asked.root);
         let build = asked.clone();
         let task = Task::spawn("vyron-build", &host.repaint(), move |w| {
@@ -250,7 +251,7 @@ impl BuildCenterState {
                 }
             };
             // Asked just above, and let go of when the project is left.
-            let built = builds::build(&build, &|| true, w.stop_flag(), &mut say);
+            let built = builds::build(&build, room, &|| true, w.stop_flag(), &mut say);
             let kept = built.as_ref().ok().and_then(Option::as_ref);
             let unkept = kept.and_then(|build| keep(dir, &project, build));
             (built, unkept)

@@ -113,6 +113,7 @@ impl Shop {
             passed: None,
             shelf: None,
             wall: wall.as_deref(),
+            room: None,
             checks: None,
         };
         let mut all = String::new();

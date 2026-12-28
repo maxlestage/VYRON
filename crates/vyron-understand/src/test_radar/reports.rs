@@ -16,6 +16,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::SystemTime;
+use vyron_core::process::{Room, text_here};
 use vyron_core::script::quote;
 use vyron_filesystem::exclude::Exclude;
 
@@ -43,13 +44,18 @@ pub(super) fn names_its_own(command: &str) -> bool {
 
 /// The folder where a command writes its reports. It goes with the run that
 /// made it, however that one ends.
-pub(super) struct Folder(PathBuf);
+pub(super) struct Folder {
+    place: PathBuf,
+    /// Its name where the command runs.
+    name: String,
+}
 
 impl Folder {
     /// A new one, when the command asks for it.
     pub fn of(
         command: &str,
         place: PathBuf,
+        name: String,
         plan: Option<&Plan>,
     ) -> std::io::Result<Option<Folder>> {
         if !command.contains(HERE) && !names_its_own(command) && plan.is_none() {
@@ -57,30 +63,35 @@ impl Folder {
         }
         // Not one that somebody else would have prepared.
         std::fs::create_dir(&place)?;
-        let folder = Folder(place);
+        let folder = Folder { place, name };
         for (name, text) in plan.into_iter().flat_map(|plan| &plan.files) {
-            std::fs::write(folder.0.join(name), text)?;
+            std::fs::write(folder.place.join(name), text)?;
         }
         Ok(Some(folder))
+    }
+
+    /// Where it is on this computer.
+    pub fn place(&self) -> &Path {
+        &self.place
     }
 
     /// The command, with the name of the folder.
     pub fn put(folder: Option<&Folder>, command: &str) -> String {
         match folder {
-            Some(folder) => command.replace(HERE, &quote(&folder.0.to_string_lossy())),
+            Some(folder) => command.replace(HERE, &quote(&folder.name)),
             None => command.to_owned(),
         }
     }
 
     /// A variable, with the name of the folder.
     pub fn put_in(&self, value: &str) -> OsString {
-        value.replace(HERE, &self.0.to_string_lossy()).into()
+        value.replace(HERE, &self.name).into()
     }
 
     /// What tells Playwright, which has no word for it, to write here; the
     /// second one was that of its older versions.
     pub fn of_playwright(&self) -> [(OsString, Option<OsString>); 2] {
-        let file = self.0.join(OF_PLAYWRIGHT).into_os_string();
+        let file = OsString::from(format!("{}/{OF_PLAYWRIGHT}", self.name));
         [
             "PLAYWRIGHT_JUNIT_OUTPUT_FILE",
             "PLAYWRIGHT_JUNIT_OUTPUT_NAME",
@@ -91,21 +102,21 @@ impl Folder {
     /// All that was written there.
     pub fn files(&self) -> Vec<PathBuf> {
         let mut files = Vec::new();
-        walk(&self.0, 6, &mut |path| files.push(path.to_path_buf()));
+        walk(&self.place, 6, &mut |path| files.push(path.to_path_buf()));
         files
     }
 
     /// The tests told there.
-    pub fn read(&self, root: &Path) -> Vec<TestResult> {
+    pub fn read(&self, root: &Path, room: Option<&dyn Room>) -> Vec<TestResult> {
         let mut files = Vec::new();
-        walk(&self.0, 3, &mut |path| files.push(path.to_path_buf()));
-        read_all(files, root)
+        walk(&self.place, 3, &mut |path| files.push(path.to_path_buf()));
+        read_all(files, root, room)
     }
 }
 
 impl Drop for Folder {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = std::fs::remove_dir_all(&self.place);
     }
 }
 
@@ -120,14 +131,14 @@ impl Before {
     }
 
     /// The tests told by the reports written since.
-    pub fn read_new(&self, root: &Path) -> Vec<TestResult> {
+    pub fn read_new(&self, root: &Path, room: Option<&dyn Room>) -> Vec<TestResult> {
         let mut files: Vec<PathBuf> = in_project(root)
             .into_iter()
             .filter(|(path, now)| self.0.get(path) != Some(now))
             .map(|(path, _)| path)
             .collect();
         files.sort();
-        read_all(files, root)
+        read_all(files, root, room)
     }
 }
 
@@ -187,7 +198,7 @@ fn in_project(root: &Path) -> HashMap<PathBuf, (Option<SystemTime>, u64)> {
 }
 
 /// The tests of several files.
-fn read_all(mut files: Vec<PathBuf>, root: &Path) -> Vec<TestResult> {
+fn read_all(mut files: Vec<PathBuf>, root: &Path, room: Option<&dyn Room>) -> Vec<TestResult> {
     files.sort();
     files.truncate(MOST_FILES);
     let mut left = MOST_BYTES;
@@ -201,6 +212,7 @@ fn read_all(mut files: Vec<PathBuf>, root: &Path) -> Vec<TestResult> {
         }
         if let Ok(bytes) = std::fs::read(&file) {
             left -= meta.len().min(left);
+            let bytes = text_here(room, bytes);
             // What a test printed there may be no text.
             let mut read = read(&String::from_utf8_lossy(&bytes), root);
             // Its groups are then said as those of the others.

@@ -8,9 +8,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
-use vyron_core::process::{self, Ended, Order, Outputs, Step};
+use vyron_core::process::{self, Ended, Order, Outputs, Room, Step};
 use vyron_filesystem::projects::Project;
 use vyron_platform_core::TaskId;
 use vyron_security::veil::Known;
@@ -168,12 +169,14 @@ impl Asked {
     }
 }
 
-/// Builds what is `asked` on the thread that calls; `may` is asked once more
+/// Builds what is `asked` on the thread that calls, on this computer or in a
+/// `room`; `may` is asked once more
 /// just before it starts. `say` is given each line, and how many errors there
 /// are until then. None when it was stopped; an error when nothing ran, and
 /// why.
 pub fn build(
     asked: &Asked,
+    room: Option<Arc<dyn Room>>,
     may: &dyn Fn() -> bool,
     stop: &AtomicBool,
     say: &mut dyn FnMut(String, usize),
@@ -183,6 +186,7 @@ pub fn build(
         command: asked.command.clone(),
         through: Vec::new(),
         folder: asked.root.clone(),
+        room,
         limit: None,
         env: Vec::new(),
         // In their order: some say what is wrong on one, where on the

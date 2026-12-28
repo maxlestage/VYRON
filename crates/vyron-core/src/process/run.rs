@@ -5,7 +5,7 @@
 //! it, and tells what happens as it goes. Those that call it have asked the
 //! person before.
 
-use super::{Output, Tie, closing};
+use super::{Entered, Output, Room, Tie, closing};
 use crate::process;
 use std::ffi::OsString;
 use std::io::{PipeReader, pipe};
@@ -48,6 +48,10 @@ pub struct Order<'a> {
     pub through: Vec<OsString>,
     /// Where it runs.
     pub folder: PathBuf,
+    /// Another place than this computer to run it in; the lines it writes
+    /// then name the files of here. Nothing goes `through` a wall of here to
+    /// get there.
+    pub room: Option<Arc<dyn Room>>,
     /// The longest it runs, from its start.
     pub limit: Option<Duration>,
     /// The variables it is given besides those of VYRON; none for one it does
@@ -163,8 +167,19 @@ pub enum Step<'a> {
 /// example, and is not waited for.
 pub fn run(order: Order, stop: &AtomicBool, say: &mut dyn FnMut(Step)) -> Done {
     let at = SystemTime::now();
+    let room = order.room.clone();
+    let mut say = |step: Step| match (&room, step) {
+        (Some(room), Step::Line(line)) => say(Step::Line(&room.text_here(line))),
+        (_, step) => say(step),
+    };
     let (ended, took, behind) = match begin(&order, stop) {
-        Ok(program) => program.follow(order.limit, stop, say),
+        Ok(program) => {
+            let over = program.follow(order.limit, stop, &mut say);
+            if let (Some(room), Ended::Stopped | Ended::TimedOut) = (&room, &over.0) {
+                room.end(&order.id.to_string());
+            }
+            over
+        }
         Err(ended) => (ended, Duration::ZERO, false),
     };
     Done {
@@ -198,11 +213,25 @@ fn started_by(program: &OsString, args: &[OsString], of: &Command) -> Command {
     command
 }
 
+/// What starts the command of this order there, or why it cannot.
+fn enter(order: &Order, room: &dyn Room) -> Result<Entered, String> {
+    if !order.through.is_empty() {
+        return Err("a command cannot be held in a wall there. Nothing was run.".into());
+    }
+    let mark = order.id.to_string();
+    room.enter(&order.command, &order.folder, &order.env, &mark)
+}
+
 /// Starts the program, or says why nothing started.
 fn begin(order: &Order, stop: &AtomicBool) -> Result<Program, Ended> {
     let why = |e: std::io::Error| Ended::NotStarted(e.to_string());
-    let mut shell = match order.through.split_first() {
-        Some((program, args)) if order.command.is_empty() => alone(program, args, &order.folder),
+    let entered = order.room.as_deref().map(|room| enter(order, room));
+    let entered = entered.transpose().map_err(Ended::NotStarted)?;
+    let way = entered.as_ref().map_or(&order.through, |way| &way.words);
+    let mut shell = match way.split_first() {
+        Some((program, args)) if entered.is_some() || order.command.is_empty() => {
+            alone(program, args, &order.folder)
+        }
         through => {
             let shell = process::shell(&order.command, &order.folder).map_err(why)?;
             match through {
@@ -217,7 +246,7 @@ fn begin(order: &Order, stop: &AtomicBool) -> Result<Program, Ended> {
     if let Some(path) = process::wide_path() {
         shell.env("PATH", path);
     }
-    for (name, value) in &order.env {
+    for (name, value) in entered.as_ref().map_or(&order.env, |way| &way.env) {
         match value {
             Some(value) => shell.env(name, value),
             None => shell.env_remove(name),
@@ -342,12 +371,12 @@ impl Drop for Program {
 struct Lines {
     outputs: Vec<Output>,
     said: Receiver<Vec<u8>>,
-    room: Arc<Room>,
+    between: Arc<Between>,
 }
 
 /// What there is between the threads that read and the one that listens.
 #[derive(Default)]
-struct Room {
+struct Between {
     /// How many bytes were read and not said yet.
     waiting: AtomicUsize,
     /// Nobody listens any more.
@@ -369,7 +398,7 @@ impl Lines {
         let mut lines = Lines {
             outputs: Vec::new(),
             said,
-            room: Arc::default(),
+            between: Arc::default(),
         };
         let (out, to) = pipe()?;
         match outputs {
@@ -393,18 +422,18 @@ impl Lines {
         from: PipeReader,
         sender: Sender<Vec<u8>>,
     ) -> std::io::Result<()> {
-        let room = self.room.clone();
+        let between = self.between.clone();
         let output = Output::read(name, from, move |line| {
             // Its pipe fills up meanwhile, and the program waits: one that
             // writes without end does not fill the memory.
-            while room.waiting.load(Ordering::Relaxed) > MOST_WAITING
-                && !room.left.load(Ordering::Relaxed)
+            while between.waiting.load(Ordering::Relaxed) > MOST_WAITING
+                && !between.left.load(Ordering::Relaxed)
             {
                 std::thread::sleep(Duration::from_millis(1));
             }
-            room.waiting.fetch_add(line.len(), Ordering::Relaxed);
+            between.waiting.fetch_add(line.len(), Ordering::Relaxed);
             // Sent even when nobody listens any more: `leave` takes it.
-            sender.send(line.to_vec()).is_ok() && !room.left.load(Ordering::Relaxed)
+            sender.send(line.to_vec()).is_ok() && !between.left.load(Ordering::Relaxed)
         })?;
         self.outputs.push(output);
         Ok(())
@@ -414,7 +443,9 @@ impl Lines {
     fn next(&self, say: &mut dyn FnMut(Step)) -> Heard {
         match self.said.recv_timeout(LOOK) {
             Ok(line) => {
-                self.room.waiting.fetch_sub(line.len(), Ordering::Relaxed);
+                self.between
+                    .waiting
+                    .fetch_sub(line.len(), Ordering::Relaxed);
                 say(Step::Line(&line));
                 Heard::Line
             }
@@ -426,7 +457,7 @@ impl Lines {
     /// Stops listening, and says what came until then: the lines, then those
     /// left without a line break.
     fn leave(&mut self, say: &mut dyn FnMut(Step)) {
-        self.room.left.store(true, Ordering::Relaxed);
+        self.between.left.store(true, Ordering::Relaxed);
         let outputs = std::mem::take(&mut self.outputs);
         let last: Vec<_> = outputs.into_iter().filter_map(Output::leave).collect();
         for line in self.said.try_iter().chain(last) {
@@ -438,7 +469,7 @@ impl Lines {
 impl Drop for Lines {
     /// No thread waits for room when what listened to it failed.
     fn drop(&mut self) {
-        self.room.left.store(true, Ordering::Relaxed);
+        self.between.left.store(true, Ordering::Relaxed);
     }
 }
 

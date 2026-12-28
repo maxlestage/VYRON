@@ -10214,6 +10214,8 @@ pub struct Strings {
     /// A text of the workflows.
     pub wf_h_old_kernel: &'static str,
     /// A text of the workflows.
+    pub wf_h_no_wall_there: &'static str,
+    /// A text of the workflows.
     pub wf_wall_why: &'static str,
     /// A text of the workflows.
     pub wf_h_timed_out: &'static str,
@@ -10439,6 +10441,8 @@ pub struct Strings {
     pub kf_n_file: &'static str,
     pub kf_n_step: &'static str,
     pub kf_n_asks: &'static str,
+    /// A text of the files kept.
+    pub kf_n_elsewhere: &'static str,
     pub kf_n_key: &'static str,
     pub kf_n_broke: &'static str,
     /// The guide's page about workflows.

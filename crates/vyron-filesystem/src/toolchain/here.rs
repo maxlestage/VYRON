@@ -4,9 +4,10 @@ use super::range::numbers;
 use super::{By, Fit, Kit, Need, by};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
-use vyron_core::process::{self, Ended, Order, Outputs, Step, which};
+use vyron_core::process::{self, Ended, Order, Outputs, Room, Step, which};
 use vyron_core::python;
 use vyron_platform_core::TaskId;
 
@@ -125,16 +126,17 @@ fn version_of(
     stop: &AtomicBool,
     may: &dyn Fn() -> bool,
 ) -> Option<String> {
-    let text = answer(command, asked.folder, env, stop, may)?;
+    let text = answer(command, asked.folder, env, None, stop, may)?;
     version_in(asked.kit, &text)
 }
 
-/// What a command that says a version writes, when it succeeds: it has a few
-/// seconds.
+/// What a command that says a version writes, on this computer or in a `room`,
+/// when it succeeds: it has a few seconds.
 pub fn answer(
     command: &str,
     folder: &Path,
     env: &[(&str, &str)],
+    room: Option<Arc<dyn Room>>,
     stop: &AtomicBool,
     may: &dyn Fn() -> bool,
 ) -> Option<String> {
@@ -143,6 +145,7 @@ pub fn answer(
         command: command.to_owned(),
         through: Vec::new(),
         folder: folder.to_path_buf(),
+        room,
         limit: Some(LIMIT),
         env: (env.iter())
             .map(|(name, value)| (OsString::from(name), Some(OsString::from(value))))

@@ -108,6 +108,7 @@ fn goes(
         passed: None,
         shelf: None,
         wall: None,
+        room: None,
         checks: None,
     };
     let mut over = go_on(workflow, &with, before, stop, &mut |said| {

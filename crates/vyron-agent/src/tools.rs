@@ -1618,6 +1618,7 @@ impl Workspace {
             command: command.to_owned(),
             through: start.through,
             folder: self.root.clone(),
+            room: None,
             limit: Some(limit),
             env,
             outputs: Outputs::Apart,

@@ -41,6 +41,7 @@ run)
 start) echo running >"$here/state" ;;
 stop) echo exited >"$here/state" ;;
 rm) rm -f "$here/state" ;;
+cp) cp -R "${2#abc:}" "${3#abc:}" ;;
 exec)
     shift
     folder=''
@@ -61,8 +62,12 @@ exec)
         case "$*" in
         *"-e /.vyron-ready"*) [ -e "$here/ready" ] ;;
         */.vyron-ready*) : >"$here/ready" ;;
+        "rm -rf /tmp/vyron-"*) "$@" ;;
         esac
         exit
+    fi
+    if [ "$1" = mkdir ]; then
+        exec "$@"
     fi
     if [ -z "$folder" ]; then
         echo "vyron /bin/sh"

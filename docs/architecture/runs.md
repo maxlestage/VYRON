@@ -57,7 +57,10 @@ Un projet peut décrire son environnement dans `.devcontainer/devcontainer.json`
 - **Aucune valeur n'est dans les mots** : `docker` reçoit les variables qui peuvent porter un secret par son environnement, et la ligne n'a que leur nom.
 - **Finir `docker exec` ne finit pas ce qu'il a lancé.** Chaque terminal porte donc une marque dans l'environnement du conteneur, et VYRON y arrête tout ce qui la porte.
 - Ce qui a été démarré pendant la séance s'arrête quand VYRON se ferme, sans l'attendre, sauf si le projet dit `"shutdownAction": "none"`.
-- **Pas encore dans le conteneur** : les serveurs de langage, le débogueur, Test Radar, Build Center, les enchaînements et l'agent. La fenêtre le dit.
+- **Le moteur sait qu'on peut lancer ailleurs.** `Order.room` reçoit un `process::Room` : il dit comment y lancer la commande, traduit les chemins de là-bas dans ce qui revient, prête et rapporte un dossier, et finit ce qui reste. Test Radar, Build Center et les enchaînements s'en servent, sans rien savoir de Docker.
+- **Rien n'y est mis à l'abri.** Un ordre qui demande un mur et un autre lieu est refusé, sans rien lancer.
+- **Une étape dit où elle a été faite.** Le lieu compte dans son empreinte et dans l'origine de ce qu'elle garde ; un fichier fait là-bas n'est pas refait ici.
+- **Pas encore dans le conteneur** : les serveurs de langage, le débogueur, Performance Observatory, Build Flow et l'agent. La fenêtre le dit.
 
 ## Une seule fin
 Quand un outil finit, il le dit par `Host::run_over` : tout le dossier est annoncé comme changé ([les événements](event-system.md)), et la barre du bas dit la fin, avec le nom du projet si un autre est affiché. Un arrêt demandé ne dit rien : vous le savez.

@@ -1,10 +1,13 @@
 //! A program of a terminal in the container. Its `docker` is started by the
 //! terminal; what it runs there is ended with it.
 
-use crate::engine::{Docker, Inside};
+use crate::description::Variable;
+use crate::engine::{Docker, Fault, Inside};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use vyron_core::process::{Entered, Room, moved, plain};
 use vyron_platform_core::TaskId;
 
 /// The container of a project that runs, for all that use it.
@@ -35,12 +38,7 @@ impl Joined {
     /// What a program there wrote, the places of the project as they are
     /// here.
     pub fn text_here(&self, text: &str) -> String {
-        let there = format!("{}/", self.inside.folder.trim_end_matches('/'));
-        if there.len() == 1 {
-            return text.to_owned();
-        }
-        let here = format!("{}/", self.root.display());
-        text.replace(&there, &here)
+        String::from_utf8_lossy(&Room::text_here(self, text.as_bytes())).into_owned()
     }
 
     /// Where a file named there is here; none for one that is not of the
@@ -58,6 +56,89 @@ impl Joined {
         }
         Some(path)
     }
+}
+
+impl Room for Joined {
+    fn name(&self) -> String {
+        let id: String = self.inside.id.chars().take(12).collect();
+        format!("container {id}")
+    }
+
+    fn enter(
+        &self,
+        command: &str,
+        folder: &Path,
+        env: &[(OsString, Option<OsString>)],
+        mark: &str,
+    ) -> Result<Entered, String> {
+        let mut inside = self.inside.clone();
+        inside.folder = self.there(folder).ok_or_else(|| {
+            let folder = folder.display();
+            format!("{folder} is not a folder of the container. Nothing was run.")
+        })?;
+        for (name, value) in env {
+            let name = name.to_string_lossy().into_owned();
+            inside.shell_env.retain(|v| v.name != name);
+            inside.env.retain(|v| v.name != name);
+            inside.env.push(Variable {
+                name,
+                value: value.as_ref().map(|v| v.to_string_lossy().into_owned()),
+                // It may be a secret.
+                from_here: true,
+            });
+        }
+        let gone = taken_away(&mut inside);
+        let exec = self.docker.exec(&inside, false, Some(mark));
+        let mut words = vec![exec.program.into_os_string()];
+        let shell = ["/bin/sh".to_owned(), "-c".to_owned(), command.to_owned()];
+        let rest = exec.args.into_iter().chain(gone).chain(shell);
+        words.extend(rest.map(OsString::from));
+        let env = exec.env.into_iter();
+        let env = env.map(|(name, value)| (name.into(), value.map(Into::into)));
+        Ok(Entered {
+            words,
+            env: env.collect(),
+        })
+    }
+
+    fn end(&self, mark: &str) {
+        // Gone with the container, it needs no end.
+        let _ = self.docker.end(&self.inside, mark);
+    }
+
+    fn text_here(&self, text: &[u8]) -> Vec<u8> {
+        let here = plain(&self.root).to_string_lossy().replace('\\', "/");
+        moved(text, &self.inside.folder, &here)
+    }
+
+    fn lend(&self, folder: &Path, there: &str) -> Result<(), String> {
+        let lent = self.docker.lend(&self.inside, folder, there);
+        lent.map_err(|fault| match fault {
+            Fault::Silent(why) | Fault::Failed { said: why, .. } => why,
+            Fault::NoDocker | Fault::Stopped => "Docker is no longer there.".into(),
+        })
+    }
+
+    fn bring(&self, there: &str, folder: &Path) {
+        // What does not come is not read, and the tests say what they said.
+        let _ = self.docker.bring(&self.inside.id, there, folder);
+    }
+}
+
+/// Takes out the variables the project takes away, and gives the words that
+/// take them away there before a program: this computer can have one of the
+/// same name.
+fn taken_away(inside: &mut Inside) -> Vec<String> {
+    let env = std::mem::take(&mut inside.env);
+    let (kept, gone): (Vec<_>, Vec<_>) = env.into_iter().partition(|v| v.value.is_some());
+    inside.env = kept;
+    let is_name = |n: &String| n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    let gone: Vec<String> = gone.into_iter().map(|v| v.name).filter(is_name).collect();
+    if gone.is_empty() {
+        return Vec::new();
+    }
+    let script = format!("unset {}; exec \"$0\" \"$@\"", gone.join(" "));
+    vec!["/bin/sh".into(), "-c".into(), script]
 }
 
 /// One program of a terminal there.
@@ -105,19 +186,10 @@ impl Run {
     ) -> (String, Vec<String>, Vec<(String, String)>) {
         let mut inside = self.joined.inside.clone();
         inside.folder.clone_from(&self.folder);
-        // What the project takes away is taken away there: this computer can
-        // have a variable of the same name.
-        let (kept, gone) = inside.env.into_iter().partition(|v| v.value.is_some());
-        inside.env = kept;
-        let gone: Vec<String> = gone.into_iter().map(|v| v.name).collect();
+        let gone = taken_away(&mut inside);
         let exec = self.joined.docker.exec(&inside, true, Some(&self.mark));
         let mut words = exec.args;
-        let is_name = |n: &String| n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-        let gone: Vec<String> = gone.into_iter().filter(is_name).collect();
-        if !gone.is_empty() {
-            let script = format!("unset {}; exec \"$0\" \"$@\"", gone.join(" "));
-            words.extend(["/bin/sh".into(), "-c".into(), script]);
-        }
+        words.extend(gone);
         words.push(program.to_owned());
         words.extend(args.iter().cloned());
         let env = exec.env.into_iter();
@@ -142,7 +214,7 @@ impl Drop for Run {
         // with it: the container is then stopped whole.
         let ending = std::thread::Builder::new().name("vyron-container-end".into());
         let _ = ending.spawn(move || {
-            let _ = joined.docker.end(&joined.inside.id, &mark);
+            let _ = joined.docker.end(&joined.inside, &mark);
         });
     }
 }

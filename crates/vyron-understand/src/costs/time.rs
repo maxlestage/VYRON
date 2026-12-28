@@ -238,6 +238,7 @@ fn lines(
         command: format!("{samply} load --no-open {file}"),
         through: Vec::new(),
         folder: runs.dir.to_path_buf(),
+        room: None,
         limit: Some(LINES),
         env: Vec::new(),
         outputs: Outputs::Apart,

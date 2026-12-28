@@ -192,7 +192,7 @@ fn a_build_goes_on_during_a_visit() {
             task: Task::spawn("tests-build", &vyron_panel::task::Repaint::default(), {
                 move |w| {
                     (
-                        builds::build(&build, &|| true, w.stop_flag(), &mut |_, _| {}),
+                        builds::build(&build, None, &|| true, w.stop_flag(), &mut |_, _| {}),
                         None,
                     )
                 }

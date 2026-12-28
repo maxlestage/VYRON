@@ -340,6 +340,7 @@ impl Runner<'_> {
             command,
             through: Vec::new(),
             folder: self.dir.to_path_buf(),
+            room: None,
             limit: None,
             env,
             outputs: Outputs::Apart,

@@ -625,16 +625,51 @@ impl Docker {
     }
 
     /// Ends what was started with this mark: once `docker` is gone, what it
-    /// ran in the container goes on.
-    pub fn end(&self, id: &str, mark: &str) -> Result<(), Fault> {
+    /// ran in the container goes on. The one who ran it does: the variables
+    /// of a program are hidden from the others, the administrator of the
+    /// container among them.
+    pub fn end(&self, inside: &Inside, mark: &str) -> Result<(), Fault> {
         if !is_mark(mark) {
             return Ok(());
         }
         let script = END.replace("MARK", mark);
-        let asked = words(&["exec", "-u", "0", id, "/bin/sh", "-c", &script]);
+        let asked = words(&[
+            "exec",
+            "-u",
+            &inside.user,
+            &inside.id,
+            "/bin/sh",
+            "-c",
+            &script,
+        ]);
         self.answer(asked, &AtomicBool::new(false))?
             .map(drop)
             .map_err(Fault::Silent)
+    }
+
+    /// Makes a folder there for the one who runs the commands, with the files
+    /// of this one of here.
+    pub(crate) fn lend(&self, inside: &Inside, folder: &Path, there: &str) -> Result<(), Fault> {
+        let (id, user) = (inside.id.as_str(), inside.user.as_str());
+        self.short(&["exec", "-u", user, id, "mkdir", "-m", "700", there])?;
+        let is_empty = std::fs::read_dir(folder).is_ok_and(|mut files| files.next().is_none());
+        if is_empty {
+            return Ok(());
+        }
+        let from = format!("{}/.", process::plain(folder).display());
+        self.short(&["cp", &from, &format!("{id}:{there}")])?;
+        // Docker gives them to the administrator.
+        self.short(&["exec", "-u", "0", id, "chown", "-R", user, there])
+    }
+
+    /// Brings a folder of there, or a file, in the place of this one of here,
+    /// and takes it away there.
+    pub(crate) fn bring(&self, id: &str, there: &str, here: &Path) -> Result<(), Fault> {
+        let all = if here.is_dir() { "/." } else { "" };
+        let to = process::plain(here).to_string_lossy().into_owned();
+        let brought = self.short(&["cp", &format!("{id}:{there}{all}"), &to]);
+        self.short(&["exec", "-u", "0", id, "rm", "-rf", there])?;
+        brought
     }
 
     /// Stops the container; it is kept.
@@ -691,6 +726,7 @@ fn follow(
         command,
         through,
         folder: folder.to_path_buf(),
+        room: None,
         limit,
         env,
         outputs: Outputs::Apart,

@@ -15,6 +15,7 @@ fn order(command: &str, folder: &Path) -> Order<'static> {
         command: command.to_owned(),
         through: Vec::new(),
         folder: folder.to_path_buf(),
+        room: None,
         limit: None,
         env: Vec::new(),
         outputs: Outputs::Apart,

@@ -1,5 +1,5 @@
-//! The development container of a project: its terminals and its tasks run in
-//! it. `docker` is made up: what runs "in the container" runs here, with
+//! The development container of a project: its terminals, its tasks, its tests
+//! and its workflows run in it. `docker` is made up: what runs "in the container" runs here, with
 //! `IN_THE_CONTAINER=yes`.
 
 use crate::common::*;
@@ -9,6 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use vyron_core::CommandId;
 use vyron_ui::{Options, Workbench};
+use vyron_understand::test_radar::Outcome;
 
 /// A project that describes one, and the `docker` made up for it.
 fn shop(name: &str) -> (PathBuf, PathBuf) {
@@ -37,8 +38,10 @@ fn shop(name: &str) -> (PathBuf, PathBuf) {
 }
 
 fn window(root: &std::path::Path, docker: PathBuf) -> Harness<'static, Workbench> {
+    let data = root.with_file_name("data");
     let options = Options {
         docker: Some(docker),
+        paths: Some(vyron_settings::Paths::under(&data, &data)),
         ..Options::default()
     };
     let mut h = harness(options, vec![Some(root.to_path_buf())]);
@@ -121,4 +124,63 @@ fn closing_vyron_stops_the_container() {
         assert!(from.elapsed().as_secs() < 30, "{said}");
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+}
+
+/// Opens this window, and clicks its button once it is there.
+fn press(h: &mut Harness<'static, Workbench>, window: CommandId, button: &str) {
+    h.state_mut().run(window);
+    settle(h);
+    h.query_all_by_label_contains(button)
+        .last()
+        .unwrap()
+        .click();
+    h.run_steps(3);
+}
+
+#[test]
+fn the_tests_and_the_workflows_run_in_the_container() {
+    let (root, docker) = shop("container-tools");
+    let test = "import os, unittest\n\n\nclass Place(unittest.TestCase):\n    \
+                def test_place(self):\n        \
+                self.assertEqual(os.environ.get('IN_THE_CONTAINER'), 'yes')\n";
+    std::fs::write(root.join("test_place.py"), test).unwrap();
+    std::fs::write(root.join("pyproject.toml"), "[project]\nname = \"shop\"\n").unwrap();
+    let workflow = "format = 1\n[[workflow]]\nid = \"all\"\n\
+                    [[workflow.step]]\nid = \"where\"\n\
+                    run = 'echo \"flow $IN_THE_CONTAINER\" > flow.txt'\n\
+                    [[workflow.step]]\nid = \"sheltered\"\nneeds = [\"where\"]\n\
+                    run = 'echo no > sheltered.txt'\nwrites = []\n";
+    std::fs::write(root.join("vyron.workflow.toml"), workflow).unwrap();
+    let mut h = window(&root, docker);
+    let tested = |h: &mut Harness<'static, Workbench>| {
+        press(h, CommandId::ShowTestRadar, "Run the tests");
+        until(h, "the tests end", |h| !h.understand.test_radar.running());
+        settle(h);
+        let last = h.state().understand.test_radar.runs.last().cloned();
+        h.state_mut().understand.test_radar.open = false;
+        h.run();
+        let state = &h.state().understand.test_radar;
+        let why = (h.state().message(), &state.command, &state.runs);
+        let run = last.unwrap_or_else(|| panic!("no run is kept: {why:?}"));
+        assert_eq!(run.results.len(), 1, "{run:?}");
+        run.results[0].outcome
+    };
+    // Not on this computer: there, this test fails.
+    assert_eq!(tested(&mut h), Outcome::Failed);
+    start(&mut h);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert_eq!(tested(&mut h), Outcome::Passed);
+
+    press(&mut h, CommandId::ShowWorkflows, "Run");
+    until(&mut h, "the workflow ends", |h| {
+        !h.understand.workflows.running()
+    });
+    settle(&mut h);
+    let flow = std::fs::read_to_string(root.join("flow.txt")).unwrap();
+    assert_eq!(flow, "flow yes\n");
+    // VYRON puts up no wall there, so this one does not run at all.
+    assert!(!root.join("sheltered.txt").exists());
+    let why = h.query_all_by_label_contains("no shelter inside a container");
+    assert!(why.count() > 0);
 }

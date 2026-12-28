@@ -376,7 +376,7 @@ fn runs(root: &Path, command: &str) -> Run {
     run(
         root,
         command,
-        &[],
+        None,
         &|| true,
         &AtomicBool::new(false),
         &mut |_| {},

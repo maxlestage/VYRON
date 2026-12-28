@@ -128,7 +128,7 @@ mod run {
         stage.wait(|p| !p.view.is_busy());
         let said = std::mem::take(&mut stage.host().said);
         assert_eq!(said, [(Level::Info, "Container ready: Shop".to_owned())]);
-        stage.assert_shows(&["Running", "The terminals and the tasks of the project run"]);
+        stage.assert_shows(&["Running", "The terminals, the tasks, the tests"]);
         let joined = room(&mut stage, root).unwrap();
         assert_eq!(joined.inside.user, "nora");
         assert_eq!(joined.name, "Shop");

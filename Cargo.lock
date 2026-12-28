@@ -5734,6 +5734,7 @@ dependencies = [
 name = "vyron-core"
 version = "0.1.0"
 dependencies = [
+ "memchr",
  "quote",
  "regex",
  "regex-syntax",

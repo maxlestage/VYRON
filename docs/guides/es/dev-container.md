@@ -4,7 +4,7 @@
 
 Muchos proyectos describen su entorno en un archivo `.devcontainer/devcontainer.json`: qué herramientas y en qué versiones. VYRON arranca ese entorno con Docker. No hay nada más que instalar, y tus archivos se quedan en tu ordenador.
 
-**Es un comienzo.** Los terminales y las tareas se ejecutan en él. Los servidores de lenguaje, el depurador, Test Radar, Build Center, los flujos y el agente siguen usando las herramientas de tu ordenador. Se ha probado con un Docker real en Linux; todavía no en Windows ni en macOS.
+**Es un comienzo.** Los terminales, las tareas, las pruebas, Build Center y los flujos se ejecutan en él. Los servidores de lenguaje, el depurador, Performance Observatory, Build Flow y el agente siguen usando las herramientas de tu ordenador. Se ha probado con un Docker real en Linux; todavía no en Windows ni en macOS.
 
 ## Arrancarlo
 
@@ -31,6 +31,10 @@ Un triángulo marca lo que merece una lectura atenta. Si la imagen pide más que
 - Para un terminal de tu ordenador, elige su shell en el menú junto a *+*.
 - Un archivo nombrado por un programa del contenedor se abre con un clic, en su sitio aquí.
 - Lo que creas en el contenedor también es tuyo aquí.
+- Test Radar, Build Center y los flujos también lo siguen, una vez unido el contenedor. Sus errores siguen llevando a tus archivos.
+- Un paso hecho en tu ordenador se rehace en el contenedor: sus herramientas son otras.
+- Un paso que pide protección (`writes` o `internet`) no se lanza allí: VYRON no la pone dentro de un contenedor, y lo dice.
+- Un entorno de Python (`.venv`) creado en tu ordenador no funciona en el contenedor: créalo de nuevo allí.
 
 ## Detener, rehacer, eliminar
 

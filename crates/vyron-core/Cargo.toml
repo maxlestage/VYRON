@@ -19,6 +19,7 @@ toml.workspace = true
 
 [dependencies]
 vyron-platform-core.workspace = true
+memchr = "2.8.4"
 regex.workspace = true
 regex-syntax.workspace = true
 serde.workspace = true

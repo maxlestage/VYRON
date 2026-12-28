@@ -460,7 +460,7 @@ mod tests {
         let command = command.replace("bash -n", "sh -n");
         let run = || {
             let cancel = std::sync::atomic::AtomicBool::new(false);
-            let mut run = test_radar::run(&dir, &command, &[], &|| true, &cancel, &mut |_| {});
+            let mut run = test_radar::run(&dir, &command, None, &|| true, &cancel, &mut |_| {});
             run.command = command.replace("./bin/shellcheck ", "shellcheck ");
             read(&mut run);
             let of = |r: &TestResult| {

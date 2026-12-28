@@ -743,6 +743,7 @@ fn how(how: &How, t: &Strings, colors: &Palette) -> (&'static str, String, Color
         | How::NotAll
         | How::Unkept(_)
         | How::NoWall(_)
+        | How::NoWallThere
         | How::NotStarted(_)
         | How::Lost
         | How::TimedOut(_)
@@ -765,6 +766,7 @@ pub(crate) fn ended(how: &How, t: &Strings) -> String {
         How::Unkept(why) => fill(t.wf_h_unkept, &[&unkept(why, t)]),
         How::NoWall(Lack::System) => t.wf_h_no_wall.to_owned(),
         How::NoWall(Lack::Kernel) => t.wf_h_old_kernel.to_owned(),
+        How::NoWallThere => t.wf_h_no_wall_there.to_owned(),
         How::NotStarted(why) => fill(t.wf_h_not_started, &[&t.plain(why)]),
         How::Lost => t.wf_h_lost.to_owned(),
         How::TimedOut(limit) => fill(t.wf_h_timed_out, &[&time(t, *limit)]),
@@ -925,6 +927,7 @@ pub(super) fn stands(
                 | How::Refused
                 | How::NoKey(_)
                 | How::NoWall(_)
+                | How::NoWallThere
         );
         if ran {
             text = format!("{text} · {}", duration(t, left.took));

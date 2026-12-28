@@ -31,7 +31,7 @@ use vyron_core::Strings;
 use vyron_core::checks::Checks;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_core::process::{Place, Who};
+use vyron_core::process::{Place, Room, Who};
 use vyron_filesystem::projects::Known;
 use vyron_filesystem::{Exclude, tasks};
 use vyron_panel::host::Host;
@@ -468,13 +468,14 @@ impl WorkflowsState {
         let exclude = Exclude::clone(&host.exclude());
         let answers = Answers::default();
         let checks = host.checks(&root);
+        let room = host.rooms().and_then(|rooms| rooms.room(&root));
         let task = go(
             workflow.clone(),
             root,
             exclude,
             (place, record, part),
             (keys, answers.clone(), shelf),
-            (host.wall(), checks),
+            (host.wall(), checks, room),
             &host.repaint(),
         );
         self.step = None;
@@ -604,6 +605,14 @@ pub(crate) fn page(root: &Path, held: &dyn Fn(&Path) -> bool, t: &Strings) -> Pa
     }
 }
 
+/// What is around the steps: what puts up a wall, the extensions, and another
+/// place than this computer.
+type Around = (
+    Option<PathBuf>,
+    Option<Arc<dyn Checks>>,
+    Option<Arc<dyn Room>>,
+);
+
 /// Runs a workflow in the background. The person asked for it just before.
 fn go(
     workflow: Workflow,
@@ -611,7 +620,7 @@ fn go(
     exclude: Exclude,
     (place, record, part): (Place, Record, Part),
     (keys, answers, shelf): (Keys, Answers, Option<shelf::Place>),
-    (wall, checks): (Option<PathBuf>, Option<Arc<dyn Checks>>),
+    (wall, checks, room): Around,
     repaint: &Repaint,
 ) -> Task<Given, Vec<Said>> {
     Task::spawn("vyron-workflow", repaint, move |w| {
@@ -638,6 +647,7 @@ fn go(
             passed: passed.as_ref(),
             shelf: shelf.as_ref(),
             wall: wall.as_deref(),
+            room,
             checks: checks.as_deref(),
         };
         let mut all = Vec::new();

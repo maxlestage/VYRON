@@ -26,10 +26,10 @@ use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::LazyLock;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
-use vyron_core::process::{self, Ended, Order, Outputs, Step};
+use vyron_core::process::{self, Ended, Order, Outputs, Room, Step, text_here};
 use vyron_core::python;
 use vyron_core::script::quote;
 use vyron_filesystem::exclude::Exclude;
@@ -1360,11 +1360,12 @@ impl Results {
 
     /// What the tests wrote there: nothing of another file, that a link would
     /// lead to.
-    fn text(&self) -> Option<String> {
+    fn text(&self, room: Option<&dyn Room>) -> Option<String> {
         let meta = std::fs::symlink_metadata(&self.0).ok()?;
         (meta.is_file() && meta.len() <= Self::MOST)
-            .then(|| std::fs::read_to_string(&self.0).ok())
+            .then(|| std::fs::read(&self.0).ok())
             .flatten()
+            .and_then(|text| String::from_utf8(text_here(room, text)).ok())
     }
 }
 
@@ -1374,18 +1375,21 @@ impl Drop for Results {
     }
 }
 
-/// Runs the tests, saying how far they are. They receive the variables of
-/// VYRON but those named in `without`. Blocks until they end or `cancel` is
-/// set; `may` is asked again just before they start.
+/// Runs the tests, saying how far they are, on this computer or in a `room`.
+/// Blocks until they end or `cancel` is set; `may` is asked again just before
+/// they start.
 pub fn run(
     root: &Path,
     command: &str,
-    without: &[OsString],
+    room: Option<Arc<dyn Room>>,
     may: &dyn Fn() -> bool,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(Progress),
 ) -> Run {
-    let within = Within::without(without);
+    let within = Within {
+        room,
+        ..Within::default()
+    };
     run_within(within, root, command, may, cancel, progress).0
 }
 
@@ -1394,7 +1398,7 @@ pub fn run(
 pub fn run_measured(
     root: &Path,
     command: &str,
-    without: &[OsString],
+    room: Option<Arc<dyn Room>>,
     may: &dyn Fn() -> bool,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(Progress),
@@ -1409,7 +1413,10 @@ pub fn run_measured(
     if plan.command.is_empty() {
         return (None, Err(lack()));
     }
-    let within = Within::without(without);
+    let within = Within {
+        room,
+        ..Within::default()
+    };
     let mut covered = Covered::default();
     let asked = Some((&plan, &mut covered));
     let (mut run, _) = run_asked(within, root, command, asked, may, cancel, progress);
@@ -1447,16 +1454,8 @@ pub struct Within {
     /// Where they can write their results, when it is not in the temporary
     /// folder of the computer.
     pub temp: Option<PathBuf>,
-}
-
-impl Within {
-    /// No limit, and the variables of VYRON but these.
-    fn without(names: &[OsString]) -> Within {
-        Within {
-            env: names.iter().map(|name| (name.clone(), None)).collect(),
-            ..Within::default()
-        }
-    }
+    /// Another place than this computer to run them in.
+    pub room: Option<Arc<dyn Room>>,
 }
 
 /// The same, held `within` limits: and whether the time is what stopped them.
@@ -1496,14 +1495,37 @@ fn run_asked(
     };
     // Named after the run: another one of the same folder has its own.
     let temp = within.temp.unwrap_or_else(std::env::temp_dir);
-    let json = Results(temp.join(format!("vyron-tests-{id}.json")));
-    let plan = asked.as_ref().map(|(plan, _)| *plan);
+    let room = within.room.as_deref();
     let place = temp.join(format!("vyron-tests-{id}"));
-    let folder = match reports::Folder::of(command, place, plan) {
+    // Its name where the tests run.
+    let name = match room {
+        Some(_) => format!("/tmp/vyron-tests-{id}"),
+        None => place.to_string_lossy().into_owned(),
+    };
+    let json = Results(place.with_extension("json"));
+    let json_name = format!("{name}.json");
+    let plan = asked.as_ref().map(|(plan, _)| *plan);
+    let folder = match reports::Folder::of(command, place, name.clone(), plan) {
         Ok(folder) => folder,
         Err(e) => {
             run.tail = e.to_string();
             return (run, false);
+        }
+    };
+    if let (Some(room), Some(folder)) = (room, &folder)
+        && let Err(why) = room.lend(folder.place(), &name)
+    {
+        run.tail = why;
+        return (run, false);
+    }
+    // What the tests wrote elsewhere than here.
+    let bring = || {
+        let Some(room) = room else { return };
+        if let Some(folder) = &folder {
+            room.bring(&name, folder.place());
+        }
+        if command.contains("{json}") {
+            room.bring(&json_name, &json.0);
         }
     };
     // Those a tool leaves in the project, when nothing else tells its tests.
@@ -1529,14 +1551,14 @@ fn run_asked(
         .and_then(|plan| plan.left)
         .map(|left| covered::Before::of(folder_of(command, root).join(left)));
     let whole = |command: &str| {
-        reports::Folder::put(folder.as_ref(), command)
-            .replace("{json}", &quote(&json.0.to_string_lossy()))
+        reports::Folder::put(folder.as_ref(), command).replace("{json}", &quote(&json_name))
     };
     let order = Order {
         id,
         command: whole(plan.map_or(command, |plan| &plan.command)),
         through: within.through.clone(),
         folder: root.to_path_buf(),
+        room: within.room.clone(),
         limit: within.limit,
         env: env.clone(),
         // Rythme writes the marks of the tests on one output and why they
@@ -1581,6 +1603,7 @@ fn run_asked(
         Ended::Stopped | Ended::TimedOut => run.stopped = true,
         Ended::NotStarted(why) => {
             run.tail.clone_from(why);
+            bring();
             return (run, false);
         }
         Ended::Lost => {}
@@ -1597,6 +1620,7 @@ fn run_asked(
                 command: whole(then),
                 through: within.through,
                 folder: root.to_path_buf(),
+                room: within.room.clone(),
                 limit: Some(Duration::from_secs(120)),
                 env,
                 outputs: Outputs::Together,
@@ -1605,13 +1629,19 @@ fn run_asked(
             // What it could not say is not there to be read.
             let _ = process::run(order, cancel, &mut |_| {});
         }
+        bring();
         let mut files = folder.files();
         files.extend(lines_left.iter().flat_map(covered::Before::written));
-        **covered = covered::read(files, &folder_of(command, root), root);
+        **covered = covered::read(files, &folder_of(command, root), root, room);
+    } else {
+        bring();
     }
-    let mut told = folder.map(|folder| folder.read(root)).unwrap_or_default();
+    let mut told = folder
+        .as_ref()
+        .map(|folder| folder.read(root, room))
+        .unwrap_or_default();
     if let Some(left) = left {
-        told.extend(left.read_new(root));
+        told.extend(left.read_new(root, room));
     }
     let by_report = !told.is_empty();
     reader.told(told);
@@ -1623,7 +1653,7 @@ fn run_asked(
     if by_report && run.exit == Some(0) {
         run.tail.clear();
     }
-    if let Some(text) = json.text() {
+    if let Some(text) = json.text(room) {
         results.extend(read_js(&text, root));
         if !results.is_empty() {
             run.tail.clear();
@@ -2521,7 +2551,7 @@ Ran 7 tests in 0.001s
             let run = run(
                 &dir,
                 "printf '=== RUN   TestA\\n--- FAIL: TestA (0.50s)\\n    calc_test.go:3: no\\nFAIL\\tcalc\\t0.5s\\n'; exit 1",
-                &[],
+                None,
                 &|| true,
                 &cancel,
                 &mut |_| {},
@@ -2536,7 +2566,7 @@ Ran 7 tests in 0.001s
             let broken = super::run(
                 &dir,
                 "echo 'error: could not compile'; exit 101",
-                &[],
+                None,
                 &|| true,
                 &cancel,
                 &mut |_| {},
@@ -2557,7 +2587,7 @@ Ran 7 tests in 0.001s
         let run = run(
             &dir,
             "sleep 20 & printf 'error: one\\nerror: the last'; exit 101",
-            &[],
+            None,
             &|| true,
             &AtomicBool::new(false),
             &mut |_| {},
@@ -2576,7 +2606,7 @@ Ran 7 tests in 0.001s
         let run = run(
             &dir,
             "sleep 1.1; i=0; while [ $i -lt 5000 ]; do i=$((i+1)); echo said $i; done",
-            &[],
+            None,
             &|| true,
             &AtomicBool::new(false),
             &mut |_| {},
@@ -2619,15 +2649,14 @@ Ran 7 tests in 0.001s
         };
         let said = |without: &[OsString]| {
             let cancel = AtomicBool::new(false);
-            run(
-                &std::env::temp_dir(),
-                &command,
-                without,
-                &|| true,
-                &cancel,
-                &mut |_| {},
-            )
-            .tail
+            let within = Within {
+                env: without.iter().map(|name| (name.clone(), None)).collect(),
+                ..Within::default()
+            };
+            let folder = std::env::temp_dir();
+            run_within(within, &folder, &command, &|| true, &cancel, &mut |_| {})
+                .0
+                .tail
         };
         let all = said(&[]);
         assert!(all.contains(&given), "{given} is not in {all:?}");
@@ -2643,7 +2672,7 @@ Ran 7 tests in 0.001s
         let done = run(
             &dir,
             "echo ran> \"its mark.txt\"",
-            &[],
+            None,
             &|| true,
             &AtomicBool::new(false),
             &mut |_| {},
@@ -2861,7 +2890,7 @@ Ran 7 tests in 0.001s
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         for command in ["./cargo test", "./cargo +stable -q test --no-fail-fast"] {
             let stop = AtomicBool::new(false);
-            let run = run(&dir, command, &[], &|| true, &stop, &mut |_| {});
+            let run = run(&dir, command, None, &|| true, &stop, &mut |_| {});
             assert_eq!(run.count(Outcome::Passed), 40);
             let own = |r: &TestResult| r.name == format!("in_{}", r.suite);
             assert!(run.results.iter().all(own), "{:?}", run.results);
@@ -2889,7 +2918,7 @@ Ran 7 tests in 0.001s
             let run = run(
                 &dir,
                 "./rythme test",
-                &[],
+                None,
                 &|| true,
                 &AtomicBool::new(false),
                 &mut |_| {},
@@ -3041,7 +3070,7 @@ Ran 7 tests in 0.001s
     }
 
     fn run_until(dir: &Path, command: &str, cancel: &AtomicBool) -> Run {
-        run(dir, command, &[], &|| true, cancel, &mut |_| {})
+        run(dir, command, None, &|| true, cancel, &mut |_| {})
     }
 
     fn run_quietly(dir: &Path, command: &str) -> Run {

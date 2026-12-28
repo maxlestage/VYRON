@@ -5,10 +5,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use vyron_container::{
     Again, Docker, Fault, Inside, Joined, Moment, Phase, Rooms, Run, Step, read,
 };
-use vyron_core::process::no_window;
+use vyron_core::process::{self, Ended, Order, Outputs, no_window};
+use vyron_platform_core::TaskId;
 
 /// A small image, from a place that does not count its visitors.
 const IMAGE: &str = "public.ecr.aws/docker/library/debian:stable-slim";
@@ -280,9 +282,9 @@ fn what_a_run_left_there_ends_with_it() {
     one.kill().unwrap();
     one.wait().unwrap();
     assert!(running("one"));
-    shop.docker.end(&inside.id, "one").unwrap();
+    shop.docker.end(&inside, "one").unwrap();
     assert!(!running("one") && running("two"));
-    shop.docker.end(&inside.id, "two").unwrap();
+    shop.docker.end(&inside, "two").unwrap();
     two.wait().unwrap();
     assert!(!running("two"));
 
@@ -362,4 +364,96 @@ fn the_files_made_there_are_for_the_person_here() {
     shop.run(&inside, "echo hello > mine.txt; echo hello > ~/mine.txt");
     assert_eq!(owner(&shop.root.join("mine.txt")), owner(&shop.root));
     assert_eq!(shop.run(&inside, "id -un; stat -c %U ~"), "nora\nnora");
+}
+
+/// What a tool of VYRON runs there: its lines, its variables, its reports, and
+/// its end.
+#[test]
+#[ignore = "asks for Docker"]
+fn a_tool_runs_its_commands_there() {
+    let mut shop = Project::new("tool");
+    shop.write(
+        ".devcontainer/Dockerfile",
+        &format!("FROM {IMAGE}\nRUN useradd -m -u 1717 nora\n"),
+    );
+    shop.write(
+        ".devcontainer/devcontainer.json",
+        r#"{ "build": { "dockerfile": "Dockerfile", "options": ["--network=host"] },
+             "remoteUser": "nora", "remoteEnv": { "GONE": null } }"#,
+    );
+    let inside = shop.start(Again::AsItIs).unwrap();
+    let rooms = Rooms::default();
+    rooms.enter(Joined {
+        docker: shop.docker.clone(),
+        inside,
+        name: "Shop".into(),
+        root: shop.root.clone(),
+    });
+    std::fs::create_dir(shop.root.join("src")).unwrap();
+    let room = rooms.room(&shop.root).unwrap();
+    let run = |command: &str, limit: Option<Duration>| {
+        let order = Order {
+            id: TaskId::random().unwrap(),
+            command: command.to_owned(),
+            through: Vec::new(),
+            folder: shop.root.join("src"),
+            room: Some(room.clone()),
+            limit,
+            env: vec![
+                ("API_KEY".into(), Some("a key".into())),
+                ("PATH_OF".into(), None),
+            ],
+            outputs: Outputs::Together,
+            may: &|| true,
+        };
+        let mark = order.id.to_string();
+        let mut said = String::new();
+        let done = process::run(order, &AtomicBool::new(false), &mut |step| {
+            if let process::Step::Line(line) = step {
+                said.push_str(&String::from_utf8_lossy(line));
+            }
+        });
+        (done.ended().clone(), said, mark)
+    };
+    let (ended, said, _) = run("id -un; pwd; echo \"$API_KEY\"; exit 3", None);
+    let here = shop.root.display();
+    assert_eq!(said, format!("nora\n{here}/src\na key\n"));
+    assert_eq!(ended, Ended::Failed(Some(3)));
+
+    // Its limit reached, nothing goes on there.
+    let limit = Some(Duration::from_secs(3));
+    let (ended, _, mark) = run("trap '' HUP; (sleep 300 &); sleep 300", limit);
+    assert_eq!(ended, Ended::TimedOut);
+    let (_, all, _) = run(
+        "for p in /proc/[0-9]*; do tr '\\0' '\\n' < $p/environ 2>/dev/null; done",
+        None,
+    );
+    assert!(all.contains("VYRON_RUN=") && !all.contains(&mark), "{all}");
+
+    // A folder that is given there, and what is written in it.
+    let folder = shop.root.parent().unwrap().join("lent");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("asked.txt"), "asked").unwrap();
+    let there = format!("/tmp/vyron-tests-{mark}");
+    room.lend(&folder, &there).unwrap();
+    let script = format!(
+        "mkdir {there}/deep && cat {there}/asked.txt > {there}/deep/said.txt && \
+         echo again >> {there}/asked.txt && echo one > {there}.json"
+    );
+    let (ended, said, _) = run(&script, None);
+    assert_eq!(ended, Ended::Succeeded, "{said}");
+    room.bring(&there, &folder);
+    let file = folder.with_extension("json");
+    room.bring(&format!("{there}.json"), &file);
+    let text = |file: &Path| std::fs::read_to_string(file).unwrap();
+    assert_eq!(text(&folder.join("deep/said.txt")), "asked");
+    assert_eq!(text(&folder.join("asked.txt")), "askedagain\n");
+    assert_eq!(text(&file), "one\n");
+    let (_, left, _) = run("ls /tmp", None);
+    assert_eq!(left, "");
+
+    // A folder that is not of the project is not there.
+    let out = shop.root.parent().unwrap();
+    let entered = room.enter("ls", out, &[], "a");
+    assert!(entered.is_err_and(|why| why.contains("Nothing was run")));
 }

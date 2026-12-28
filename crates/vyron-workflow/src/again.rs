@@ -7,6 +7,7 @@
 
 use crate::file::{Act, FILE, Fault, Step, When, Workflow, read};
 use crate::keys::Keys;
+use crate::origin::is_elsewhere;
 use crate::run::{How, Said, With, run};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -77,6 +78,9 @@ pub enum Unmade {
     Faulty(Fault),
     /// This step was not in it, or kept nothing.
     NoStep(String),
+    /// It was made elsewhere than on this computer, where the folder aside is
+    /// not.
+    Elsewhere,
     /// It waits for an agreement: it may do more than files.
     Asks,
     /// It asks for this key, and what a key signs is never the same twice.
@@ -99,6 +103,9 @@ pub fn again(
     };
     let known = what.version.made.iter().rev().find_map(from);
     let (made, commit, origin) = known.ok_or(Unmade::NoCommit)?;
+    if is_elsewhere(&origin) {
+        return Err(Unmade::Elsewhere);
+    }
     let repo = Repo::discover(what.root).ok_or(Unmade::NoCommit)?;
     if !vyron_git::has_commit(what.root, &commit) {
         return Err(Unmade::Gone(commit));
@@ -280,6 +287,7 @@ fn goes(
         shelf: Some(&shelf),
         wall: what.wall,
         // Only commands make something.
+        room: None,
         checks: None,
     };
     let over = run(workflow, &with, stop, &mut |said| match said {

@@ -4,12 +4,12 @@
 //! In doubt there is no text, and the step is done again.
 
 use crate::file::{Act, Step};
+use crate::run::With;
 use sha2::{Digest, Sha256};
 use std::fs::{DirEntry, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use vyron_core::checks::Checks;
 
 /// The most files looked at for a step, and the most bytes: past that, to do
 /// it again costs less.
@@ -178,19 +178,14 @@ pub struct Print {
 /// What a step will read: its files, its command, and where that one looks
 /// for its programs. None for a step that names no files, or once `stop` is
 /// set.
-pub(crate) fn read(
-    step: &Step,
-    root: &Path,
-    checks: Option<&dyn Checks>,
-    stop: &AtomicBool,
-) -> Option<Result<String, Doubt>> {
+pub(crate) fn read(step: &Step, with: &With, stop: &AtomicBool) -> Option<Result<String, Doubt>> {
     if step.files.is_empty() {
         return None;
     }
     let (command, extension) = match &step.act {
         Act::Command(command) => (command, None),
         // As it is now: another version may find more.
-        Act::Extension(command) => (command, Some(checks?.print(command)?)),
+        Act::Extension(command) => (command, Some(with.checks?.print(command)?)),
         Act::Check(_) => return None,
     };
     let mut sum = Sum::new("read");
@@ -201,6 +196,11 @@ pub(crate) fn read(
             .unwrap_or_default()
             .as_encoded_bytes(),
     );
+    // Another place has other programs.
+    if let Some(room) = &with.room {
+        sum.adds(b"room");
+        sum.adds(room.name().as_bytes());
+    }
     sum.adds(command.as_bytes());
     if let Some(extension) = extension {
         sum.adds(b"extension");
@@ -224,7 +224,7 @@ pub(crate) fn read(
     let mut names = step.files.names();
     names.but.extend(step.makes.names().these);
     names.but.extend(step.keep.names().these);
-    look(sum, &names, &step.files, root, stop).transpose()
+    look(sum, &names, &step.files, with.root, stop).transpose()
 }
 
 /// What a step made, as it is on the disk; nothing for one that names none.

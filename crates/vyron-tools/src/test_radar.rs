@@ -384,6 +384,7 @@ impl TestRadarState {
         let folder = root.clone();
         let (known, dir) = (project.clone(), host.kept_file("tried-lines"));
         let shots = pictures::folder(host);
+        let room = host.rooms().and_then(|rooms| rooms.room(&root));
         let place = host.runs().enter(Who::TestRadar, &root);
         let task = Task::spawn("vyron-tests", &host.repaint(), move |w| {
             // Kept until they are over, even when they are stopped.
@@ -399,7 +400,7 @@ impl TestRadarState {
                 (run, kept)
             };
             if !lines {
-                let mut run = radar::run(&folder, &command, &[], &may, stop, &mut said);
+                let mut run = radar::run(&folder, &command, room, &may, stop, &mut said);
                 run.part_of = part_of;
                 return Over {
                     unkept: pictures::keep(shots, &known, &mut run),
@@ -407,7 +408,7 @@ impl TestRadarState {
                     lines: None,
                 };
             }
-            let found = radar::run_measured(&folder, &command, &[], &may, stop, &mut said);
+            let found = radar::run_measured(&folder, &command, room, &may, stop, &mut said);
             let (run, lines) = found;
             let stopped = run.as_ref().is_some_and(|run| run.stopped);
             let covered = lines.as_ref().ok();

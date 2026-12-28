@@ -92,6 +92,7 @@ impl Shop {
             passed: None,
             shelf: Some(&self.shelf()),
             wall: None,
+            room: None,
             checks: None,
         };
         let go = AtomicBool::new(false);

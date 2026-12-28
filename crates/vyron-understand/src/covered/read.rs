@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
+use vyron_core::process::{Room, text_here};
 use vyron_filesystem::exclude::Exclude;
 
 /// The most bytes read in all.
@@ -95,8 +96,14 @@ impl Before {
 }
 
 /// The lines told by these reports, of the files of the project in `root`:
-/// `folder` is where the tests ran.
-pub(crate) fn read(mut reports: Vec<PathBuf>, folder: &Path, root: &Path) -> Covered {
+/// `folder` is where the tests ran, in this `room` when it is not on this
+/// computer.
+pub(crate) fn read(
+    mut reports: Vec<PathBuf>,
+    folder: &Path,
+    root: &Path,
+    room: Option<&dyn Room>,
+) -> Covered {
     reports.sort();
     reports.truncate(MOST_REPORTS);
     let mut left = MOST_BYTES;
@@ -113,7 +120,7 @@ pub(crate) fn read(mut reports: Vec<PathBuf>, folder: &Path, root: &Path) -> Cov
             continue;
         };
         left -= meta.len();
-        let (told, sources) = told(&String::from_utf8_lossy(&bytes));
+        let (told, sources) = told(&String::from_utf8_lossy(&text_here(room, bytes)));
         for (name, lines) in told {
             let Some(file) = names.file(&name, &sources, &report) else {
                 continue;

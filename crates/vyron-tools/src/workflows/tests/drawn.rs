@@ -117,6 +117,7 @@ fn every_state_is_readable() {
         How::Unkept(Unkept::Unread(long)),
         How::NoWall(Lack::System),
         How::NoWall(Lack::Kernel),
+        How::NoWallThere,
         How::NotStarted("no such program".to_owned()),
         How::Lost,
         How::TimedOut(Duration::from_secs(120)),

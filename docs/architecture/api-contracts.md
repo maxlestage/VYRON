@@ -32,7 +32,7 @@
 | `remote-copy` | 1.0 | La copie d'un dossier d'une autre machine : d'où elle vient, ce qu'il y a là-bas, chaque fichier tel qu'il est arrivé, et ceux qui attendent d'être envoyés | VYRON | [Un projet sur une autre machine](remote-projects.md) |
 | `project-history` | 1.7 | Par projet : le journal, la courbe de santé, les tests passés avec leurs images, les lignes qu'ils essaient, les constructions, ce que les commandes ont pris, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `ai-journal` | 1.0 | `ai-journal/`, ce que l'IA a fait et ce que vous avez répondu : une base SQLite et le repère de sa fin | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
-| `workflow-history` | 1.5 | `workflows/`, chaque enchaînement lancé : ses étapes, comment elles ont fini et leurs dernières lignes | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
+| `workflow-history` | 1.6 | `workflows/`, chaque enchaînement lancé : ses étapes, comment elles ont fini et leurs dernières lignes | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `workflows-alone` | 1.0 | `workflows/`, les enchaînements que vous laissez démarrer tout seuls, tels que vous les avez vus | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `kept-artifacts` | 1.1 | `artifacts/`, ce que les étapes ont fabriqué : une fiche par version, qui dit d'où elle vient, et le contenu de chaque fichier | VYRON | [Les fichiers gardés](../platform/artifacts.md) |
 
@@ -149,3 +149,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `settings` | 1.7 | 28/12/2026 | Suivre le thème clair ou sombre du système, `appearance.follow_system`, avec les deux thèmes qu'on y choisissait déjà ; moins d'animations, `appearance.reduce_motion` |
 | `settings` | 1.8 | 28/12/2026 | `lends` d'un agent externe, facultatif : ce que VYRON comprend du projet lui est prêté, sauf si vous dites non |
 | `settings` | 1.9 | 28/12/2026 | Vos serveurs d'outils (MCP), `ai.servers`, facultatif : leur nom, leur programme, ses arguments, les variables qu'ils peuvent recevoir, et qui s'en sert |
+| `workflow-history` | 1.6 | 28/12/2026 | La fin `no_wall_there` : un abri demandé dans le conteneur du projet |

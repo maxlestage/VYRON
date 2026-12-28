@@ -143,6 +143,7 @@ enum HowKept {
     Refused,
     NoKey(String),
     NoWall(LackKept),
+    NoWallThere,
     Unkept(UnkeptKept),
     Unable(UnableKept),
     NotStarted(String),
@@ -313,6 +314,7 @@ impl From<&How> for HowKept {
             How::NoKey(name) => HowKept::NoKey(name.clone()),
             How::NoWall(Lack::System) => HowKept::NoWall(LackKept::System),
             How::NoWall(Lack::Kernel) => HowKept::NoWall(LackKept::Kernel),
+            How::NoWallThere => HowKept::NoWallThere,
             How::Unkept(why) => HowKept::Unkept(match why.clone() {
                 Unkept::Nothing(name) => UnkeptKept::Nothing(name),
                 Unkept::Unread(path) => UnkeptKept::Unread(path),
@@ -372,6 +374,7 @@ impl HowKept {
                 UnkeptKept::Disk(why) => Unkept::Disk(why),
             }),
             HowKept::NoWall(LackKept::Kernel) => How::NoWall(Lack::Kernel),
+            HowKept::NoWallThere => How::NoWallThere,
             HowKept::Unable(why) => How::Unable(match why {
                 UnableKept::Nobody => Unable::Nobody,
                 UnableKept::Nothing(name) => Unable::Nothing(name),
@@ -496,6 +499,7 @@ impl Past {
                 | How::NotAll
                 | How::TimedOut(_)
                 | How::NoWall(_)
+                | How::NoWallThere
                 | How::Unkept(_)
                 | How::NotStarted(_)
                 | How::Lost => Was::Over(left.clone()),

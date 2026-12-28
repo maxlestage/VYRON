@@ -60,6 +60,7 @@ impl Shop {
             passed: Some(&passed),
             shelf,
             wall: None,
+            room: None,
             checks: None,
         };
         let mut over = run(&workflow, &with, &AtomicBool::new(false), &mut |said| {

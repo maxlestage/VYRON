@@ -15,7 +15,7 @@ use vyron_understand::test_radar::{self, Outcome, Run, TestResult};
 
 fn run(root: &Path, command: &str) -> Run {
     let stop = AtomicBool::new(false);
-    test_radar::run(root, command, &[], &|| true, &stop, &mut |_| {})
+    test_radar::run(root, command, None, &|| true, &stop, &mut |_| {})
 }
 
 fn shown(results: &[TestResult]) -> String {
@@ -368,7 +368,7 @@ fn try_build(name: &str, command: &str, files: &[(&str, &str)], errors: &[(&str,
         folder: project.0.clone(),
     };
     let stop = AtomicBool::new(false);
-    let built = builds::build(&asked, &|| true, &stop, &mut |_, _| {});
+    let built = builds::build(&asked, None, &|| true, &stop, &mut |_, _| {});
     let built = built.expect("it starts").expect("it ends");
     println!("  $ {command}\n{:#?}", built.problems);
     assert!(!built.ok() && built.took > 0, "{}", built.tail);
@@ -465,7 +465,7 @@ fn minitest() {
 fn try_lines(root: &Path, command: &str) {
     println!("{}\n  $ {command}", root.display());
     let stop = AtomicBool::new(false);
-    let asked = test_radar::run_measured(root, command, &[], &|| true, &stop, &mut |_| {});
+    let asked = test_radar::run_measured(root, command, None, &|| true, &stop, &mut |_| {});
     let (run, covered) = asked;
     let run = run.unwrap_or_else(|| panic!("they did not run: {covered:?}"));
     println!("{}\n{}", shown(&run.results), run.tail);
@@ -593,7 +593,7 @@ fn builds_of_the_projects_given() {
             folder: root.join(&task.folder),
         };
         let stop = AtomicBool::new(false);
-        let built = builds::build(&asked, &|| true, &stop, &mut |_, _| {});
+        let built = builds::build(&asked, None, &|| true, &stop, &mut |_, _| {});
         let built = built.expect("it starts").expect("it ends");
         println!(
             "{}\n  $ {} -> {:?}",

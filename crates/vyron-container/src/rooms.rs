@@ -4,6 +4,7 @@ use crate::engine::Docker;
 use crate::run::Joined;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use vyron_core::process::Room;
 
 /// The containers joined since VYRON is open. Its copies are the same list:
 /// once the last one goes, the containers stop, but for those whose project
@@ -47,6 +48,11 @@ impl Rooms {
     /// The container of this project is no longer there.
     pub fn leave(&self, root: &Path) {
         self.list.all().retain(|one| one.root != root);
+    }
+
+    /// The same, for what runs a command: see [`Rooms::of`].
+    pub fn room(&self, folder: &Path) -> Option<Arc<dyn Room>> {
+        self.of(folder).map(|joined| joined as Arc<dyn Room>)
     }
 
     /// The container where the commands of this folder run: that of the

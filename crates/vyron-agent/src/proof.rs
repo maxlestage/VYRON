@@ -243,6 +243,7 @@ pub(crate) fn run(
         limit: Some(limit),
         env: keys.chain(start.env).collect(),
         through: start.through,
+        room: None,
         temp: start.temp,
     };
     let (mut run, late) = test_radar::run_within(within, root, command, may, cancel, &mut |_| {});

@@ -124,6 +124,7 @@ impl Shop {
             passed: Some(&passed),
             shelf: None,
             wall: None,
+            room: None,
             checks,
         };
         let mut lines = Vec::new();

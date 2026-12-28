@@ -442,7 +442,7 @@ fn remade(old: &Version, made: &Remade, t: &Strings) -> Done {
             Other::Tool(name, then, now) => {
                 fill(t.kf_o_tool, &[name, &version(then), &version(now)])
             }
-            Other::System(then, now) => fill(t.kf_o_system, &[then, now]),
+            Other::System(then, now) => fill(t.kf_o_system, &[&system(then, t), &system(now, t)]),
         };
         said += &format!("\n• {other}");
     }
@@ -463,6 +463,7 @@ fn unmade(why: &Unmade, t: &Strings) -> String {
         Unmade::NoCopy(why) => fill(t.kf_n_copy, &[&t.plain(why)]),
         Unmade::NoFile | Unmade::Faulty(_) => fill(t.kf_n_file, &[&FILE]),
         Unmade::NoStep(step) => fill(t.kf_n_step, &[&FILE, step]),
+        Unmade::Elsewhere => t.kf_n_elsewhere.to_owned(),
         Unmade::Asks => t.kf_n_asks.to_owned(),
         Unmade::Key(name) => fill(t.kf_n_key, &[name]),
         Unmade::Broke(step, why) => fill(t.kf_n_broke, &[step, &ended(why, t)]),
@@ -787,7 +788,15 @@ fn from(ui: &mut Ui, version: &Version, names: &Names, t: &Strings, colors: &Pal
         let version = tool.version.as_deref().unwrap_or(t.kf_unknown);
         says(&format!("• {} : {version}", tool.name));
     }
-    says(&fill(t.kf_system, &[&origin.system]));
+    says(&fill(t.kf_system, &[&system(&origin.system, t)]));
+}
+
+/// Where it was made, as the person reads it.
+fn system(name: &str, t: &Strings) -> String {
+    match name.strip_prefix("container ") {
+        Some(id) => format!("{} {id}", t.cn_chip),
+        None => name.to_owned(),
+    }
 }
 
 /// Its commit, and what was not in it.

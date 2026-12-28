@@ -127,6 +127,7 @@ pub fn observe(
         command: command.to_owned(),
         through: Vec::new(),
         folder: dir.to_path_buf(),
+        room: None,
         limit: None,
         // Nothing is set: `CI`, for one, would change what is measured.
         env: Vec::new(),

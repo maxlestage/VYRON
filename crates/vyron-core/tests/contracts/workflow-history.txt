@@ -1,4 +1,4 @@
-version 1.5
+version 1.6
 End.at: i64
 End.cut: bool
 End.how: HowKept
@@ -23,6 +23,7 @@ HowKept::Lost
 HowKept::NoFailure 
 HowKept::NoKey (String)
 HowKept::NoWall (LackKept)
+HowKept::NoWallThere 
 HowKept::NotAll 
 HowKept::NotStarted (String)
 HowKept::Passed 

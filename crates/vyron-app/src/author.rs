@@ -138,6 +138,7 @@ fn compile(folder: &Path, by: &Compiler) -> Result<PathBuf, String> {
         command: by.command.into(),
         through: Vec::new(),
         folder: folder.to_path_buf(),
+        room: None,
         limit: None,
         env: env
             .map(|(name, value)| (name.into(), Some(value.into())))

@@ -3,6 +3,7 @@
 
 use crate::file::{Act, Step};
 use crate::print::Files;
+use crate::run::With;
 use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::path::Path;
@@ -37,11 +38,11 @@ pub(crate) fn ground(root: &Path) -> Option<Ground> {
 /// that led there, in their order.
 pub(crate) fn origin(
     steps: &[&Step],
-    root: &Path,
+    with: &With,
     before: Option<Ground>,
     stop: &AtomicBool,
-    may: &dyn Fn() -> bool,
 ) -> Origin {
+    let root = with.root;
     let commands: Vec<Ran> = steps
         .iter()
         .filter_map(|step| match &step.act {
@@ -80,14 +81,17 @@ pub(crate) fn origin(
         }
         (ground.apart.commit.filter(|_| still), unsaved)
     });
-    let tools = tools(&commands, root, stop, may);
+    let tools = tools(&commands, with, stop);
     Origin {
         commit,
         unsaved_in_all: unsaved.len(),
         unsaved: unsaved.into_iter().take(MOST_NAMED).collect(),
         commands,
         tools,
-        system: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+        system: match &with.room {
+            Some(room) => room.name(),
+            None => format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+        },
     }
 }
 
@@ -97,8 +101,17 @@ fn makes(step: &Step, file: &str) -> bool {
     step.makes.holds(file) || step.keep.holds(file) || inside.into_iter().any(|f| f.holds(file))
 }
 
-/// The programs of the computer that the commands name, each once.
-fn tools(commands: &[Ran], root: &Path, stop: &AtomicBool, may: &dyn Fn() -> bool) -> Vec<Tool> {
+/// Whether this was made elsewhere than on a computer: its system is then the
+/// name of that place.
+pub(crate) fn is_elsewhere(origin: &Origin) -> bool {
+    origin.system.starts_with("container ")
+}
+
+/// The programs that the commands name, where they run, each once.
+fn tools(commands: &[Ran], with: &With, stop: &AtomicBool) -> Vec<Tool> {
+    let With { root, may, .. } = *with;
+    // The files of another place cannot be read from here.
+    let here = with.room.is_none();
     let mut all: Vec<Tool> = Vec::new();
     for program in commands.iter().flat_map(|ran| programs(&ran.command)) {
         let program = named(&program);
@@ -115,22 +128,23 @@ fn tools(commands: &[Ran], root: &Path, stop: &AtomicBool, may: &dyn Fn() -> boo
             // One of the project is known by its commit.
             let path = Path::new(&program);
             if path.is_absolute() && !path.starts_with(root) {
-                add(&program, &|| content(path, stop));
+                add(&program, &|| here.then(|| content(path, stop)).flatten());
             }
             continue;
         }
         let asked = questions(&program);
         for (name, question) in asked {
             add(name, &|| {
-                toolchain::answer(question, root, &QUIET, stop, may)
+                toolchain::answer(question, root, &QUIET, with.room.clone(), stop, may)
                     .and_then(|said| version_in(name, &said))
             });
         }
-        if asked.is_empty()
-            && !SMALL.contains(&&*program)
-            && let Some(path) = find(&program)
-        {
-            add(&program, &|| content(&path, stop));
+        if asked.is_empty() && !SMALL.contains(&&*program) {
+            match find(&program).filter(|_| here) {
+                Some(path) => add(&program, &|| content(&path, stop)),
+                None if !here => add(&program, &|| None),
+                None => {}
+            }
         }
     }
     all
@@ -371,7 +385,19 @@ mod tests {
         };
         let go = AtomicBool::new(false);
         let root = std::env::temp_dir().join("shop");
-        let all = tools(&[ran.clone(), ran], &root, &go, &|| true);
+        let with = With {
+            root: &root,
+            exclude: &Default::default(),
+            may: &|| true,
+            keys: &Default::default(),
+            answers: None,
+            passed: None,
+            shelf: None,
+            wall: None,
+            room: None,
+            checks: None,
+        };
+        let all = tools(&[ran.clone(), ran], &with, &go);
         assert_eq!(all.len(), 1, "{all:?}");
         let print = "sha256 8a7fa3e9a3e2a5d8";
         assert_eq!(all[0].version.as_deref().map(str::len), Some(print.len()));
