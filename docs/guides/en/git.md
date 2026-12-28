@@ -31,6 +31,10 @@ The tests are found by reading the code: those that import the file or bear its 
 
 A click on the branch in the status bar lists the branches; type a new name to make one. Fetch, pull and push are at the head of the Git view.
 
+- **Merge**: *Git: Merge a Branch Here…*, then choose it: its commits come in the branch you are on. Save your files first. If both changed the same lines, the Git view shows the files to settle, or aborts the merge.
+- **Delete**: *Git: Delete Branch…*. VYRON first says whether some commits are nowhere else, and which. Only the branch of this computer is deleted; the one on the site stays. The message gives its last commit: `git branch name commit` puts it back.
+- **Clone**: *File › Clone a Git Project…*, its address or your list, a branch, then the folder to put it in. You have the whole history and all the branches, in a folder of your own. A token given to VYRON is not written there: to pull and push, Git signs in its own way.
+
 ## An online project, without cloning it
 
 *File › Open an Online Project…* opens a project in two ways:

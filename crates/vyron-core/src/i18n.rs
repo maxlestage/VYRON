@@ -129,7 +129,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 406],
+    pub commands: [&'static str; 409],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1261,6 +1261,44 @@ pub struct Strings {
     pub branch_switched: &'static str,
     /// After making a branch ({} its name).
     pub branch_created: &'static str,
+    /// Branches: The field of the palette that merges one: the name of the one checked out.
+    pub br_merge_hint: &'static str,
+    /// Branches: No other one to merge.
+    pub br_merge_none: &'static str,
+    /// Branches: The one checked out has everything already: its name, the other.
+    pub br_merge_nothing: &'static str,
+    /// Branches: One commit was brought: from, into.
+    pub br_merged_one: &'static str,
+    /// Branches: Several commits were: from, into, how many.
+    pub br_merged_many: &'static str,
+    /// Branches: Documents are to be saved before merging: which.
+    pub br_unsaved: &'static str,
+    /// Branches: Git is in the middle of something.
+    pub br_busy: &'static str,
+    /// Branches: The field of the palette that deletes one.
+    pub br_delete_hint: &'static str,
+    /// Branches: No other one to delete.
+    pub br_delete_none: &'static str,
+    /// Branches: The question before one is deleted: its name.
+    pub br_delete_question: &'static str,
+    /// Branches: Its commits are in others.
+    pub br_delete_safe: &'static str,
+    /// Branches: One commit is nowhere else.
+    pub br_delete_lone_one: &'static str,
+    /// Branches: Several commits are nowhere else: how many.
+    pub br_delete_lone_many: &'static str,
+    /// Branches: The commits not listed: how many.
+    pub br_delete_more: &'static str,
+    /// Branches: The one it follows on a remote stays: its name.
+    pub br_delete_remote: &'static str,
+    /// Branches: The button that deletes it.
+    pub br_delete_yes: &'static str,
+    /// Branches: It is deleted: its name, its last commit.
+    pub br_deleted: &'static str,
+    /// Branches: It has other commits since the question: its name.
+    pub br_moved: &'static str,
+    /// Branches: It is checked out in another folder: its name, the folder.
+    pub br_held: &'static str,
     /// While reading the remotes.
     pub git_fetching: &'static str,
     /// While pulling.
@@ -8241,6 +8279,16 @@ pub struct Strings {
     pub ol_stopping: &'static str,
     /// Online projects: A project was opened: its name.
     pub ol_opened: &'static str,
+    /// Cloning: The button beside the one that opens a project online.
+    pub cl_button: &'static str,
+    /// Cloning: The button that picks the folder, then clones: the project, the branch.
+    pub cl_button_named: &'static str,
+    /// Cloning: What it is, beside a project online.
+    pub cl_help: &'static str,
+    /// Cloning: It is there: the project, its folder.
+    pub cl_done: &'static str,
+    /// Cloning: The same, brought with a token: the project, its folder.
+    pub cl_done_token: &'static str,
     /// Online projects: The banner of a project not trusted.
     pub ol_trust: &'static str,
     /// Online projects: The title of the card of the Git view.

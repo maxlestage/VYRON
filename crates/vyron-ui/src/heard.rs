@@ -590,6 +590,8 @@ fn project(wb: &mut Workbench, event: &PlatformEvent) {
                         | Mode::ProjectSymbols
                         | Mode::Branches
                         | Mode::NewBranch
+                        | Mode::MergeBranch
+                        | Mode::DeleteBranch
                         | Mode::Stash
                         | Mode::Stashes
                         | Mode::CompareWith

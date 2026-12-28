@@ -237,6 +237,8 @@ fn writes(words: &[&str]) -> Option<bool> {
             | ("stash", ["push" | "pop" | "apply" | "drop", ..])
             | ("revert", ["--no-edit", _])
             | ("cherry-pick", [_])
+            | ("merge", ["-m", _, _])
+            | ("branch", ["-D", "--", _])
             | (
                 "merge" | "revert" | "rebase",
                 ["--continue" | "--skip" | "--abort"]

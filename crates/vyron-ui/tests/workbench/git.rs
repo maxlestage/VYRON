@@ -71,6 +71,112 @@ fn branches_are_made_and_switched_from_the_palette() {
 }
 
 #[test]
+fn a_branch_is_merged_then_deleted_from_the_palette() {
+    let dir = temp("merge-branch");
+    if git_as(&dir, "Nora Petit", 0, &["init", "-q", "-b", "main"]).is_none() {
+        return; // No git here.
+    }
+    let git = |args: &[&str]| git_as(&dir, "Nora Petit", 0, args).unwrap();
+    for (key, value) in [
+        ("user.name", "Nora Petit"),
+        ("user.email", "nora@example.com"),
+    ] {
+        git(&["config", key, value]);
+    }
+    let commit = |file: &str, text: &str, message: &str| {
+        std::fs::write(dir.join(file), text).unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", message]);
+    };
+    commit("a.txt", "a\n", "first");
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let say = |h: &Harness<'static, Workbench>| h.state().message().unwrap().text.clone();
+    let refresh = |h: &mut Harness<'static, Workbench>| {
+        h.state_mut().run(CommandId::GitRefresh);
+        settle(h);
+    };
+    // Only one branch: nothing to choose.
+    refresh(&mut h);
+    h.state_mut().run(CommandId::GitMergeBranch);
+    settle(&mut h);
+    assert!(!h.state().palette_is_open());
+    assert_eq!(say(&h), "There is no other branch to merge.");
+
+    git(&["switch", "-q", "-c", "feature"]);
+    commit("b.txt", "b\n", "a list");
+    git(&["switch", "-q", "-c", "alone"]);
+    commit("c.txt", "c\n", "kept nowhere else");
+    git(&["switch", "-q", "main"]);
+    refresh(&mut h);
+
+    // The one checked out is not offered, nor a new name.
+    h.state_mut().run(CommandId::GitMergeBranch);
+    h.run();
+    h.get_by(|n| n.placeholder() == Some("Branch to merge into “main”"));
+    assert!(h.query_by_label("Create branch “feat”").is_none());
+    h.event(Event::Text("feat".into()));
+    h.run();
+    assert!(h.query_by_label("Create branch “feat”").is_none());
+    h.key_press(Key::Enter);
+    h.run();
+    settle(&mut h);
+    assert_eq!(say(&h), "Git: “feature” merged into “main”: one commit");
+    assert!(dir.join("b.txt").exists());
+
+    // Its commits are in main: nothing is lost. Escape leaves it.
+    let ask = |h: &mut Harness<'static, Workbench>, name: &str| {
+        h.state_mut().run(CommandId::GitDeleteBranch);
+        h.run();
+        h.event(Event::Text(name.into()));
+        h.run();
+        h.key_press(Key::Enter);
+        h.run();
+        settle(h);
+        h.get_by_label(&format!("Delete the branch “{name}”?"));
+    };
+    let branches = || git(&["branch", "--format=%(refname:short)"]).replace('\n', " ");
+    ask(&mut h, "feature");
+    h.get_by_label("All its commits are also in another branch or a tag: nothing is lost.");
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(h.query_by_label("Delete the branch “feature”?").is_none());
+    assert_eq!(branches(), "alone feature main");
+    ask(&mut h, "feature");
+    h.get_by_label("Delete the branch").click();
+    h.run();
+    settle(&mut h);
+    assert!(say(&h).starts_with("Git: branch “feature” deleted"));
+    assert_eq!(branches(), "alone main");
+
+    // This one has a commit of its own: it is told.
+    ask(&mut h, "alone");
+    h.get_by_label("One commit is nowhere else. It goes with it:");
+    h.get_by_label("• kept nowhere else");
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert_eq!(branches(), "alone main");
+
+    // A conflict: the Git view shows it, and nothing else can start.
+    commit("c.txt", "mine\n", "mine");
+    refresh(&mut h);
+    h.state_mut().run(CommandId::GitMergeBranch);
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    settle(&mut h);
+    assert_eq!(
+        say(&h),
+        "Git: stopped on a conflict, the Git view says where."
+    );
+    h.state_mut().run(CommandId::GitDeleteBranch);
+    settle(&mut h);
+    assert!(!h.state().palette_is_open());
+    assert!(say(&h).starts_with("First finish or abort"), "{}", say(&h));
+}
+
+#[test]
 fn changes_are_put_aside_and_brought_back() {
     let dir = temp("stash");
     let git = |args: &[&str]| {

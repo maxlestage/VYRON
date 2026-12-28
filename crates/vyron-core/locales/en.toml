@@ -323,6 +323,9 @@ commands = [
     "Git: Refresh",
     "Git: Switch Branch…",
     "Git: Create Branch…",
+    "Clone a Git Project…",
+    "Git: Merge a Branch Here…",
+    "Git: Delete Branch…",
     "Git: Fetch",
     "Git: Pull",
     "Git: Push",
@@ -1056,6 +1059,25 @@ macro_status = "Recording macro"
 branch_bad_name = "A branch name holds no space, no ~ ^ : ? * [ \\, no “..”."
 branch_switched = "On branch “{}”"
 branch_created = "Branch “{}” created"
+br_merge_hint = "Branch to merge into “{}”"
+br_merge_none = "There is no other branch to merge."
+br_merge_nothing = "“{}” already has everything in “{}”"
+br_merged_one = "“{}” merged into “{}”: one commit"
+br_merged_many = "“{}” merged into “{}”: {} commits"
+br_unsaved = "Save {} first: git merges with what is on the disk."
+br_busy = "First finish or abort what git started: the Git view shows where it is."
+br_delete_hint = "Branch to delete from this computer"
+br_delete_none = "The only branch here is the one you are on: it cannot be deleted."
+br_delete_question = "Delete the branch “{}”?"
+br_delete_safe = "All its commits are also in another branch or a tag: nothing is lost."
+br_delete_lone_one = "One commit is nowhere else. It goes with it:"
+br_delete_lone_many = "{} commits are nowhere else. They go with it:"
+br_delete_more = "and {} more"
+br_delete_remote = "“{}”, on the remote, stays where it is."
+br_delete_yes = "Delete the branch"
+br_deleted = "branch “{}” deleted (its last commit: {})"
+br_moved = "“{}” changed since the question: nothing was deleted."
+br_held = "“{}” is open in another folder: {}. It cannot be deleted while it is there."
 git_fetching = "Reading the remotes…"
 git_pulling = "Bringing the commits…"
 git_pushing = "Sending the commits…"
@@ -4725,6 +4747,11 @@ ol_joining = "Bringing the changes together…"
 ol_sending = "Sending your changes…"
 ol_stopping = "Stopping…"
 ol_opened = "{} is open. Your changes stay on this computer until you publish them."
+cl_button = "Clone into a Folder…"
+cl_button_named = "Clone {}, branch {}…"
+cl_help = "A folder of your own, where you want it, with the whole history and all the branches. It takes more room, and more time, than working online."
+cl_done = "{} is cloned into {}."
+cl_done_token = "{} is cloned into {}. To pull and push, Git signs in its own way: the token given to VYRON is not written in this folder."
 ol_trust = "This project comes from a server. Until you trust it, nothing it holds runs. You can read, edit and publish as usual."
 ol_card = "Online project"
 ol_card_help = "Your changes are only on this computer until you publish them."

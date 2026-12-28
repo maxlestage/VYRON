@@ -67,7 +67,7 @@ Une menace garde son numéro pour toujours. Une nouvelle prend le suivant, dans 
 | N° | La menace | Ce qui l'empêche | Les tests |
 |---|---|---|---|
 | M-27 | Votre jeton part vers un autre serveur | Il n'est donné qu'à celui pour lequel vous l'avez saisi, et ne suit pas une redirection | `vyron-git::another_server_never_sees_the_token` `vyron-forge::another_address_never_sees_the_token` `vyron-forge::a_redirect_leaves_the_headers_behind` `vyron-forge::the_project_does_not_choose_who_gets_the_token` |
-| M-28 | Votre jeton se lit sur le disque, dans une erreur ou dans une adresse | Il est au trousseau, et masqué partout ailleurs | `vyron-git::a_private_project_wants_the_token_and_no_file_has_it` `vyron-git::a_token_is_masked_in_every_form` `vyron-forge::no_fault_shows_the_token` `vyron-ui::a_token_goes_to_the_keychain_and_nowhere_else` |
+| M-28 | Votre jeton se lit sur le disque, dans une erreur ou dans une adresse | Il est au trousseau, et masqué partout ailleurs | `vyron-git::a_private_project_wants_the_token_and_no_file_has_it` `vyron-git::a_private_project_is_cloned_without_the_token_in_it` `vyron-git::a_token_is_masked_in_every_form` `vyron-forge::no_fault_shows_the_token` `vyron-ui::a_token_goes_to_the_keychain_and_nowhere_else` |
 | M-29 | Vous publiez un secret sans le voir | Il est montré avant l'envoi, même si un commit suivant l'enlève | `vyron-ui::a_secret_and_a_private_file_are_told_before_they_leave` `vyron-ui::a_secret_a_later_commit_removes_is_told_too` |
 | M-30 | Votre code dépend d'un serveur de VYRON pour s'ouvrir | L'application de bureau n'en contient aucun | `vyron-core::the_desktop_never_holds_a_server` |
 

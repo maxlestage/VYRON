@@ -105,6 +105,10 @@ pub enum Mode {
     Branches,
     /// The name of a new branch.
     NewBranch,
+    /// The branch to merge in the one checked out.
+    MergeBranch,
+    /// The branch to delete.
+    DeleteBranch,
     /// The name of changes to put aside.
     Stash,
     /// The changes put aside, to apply one again.

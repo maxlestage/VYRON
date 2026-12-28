@@ -30,6 +30,8 @@ mod parts;
 mod sites;
 #[path = "online/take.rs"]
 mod take;
+#[path = "online/whole.rs"]
+mod whole;
 
 use host::{Folder, Host, Mood, Server, can_serve, told};
 use std::path::{Path, PathBuf};

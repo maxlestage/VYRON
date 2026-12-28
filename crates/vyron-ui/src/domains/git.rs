@@ -1,5 +1,6 @@
 //! Git: the repository and its history, their commands and their windows.
 
+use crate::palette::Mode;
 use crate::workbench::Workbench;
 use std::collections::BTreeMap;
 use vyron_core::CommandId;
@@ -90,7 +91,12 @@ impl Workbench {
                 self.git.change.retry();
                 self.git_refresh();
             }
-            CommandId::GitSwitchBranch | CommandId::GitCreateBranch if self.is_online() => {
+            CommandId::GitSwitchBranch
+            | CommandId::GitCreateBranch
+            | CommandId::GitMergeBranch
+            | CommandId::GitDeleteBranch
+                if self.is_online() =>
+            {
                 self.online_refuses(|t| t.ol_no_switch);
             }
             CommandId::GitFetch | CommandId::GitPull if self.is_online() => {
@@ -104,6 +110,8 @@ impl Workbench {
             CommandId::UnderstandChange => self.show_change(),
             CommandId::ShowGitHistory => self.show_git_history(),
             CommandId::GitCreateBranch => self.git_new_branch(),
+            CommandId::GitMergeBranch => self.git_pick_branch(Mode::MergeBranch),
+            CommandId::GitDeleteBranch => self.git_pick_branch(Mode::DeleteBranch),
             CommandId::GitFetch | CommandId::GitPull | CommandId::GitPush => self.git_sync(command),
             CommandId::GitDiff => {
                 if let Some(path) = self.active_document().and_then(|d| d.path.clone()) {

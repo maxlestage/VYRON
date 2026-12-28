@@ -39,7 +39,7 @@ use vyron_filesystem::projects::ProjectId;
 use vyron_forge as forge;
 use vyron_git::online::{
     Access, Address, Agreed, BadAddress, Clash, Copy, Fault, Halfway, Kind, Known, Progress,
-    Remote, Removed, Secret, Special, Step, Unpublished, branches, sends_parts,
+    Remote, Removed, Secret, Special, Step, Unpublished, branches, clone_in, sends_parts,
 };
 use vyron_panel::task::{Ended, Task, Worker};
 use vyron_settings::{GitAccount, Keys, Safe, State, git_id};
@@ -492,6 +492,8 @@ pub(crate) struct Opening {
     again: Option<PathBuf>,
     /// Only the names of the files come: the person chooses the folders after.
     light: bool,
+    /// It was opened to clone a project.
+    pub cloning: bool,
     /// When its files began to come.
     since: Option<f64>,
     /// The person stopped it to open it so.
@@ -593,6 +595,8 @@ enum Found {
     Already(PathBuf),
     /// What would go to the Trash with the one there.
     Asks(PathBuf, Agreed),
+    /// Cloned there: a folder like any other.
+    Cloned(PathBuf),
 }
 
 impl Opening {
@@ -836,9 +840,10 @@ impl Workbench {
     /// Runs a command of the online projects; false when it is not one.
     pub(crate) fn run_online(&mut self, command: CommandId) -> bool {
         match command {
-            CommandId::OpenOnlineProject => {
+            CommandId::OpenOnlineProject | CommandId::GitClone => {
                 let opening = &mut self.online.opening;
                 opening.open = true;
+                opening.cloning = command == CommandId::GitClone;
                 opening.focus = true;
                 // Another window may have changed them.
                 self.online_refresh_git();
@@ -1299,11 +1304,7 @@ impl Workbench {
             return;
         };
         let Some(way) = self.online_way(&address, with_token) else {
-            // Another window took it away since.
-            let opening = &mut self.online.opening;
-            opening.changed();
-            opening.sign_in.other = true;
-            opening.trouble = Some(Trouble::Forgotten);
+            self.online_way_gone();
             return;
         };
         let branch = opening.branch.clone();
@@ -1361,6 +1362,81 @@ impl Workbench {
                 }
             },
         ));
+    }
+
+    /// Clones the project, on the branch chosen, in a folder the person
+    /// picks.
+    pub(crate) fn online_clone(&mut self) {
+        let tree = self.explorer.tree.as_ref().filter(|_| !self.is_online());
+        // Beside the project open, where the others often are.
+        let near = tree.and_then(|t| Some(t.root().parent()?.to_path_buf()));
+        let Some(parent) = self.dialogs.open_folder(near.as_deref()) else {
+            return;
+        };
+        let opening = &self.online.opening;
+        let Some((address, with_token)) = opening.asked.clone().filter(|_| !opening.working())
+        else {
+            return;
+        };
+        let Some(way) = self.online_way(&address, with_token) else {
+            self.online_way_gone();
+            return;
+        };
+        let branch = opening.branch.clone();
+        let keys = self.config.keys.clone();
+        let turn = self.online_turn();
+        let opening = &mut self.online.opening;
+        opening.trouble = None;
+        opening.progress = None;
+        opening.already = None;
+        opening.light = false;
+        // It comes whole, as was asked.
+        opening.parts = SendsParts::Known(false);
+        opening.turn = turn;
+        opening.job = Some(Task::spawn(
+            "vyron-online-clone",
+            &self.repaint,
+            move |w: &Worker<Progress>| {
+                let bring = || -> Result<Found, Trouble> {
+                    let (access, _) = way.access(&address, &keys)?;
+                    let on = &mut |p| {
+                        w.send(p);
+                        !w.stopped()
+                    };
+                    let folder = clone_in(&parent, &address, &branch, &access, on)?;
+                    Ok(Found::Cloned(folder))
+                };
+                Answer {
+                    found: bring(),
+                    accepted: None,
+                }
+            },
+        ));
+    }
+
+    /// The token of the project was taken away by another window.
+    fn online_way_gone(&mut self) {
+        let opening = &mut self.online.opening;
+        opening.changed();
+        opening.sign_in.other = true;
+        opening.trouble = Some(Trouble::Forgotten);
+    }
+
+    /// A project was cloned: its folder is opened as any other.
+    fn online_cloned(&mut self, folder: PathBuf) {
+        let opening = std::mem::take(&mut self.online.opening);
+        let (address, with_token) = opening.asked.unzip();
+        self.online.accounts.close();
+        self.online_shelf_close();
+        let shown = vyron_core::paths::readable(&folder);
+        self.open_folder(folder);
+        let t = self.strings();
+        let name = address.map(|a| a.full_name()).unwrap_or_default();
+        let text = match with_token {
+            Some(true) => t.cl_done_token,
+            _ => t.cl_done,
+        };
+        self.say(Level::Info, fill(text, &[&name, &shown]));
     }
 
     /// Goes on with the copy already here.
@@ -1575,6 +1651,7 @@ impl Workbench {
                 opening.sign_in.other = false;
             }
             Ok(Found::Copy(copy)) => self.online_opened(*copy),
+            Ok(Found::Cloned(folder)) => self.online_cloned(folder),
             Ok(Found::Already(dir)) => {
                 opening.already = Some(Already {
                     dir,

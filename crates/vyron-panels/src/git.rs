@@ -121,6 +121,8 @@ pub struct GitState {
     pub diff: Option<PathBuf>,
     /// A file whose changes would be lost: the question is asked.
     pub confirm_discard: Option<PathBuf>,
+    /// The branch to delete, while the person is asked.
+    pub leaving: Option<vyron_git::branches::Leaving>,
     /// Whether the short help of the view is unfolded.
     pub help: bool,
     /// What the running action may change in the project.

@@ -117,6 +117,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::domains::studios::windows(wb, &ctx, t, &colors);
     crate::domains::ai::windows(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
+    crate::branches::window(wb, &ctx, t, &colors);
     crate::extensions::windows(wb, &ctx, t, &colors);
     if let Some(at) = wb
         .active_document()

@@ -684,6 +684,12 @@ pub enum CommandId {
     GitSwitchBranch,
     /// Makes a new branch from the commit checked out.
     GitCreateBranch,
+    /// Clone a project in a folder of the person.
+    GitClone,
+    /// Merge a branch in the one checked out.
+    GitMergeBranch,
+    /// Delete a branch of this computer.
+    GitDeleteBranch,
     /// Reads what changed on the remotes.
     GitFetch,
     /// Brings the commits of the branch followed.
@@ -894,7 +900,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 406] = [
+    pub const ALL: [CommandId; 409] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1207,6 +1213,9 @@ impl CommandId {
         CommandId::GitRefresh,
         CommandId::GitSwitchBranch,
         CommandId::GitCreateBranch,
+        CommandId::GitClone,
+        CommandId::GitMergeBranch,
+        CommandId::GitDeleteBranch,
         CommandId::GitFetch,
         CommandId::GitPull,
         CommandId::GitPush,
@@ -1633,6 +1642,9 @@ impl CommandId {
             CommandId::GitRefresh => "git.refresh",
             CommandId::GitSwitchBranch => "git.switch_branch",
             CommandId::GitCreateBranch => "git.create_branch",
+            CommandId::GitClone => "git.clone",
+            CommandId::GitMergeBranch => "git.merge_branch",
+            CommandId::GitDeleteBranch => "git.delete_branch",
             CommandId::GitFetch => "git.fetch",
             CommandId::GitPull => "git.pull",
             CommandId::GitPush => "git.push",

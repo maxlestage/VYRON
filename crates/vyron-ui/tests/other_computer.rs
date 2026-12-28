@@ -68,6 +68,7 @@ fn main() -> ExitCode {
         a_line_never_goes_to_the_other_project,
         git_there_is_asked_about_then_does_what_is_asked,
         git_there_changes_the_files_and_they_come_again,
+        a_branch_is_merged_and_deleted_there,
         git_there_waits_for_what_was_saved,
         the_history_and_the_differences_are_read_there,
         git_there_comes_back_with_the_connection,
@@ -1285,7 +1286,11 @@ fn git_there_is_asked_about_then_does_what_is_asked(server: &Path) {
 
 /// Chooses a branch: what is typed goes in the list before it came.
 fn switch(h: &mut Window, branch: &str) {
-    h.state_mut().run(CommandId::GitSwitchBranch);
+    pick(h, CommandId::GitSwitchBranch, branch);
+}
+
+fn pick(h: &mut Window, command: CommandId, branch: &str) {
+    h.state_mut().run(command);
     h.step();
     typed(h, branch);
     until(h, "the branches", |h| !shows(h, EN.git_reading));
@@ -1329,6 +1334,30 @@ fn git_there_changes_the_files_and_they_come_again(server: &Path) {
         !price.exists()
     });
     until(&mut h, "the file of before", |h| text(h) == "TOTAL = 0\n");
+}
+
+fn a_branch_is_merged_and_deleted_there(server: &Path) {
+    let b = Bench::new(server);
+    repository(&b);
+    git(&b, &["switch", "-q", "-c", "price"]);
+    b.put("src/cart.py", "TOTAL = 42\n");
+    git(&b, &["commit", "-q", "-a", "-m", "The price"]);
+    git(&b, &["switch", "-q", "main"]);
+    let mut h = with_git(&b);
+    b.open_file(&mut h, "src/cart.py");
+    let text = |h: &Window| h.state().documents()[0].buffer.text();
+    assert_eq!(text(&h), "TOTAL = 0\n");
+    pick(&mut h, CommandId::GitMergeBranch, "price");
+    until(&mut h, "what the branch brought", |h| {
+        text(h) == "TOTAL = 42\n"
+    });
+    assert_eq!(git(&b, &["log", "-1", "--format=%s"]), "The price");
+    pick(&mut h, CommandId::GitDeleteBranch, "price");
+    until(&mut h, "the question", |h| shows(h, EN.br_delete_safe));
+    click(&mut h, EN.br_delete_yes);
+    until(&mut h, "one branch left", |_| {
+        git(&b, &["branch", "--format=%(refname:short)"]) == "main"
+    });
 }
 
 fn git_there_waits_for_what_was_saved(server: &Path) {

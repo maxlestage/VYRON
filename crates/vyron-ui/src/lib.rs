@@ -17,6 +17,7 @@ mod align;
 mod attach;
 pub(crate) mod autosave;
 mod bookmarks;
+mod branches;
 mod breakpoint;
 pub use vyron_tools::build_center;
 pub use vyron_tools::build_flow;

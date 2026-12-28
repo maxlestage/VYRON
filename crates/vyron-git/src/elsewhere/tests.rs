@@ -201,8 +201,11 @@ fn only_what_is_known_is_asked_there() {
     b.put("a.txt", "one\n");
     let repo = b.open();
     let before = b.beside.asked.lock().unwrap().len();
-    let refused: [&[&str]; 12] = [
+    let refused: [&[&str]; 15] = [
         &["branch", "-D", "main"],
+        &["branch", "-M", "main"],
+        &["merge", "main"],
+        &["merge", "-m", "x", "--strategy=ours", "main"],
         &["tag", "v1"],
         &["symbolic-ref", "HEAD", "refs/heads/x"],
         &["diff", "--output=/tmp/x"],

@@ -131,6 +131,11 @@ impl Bench {
 
     /// A window of VYRON, as the app opens it.
     pub(super) fn window(&self) -> Window {
+        self.answering(Vec::new())
+    }
+
+    /// The same, the folders picked in it being these.
+    pub(super) fn answering(&self, folders: Vec<Option<PathBuf>>) -> Window {
         let vault: Arc<dyn Vault> = match &self.watched {
             Some(vault) => vault.clone(),
             None => self.vault.clone(),
@@ -142,7 +147,7 @@ impl Bench {
                 trust_folders: true,
                 ..Options::default()
             },
-            Vec::new(),
+            folders,
         );
         settle(&mut h);
         h
@@ -542,6 +547,8 @@ fn what_would_change_the_history_is_refused_with_what_to_do() {
         for (command, says) in [
             (CommandId::GitSwitchBranch, "stays on its branch"),
             (CommandId::GitCreateBranch, "stays on its branch"),
+            (CommandId::GitMergeBranch, "stays on its branch"),
+            (CommandId::GitDeleteBranch, "stays on its branch"),
             (CommandId::ShowGitHistory, "needs the history"),
             (CommandId::ShowHotspots, "needs the history"),
             (CommandId::ShowKnowledgeMap, "needs the history"),
@@ -757,6 +764,58 @@ fn a_token_goes_to_the_keychain_and_nowhere_else() {
     click(&mut h, "Forget it");
     assert!(bench.vault.keys.lock().unwrap().is_empty());
     assert!(h.state().remembered().git_tokens.is_empty());
+}
+
+#[test]
+fn a_project_is_cloned_in_a_folder_of_the_person() {
+    if !can_serve() {
+        return;
+    }
+    let bench = Bench::new("clone");
+    let token = format!("token-of-{}", "nora".repeat(4));
+    let server = Server::new(&bench.host, "git", &token);
+    let mine = bench.place.0.join("mine");
+    std::fs::create_dir_all(mine.join("app")).unwrap();
+    let pick = Some(mine.clone());
+    let mut h = bench.answering(vec![None, pick.clone(), pick.clone(), pick]);
+    h.state_mut().run(CommandId::GitClone);
+    h.run();
+    assert!(sees(&h, "Clone a Git Project"));
+    assert!(sees(&h, "A folder of your own"));
+    write(&mut h, "Address of the project", &server.url("app.git"));
+    h.get_by_label("An access token").click();
+    h.run();
+    write(&mut h, "Token", &token);
+    click(&mut h, "See the branches");
+    // No folder picked: nothing happens.
+    click(&mut h, "Clone app, branch main…");
+    assert!(sees(&h, "Clone app, branch main…"));
+    // One of that name is there: it is told, and stays.
+    click(&mut h, "Clone app, branch main…");
+    assert!(sees(&h, "Nothing was changed."), "{}", message(&h));
+    std::fs::remove_dir(mine.join("app")).unwrap();
+    click(&mut h, "Clone app, branch main…");
+    let said = message(&h);
+    assert!(said.contains("app is cloned into"), "{said}");
+    assert!(said.contains("the token given to VYRON is not written"));
+
+    // An ordinary folder, that nobody trusted yet.
+    assert!(!h.state().is_online());
+    let recent = h.state().recent_folders()[0].clone();
+    assert_eq!(recent, std::fs::canonicalize(mine.join("app")).unwrap());
+    assert!(sees(&h, "Restricted mode"));
+    assert!(Copy::list(&bench.paths().online).is_empty());
+    for (path, bytes) in written(&mine, Path::new("")) {
+        assert!(!holds(&bytes, &token), "{}", path.display());
+    }
+
+    // It is beside what opens a project online too.
+    h.state_mut().run(CommandId::OpenOnlineProject);
+    h.run();
+    write(&mut h, "Address of the project", &server.url("app.git"));
+    click(&mut h, "See the branches");
+    h.get(by().role(egui::Role::Button).label("Open app, branch main"));
+    h.get(by().role(egui::Role::Button).label("Clone into a Folder…"));
 }
 
 #[test]

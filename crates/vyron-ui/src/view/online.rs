@@ -40,6 +40,8 @@ enum Ask {
     /// It is stopped, to choose the folders.
     Fewer,
     Resume,
+    /// In a folder of the person, whole.
+    Clone,
     Again(bool),
     Stop,
     /// Back to the list the project was chosen in.
@@ -236,7 +238,10 @@ pub(super) fn window(
     let mut o = std::mem::take(&mut wb.online.opening);
     let mut ask = None;
     let mut act = None;
-    let title = t.command(CommandId::OpenOnlineProject);
+    let title = t.command(match o.cloning {
+        true => CommandId::GitClone,
+        false => CommandId::OpenOnlineProject,
+    });
     let header = modal::show(
         ctx,
         "vyron-online-open",
@@ -310,6 +315,7 @@ pub(super) fn window(
         Some(Ask::Open(light)) => wb.online_open_branch(light),
         Some(Ask::Fewer) => wb.online.opening.stop_to_choose(),
         Some(Ask::Resume) => wb.online_resume(),
+        Some(Ask::Clone) => wb.online_clone(),
         Some(Ask::Again(sure)) => wb.online_again(sure),
         Some(Ask::Stop) => wb.online.opening.stop(),
         Some(Ask::BackToList) => wb.online.accounts.focus = true,
@@ -330,7 +336,8 @@ fn address(
     colors: &Palette,
 ) {
     let idle = !o.working();
-    explain(ui, t.ol_intro, colors);
+    let intro = if o.cloning { t.cl_help } else { t.ol_intro };
+    explain(ui, intro, colors);
     ui.add_space(8.0);
     let choose = format!("{}  {}", icons::GLOBE, t.ac_choose);
     ui.horizontal(|ui| {
@@ -649,9 +656,13 @@ fn bottom(
         if o.already.is_some() {
             return;
         }
-        explain(ui, t.oa_choose_help, colors);
+        let (help, text) = match o.cloning {
+            true => (t.cl_help, t.cl_button_named),
+            false => (t.oa_choose_help, t.ol_open_button),
+        };
+        explain(ui, help, colors);
         ui.add_space(4.0);
-        let text = fill(t.ol_open_button, &[&remote.address.full_name(), &o.branch]);
+        let text = fill(text, &[&remote.address.full_name(), &o.branch]);
         let ready = remote.branches.contains(&o.branch);
         // Enter opens it, unless it is for what has the keyboard.
         let entered = ready
@@ -661,11 +672,21 @@ fn bottom(
         let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
         ui.allocate_ui_with_layout(size, line, |ui| {
             if chrome::primary(ui, ready, text, colors) || entered {
-                *ask = Some(Ask::Open(false));
+                *ask = Some(match o.cloning {
+                    true => Ask::Clone,
+                    false => Ask::Open(false),
+                });
+            }
+            if o.cloning {
+                return;
             }
             let choose = ui.add_enabled(ready, Button::new(t.oa_choose));
             if choose.on_hover_text(t.oa_choose_help).clicked() {
                 *ask = Some(Ask::Open(true));
+            }
+            let clone = ui.add_enabled(ready, Button::new(t.cl_button));
+            if clone.on_hover_text(t.cl_help).clicked() {
+                *ask = Some(Ask::Clone);
             }
         });
         return;

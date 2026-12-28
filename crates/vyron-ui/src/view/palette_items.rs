@@ -19,7 +19,7 @@ pub(super) fn palette_items(
         Mode::Symbols => symbol_items(wb, state, t),
         Mode::ProjectSymbols => project_symbol_items(wb, state, t),
         Mode::Actions => action_items(wb, state, t),
-        Mode::Branches => branch_items(wb, state, t),
+        Mode::Branches | Mode::MergeBranch | Mode::DeleteBranch => branch_items(wb, state, t),
         Mode::EncodingAction => encoding_action_items(t),
         Mode::ReopenEncoding | Mode::SaveEncoding => encoding_items(wb, state, t),
         Mode::LineEnding => line_ending_items(wb, t),
@@ -288,7 +288,11 @@ fn branch_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> Fo
         return (Vec::new(), Some(t.git_reading.to_owned()));
     }
     let list = &wb.git.state.branches;
-    let indexed: Vec<_> = list.iter().enumerate().collect();
+    let switches = state.mode == Mode::Branches;
+    let indexed = list.iter().enumerate();
+    let indexed: Vec<_> = indexed
+        .filter(|(_, b)| switches || crate::branches::can_take(state.mode, b))
+        .collect();
     let mut items: Vec<Item> = filter(&state.query, &indexed, |(_, b)| b.name.as_str())
         .into_iter()
         .map(|&(i, b)| Item {
@@ -305,7 +309,7 @@ fn branch_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> Fo
         .collect();
     // A name that is no branch yet: it can be made.
     let name = state.query.trim();
-    if vyron_git::valid_branch_name(name) && !list.iter().any(|b| b.name == name) {
+    if switches && vyron_git::valid_branch_name(name) && !list.iter().any(|b| b.name == name) {
         items.push(Item {
             category: "+".into(),
             name: fill(t.branch_create_named, &[&name]),

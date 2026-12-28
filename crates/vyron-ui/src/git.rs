@@ -30,7 +30,7 @@ pub use vyron_panels::git::*;
 
 /// What a command may change in the project of the window; the file is named
 /// from the repository.
-enum Touch {
+pub(crate) enum Touch {
     Nothing,
     File(PathBuf),
     Anything,
@@ -401,7 +401,7 @@ impl Workbench {
 
     /// Runs a git action on a thread; the state is read again after it, and
     /// what it `touches` is told.
-    fn git_action(
+    pub(crate) fn git_action(
         &mut self,
         touches: Touch,
         work: impl FnOnce(&Repo) -> Result<String, GitError> + Send + 'static,
@@ -578,7 +578,7 @@ impl Workbench {
     }
 
     /// A list could not be read: its palette closes, and it is said why.
-    fn git_no_list(&mut self, mode: crate::palette::Mode, why: &GitError) {
+    pub(crate) fn git_no_list(&mut self, mode: crate::palette::Mode, why: &GitError) {
         self.app.palette.take_if(|p| p.mode == mode);
         let text = fill(self.strings().git_failed, &[why]);
         self.say(Level::Error, text);
@@ -591,7 +591,7 @@ impl Workbench {
         }
     }
 
-    fn git_repo_or_say(&mut self) -> Option<Repo> {
+    pub(crate) fn git_repo_or_say(&mut self) -> Option<Repo> {
         let repo = self.git.state.repo.clone().filter(|_| self.git_answers());
         if repo.is_none() {
             let why = self.git_no_repo(self.strings().git_not_repo);
@@ -709,6 +709,15 @@ impl Workbench {
         });
     }
 
+    /// The documents of the repository that are not saved yet.
+    pub(crate) fn git_unsaved(&self, repo: &Repo) -> Vec<String> {
+        self.docs
+            .iter()
+            .filter(|d| d.is_dirty() && d.path.as_ref().is_some_and(|p| p.starts_with(repo.root())))
+            .map(|d| d.title())
+            .collect()
+    }
+
     /// Asks a name for the changes to put aside, in the palette.
     pub(crate) fn git_stash_ask(&mut self) {
         if self.git_repo_or_say().is_some() {
@@ -725,12 +734,7 @@ impl Workbench {
             return;
         };
         let t = self.strings();
-        let unsaved: Vec<String> = self
-            .docs
-            .iter()
-            .filter(|d| d.is_dirty() && d.path.as_ref().is_some_and(|p| p.starts_with(repo.root())))
-            .map(|d| d.title())
-            .collect();
+        let unsaved = self.git_unsaved(&repo);
         if !unsaved.is_empty() {
             self.say(
                 Level::Warn,
@@ -767,12 +771,7 @@ impl Workbench {
             return;
         }
         self.git.state.confirm_abort = false;
-        let unsaved: Vec<String> = self
-            .docs
-            .iter()
-            .filter(|d| d.is_dirty() && d.path.as_ref().is_some_and(|p| p.starts_with(repo.root())))
-            .map(|d| d.title())
-            .collect();
+        let unsaved = self.git_unsaved(&repo);
         if step == OpStep::Continue && !unsaved.is_empty() {
             self.say(Level::Warn, fill(t.op_unsaved, &[&unsaved.join(", ")]));
             return;

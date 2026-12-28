@@ -174,7 +174,7 @@ pub(super) fn clean(command: &mut Command) {
 }
 
 /// The top of the disk: a folder that is always there.
-fn top() -> PathBuf {
+pub(super) fn top() -> PathBuf {
     let dir = std::env::temp_dir();
     dir.ancestors().last().unwrap_or(&dir).to_path_buf()
 }

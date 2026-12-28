@@ -323,6 +323,9 @@ commands = [
     "Git: actualizar",
     "Git: cambiar de rama…",
     "Git: crear una rama…",
+    "Clonar un proyecto de Git…",
+    "Git: fusionar una rama aquí…",
+    "Git: eliminar una rama…",
     "Git: traer (fetch)",
     "Git: integrar (pull)",
     "Git: enviar (push)",
@@ -1056,6 +1059,25 @@ macro_status = "Grabando macro"
 branch_bad_name = "Un nombre de rama no lleva espacios, ni ~ ^ : ? * [ \\, ni «..»."
 branch_switched = "En la rama «{}»"
 branch_created = "Rama «{}» creada"
+br_merge_hint = "Rama que fusionar en «{}»"
+br_merge_none = "No hay otra rama que fusionar."
+br_merge_nothing = "«{}» ya tiene todo lo que hay en «{}»"
+br_merged_one = "«{}» fusionada en «{}»: un commit"
+br_merged_many = "«{}» fusionada en «{}»: {} commits"
+br_unsaved = "Guarda primero {}: git fusiona con lo que está en el disco."
+br_busy = "Termina o abandona primero lo que git empezó: la vista Git muestra por dónde va."
+br_delete_hint = "Rama que eliminar de este ordenador"
+br_delete_none = "Aquí solo está la rama en la que estás: no se puede eliminar."
+br_delete_question = "¿Eliminar la rama «{}»?"
+br_delete_safe = "Todos sus commits están también en otra rama o en una etiqueta: no se pierde nada."
+br_delete_lone_one = "Un commit no está en ninguna otra parte. Se irá con ella:"
+br_delete_lone_many = "{} commits no están en ninguna otra parte. Se irán con ella:"
+br_delete_more = "y {} más"
+br_delete_remote = "«{}», en el sitio, se queda donde está."
+br_delete_yes = "Eliminar la rama"
+br_deleted = "rama «{}» eliminada (su último commit: {})"
+br_moved = "«{}» cambió desde la pregunta: no se eliminó nada."
+br_held = "«{}» está abierta en otra carpeta: {}. No se puede eliminar mientras esté allí."
 git_fetching = "Leyendo los repositorios remotos…"
 git_pulling = "Trayendo los commits…"
 git_pushing = "Enviando los commits…"
@@ -4725,6 +4747,11 @@ ol_joining = "Reuniendo los cambios…"
 ol_sending = "Enviando tus cambios…"
 ol_stopping = "Deteniendo…"
 ol_opened = "{} está abierto. Tus cambios se quedan en este ordenador hasta que los publiques."
+cl_button = "Clonar en una carpeta…"
+cl_button_named = "Clonar {}, rama {}…"
+cl_help = "Una carpeta tuya, donde quieras, con todo el historial y todas las ramas. Ocupa más espacio, y tarda más, que trabajar en línea."
+cl_done = "{} está clonado en {}."
+cl_done_token = "{} está clonado en {}. Para integrar y enviar, Git se conecta a su manera: el token dado a VYRON no está escrito en esta carpeta."
 ol_trust = "Este proyecto viene de un servidor. Mientras no confíes en él, nada de lo que contiene se ejecuta. Puedes leer, editar y publicar con normalidad."
 ol_card = "Proyecto en línea"
 ol_card_help = "Tus cambios solo están en este ordenador hasta que los publiques."

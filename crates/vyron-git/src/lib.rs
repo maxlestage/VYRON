@@ -8,6 +8,7 @@
 pub mod apart;
 pub mod authorship;
 pub mod blame;
+pub mod branches;
 pub mod change;
 pub mod conflict;
 pub mod diff;
@@ -1307,6 +1308,15 @@ impl Repo {
     /// the most recent; then those of the remotes that have no branch here
     /// following them.
     pub fn branches(&self) -> Result<Vec<Branch>, GitError> {
+        let mut list = self.every_branch()?;
+        let followed: Vec<String> = list.iter().filter_map(|b| b.upstream.clone()).collect();
+        list.retain(|b| !b.remote || !followed.contains(&b.name));
+        Ok(list)
+    }
+
+    /// The same, with every branch of the remotes: the one here that follows
+    /// it may be older.
+    pub fn every_branch(&self) -> Result<Vec<Branch>, GitError> {
         let mut c = self.command();
         c.args([
             "for-each-ref",
@@ -1340,8 +1350,6 @@ impl Repo {
                 })
             })
             .collect();
-        let followed: Vec<String> = list.iter().filter_map(|b| b.upstream.clone()).collect();
-        list.retain(|b| !b.remote || !followed.contains(&b.name));
         list.sort_by_key(|b| std::cmp::Reverse((b.current, !b.remote, b.when)));
         Ok(list)
     }

@@ -73,6 +73,7 @@ fn file_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
         CommandId::OpenFile,
         CommandId::OpenFolder,
         CommandId::OpenOnlineProject,
+        CommandId::GitClone,
         CommandId::ShowOnlineProjects,
         CommandId::OnlineFolders,
         CommandId::OpenSshFolder,

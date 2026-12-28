@@ -1743,7 +1743,7 @@ pub(super) fn free_from(first: &Path) -> Result<(PathBuf, Held, PathBuf), Fault>
 
 /// The name of the opened folder: that of the project, as every system can
 /// write it, and none that the copy uses.
-fn folder_name(name: &str) -> String {
+pub(super) fn folder_name(name: &str) -> String {
     let mut out: String = name
         .chars()
         .map(|c| match c {

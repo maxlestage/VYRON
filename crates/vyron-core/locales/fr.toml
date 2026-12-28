@@ -323,6 +323,9 @@ commands = [
     "Git : actualiser",
     "Git : changer de branche…",
     "Git : créer une branche…",
+    "Cloner un projet Git…",
+    "Git : fusionner une branche ici…",
+    "Git : supprimer une branche…",
     "Git : récupérer (fetch)",
     "Git : tirer (pull)",
     "Git : pousser (push)",
@@ -1056,6 +1059,25 @@ macro_status = "Macro en cours"
 branch_bad_name = "Un nom de branche ne contient ni espace, ni ~ ^ : ? * [ \\, ni « .. »."
 branch_switched = "Branche « {} »"
 branch_created = "Branche « {} » créée"
+br_merge_hint = "Branche à fusionner dans « {} »"
+br_merge_none = "Il n'y a pas d'autre branche à fusionner."
+br_merge_nothing = "« {} » a déjà tout ce qui est dans « {} »"
+br_merged_one = "« {} » fusionnée dans « {} » : un commit"
+br_merged_many = "« {} » fusionnée dans « {} » : {} commits"
+br_unsaved = "Enregistrez d'abord {} : git fusionne avec ce qui est sur le disque."
+br_busy = "Terminez ou abandonnez d'abord ce que git a commencé : la vue Git montre où il en est."
+br_delete_hint = "Branche à supprimer de cet ordinateur"
+br_delete_none = "Il n'y a ici que la branche où vous êtes : elle ne peut pas être supprimée."
+br_delete_question = "Supprimer la branche « {} » ?"
+br_delete_safe = "Tous ses commits sont aussi dans une autre branche ou une version : rien n'est perdu."
+br_delete_lone_one = "Un commit n'est nulle part ailleurs. Il partira avec elle :"
+br_delete_lone_many = "{} commits ne sont nulle part ailleurs. Ils partiront avec elle :"
+br_delete_more = "et {} de plus"
+br_delete_remote = "« {} », sur le site, reste où elle est."
+br_delete_yes = "Supprimer la branche"
+br_deleted = "branche « {} » supprimée (son dernier commit : {})"
+br_moved = "« {} » a changé depuis la question : rien n'est supprimé."
+br_held = "« {} » est ouverte dans un autre dossier : {}. Elle ne peut pas être supprimée tant qu'elle y est."
 git_fetching = "Lecture des dépôts distants…"
 git_pulling = "Récupération des commits…"
 git_pushing = "Envoi des commits…"
@@ -4725,6 +4747,11 @@ ol_joining = "Réunion des changements…"
 ol_sending = "Envoi de vos changements…"
 ol_stopping = "Arrêt…"
 ol_opened = "{} est ouvert. Vos changements restent sur cet ordinateur tant que vous ne les publiez pas."
+cl_button = "Cloner dans un dossier…"
+cl_button_named = "Cloner {}, branche {}…"
+cl_help = "Un dossier à vous, où vous voulez, avec tout l'historique et toutes les branches. Il faut plus de place, et plus de temps, que pour travailler en ligne."
+cl_done = "{} est cloné dans {}."
+cl_done_token = "{} est cloné dans {}. Pour tirer et pousser, Git se connecte à sa façon : le jeton donné à VYRON n'est pas écrit dans ce dossier."
 ol_trust = "Ce projet vient d'un serveur. Tant que vous ne l'approuvez pas, rien de ce qu'il contient ne s'exécute. Vous pouvez lire, modifier et publier normalement."
 ol_card = "Projet en ligne"
 ol_card_help = "Vos changements ne sont que sur cet ordinateur tant que vous ne les publiez pas."

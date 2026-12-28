@@ -289,6 +289,8 @@ impl Domain {
             | CommandId::GitRefresh
             | CommandId::GitSwitchBranch
             | CommandId::GitCreateBranch
+            | CommandId::GitMergeBranch
+            | CommandId::GitDeleteBranch
             | CommandId::GitFetch
             | CommandId::GitPull
             | CommandId::GitPush
@@ -298,6 +300,7 @@ impl Domain {
             | CommandId::ShowGitHistory => Domain::Git,
             CommandId::ToggleAutoSave => Domain::Guard,
             CommandId::OpenOnlineProject
+            | CommandId::GitClone
             | CommandId::ShowOnlineProjects
             | CommandId::OnlineFolders
             | CommandId::PublishOnline => Domain::Online,

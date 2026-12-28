@@ -276,6 +276,8 @@ const TOPICS: &[Topic] = &[
             C::UnderstandChange,
             C::GitSwitchBranch,
             C::GitCreateBranch,
+            C::GitMergeBranch,
+            C::GitDeleteBranch,
             C::GitPull,
             C::GitPush,
             C::GitStash,
@@ -291,6 +293,7 @@ const TOPICS: &[Topic] = &[
         intro: |t| t.ac_guide,
         commands: &[
             C::OpenOnlineProject,
+            C::GitClone,
             C::PublishOnline,
             C::GitPull,
             C::ShowOnlineProjects,

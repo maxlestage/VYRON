@@ -31,6 +31,10 @@ Los tests se encuentran leyendo el código: los que importan el archivo o llevan
 
 Un clic en la rama de la barra de estado lista las ramas; escribe un nombre nuevo para crear una. Traer, integrar y enviar están en la cabecera de la vista Git.
 
+- **Fusionar**: *Git: fusionar una rama aquí…* y elígela: sus commits llegan a la rama en la que estás. Guarda antes tus archivos. Si las dos cambiaron las mismas líneas, la vista Git muestra los archivos por resolver, o abandona la fusión.
+- **Eliminar**: *Git: eliminar una rama…*. VYRON dice primero si hay commits que no están en ninguna otra parte, y cuáles. Solo se elimina la rama de este ordenador; la del sitio se queda. El mensaje da su último commit: `git branch nombre commit` la devuelve.
+- **Clonar**: *Archivo › Clonar un proyecto de Git…*, su dirección o tu lista, una rama y la carpeta donde ponerlo. Tienes todo el historial y todas las ramas, en una carpeta tuya. Un token dado a VYRON no se escribe allí: para integrar y enviar, Git se conecta a su manera.
+
 ## Un proyecto en línea, sin clonarlo
 
 *Archivo › Abrir un proyecto en línea…* abre un proyecto de dos maneras:

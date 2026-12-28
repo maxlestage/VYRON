@@ -1,6 +1,6 @@
 # Les chiffres de VYRON
 
-Mesurés le 28/12/2026 sur le commit `fd6111a` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
+Mesurés le 28/12/2026 sur le commit `3d31671` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
 
 Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires compris). Le **code** est tout fichier `.rs` d'une crate hors de son dossier `tests/` et de ses fichiers `tests.rs` ; les tests écrits dans un module (`mod tests`) restent comptés dans le code, comme dans les audits.
 
@@ -8,12 +8,12 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 
 | Mesure | Valeur |
 |---|---|
-| Commits | 811 |
+| Commits | 813 |
 | Crates | 41 |
-| Lignes de Rust | 520 513, dont 402 132 de code et 118 381 de tests à part |
-| `vyron-ui` | 91 004 lignes de code, 22 % du code |
-| Fonctions de test | 4 497, dont 121 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
-| Commandes | 406 |
+| Lignes de Rust | 521 665, dont 402 937 de code et 118 728 de tests à part |
+| `vyron-ui` | 91 327 lignes de code, 22 % du code |
+| Fonctions de test | 4 507, dont 121 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
+| Commandes | 409 |
 | `Workbench` | 37 champs ; `Workbench::run` fait 33 lignes |
 | Fils lancés à la main dans le code du programme (B-01) | 45 (3 par `thread::spawn`) |
 | Canaux `mpsc` hors tests | 51 |
@@ -28,9 +28,9 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-acp` | 2 173 | 1 186 | 35 | 4 | 1 | core |
 | `vyron-agent` | 20 692 | 8 644 | 294 | 37 | 0 | acp, ai, core, filesystem, git, platform-core, sandbox, security, understand |
 | `vyron-ai` | 2 460 | 0 | 27 | 6 | 0 | net |
-| `vyron-app` | 1 597 | 844 | 28 | 9 | 1 (1 par `thread::spawn`) | core, extensions, platform-core, sandbox, settings, ssh, ui, update |
+| `vyron-app` | 1 597 | 854 | 28 | 9 | 1 (1 par `thread::spawn`) | core, extensions, platform-core, sandbox, settings, ssh, ui, update |
 | `vyron-artifacts` | 1 154 | 399 | 17 | 5 | 0 | core, platform-core |
-| `vyron-core` | 25 646 | 6 478 | 252 | 43 | 2 | platform-core |
+| `vyron-core` | 25 706 | 6 478 | 252 | 43 | 2 | platform-core |
 | `vyron-dap` | 7 310 | 2 949 | 120 | 15 | 6 | core |
 | `vyron-database-studio` | 3 942 | 0 | 35 | 2 | 0 | core, db, filesystem, panel |
 | `vyron-db` | 4 201 | 440 | 32 | 4 | 0 | — |
@@ -43,7 +43,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-filesystem` | 12 039 | 3 904 | 172 | 31 | 3 | core, editor, platform-core |
 | `vyron-forge` | 6 130 | 4 417 | 137 | 18 | 1 | git, net |
 | `vyron-game-studio` | 2 724 | 0 | 19 | 2 | 0 | core, filesystem, panel |
-| `vyron-git` | 24 257 | 11 809 | 368 | 29 | 3 | — |
+| `vyron-git` | 24 677 | 11 952 | 376 | 31 | 3 | — |
 | `vyron-highlight` | 3 036 | 308 | 31 | 5 | 0 | core, editor |
 | `vyron-journal` | 1 082 | 285 | 19 | 5 | 1 | core, security |
 | `vyron-lsp` | 3 625 | 1 310 | 29 | 5 | 3 | core |
@@ -53,7 +53,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-nvim-view` | 1 767 | 0 | 4 | 1 | 0 | nvim |
 | `vyron-nvim` | 2 865 | 512 | 15 | 4 | 1 | — |
 | `vyron-panel` | 3 301 | 502 | 18 | 18 | 1 | core, filesystem, forge, git, highlight, settings |
-| `vyron-panels` | 25 841 | 869 | 207 | 40 | 5 | agent, ai, core, dap, editor, editor-view, extensions, filesystem, git, highlight, journal, markdown, net, panel, security, settings, terminal, understand |
+| `vyron-panels` | 25 843 | 869 | 207 | 40 | 5 | agent, ai, core, dap, editor, editor-view, extensions, filesystem, git, highlight, journal, markdown, net, panel, security, settings, terminal, understand |
 | `vyron-platform-core` | 1 012 | 519 | 18 | 7 | 0 | — |
 | `vyron-sandbox` | 1 690 | 673 | 13 | 5 | 0 | — |
 | `vyron-security-toolkit` | 6 279 | 1 218 | 63 | 11 | 0 | core, net, panel |
@@ -62,7 +62,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-ssh` | 4 941 | 2 615 | 68 | 13 | 5 | core, filesystem, platform-core |
 | `vyron-terminal` | 2 026 | 0 | 24 | 4 | 4 | — |
 | `vyron-tools` | 44 361 | 3 520 | 336 | 60 | 2 | artifacts, core, deps, editor-view, filesystem, forge, git, journal, markdown, panel, security, settings, understand, workflow |
-| `vyron-ui` | 91 004 | 51 498 | 1134 | 188 | 0 | agent, ai, core, dap, database-studio, db, deps, editor, editor-view, event-bus, extensions, filesystem, forge, game-studio, git, highlight, journal, lsp, markdown, model-studio, nvim, nvim-view, panel, panels, platform-core, security, security-toolkit, settings, ssh, terminal, tools, understand, update |
+| `vyron-ui` | 91 327 | 51 692 | 1136 | 189 | 0 | agent, ai, core, dap, database-studio, db, deps, editor, editor-view, event-bus, extensions, filesystem, forge, game-studio, git, highlight, journal, lsp, markdown, model-studio, nvim, nvim-view, panel, panels, platform-core, security, security-toolkit, settings, ssh, terminal, tools, understand, update |
 | `vyron-understand` | 28 823 | 2 423 | 275 | 51 | 0 | core, deps, filesystem, git, highlight, net, platform-core, security |
 | `vyron-update` | 2 147 | 1 406 | 31 | 6 | 2 (2 par `thread::spawn`) | net |
 | `vyron-workflow` | 5 422 | 3 438 | 91 | 13 | 1 | artifacts, core, filesystem, git, platform-core, sandbox, security |
@@ -71,7 +71,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 
 | Fichier | Lignes |
 |---|---:|
-| `crates/vyron-core/src/i18n.rs` | 10 335 |
+| `crates/vyron-core/src/i18n.rs` | 10 383 |
 | `crates/vyron-git/src/online/take.rs` | 3 481 |
 | `crates/vyron-understand/src/test_radar.rs` | 3 258 |
 | `crates/vyron-database-studio/src/lib.rs` | 3 209 |
@@ -82,4 +82,4 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `crates/vyron-lsp/src/proto.rs` | 2 498 |
 | `crates/vyron-agent/src/aside.rs` | 2 489 |
 | `crates/vyron-panels/src/external.rs` | 2 406 |
-| `crates/vyron-settings/src/state.rs` | 2 321 |
+| `crates/vyron-git/src/lib.rs` | 2 323 |

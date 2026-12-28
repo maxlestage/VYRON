@@ -26,6 +26,7 @@ pub mod parts;
 pub mod publish;
 pub mod sign_in;
 pub mod take;
+pub mod whole;
 
 pub use access::{Access, Remote, Secret, branches, sends_parts};
 pub use address::{Address, BadAddress, Kind};
@@ -40,6 +41,7 @@ pub use take::{
     Arrived, Back, Brought, Clash, ClashKind, Halfway, How, Incoming, Kept, Look, Side, Sides,
     Taken, Undo, Wanted,
 };
+pub use whole::clone_in;
 
 use std::path::PathBuf;
 
