@@ -127,6 +127,14 @@ fn a_day(h: &mut Window, place: &Place) {
     if let Some(switch) = h.query_by_label(&switch) {
         switch.click();
     } else {
+        // Lower than the window shows, when the path of a file is long.
+        let install = |h: &Window| h.get_all_by_label(EN.ext_install).next().unwrap().rect();
+        h.get_all_by_label(EN.ext_install)
+            .next()
+            .unwrap()
+            .scroll_to_me();
+        settle(h);
+        assert!(install(h).bottom() < h.ctx.content_rect().bottom());
         h.get_all_by_label(EN.ext_install).next().unwrap().click();
         h.run();
         h.get_by_label(EN.ext_allow).click();
