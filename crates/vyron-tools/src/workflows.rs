@@ -119,11 +119,22 @@ struct Going {
     answers: Answers,
 }
 
+/// What of a workflow the person wants to run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    /// What may not pass any more: a step whose files are the same is not done
+    /// again.
+    Changed,
+    /// All its steps.
+    All,
+    /// What is left of its last run, that was cut.
+    Left,
+}
+
 /// A workflow about to run.
 struct Wish {
     workflow: Workflow,
-    /// Whether it goes on from where its last run was cut.
-    from_cut: bool,
+    part: Part,
     /// Its keys, once the person gave them; until then they are looked for.
     keys: Option<Keys>,
     /// Whether it starts by itself: the window is closed.
@@ -216,10 +227,9 @@ impl WorkflowsState {
         }
     }
 
-    /// Runs the workflow chosen: from its start, or what is left of its last
-    /// run when that one was cut. `given`: the keys the person gives to this
+    /// Runs the workflow chosen, or this `part` of it. `given`: the keys the person gives to this
     /// workflow; without them, they are looked for first.
-    fn start(&mut self, host: &mut dyn Host, from_cut: bool, given: Option<(Workflow, Keys)>) {
+    fn start(&mut self, host: &mut dyn Host, part: Part, given: Option<(Workflow, Keys)>) {
         let t = host.strings();
         if self.root.is_none() || self.running() {
             return;
@@ -243,7 +253,7 @@ impl WorkflowsState {
             host,
             Wish {
                 workflow,
-                from_cut,
+                part,
                 keys,
                 alone: false,
             },
@@ -258,7 +268,7 @@ impl WorkflowsState {
         };
         let Wish {
             workflow,
-            from_cut,
+            part,
             keys,
             alone,
         } = wish;
@@ -277,7 +287,7 @@ impl WorkflowsState {
             _ if !given::needs(&workflow) => Keys::default(),
             Some(keys) => keys,
             None => {
-                self.look_at_keys(host, workflow, from_cut, true);
+                self.look_at_keys(host, workflow, part, true);
                 if let Some(page) = &mut self.given {
                     page.alone = alone;
                 }
@@ -285,7 +295,7 @@ impl WorkflowsState {
             }
         };
         let mut steps: Vec<Shown> = workflow.steps.iter().map(|_| Shown::default()).collect();
-        let record = if from_cut {
+        let record = if part == Part::Left {
             let (Some(book), Some(past)) = (self.kept.book(), self.kept.cut(&workflow)) else {
                 return;
             };
@@ -296,6 +306,8 @@ impl WorkflowsState {
                             steps[at] = step;
                         }
                     }
+                    let file = past.file().to_path_buf();
+                    self.kept.goes_on(file);
                     Record::On(pen, before)
                 }
                 Err(e) => {
@@ -318,7 +330,7 @@ impl WorkflowsState {
             workflow.clone(),
             root,
             exclude,
-            (place, record),
+            (place, record, part),
             (keys, answers.clone()),
             &host.repaint(),
         );
@@ -337,12 +349,12 @@ impl WorkflowsState {
 
     /// Reads the keys of a workflow, to show them, or to run it at once when
     /// nothing has to be asked.
-    fn look_at_keys(&mut self, host: &mut dyn Host, workflow: Workflow, from_cut: bool, run: bool) {
+    fn look_at_keys(&mut self, host: &mut dyn Host, workflow: Workflow, part: Part, run: bool) {
         let Some(root) = &self.root else {
             return;
         };
         let place = (host.workflow_keys(), host.project_now(root));
-        let page = given::Page::new(workflow, from_cut, run, place, &host.repaint());
+        let page = given::Page::new(workflow, part, run, place, &host.repaint());
         self.given = Some(page);
     }
 
@@ -371,7 +383,7 @@ impl WorkflowsState {
         if alone {
             let wish = Wish {
                 workflow: page.workflow,
-                from_cut: false,
+                part: Part::Changed,
                 keys: Some(keys),
                 alone,
             };
@@ -380,7 +392,7 @@ impl WorkflowsState {
         if !kept {
             host.say(Level::Warn, host.strings().wf_key_unkept.to_owned());
         }
-        self.start(host, page.from_cut, Some((page.workflow, keys)));
+        self.start(host, page.part, Some((page.workflow, keys)));
     }
 
     /// The person lets the workflow they see start by itself, or not any more.
@@ -446,18 +458,11 @@ fn go(
     workflow: Workflow,
     root: PathBuf,
     exclude: Exclude,
-    (place, record): (Place, Record),
+    (place, record, part): (Place, Record, Part),
     (keys, answers): (Keys, Answers),
     repaint: &Repaint,
 ) -> Task<Given, Vec<Said>> {
     Task::spawn("vyron-workflow", repaint, move |w| {
-        let with = With {
-            root: &root,
-            exclude: &exclude,
-            may: &|| !place.told_to_stop(),
-            keys: &keys,
-            answers: Some(&answers),
-        };
         let (pen, before) = match record {
             Record::On(pen, before) => (Ok(Some(pen)), before),
             Record::New(dir, project) => {
@@ -469,6 +474,15 @@ fn go(
         let (mut pen, unkept) = match pen {
             Ok(pen) => (pen, None),
             Err(e) => (None, Some(e)),
+        };
+        let passed = pen.as_ref().filter(|_| part != Part::All).map(Pen::passed);
+        let with = With {
+            root: &root,
+            exclude: &exclude,
+            may: &|| !place.told_to_stop(),
+            keys: &keys,
+            answers: Some(&answers),
+            passed: passed.as_ref(),
         };
         let mut all = Vec::new();
         let mut given = Instant::now();

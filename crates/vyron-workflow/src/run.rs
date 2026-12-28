@@ -1,7 +1,9 @@
 //! Goes through the steps of a workflow.
 
 use crate::file::{Act, Check, Step, When, Workflow};
+use crate::history::Passed;
 use crate::keys::Keys;
+use crate::print::{self, Doubt, Print};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,6 +31,9 @@ pub struct With<'a> {
     /// Where the person answers to the steps that wait for an agreement;
     /// with none, nobody is there to agree, and they are refused.
     pub answers: Option<&'a Answers>,
+    /// What passed already: a step whose files are still the same is not done
+    /// again. With none, all are.
+    pub passed: Option<&'a Passed>,
 }
 
 /// What the person answers to the steps that wait for an agreement. A clone
@@ -77,6 +82,9 @@ pub enum How {
     /// Its command ended by itself with the code 0, or its check found
     /// nothing.
     Passed,
+    /// Nothing it reads changed since it passed, at that time, in
+    /// milliseconds since 1970: it was not done again.
+    Unchanged(i64),
     /// Its command failed, with this code when it has one.
     Failed(Option<i32>),
     /// Its check found something: the first places, and how many in all.
@@ -115,7 +123,7 @@ impl How {
     /// Whether the steps after it may run.
     pub(crate) fn is_fine(&self) -> bool {
         match self {
-            How::Passed | How::Aside(_) => true,
+            How::Passed | How::Unchanged(_) | How::Aside(_) => true,
             How::Failed(_)
             | How::Found(..)
             | How::NotAll
@@ -154,6 +162,20 @@ pub struct Left {
     pub took: Duration,
     /// How many times its command was tried; 0 when none ran.
     pub tries: u32,
+    /// What is known of its files.
+    pub seen: Seen,
+}
+
+/// What is known of the files of a step, once it is over.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Seen {
+    /// Nothing: it names none, or did not run.
+    #[default]
+    Nothing,
+    /// What they were.
+    Print(Print),
+    /// Not enough: it will be done again.
+    Doubt(Doubt),
 }
 
 impl Left {
@@ -164,6 +186,7 @@ impl Left {
             how,
             took: Duration::ZERO,
             tries: 0,
+            seen: Seen::Nothing,
         }
     }
 }
@@ -504,8 +527,56 @@ impl Drop for StopsIfItFails<'_> {
     }
 }
 
-/// One step, tried as many times as it says.
+/// One step, unless nothing changed since it passed.
 fn one(at: usize, step: &Step, with: &With, stop: &AtomicBool, say: &mut dyn FnMut(Said)) -> Left {
+    let start = Instant::now();
+    let before = print::read(step, with.root, stop);
+    if stop.load(Ordering::Relaxed) {
+        return Left::nothing(How::Stopped);
+    }
+    let known = match (&before, with.passed) {
+        (Some(Ok(read)), Some(passed)) => passed.of(read),
+        _ => None,
+    };
+    if let Some((when, print)) = known
+        && print::made(step, with.root, stop).is_some_and(|made| made.as_ref() == Ok(&print.made))
+    {
+        return Left {
+            took: start.elapsed(),
+            seen: Seen::Print(print),
+            ..Left::nothing(How::Unchanged(when))
+        };
+    }
+    let mut left = tried(at, step, with, stop, say);
+    left.seen = match before {
+        None => Seen::Nothing,
+        Some(Err(doubt)) => Seen::Doubt(doubt),
+        Some(Ok(read)) if left.how == How::Passed => {
+            match print::read(step, with.root, stop).zip(print::made(step, with.root, stop)) {
+                // It is being stopped: nothing is kept of it.
+                None => Seen::Nothing,
+                Some((Ok(after), _)) if after != read => Seen::Doubt(Doubt::Moved),
+                Some((Ok(_), Ok(made))) => Seen::Print(Print { read, made }),
+                Some((Err(doubt), _) | (_, Err(doubt))) => Seen::Doubt(doubt),
+            }
+        }
+        // It passed before with these files, and does not any more.
+        Some(Ok(read)) => Seen::Print(Print {
+            read,
+            made: String::new(),
+        }),
+    };
+    left
+}
+
+/// One step, tried as many times as it says.
+fn tried(
+    at: usize,
+    step: &Step,
+    with: &With,
+    stop: &AtomicBool,
+    say: &mut dyn FnMut(Said),
+) -> Left {
     let start = Instant::now();
     let command = match &step.act {
         Act::Command(command) => command,
@@ -519,12 +590,12 @@ fn one(at: usize, step: &Step, with: &With, stop: &AtomicBool, say: &mut dyn FnM
     if let Some(name) = with.keys.lacks(&step.keys) {
         return Left::nothing(How::NoKey(name.clone()));
     }
-    let mut tried = 1;
+    let mut tries = 1;
     loop {
         let mut left = once(at, command, step, with, stop, say);
         (left.tries, left.took) = (
-            tried,
-            if tried > 1 {
+            tries,
+            if tries > 1 {
                 start.elapsed()
             } else {
                 left.took
@@ -533,15 +604,15 @@ fn one(at: usize, step: &Step, with: &With, stop: &AtomicBool, say: &mut dyn FnM
         // Only what failed is worth another try: what was stopped, what could
         // not start or what nobody saw the end of is not.
         let again = matches!(left.how, How::Failed(_) | How::TimedOut(_));
-        if !again || tried >= step.tries {
+        if !again || tries >= step.tries {
             return left;
         }
-        if !waited(tried, stop) {
+        if !waited(tries, stop) {
             left.how = How::Stopped;
             return left;
         }
-        tried += 1;
-        say(Said::Again(at, tried));
+        tries += 1;
+        say(Said::Again(at, tries));
     }
 }
 
@@ -599,6 +670,7 @@ fn once(
         how: how(done.ended(), step.limit),
         took: done.took(),
         tries: 1,
+        seen: Seen::Nothing,
     }
 }
 

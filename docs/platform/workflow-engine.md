@@ -1,6 +1,6 @@
 # VYRON — les enchaînements
 
-*P3-01 à P3-05 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre).*
+*P3-01 à P3-06 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre).*
 
 ## Ce que cela change
 Mise en forme, analyse, recherche de secrets, tests, construction : chacun se lançait à part, et c'était à vous de penser à tous. Un geste les lance maintenant dans l'ordre, et s'arrête au premier qui échoue ; ce qui n'attend personne avance en même temps. Le projet le décrit dans un fichier, que toute l'équipe partage.
@@ -52,13 +52,15 @@ Ici, `tests` et `notes` n'attendent que `secrets` : elles avancent en même temp
 | `tries` | combien d'essais au plus, de 1 à 10 |
 | `ask` | une question : l'étape ne part que si vous êtes d'accord |
 | `keys` | les noms des clés que sa commande reçoit, chacune dans une variable de ce nom. Leur valeur n'a pas de place dans le fichier |
+| `files` | tout ce que sa commande lit. Tant que rien n'y change, l'étape n'est pas refaite. Sans lui, elle l'est chaque fois |
+| `makes` | ce que sa commande fabrique : si cela manque ou a changé, elle est refaite |
 | `at_once` | dans l'enchaînement : combien d'étapes en même temps, de 1 à 16. Sans lui, quatre, ou moins sur un petit ordinateur |
 | `start` | dans l'enchaînement : ce qui peut le démarrer tout seul, `save` (vous enregistrez un fichier du projet) ou `commit` (vous faites un commit). Sans lui, votre clic seulement |
 
 Une étape porte `run`, `task` ou `check`, un seul des trois. Un fichier tient au plus cent enchaînements de cent étapes.
 
 ## Refusé avant de commencer
-Le fichier est lu en entier d'abord. **Toutes** ses erreurs sont montrées, chacune avec sa ligne, et rien ne se lance : un mot inconnu (un `needs` mal écrit changerait l'ordre sans le dire), une étape sans travail ou avec deux, un nom donné deux fois, une tâche ou un contrôle qui n'existe pas, une valeur qui ne convient pas, un délai sur un contrôle, une étape qui attend un échec sans attendre d'étape, et des étapes qui s'attendent l'une l'autre, montrées dans l'ordre où elles tournent.
+Le fichier est lu en entier d'abord. **Toutes** ses erreurs sont montrées, chacune avec sa ligne, et rien ne se lance : un mot inconnu (un `needs` mal écrit changerait l'ordre sans le dire), une étape sans travail ou avec deux, un nom donné deux fois, une tâche ou un contrôle qui n'existe pas, une valeur qui ne convient pas, un délai sur un contrôle, un fichier hors du projet, une étape qui attend un échec sans attendre d'étape, et des étapes qui s'attendent l'une l'autre, montrées dans l'ordre où elles tournent.
 
 ## Une exécution
 - Une étape part dès que celles qu'elle attend sont finies ; celles qui n'attendent personne avancent ensemble.
@@ -79,6 +81,28 @@ Le fichier est lu en entier d'abord. **Toutes** ses erreurs sont montrées, chac
 - **Reprendre n'est offert que pour les mêmes étapes** : si elles ont changé dans le fichier, il faut relancer. Si un autre fichier du projet a changé depuis, VYRON le nomme, car ce qui était « réussi » ne l'est peut-être plus. C'est à vous de choisir.
 - *Historique* garde les cinquante dernières exécutions du projet, avec les dernières lignes de chaque étape.
 - **Une limite** : une commande en cours quand VYRON est tué n'est pas toujours arrêtée avec lui. Le plus souvent, elle finit en écrivant dans une sortie fermée ; une commande muette peut tourner encore quand vous reprenez.
+
+## Ne pas refaire ce qui n'a pas changé
+```toml
+[[workflow.step]]
+id = "tests"
+run = "python3 -m unittest discover"
+files = ["src", "tests", "*.toml", "!src/essais"]
+
+[[workflow.step]]
+id = "site"
+run = "npm run build"
+files = ["site", "package-lock.json", "!site/node_modules"]
+makes = ["dist"]
+```
+
+- **L'étape dit ce qu'elle lit.** Quand son tour vient, VYRON compare le contenu de ces fichiers à celui de la dernière fois qu'elle a réussi. Rien n'a changé : elle est dite « inchangée », avec la date de ce passage, et sa commande ne part pas. *Tout refaire* la relance quand même.
+- **Les noms partent de la racine du projet.** Un dossier vaut pour tout ce qu'il contient ; `*` et `?` remplacent des lettres, `**` des dossiers, et `!` devant un nom le laisse de côté. `.git` et `__pycache__` ne comptent jamais.
+- **Tout compte, sauf ce qui est écarté** : un fichier de plus, de moins, renommé, devenu exécutable, ou que Git ignore. La date d'un fichier ne compte pas, son contenu oui.
+- **Au moindre doute, elle est refaite**, et la fenêtre dit pourquoi : un nom qui ne mène à rien, un fichier illisible, un lien, des fichiers qui changent pendant qu'elle tourne, plus de 100 000 fichiers ou de 4 Go.
+- Elle est refaite aussi si sa commande, ses mots `files` et `makes` ou le chemin des programmes (`PATH`) ont changé, si la dernière fois a échoué, si l'historique est effacé, et au bout de sept jours.
+- **Refusé** avec `ask`, `keys`, `check` et `when` : publier, prévenir ou contrôler se fait chaque fois.
+- **Les limites** : VYRON croit ce que dit `files`. Une étape qui lit autre chose (un fichier oublié, le résultat d'une étape d'avant, un serveur, une variable, un outil mis à jour) ne sera pas refaite pour cela avant sept jours. Nommez aussi ce que les étapes d'avant fabriquent pour elle.
 
 ## Donner une clé à une étape
 ```toml

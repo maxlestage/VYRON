@@ -30,6 +30,7 @@ fn main() -> Result<(), String> {
         // Neither keys nor agreements here: the window of VYRON has them.
         keys: &Keys::default(),
         answers: None,
+        passed: None,
     };
     let over = run(
         chosen,

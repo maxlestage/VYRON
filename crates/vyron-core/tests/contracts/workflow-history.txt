@@ -1,8 +1,9 @@
-version 1.1
+version 1.2
 End.at: i64
 End.cut: bool
 End.how: HowKept
 End.id: Option<String>
+End.print: Option<PrintKept> #[serde(default,skip_serializing_if="Option::is_none")]
 End.said: Vec<String>
 End.step: usize
 End.took: Duration
@@ -26,16 +27,21 @@ HowKept::Refused
 HowKept::Skipped (usize)
 HowKept::Stopped 
 HowKept::TimedOut (Duration)
+HowKept::Unchanged (i64)
 Line::Ends (Box<End>)
 Line::Over {at:i64,took:u64}
 Line::Resumes {at:i64}
 Line::Run (Head)
 Line::Starts {step:usize,at:i64}
+PrintKept.made: String
+PrintKept.read: String
 StepKept.ask: Option<String> #[serde(default)]
 StepKept.check: Option<String>
+StepKept.files: Vec<String> #[serde(default)]
 StepKept.id: String
 StepKept.keys: Vec<String> #[serde(default)]
 StepKept.limit: Option<Duration>
+StepKept.makes: Vec<String> #[serde(default)]
 StepKept.name: String
 StepKept.needs: Vec<usize>
 StepKept.on: Vec<String>
@@ -51,5 +57,6 @@ enum Line #[serde(rename_all="snake_case")]
 struct End
 struct FoundKept
 struct Head
+struct PrintKept
 struct StepKept
 struct WorkflowKept

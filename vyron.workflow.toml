@@ -1,5 +1,6 @@
 # How VYRON checks and builds itself, in one gesture. What waits for nobody
-# goes at the same time, and nothing starts after a failure.
+# goes at the same time, and nothing starts after a failure. `files`: what a
+# step reads; while it is the same, the step is not done again.
 
 format = 1
 
@@ -11,6 +12,7 @@ name = "Check and build VYRON"
 id = "format"
 name = "Format"
 run = "cargo fmt --all --check"
+files = ["crates", "Cargo.toml", "rust-toolchain.toml"]
 
 [[workflow.step]]
 id = "secrets"
@@ -30,6 +32,7 @@ id = "analysis"
 name = "Analysis"
 needs = ["format"]
 run = "cargo clippy --workspace --all-targets --locked -- -D warnings"
+files = [".", "!target"]
 
 [[workflow.step]]
 id = "tests"
@@ -42,3 +45,5 @@ id = "build"
 needs = ["tests", "secrets", "scripts"]
 name = "The program"
 run = "cargo build --release --locked -p vyron-app"
+files = [".", "!target"]
+makes = ["target/release/vyron*"]

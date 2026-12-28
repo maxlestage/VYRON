@@ -100,6 +100,7 @@ fn all(root: &Path, workflow: &Workflow, stop: &AtomicBool) -> (Over, Vec<Said>)
         may: &|| true,
         keys: &Keys::default(),
         answers: None,
+        passed: None,
     };
     let mut said = Vec::new();
     let over = run(workflow, &with, stop, &mut |one| said.push(one));
@@ -223,6 +224,7 @@ fn it_stops_with_the_command_that_runs() {
         may: &|| true,
         keys: &Keys::default(),
         answers: None,
+        passed: None,
     };
     let chain = workflow(vec![command(long), command("echo never > never.txt")]);
     let over = run(&chain, &with, &stop, &mut |said| {
@@ -246,6 +248,7 @@ fn nothing_starts_once_it_may_not() {
         may: &|| false,
         keys: &Keys::default(),
         answers: None,
+        passed: None,
     };
     let chain = workflow(vec![command("echo never > never.txt")]);
     let over = run(&chain, &with, &AtomicBool::new(false), &mut |_| {});
@@ -345,6 +348,7 @@ fn stopped_while_several_run_it_leaves_no_program() {
         may: &|| true,
         keys: &Keys::default(),
         answers: None,
+        passed: None,
     };
     let mut heard = [false; 2];
     let over = run(&of(steps), &with, &stop, &mut |said| {
@@ -405,6 +409,7 @@ fn a_step_is_tried_again_as_many_times_as_it_says() {
         may: &|| true,
         keys: &Keys::default(),
         answers: None,
+        passed: None,
     };
     let chain = of(vec![tries(9, "echo a line& exit 5"), after(&[], "echo b")]);
     let over = run(&chain, &with, &stop, &mut |said| {
@@ -470,6 +475,7 @@ fn a_step_that_was_cut_runs_again_even_after_a_failure() {
         may: &|| true,
         keys: &Keys::default(),
         answers: None,
+        passed: None,
     };
     let over = go_on(&all, &with, before, &AtomicBool::new(false), &mut |_| {});
     assert_eq!(over.steps[0], failed);
@@ -510,6 +516,7 @@ fn a_key_reaches_its_step_only_and_is_seen_nowhere() {
         may: &|| true,
         keys: &keys,
         answers: None,
+        passed: None,
     };
     let mut said = Vec::new();
     let over = run(&of(steps), &with, &AtomicBool::new(false), &mut |s| {
@@ -564,6 +571,7 @@ fn asks(root: &Path, answers: &Answers, stop: &AtomicBool, hears: &mut dyn FnMut
         may: &|| true,
         keys: &Keys::default(),
         answers: Some(answers),
+        passed: None,
     };
     run(&asking(), &with, stop, &mut |said| hears(&said))
 }
@@ -575,16 +583,19 @@ fn a_step_that_asks_waits_for_the_person_and_the_others_do_not() {
     let read = |name: &str| std::fs::read_to_string(folder.0.join(name)).unwrap_or_default();
     // Before the question, an answer is worth nothing.
     answers.person_says(1, true);
-    let mut looked = 0;
+    let (mut looked, mut agreed) = (0, false);
     let over = asks(&folder.0, &answers, &stop, &mut |said| {
         if *said == Said::Goes(1) {
             looked += 1;
-            assert!(!read("ran.txt").contains('b'), "it did not wait");
+            // Its command goes on too, once agreed, and may have written.
+            let ran = read("ran.txt").contains('b');
+            assert!(agreed || !ran, "it did not wait");
             if looked == 12 {
                 // For another step: nothing changes for this one.
                 answers.person_says(2, true);
             }
             if looked >= 20 && read("other.txt").contains('d') {
+                agreed = true;
                 answers.person_says(1, true);
             }
         }
@@ -633,6 +644,7 @@ fn a_question_ends_with_the_run() {
         may: &|| true,
         keys: &Keys::default(),
         answers: Some(&answers),
+        passed: None,
     };
     let over = run(&fails, &with, &AtomicBool::new(false), &mut |_| {});
     assert_eq!(over.steps[1].how, How::Skipped(3));

@@ -105,6 +105,7 @@ fn goes(
         may: &|| true,
         keys: &Keys::default(),
         answers: None,
+        passed: None,
     };
     let mut over = go_on(workflow, &with, before, stop, &mut |said| {
         let kept = matches!(said, Said::Starts(_) | Said::Ends(..));

@@ -17,18 +17,23 @@
 //! The file says when a workflow would start by itself ([`Start`]); it does
 //! only once the person [`Agreed`] to it as it is.
 //!
+//! A step that names its [`Files`] is not done again while they are the same
+//! ([`Passed`]); in doubt, it is.
+//!
 //! [`starter`] writes a first file from what the project already does.
 
 mod alone;
 mod file;
 mod history;
 mod keys;
+mod print;
 mod run;
 mod start;
 
 pub use alone::{Agreed, Alone};
 pub use file::{Act, Check, FILE, FORMAT, Fault, Start, Step, System, When, Workflow, Wrong, read};
-pub use history::{Book, Past, PastStep, Pen, Stands};
+pub use history::{Book, Passed, Past, PastStep, Pen, Stands};
 pub use keys::Keys;
-pub use run::{Answers, Aside, Before, Found, How, Left, Over, Said, Was, With, go_on, run};
+pub use print::{Doubt, Files, Print};
+pub use run::{Answers, Aside, Before, Found, How, Left, Over, Said, Seen, Was, With, go_on, run};
 pub use start::starter;

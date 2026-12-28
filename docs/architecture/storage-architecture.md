@@ -61,6 +61,8 @@ Chaque exécution a son fichier, `workflows/<projet>/<heure>-<hasard>.jsonl`. Un
 
 **Ce qui n'y est jamais** : la valeur d'une clé donnée à une étape. Le fichier garde son nom ; la clé, et les commandes auxquelles vous l'avez donnée, sont dans le trousseau du système, sous `workflow:<projet>:<nom>`.
 
+**Ce qui n'a pas changé** : la fin d'une étape qui nomme ses fichiers garde aussi l'empreinte de ce qu'elle a lu et de ce qu'elle a fait, un nombre calculé sur leur contenu, pas ce contenu. C'est là que VYRON regarde pour [ne pas la refaire](../platform/workflow-engine.md#ne-pas-refaire-ce-qui-na-pas-changé) : sans historique, tout est refait.
+
 **Ce que vous laissez démarrer tout seul** est à côté, dans `workflows/<projet>/alone.json` : chaque enchaînement accepté, mot pour mot, pour voir le moindre changement. Un fichier abîmé, ou d'un VYRON plus récent, n'accorde rien. *Effacer l'historique* n'y touche pas : la case se décoche dans la fenêtre.
 
 **Deux fenêtres** : celle qui exécute tient un verrou que le système relâche si elle meurt. L'autre voit que l'exécution avance ailleurs, et ne peut ni la reprendre ni l'effacer.

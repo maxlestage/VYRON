@@ -9355,6 +9355,26 @@ pub struct Strings {
     /// A text of the workflows.
     pub wf_alone_unkept: &'static str,
     /// A text of the workflows.
+    pub wf_each_time: &'static str,
+    /// A text of the workflows.
+    pub wf_h_unchanged: &'static str,
+    /// A text of the workflows.
+    pub wf_unchanged_why: &'static str,
+    /// A text of the workflows.
+    pub wf_redo: &'static str,
+    /// A text of the workflows.
+    pub wf_redo_why: &'static str,
+    /// A text of the workflows.
+    pub wf_t_files: &'static str,
+    /// A text of the workflows.
+    pub wf_d_nothing: &'static str,
+    /// A text of the workflows.
+    pub wf_d_unread: &'static str,
+    /// A text of the workflows.
+    pub wf_d_too_much: &'static str,
+    /// A text of the workflows.
+    pub wf_d_moved: &'static str,
+    /// A text of the workflows.
     pub wf_h_timed_out: &'static str,
     /// A text of the workflows.
     pub wf_h_elsewhere: &'static str,

@@ -6,6 +6,7 @@
 //! gives it, to commands they have before their eyes. One that changed, or
 //! that is new, is shown again before it is given anything.
 
+use super::Part;
 use egui::{Align, Label, Layout, RichText, ScrollArea, TextEdit, Ui};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -66,8 +67,8 @@ enum Job {
 /// The page of the keys of a workflow.
 pub(super) struct Page {
     pub(super) workflow: Workflow,
-    /// Whether the run that was cut goes on with them.
-    pub(super) from_cut: bool,
+    /// What of it runs with them.
+    pub(super) part: Part,
     /// Whether it starts by itself: nobody is there to answer.
     pub(super) alone: bool,
     rows: Vec<Row>,
@@ -166,7 +167,7 @@ impl Page {
     /// Reads the keys of this workflow. `starts`: the person asked to run it.
     pub(super) fn new(
         workflow: Workflow,
-        from_cut: bool,
+        part: Part,
         starts: bool,
         (drawer, project): (Drawer, Known),
         repaint: &Repaint,
@@ -183,7 +184,7 @@ impl Page {
         );
         Page {
             workflow,
-            from_cut,
+            part,
             alone: false,
             rows,
             chain: Chain::Opens,

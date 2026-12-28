@@ -2,7 +2,7 @@
 
 use super::given;
 use super::past::{Seen, when};
-use super::{Going, Page, Shown, WorkflowsState};
+use super::{Going, Page, Part, Shown, WorkflowsState};
 use crate::measured;
 use crate::security_scanner::texts;
 use egui::{Align, Button, Color32, Frame, Label, Layout, Margin, RichText, ScrollArea, Sense, Ui};
@@ -18,7 +18,8 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::{modal, spinner};
 use vyron_understand::observatory::duration;
 use vyron_workflow::{
-    Act, Alone, Aside, Check, FILE, Fault, Found, How, Past, Stands, Start, Step, When, Workflow,
+    Act, Alone, Aside, Check, Doubt, FILE, Fault, Found, How, Past, Stands, Start, Step, When,
+    Workflow,
 };
 
 /// The height of a line of an output: all the same, so that only those in
@@ -29,6 +30,8 @@ const LINE: f32 = 16.0;
 enum Asked {
     Create,
     Run,
+    /// All of it, even what did not change.
+    Redo,
     Stop,
     /// Whether the workflow shown starts by itself from now on.
     Alone(bool),
@@ -93,12 +96,13 @@ pub(super) fn window(
     let mut close = header.close;
     match asked {
         Some(Asked::Create) => me.create(host),
-        Some(Asked::Run) => me.start(host, false, None),
-        Some(Asked::Resume) => me.start(host, true, None),
+        Some(Asked::Run) => me.start(host, Part::Changed, None),
+        Some(Asked::Redo) => me.start(host, Part::All, None),
+        Some(Asked::Resume) => me.start(host, Part::Left, None),
         Some(Asked::Answer(step, yes)) => me.answers(step, yes),
         Some(Asked::Keys) => {
             if let Some(workflow) = me.workflow().cloned() {
-                me.look_at_keys(host, workflow, false, false);
+                me.look_at_keys(host, workflow, Part::Changed, false);
             }
         }
         Some(Asked::Given(given::Click::Back)) => me.given = None,
@@ -315,6 +319,16 @@ fn chain(
         };
         if main_button(ui, icon, text, fill, colors) {
             asked = Some(ask);
+        }
+        let unchanged = |step: &Shown| {
+            let how = step.left.as_ref().map(|left| &left.how);
+            matches!(how, Some(How::Unchanged(_)))
+        };
+        if !running && going.is_some_and(|g| g.steps.iter().any(unchanged)) {
+            let redo = ui.button(t.wf_redo).on_hover_text(t.wf_redo_why);
+            if redo.clicked() {
+                asked = Some(Asked::Redo);
+            }
         }
         if let Page::Read(all) = &me.page {
             for one in all.iter().filter(|_| all.len() > 1) {
@@ -582,6 +596,11 @@ fn how(how: &How, t: &Strings, colors: &Palette) -> (&'static str, String, Color
     let failed = |text: String| (icons::ERROR, text, colors.error);
     match how {
         How::Passed => (icons::CHECK, t.wf_h_passed.to_owned(), colors.success),
+        How::Unchanged(at) => (
+            icons::CHECK,
+            fill(t.wf_h_unchanged, &[&when(*at, t)]),
+            colors.text_muted,
+        ),
         How::Failed(Some(code)) => failed(fill(t.wf_h_failed, &[code])),
         How::Failed(None) => failed(t.wf_h_failed_no_code.to_owned()),
         How::Found(_, 1) => failed(t.wf_h_found_one.to_owned()),
@@ -646,6 +665,14 @@ fn terms(workflow: &Workflow, at: usize, t: &Strings) -> String {
     if step.tries > 1 {
         said.push(fill(t.wf_t_tries, &[&step.tries]));
     }
+    let files = step.files.written().iter();
+    let files: Vec<&str> = files
+        .filter(|name| !name.starts_with('!'))
+        .map(|name| &**name)
+        .collect();
+    if !files.is_empty() {
+        said.push(fill(t.wf_t_files, &[&files.join(", ")]));
+    }
     if step.ask.is_some() {
         said.push(t.wf_t_ask.to_owned());
     }
@@ -700,7 +727,11 @@ fn row(
                         mark(ui, |ui| ui.label(RichText::new(icon).color(color)));
                         let ran = !matches!(
                             left.how,
-                            How::Skipped(_) | How::Aside(_) | How::Refused | How::NoKey(_)
+                            How::Unchanged(_)
+                                | How::Skipped(_)
+                                | How::Aside(_)
+                                | How::Refused
+                                | How::NoKey(_)
                         );
                         let took = ran.then(|| duration(t, left.took));
                         Some((
@@ -807,6 +838,18 @@ fn said(
     if let Some(How::Found(found, all)) = shown.left.as_ref().map(|left| &left.how) {
         return places(ui, found, *all, t, colors);
     }
+    let left = shown.left.as_ref();
+    let again = match left.map(|left| &left.seen) {
+        Some(vyron_workflow::Seen::Doubt(doubt)) => Some((doubted(doubt, t), colors.warning)),
+        _ if left.is_some_and(|left| matches!(left.how, How::Unchanged(_))) => {
+            Some((t.wf_unchanged_why.to_owned(), colors.text))
+        }
+        _ => None,
+    };
+    if let Some((why, color)) = again {
+        ui.add(Label::new(RichText::new(why).size(12.5).color(color)).wrap());
+        ui.add_space(6.0);
+    }
     if shown.output.is_empty() {
         if shown.left.as_ref().is_some_and(|left| left.tries > 0) {
             ui.label(RichText::new(t.wf_no_output).color(colors.text_muted));
@@ -833,6 +876,16 @@ fn said(
             }
         });
     None
+}
+
+/// Why a step is done again whatever its files are.
+fn doubted(doubt: &Doubt, t: &Strings) -> String {
+    match doubt {
+        Doubt::Nothing(name) => fill(t.wf_d_nothing, &[name]),
+        Doubt::Unread(path) => fill(t.wf_d_unread, &[&path.display()]),
+        Doubt::TooMuch => t.wf_d_too_much.to_owned(),
+        Doubt::Moved => t.wf_d_moved.to_owned(),
+    }
 }
 
 /// The places a check found, each led to by a click.

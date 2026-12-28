@@ -5,7 +5,7 @@
 //! writes, so that none can start itself again. What is done while one runs
 //! asks for one more run at most.
 
-use super::{FILE, Page, Wish, WorkflowsState, page};
+use super::{FILE, Page, Part, Wish, WorkflowsState, page};
 use std::collections::{HashSet, VecDeque};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -95,7 +95,7 @@ impl WorkflowsState {
                 host,
                 Wish {
                     workflow,
-                    from_cut: false,
+                    part: Part::Changed,
                     keys: None,
                     alone: true,
                 },

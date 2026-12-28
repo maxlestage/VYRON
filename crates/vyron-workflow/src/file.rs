@@ -1,6 +1,7 @@
 //! What a project wrote in [`FILE`], checked whole before anything runs: each
 //! fault with its line.
 
+use crate::print::Files;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -28,6 +29,9 @@ const MOST_AT_ONCE: i64 = 16;
 
 /// The most keys a step is given.
 const MOST_KEYS: usize = 20;
+
+/// The most names of files of a step.
+const MOST_NAMES: usize = 100;
 
 /// Steps, and what each of them waits for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +97,12 @@ pub struct Step {
     /// The keys its command is given, by the name of their variable. Their
     /// value is nowhere in the file.
     pub keys: Vec<String>,
+    /// All that its command reads: while they are the same, it is not run
+    /// again. With none, it always is.
+    pub files: Files,
+    /// What its command makes: it runs again when that is gone, or not as it
+    /// left it.
+    pub makes: Files,
     /// The line of the file it starts at, from 1.
     pub line: usize,
 }
@@ -120,6 +130,8 @@ impl Step {
             tries: 1,
             ask: None,
             keys: Vec::new(),
+            files: Files::default(),
+            makes: Files::default(),
             line: 1,
         }
     }
@@ -255,6 +267,8 @@ pub enum Wrong {
     BadValue(&'static str, String, String),
     /// A word that says how to run a command, in a step that runs none.
     OnlyCommand(&'static str),
+    /// A word of a step that is done each time, whatever its files are.
+    EachTime(&'static str),
     /// A name a variable cannot have.
     BadKey(String),
     /// A step that waits for a failure, and for no step.
@@ -286,6 +300,7 @@ impl Fault {
             Wrong::NoNeed(id) => fill(t.wf_no_need, &[id]),
             Wrong::BadValue(word, value, can) => fill(t.wf_bad_value, &[value, word, can]),
             Wrong::OnlyCommand(word) => fill(t.wf_only_command, &[word]),
+            Wrong::EachTime(word) => fill(t.wf_each_time, &[word]),
             Wrong::BadKey(name) => fill(t.wf_bad_key, &[name]),
             Wrong::WaitsNobody(id) => fill(t.wf_waits_nobody, &[id]),
             Wrong::Circle(ids) => fill(t.wf_circle, &[&ids.join(" → ")]),
@@ -340,6 +355,10 @@ struct WrittenStep {
     ask: Option<Spanned<String>>,
     #[serde(default)]
     keys: Vec<Spanned<String>>,
+    #[serde(default)]
+    files: Vec<Spanned<String>>,
+    #[serde(default)]
+    makes: Vec<Spanned<String>>,
 }
 
 /// The workflows of a file, or all that is wrong in it. `tasks`: those of the
@@ -532,6 +551,23 @@ impl Reader<'_> {
         None
     }
 
+    /// Names of files of the project.
+    fn files(&mut self, word: &'static str, said: Vec<Spanned<String>>) -> Files {
+        if let Some(more) = said.get(MOST_NAMES) {
+            self.fault(&more.span(), Wrong::TooMany(MOST_NAMES));
+            return Files::default();
+        }
+        let can = || "src, *.toml, **/*.rs, !target…".to_owned();
+        let only_but = said.iter().all(|text| text.get_ref().starts_with('!'));
+        for (at, text) in said.iter().enumerate() {
+            if !Files::is_one(text.get_ref()) || (only_but && at == 0) {
+                let wrong = Wrong::BadValue(word, text.get_ref().clone(), can());
+                self.fault(&text.span(), wrong);
+            }
+        }
+        Files::new(said.into_iter().map(Spanned::into_inner).collect())
+    }
+
     /// One of the values a word can have.
     fn one_of<T: Copy>(
         &mut self,
@@ -590,11 +626,35 @@ impl Reader<'_> {
         if written.check.is_some() {
             let limit = written.limit.as_ref().map(|said| ("limit", said.span()));
             let tries = written.tries.as_ref().map(|said| ("tries", said.span()));
-            let keys = written.keys.first().map(|said| ("keys", said.span()));
-            for (word, at) in limit.into_iter().chain(tries).chain(keys) {
+            let lists = [
+                ("keys", &written.keys),
+                ("files", &written.files),
+                ("makes", &written.makes),
+            ];
+            let lists = lists
+                .into_iter()
+                .filter_map(|(word, all)| Some((word, all.first()?.span())));
+            for (word, at) in limit.into_iter().chain(tries).chain(lists) {
                 self.fault(&at, Wrong::OnlyCommand(word));
             }
         }
+        // Once its files are the same, it would not agree, publish or repair.
+        if let Some(files) = written.files.first() {
+            let word = if written.ask.is_some() {
+                Some("ask")
+            } else if !written.keys.is_empty() {
+                Some("keys")
+            } else {
+                (when != When::Passed).then_some("when")
+            };
+            if let Some(word) = word {
+                self.fault(&files.span(), Wrong::EachTime(word));
+            }
+        } else if let Some(makes) = written.makes.first() {
+            self.fault(&makes.span(), Wrong::Missing("files".to_owned()));
+        }
+        let files = self.files("files", written.files);
+        let makes = self.files("makes", written.makes);
         let ask = written.ask.map(|said| {
             let text = said.get_ref().trim().to_owned();
             if text.is_empty() {
@@ -652,6 +712,8 @@ impl Reader<'_> {
             tries: tries.unwrap_or(1),
             ask,
             keys,
+            files,
+            makes,
             line: self.place.line(&written.id.span()),
         }
     }

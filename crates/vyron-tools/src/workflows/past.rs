@@ -64,6 +64,9 @@ pub(super) struct Kept {
     /// since.
     changed: HashMap<PathBuf, PathBuf>,
     reading: Option<Task<Option<Read>>>,
+    /// The one that goes on, or did: until they are read again, it is still
+    /// written here as cut.
+    resumed: Option<PathBuf>,
 }
 
 impl Kept {
@@ -148,6 +151,7 @@ impl Kept {
                 host.say(Level::Error, fill(t.wf_alone_unkept, &[&why]));
             }
             self.agreed = Some(read.agreed);
+            self.resumed = None;
             let cut = last_of_each(&read.runs).filter(|past| past.can_resume());
             self.left = cut.map(Going::of).collect();
             self.runs = read.runs;
@@ -159,7 +163,13 @@ impl Kept {
     /// The last run of this workflow, when it was cut and can go on.
     pub(super) fn cut(&self, workflow: &Workflow) -> Option<&Past> {
         let past = self.runs.iter().find(|p| p.workflow.id == workflow.id)?;
-        (past.can_resume() && past.is_of(workflow)).then_some(past)
+        let cut = past.can_resume() && self.resumed.as_deref() != Some(past.file());
+        (cut && past.is_of(workflow)).then_some(past)
+    }
+
+    /// This one goes on: it is not offered again.
+    pub(super) fn goes_on(&mut self, file: PathBuf) {
+        self.resumed = Some(file);
     }
 
     /// What that run had done, to show it before it goes on.

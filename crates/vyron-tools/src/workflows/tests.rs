@@ -368,6 +368,7 @@ fn killed_in_the_second(kept: &Folder, folder: &Folder) {
         id: None,
         took: Duration::from_secs(2),
         tries: 1,
+        seen: Default::default(),
     };
     pen.hear(&Said::Ends(0, left));
     pen.hear(&Said::Starts(1));
@@ -884,4 +885,66 @@ fn a_key_that_was_not_given_is_not_asked_over_what_the_person_does() {
         .iter()
         .filter(|(_, text)| text.contains("a key is missing"));
     assert_eq!(key.count(), 1, "{said:?}");
+}
+
+/// A step that reads a file, one that names a file that is not there, and one
+/// that says nothing of what it reads.
+const SAME: &str = "\
+format = 1
+
+[[workflow]]
+id = \"same\"
+name = \"Same\"
+
+[[workflow.step]]
+id = \"cart\"
+name = \"The cart\"
+run = \"echo cart>> ran.txt\"
+files = [\"cart.txt\"]
+
+[[workflow.step]]
+id = \"lost\"
+name = \"The lost one\"
+run = \"echo lost>> ran.txt\"
+files = [\"crat.txt\"]
+
+[[workflow.step]]
+id = \"each\"
+name = \"Each time\"
+run = \"echo each>> ran.txt\"
+";
+
+#[test]
+fn a_step_whose_files_did_not_change_is_not_done_again_and_says_so() {
+    let kept = Folder::with(&[]);
+    let folder = Folder::with(&[(FILE, SAME), ("cart.txt", "1")]);
+    let mut stage = keeping(&kept, &folder);
+    stage.assert_shows(&["done again if cart.txt changes"]);
+    let goes = |button: &str, stage: &mut Stage<WorkflowsState>| {
+        let _ = std::fs::remove_file(folder.0.join("ran.txt"));
+        let before = stage.view().kept.runs.len();
+        stage.click(button);
+        // It may be over before anyone sees it go.
+        stage.wait(|p| p.view.kept.runs.len() > before);
+        stage.wait(|p| p.view.over().is_some() && p.view.kept.is_calm());
+        stage.draw();
+        assert!(stage.view().over().unwrap().passed());
+        ran(&folder)
+    };
+    let run = format!("{}  Run", vyron_panel::icons::PLAY);
+    assert_eq!(goes(&run, &mut stage), ["cart", "lost", "each"]);
+    stage.assert_hides(&["unchanged", "Redo all"]);
+    assert_eq!(goes(&run, &mut stage), ["lost", "each"]);
+    stage.assert_shows(&["unchanged: passed on 20", "Redo all"]);
+    stage.click("The cart");
+    stage.draw();
+    stage.assert_shows(&["Nothing this step reads has changed since it passed"]);
+    // Why it is done each time, though it names its files.
+    stage.click("The lost one");
+    stage.draw();
+    stage.assert_shows(&["It will be done each time: no file answers to “crat.txt”."]);
+    assert_eq!(goes("Redo all", &mut stage), ["cart", "lost", "each"]);
+    stage.assert_hides(&["unchanged", "Redo all"]);
+    std::fs::write(folder.0.join("cart.txt"), "2").unwrap();
+    assert_eq!(goes(&run, &mut stage), ["cart", "lost", "each"]);
 }

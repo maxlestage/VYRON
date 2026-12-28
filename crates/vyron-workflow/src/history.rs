@@ -7,9 +7,10 @@
 //! runs holds a lock, that the system takes back when its VYRON is gone.
 
 use crate::file::{Act, Check, Step, System, When, Workflow};
-use crate::run::{Aside, Before, Found, How, Left, Over, Said, Was};
+use crate::print::{Files, Print};
+use crate::run::{Aside, Before, Found, How, Left, Over, Said, Seen, Was};
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -28,6 +29,10 @@ const RUNS: usize = 50;
 const LINES: usize = 200;
 /// The longest line kept, in characters.
 const WIDE: usize = 1_000;
+
+/// How long a step that passed is not done again: what it depends on besides
+/// its files, a tool or a server, changes in the end.
+const LASTS: Duration = Duration::from_secs(7 * 24 * 3600);
 
 /// A line of the file of a run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -79,6 +84,11 @@ struct StepKept {
     /// The names of its keys: their values are kept nowhere here.
     #[serde(default)]
     keys: Vec<String>,
+    /// The files it names, as they are written.
+    #[serde(default)]
+    files: Vec<String>,
+    #[serde(default)]
+    makes: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -94,12 +104,23 @@ struct End {
     said: Vec<String>,
     /// Whether it said more before.
     cut: bool,
+    /// What it read and what it made, when it is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    print: Option<PrintKept>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct PrintKept {
+    read: String,
+    made: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+// `Unchanged` holds the date it passed at.
 enum HowKept {
     Passed,
+    Unchanged(i64),
     Failed(Option<i32>),
     Found { first: Vec<FoundKept>, all: usize },
     NotAll,
@@ -140,6 +161,8 @@ impl From<&Workflow> for WorkflowKept {
                 tries: step.tries,
                 ask: step.ask.clone(),
                 keys: step.keys.clone(),
+                files: step.files.written().to_vec(),
+                makes: step.makes.written().to_vec(),
             }
         };
         WorkflowKept {
@@ -179,6 +202,8 @@ impl WorkflowKept {
                 tries: step.tries,
                 ask: step.ask,
                 keys: step.keys,
+                files: Files::new(step.files),
+                makes: Files::new(step.makes),
                 line: 1,
             })
         };
@@ -208,6 +233,7 @@ impl From<&How> for HowKept {
         };
         match how {
             How::Passed => HowKept::Passed,
+            How::Unchanged(at) => HowKept::Unchanged(*at),
             How::Failed(code) => HowKept::Failed(*code),
             How::Found(first, all) => HowKept::Found {
                 first: first.iter().map(found).collect(),
@@ -239,6 +265,7 @@ impl HowKept {
         };
         match self {
             HowKept::Passed => How::Passed,
+            HowKept::Unchanged(at) => How::Unchanged(at),
             HowKept::Failed(code) => How::Failed(code),
             HowKept::Found { first, all } => {
                 How::Found(first.into_iter().filter_map(found).collect(), all)
@@ -356,6 +383,7 @@ impl Past {
                 // Neither started.
                 How::Refused | How::NoKey(_) => Was::Waiting,
                 How::Passed
+                | How::Unchanged(_)
                 | How::Failed(_)
                 | How::Found(..)
                 | How::NotAll
@@ -389,6 +417,52 @@ impl Past {
     }
 }
 
+/// How each step that names its files ended the last time, by what it read
+/// then.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Passed(HashMap<String, Last>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Last {
+    /// When it was over.
+    at: i64,
+    /// Since when it passes, and what it made; none when it failed.
+    passed: Option<(i64, String)>,
+}
+
+impl Passed {
+    fn hear(&mut self, end: End) {
+        let Some(PrintKept { read, made }) = end.print else {
+            return;
+        };
+        if self.0.get(&read).is_some_and(|last| last.at > end.at) {
+            return;
+        }
+        let since = match end.how {
+            HowKept::Passed => Some(end.at),
+            HowKept::Unchanged(at) => Some(at),
+            _ => None,
+        };
+        let last = Last {
+            at: end.at,
+            passed: since.map(|since| (since, made)),
+        };
+        self.0.insert(read, last);
+    }
+
+    /// When the step that reads this passed, and what it made, if the last
+    /// time is not too far.
+    pub(crate) fn of(&self, read: &str) -> Option<(i64, Print)> {
+        let (at, made) = self.0.get(read)?.passed.clone()?;
+        // A time to come: the clock was set back, and says nothing.
+        let ago = u64::try_from(now().checked_sub(at)?).ok()?;
+        (Duration::from_millis(ago) < LASTS).then(|| {
+            let read = read.to_owned();
+            (at, Print { read, made })
+        })
+    }
+}
+
 /// The runs of a project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Book(PathBuf);
@@ -404,6 +478,27 @@ impl Book {
     pub fn all(&self) -> Vec<Past> {
         let files = self.files();
         files.iter().filter_map(|file| read(file)).collect()
+    }
+
+    /// The steps that passed, by what they read.
+    pub fn passed(&self) -> Passed {
+        let mut passed = Passed::default();
+        for file in self.files() {
+            let Ok(text) = std::fs::read(&file) else {
+                continue;
+            };
+            let mut lines = text.split(|b| *b == b'\n');
+            let head = lines.next().map(serde_json::from_slice);
+            if !matches!(head, Some(Ok(Line::Run(head))) if head.v == VERSION) {
+                continue;
+            }
+            for line in lines {
+                if let Ok(Line::Ends(end)) = serde_json::from_slice(line) {
+                    passed.hear(*end);
+                }
+            }
+        }
+        passed
     }
 
     /// The files of the runs, the last first: their names start with their
@@ -492,6 +587,12 @@ impl Pen {
         }
     }
 
+    /// The steps that passed in the runs kept with this one.
+    pub fn passed(&self) -> Passed {
+        let folder = self.file.parent().unwrap_or(Path::new(""));
+        Book::new(folder.to_path_buf()).passed()
+    }
+
     /// Writes this, if it is to be kept. To be told before anything else
     /// starts: what is not written is done again.
     pub fn hear(&mut self, said: &Said) {
@@ -530,6 +631,13 @@ impl Pen {
                     id: left.id.map(|id| id.to_string()),
                     said: text.lines().map(str::to_owned).collect(),
                     cut,
+                    print: match &left.seen {
+                        Seen::Print(Print { read, made }) => Some(PrintKept {
+                            read: read.clone(),
+                            made: made.clone(),
+                        }),
+                        Seen::Nothing | Seen::Doubt(_) => None,
+                    },
                 }))
             }
         };
@@ -639,6 +747,7 @@ fn replay(file: &Path) -> Option<Past> {
                     how,
                     took: end.took,
                     tries: end.tries,
+                    seen: Seen::Nothing,
                 });
             }
             Line::Resumes { at } => {
