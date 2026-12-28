@@ -86,15 +86,21 @@ impl GraphState {
                 self.shown.job = Some(Task::spawn("vyron-element", &host.repaint(), work));
             }
         }
-        if let Some(element) = task::take(&mut self.shown.job, host, |t| t.pg_title) {
-            self.shown.element = Some(element);
-        }
+        self.take_element(host);
         // The functions are read after the files.
         if self.shown.tests.is_none()
             && let Some(code) = &self.functions.code
             && let Some(Place { file, lines: None }) = &self.shown.place
         {
             self.shown.tests = Some(code.tests_of_file(file));
+        }
+    }
+
+    /// Takes what was read of the choice. The window may be closed since, by
+    /// the click that opened a file: it is over all the same.
+    pub(super) fn take_element(&mut self, host: &mut dyn Host) {
+        if let Some(element) = task::take(&mut self.shown.job, host, |t| t.pg_title) {
+            self.shown.element = Some(element);
         }
     }
 
@@ -313,6 +319,8 @@ mod tests {
         stage.wait(|p| p.view.functions.code.is_some());
         stage.write("Find a file or a function…", "cart.py");
         stage.wait(|p| p.view.shown.element.is_some() && p.view.shown.tests.is_some());
+        // Nothing comes any more that moves what is clicked.
+        stage.wait(|p| !p.view.is_busy());
         stage
     }
 
@@ -337,10 +345,29 @@ mod tests {
         stage.assert_shows(&["Tests that try it (1)", "test_total"]);
         // A function: its own lines, and the commits that changed them.
         stage.click("taxed");
-        stage.wait(|p| p.view.shown.element.is_some());
+        stage.wait(|p| p.view.shown.element.is_some() && !p.view.is_busy());
         stage.assert_shows(&["def taxed(price):", "History (1)", "Open the shop"]);
         stage.assert_shows(&["Used by (1)", "Tests that try it (1)", "Uses (1)"]);
         stage.assert_hides(&["Count it twice", "# The cart", "def total"]);
+    }
+
+    /// Seen on a slow computer: the file was opened while its code was still
+    /// read, and the window was at work for ever.
+    #[test]
+    fn a_file_opened_while_it_is_read_leaves_nothing_at_work() {
+        let folder = shop();
+        let mut stage = open(Fake::on(&folder.0));
+        let (goes, waits) = std::sync::mpsc::channel::<()>();
+        let (root, place) = (folder.0.clone(), stage.view().shown.place.clone().unwrap());
+        let slow = move |_: &task::Worker<()>| {
+            let _ = waits.recv();
+            read(&root, &place, Err(String::new()))
+        };
+        stage.view().shown.job = Some(Task::spawn("vyron-element", &Default::default(), slow));
+        stage.click("Open");
+        assert!(!stage.view().open && stage.view().is_busy());
+        goes.send(()).unwrap();
+        stage.wait(|p| !p.view.is_busy());
     }
 
     #[test]
@@ -352,7 +379,7 @@ mod tests {
         let mut stage = open(Fake::on(&folder.0));
         stage.assert_shows(&["History (0)", "not a Git repository"]);
         stage.click("Long.work");
-        stage.wait(|p| p.view.shown.element.is_some());
+        stage.wait(|p| p.view.shown.element.is_some() && !p.view.is_busy());
         // Without the spaces they all start with.
         let shown = |stage: &Stage<GraphState>| stage.texts().join("\n");
         assert!(shown(&stage).contains("\ndef work(self):\n    step(0)"));

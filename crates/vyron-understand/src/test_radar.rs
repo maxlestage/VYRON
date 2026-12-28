@@ -2629,7 +2629,8 @@ Ran 7 tests in 0.001s
             )
             .tail
         };
-        assert!(said(&[]).contains(&given));
+        let all = said(&[]);
+        assert!(all.contains(&given), "{given} is not in {all:?}");
         assert!(!said(&[GIVEN.into()]).contains(&given));
     }
 

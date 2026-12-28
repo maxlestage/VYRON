@@ -276,13 +276,15 @@ impl GraphState {
     /// Chooses the first node whose path has the search in it.
     pub fn find(&mut self) {
         self.functions.find(&self.search);
-        let needle = self.search.to_lowercase();
+        // A person writes `/` on Windows too, and reads `\\` there.
+        let plain = |path: &str| path.to_lowercase().replace('\\', "/");
+        let needle = plain(&self.search);
         if let Some(l) = &self.layout {
             self.selected = l
                 .graph
                 .nodes
                 .iter()
-                .position(|n| n.file.to_string_lossy().to_lowercase().contains(&needle));
+                .position(|n| plain(&n.file.to_string_lossy()).contains(&needle));
             if let Some(i) = self.selected {
                 self.pan = l.pos[i];
             }
@@ -424,8 +426,9 @@ impl Tool for GraphState {
 
     fn poll(&mut self, host: &mut dyn Host) {
         self.project_graph_poll(host);
-        if self.open {
-            self.follow_choice(host);
+        match self.open {
+            true => self.follow_choice(host),
+            false => self.take_element(host),
         }
     }
 
@@ -1138,6 +1141,18 @@ mod tests {
         stage.write("Find a file or a function…", "cart.py");
         stage.assert_shows(&["Functions and types (2)", "taxed", "total"]);
         let read = |stage: &mut Stage<GraphState>| stage.wait(|p| !p.view.is_busy());
+        // Its path does too, whichever way it is written.
+        for path in ["shop/cart.py", "shop\\cart.py"] {
+            for (search, shows) in [("bag.py", false), (path, true)] {
+                stage.view().search = search.to_owned();
+                stage.view().find();
+                stage.draw();
+                match shows {
+                    true => stage.assert_shows(&["taxed"]),
+                    false => stage.assert_hides(&["taxed"]),
+                }
+            }
+        }
         read(&mut stage);
         stage.click("taxed");
         read(&mut stage);

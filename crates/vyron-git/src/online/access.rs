@@ -432,7 +432,8 @@ pub(super) fn long_until(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
-        if ended.is_none() && !on(now) {
+        // One that ended has nothing to stop, and what it said last is told.
+        if !on(now) && ended.is_none() {
             kill(&mut child);
             return Err(Fault::Cancelled);
         }
@@ -1128,6 +1129,29 @@ mod tests {
         progress(b"remote: Resolving deltas:  10% (1/10)", &mut now);
         assert_eq!((now.step, now.percent), (Step::Sending, Some(50)));
         assert_eq!(now.received, None, "it leaves");
+    }
+
+    /// It ended while what it had said before was still being told.
+    #[cfg(unix)]
+    #[test]
+    fn what_git_says_last_is_told() {
+        let mut command = Command::new("sh");
+        command.args([
+            "-c",
+            "printf 'Receiving objects:  50%% (1/2), 1.00 MiB | 1.00 MiB/s\\r' >&2; sleep 0.2; \
+             printf 'Receiving objects: 100%% (2/2), 3.00 MiB | 1.00 MiB/s, done.\\n' >&2",
+        ]);
+        let mut told = Vec::new();
+        let on: OnProgress = &mut |now| {
+            if now.received.is_some() && !told.contains(&now.received) {
+                told.push(now.received);
+                std::thread::sleep(Duration::from_millis(600));
+            }
+            true
+        };
+        let said = long_until(command, &Access::Own, Step::Asking, on, Until::End).unwrap();
+        assert!(said.is_some_and(|said| said.ok));
+        assert_eq!(told, [Some(1 << 20), Some(3 << 20)]);
     }
 
     #[test]
