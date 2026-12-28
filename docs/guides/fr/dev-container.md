@@ -25,6 +25,8 @@ La fenêtre montre d'abord ce qui touche votre ordinateur :
 
 Un triangle marque ce qui mérite une vraie lecture. Si l'image demande plus que la description, elle ne l'a pas, et la fenêtre le dit.
 
+Les outils que la description ajoute (*features*) sont nommés aussi. VYRON les télécharge quand vous démarrez, depuis l'adresse écrite, et les installe dans l'image. Si l'un d'eux demande plus à votre ordinateur que la description ne le dit, rien n'est fait : la liste s'allonge, et il faut cliquer à nouveau. Un projet qui garde un `devcontainer-lock.json` reçoit exactement les versions écrites dedans.
+
 ## Y travailler
 
 - *Nouveau terminal* et les tâches s'ouvrent dans le conteneur. Son nom est sur l'onglet, et en vert dans la barre d'état.
@@ -47,5 +49,5 @@ Un triangle marque ce qui mérite une vraie lecture. Si l'image demande plus que
 ## Ce qui n'est pas encore suivi
 
 - Les projets faits de plusieurs conteneurs avec Compose : VYRON le dit, et ne démarre rien.
-- Les *features*, ces outils ajoutés par la description : la fenêtre les nomme, le conteneur démarre sans eux.
+- Un outil ajouté qui se trouve sur un registre privé : VYRON ne s'y connecte pas.
 - Podman, et un projet qui se trouve sur une autre machine.

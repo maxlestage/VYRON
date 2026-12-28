@@ -10,9 +10,13 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
-serde_json.workspace = true
+flate2.workspace = true
+# The order of a description is that of its author.
+serde_json = { workspace = true, features = ["preserve_order"] }
 sha2.workspace = true
+ureq.workspace = true
 vyron-core.workspace = true
+vyron-net.workspace = true
 vyron-platform-core.workspace = true
 
 [lints]

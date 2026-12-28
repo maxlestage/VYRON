@@ -70,7 +70,7 @@ impl Project {
         self.said.clear();
         let said = &mut self.said;
         self.docker
-            .start(&self.root, &described, again, stop, &mut |step| {
+            .start(&self.root, &described, (again, None), stop, &mut |step| {
                 if at(&step) {
                     stop.store(true, Ordering::Relaxed);
                 }
@@ -127,7 +127,7 @@ impl Drop for Project {
             let _ = self.docker.remove(&there.id);
         }
         // Only some of them made one.
-        let _ = self.docker.remove_image(&self.root, &description());
+        let _ = self.docker.remove_images(&self.root, &description());
         let _ = std::fs::remove_dir_all(self.root.parent().unwrap());
     }
 }
@@ -456,4 +456,64 @@ fn a_tool_runs_its_commands_there() {
     let out = shop.root.parent().unwrap();
     let entered = room.enter("ls", out, &[], "a");
     assert!(entered.is_err_and(|why| why.contains("Nothing was run")));
+}
+
+#[test]
+#[ignore = "asks for Docker"]
+fn the_tools_a_project_adds_are_in_its_image() {
+    let mut shop = Project::new("tools");
+    let tool = |name: &str, given: &str, install: &str| {
+        let folder = shop.root.join(".devcontainer").join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("devcontainer-feature.json"), given).unwrap();
+        std::fs::write(folder.join("install.sh"), install).unwrap();
+    };
+    tool(
+        "till",
+        r#"{ "id": "till", "version": "1.0.0", "name": "Till",
+             "options": { "greeting": { "type": "string", "default": "hello" },
+                          "loud": { "type": "boolean", "default": true } },
+             "dependsOn": { "./paper": {} },
+             "containerEnv": { "PATH": "/opt/till:${PATH}" },
+             "entrypoint": "/opt/till/start",
+             "mounts": [{ "type": "volume", "source": "till-${devcontainerId}", "target": "/kept" }],
+             "postCreateCommand": "echo till is ready" }"#,
+        r#"#!/bin/sh
+set -e
+mkdir -p /opt/till
+echo "$GREETING $LOUD $_REMOTE_USER $_REMOTE_USER_HOME $(cat /opt/paper)" > /opt/till/said
+echo 'cat /opt/till/said' > /opt/till/greet
+echo 'date >> /started' > /opt/till/start
+chmod +x /opt/till/*
+"#,
+    );
+    tool("paper", r#"{ "id": "paper" }"#, "id -un > /opt/paper");
+    let file = ".devcontainer/devcontainer.json";
+    shop.write(
+        file,
+        &format!(
+            r#"{{ "image": "{IMAGE}", "remoteUser": "nobody", "updateRemoteUserUID": false,
+                 "features": {{ "./till": {{ "greeting": "it's $HOME \"2\"" }} }},
+                 "postCreateCommand": "echo shop is ready" }}"#
+        ),
+    );
+    let inside = shop.start(Again::AsItIs).unwrap();
+    assert_eq!(shop.lines(), ["till is ready", "shop is ready"]);
+    let said = shop.run(&inside, "greet; ls /tmp; wc -l < /started; ls -d /kept");
+    let folder = shop.run(&inside, "grep ^nobody: /etc/passwd | cut -d: -f6");
+    let greeting = "it's $HOME \"2\"";
+    assert_eq!(
+        said,
+        format!("{greeting} true nobody {folder} root\n1\n/kept")
+    );
+    // Started again, its entry runs again, and what runs once does not.
+    shop.docker.stop(&inside.id).unwrap();
+    let inside = shop.start(Again::AsItIs).unwrap();
+    assert!(shop.lines().is_empty());
+    assert_eq!(shop.run(&inside, "wc -l < /started"), "2");
+    shop.docker.remove(&inside.id).unwrap();
+    // Its image goes, and that it has no other is no failure.
+    let file = description();
+    shop.docker.remove_images(&shop.root, &file).unwrap();
+    shop.docker.remove_images(&shop.root, &file).unwrap();
 }

@@ -143,7 +143,9 @@ impl Room for Joined {
 fn said(fault: Fault) -> String {
     match fault {
         Fault::Silent(why) | Fault::Failed { said: why, .. } => why,
-        Fault::NoDocker | Fault::Stopped => "Docker is no longer there.".into(),
+        Fault::NoDocker | Fault::Stopped | Fault::Tool(..) | Fault::Asks(_) => {
+            "Docker is no longer there.".into()
+        }
     }
 }
 

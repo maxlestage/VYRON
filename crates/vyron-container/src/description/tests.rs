@@ -122,12 +122,11 @@ fn all_that_is_asked_of_the_computer_is_told() {
         ]
     );
     assert!(asks[0].is_serious() && !asks[13].is_serious());
+    assert_eq!(read.left_out, ["forwardPorts (db:5432)"]);
+    assert_eq!(read.tools.len(), 1);
     assert_eq!(
-        read.left_out,
-        [
-            "features (ghcr.io/devcontainers/features/node:1)",
-            "forwardPorts (db:5432)"
-        ]
+        read.tools[0].shown(),
+        "ghcr.io/devcontainers/features/node:1"
     );
     assert!(read.goes_on);
     // What comes from this computer is known: it may be a secret.

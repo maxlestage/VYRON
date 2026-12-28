@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use vyron_container::{
-    Again, Ask, Command, Description, Docker, Fault, Inside, Joined, Moment, Phase, Source, Step,
-    There, Wrong,
+    Again, Ask, Command, Description, Docker, Fault, Inside, Joined, Moment, Phase, Refused,
+    Source, Step, There, Tools, Wrong,
 };
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -54,6 +54,16 @@ struct Going {
     lines: VecDeque<String>,
 }
 
+/// The tools of a description that ask more of this computer than it says.
+struct More {
+    /// The description, as it was read.
+    of: Description,
+    asks: Vec<Ask>,
+    tools: Tools,
+    /// Whether nothing was made with them yet.
+    waits: bool,
+}
+
 /// The window of the development container.
 #[derive(Default)]
 pub struct DevContainerState {
@@ -71,6 +81,8 @@ pub struct DevContainerState {
     going: HashMap<PathBuf, Going>,
     /// How it failed last, for the project open.
     fault: Option<Fault>,
+    /// What its tools ask too, once they came.
+    more: Option<More>,
     /// What is asked a second time.
     sure: Option<Sure>,
 }
@@ -174,6 +186,13 @@ impl DevContainerState {
         }
         self.fault = None;
         let described = described.clone();
+        // Those just shown; the ones of a container that is there may have
+        // changed since.
+        let more = self
+            .more
+            .take_if(|more| more.of != described || !more.waits);
+        drop(more);
+        let tools = self.more.as_ref().map(|more| more.tools.clone());
         let place = host.runs().enter(Who::DevContainer, &root);
         let project = root.clone();
         let task = Task::spawn("vyron-container-start", &host.repaint(), move |w| {
@@ -185,7 +204,13 @@ impl DevContainerState {
                 w.send(step);
             };
             // Asked just above, and shown before.
-            let inside = docker.start(&project, &described, again, w.stop_flag(), &mut say)?;
+            let inside = docker.start(
+                &project,
+                &described,
+                (again, tools.as_ref()),
+                w.stop_flag(),
+                &mut say,
+            )?;
             rooms.enter(Joined {
                 docker,
                 inside,
@@ -234,8 +259,8 @@ impl DevContainerState {
                 docker.stop(&there.id)?;
             } else {
                 docker.remove(&there.id)?;
-                // Made from a file of the project, it has an image of its own.
-                docker.remove_image(&project, &there.file)?;
+                // Made here, from a file or with tools, it has its own images.
+                docker.remove_images(&project, &there.file)?;
             }
             Ok(None)
         });
@@ -267,7 +292,24 @@ impl DevContainerState {
             self.going.remove(&root);
             let mine = host.root().as_ref() == Some(&root);
             let said = match ended {
-                Ended::Done(Ok(Some(name))) => Some((Level::Info, fill(t.cn_ready, &[&name]))),
+                Ended::Done(Ok(Some(name))) => {
+                    if let Some(more) = self.more.as_mut().filter(|_| mine) {
+                        more.waits = false;
+                    }
+                    Some((Level::Info, fill(t.cn_ready, &[&name])))
+                }
+                Ended::Done(Err(Fault::Asks(tools))) => {
+                    let described = self.looked.as_ref().and_then(|l| l.described.as_ref());
+                    if let Some(Ok(described)) = described.filter(|_| mine) {
+                        self.more = Some(More {
+                            of: described.clone(),
+                            asks: tools.asks(&root, described),
+                            tools,
+                            waits: true,
+                        });
+                    }
+                    Some((Level::Warn, t.cn_tools_ask.to_owned()))
+                }
                 Ended::Done(Ok(None) | Err(Fault::Stopped)) => None,
                 Ended::Done(Err(fault)) => {
                     let said = told(&fault, t);
@@ -325,7 +367,7 @@ impl Tool for DevContainerState {
         self.sure = None;
         let root = host.root();
         if root != self.root {
-            (self.looked, self.fault) = (None, None);
+            (self.looked, self.fault, self.more) = (None, None, None);
             self.root = root;
         }
         self.elsewhere = host.rooms().is_none();
@@ -386,7 +428,20 @@ fn told(fault: &Fault, t: &Strings) -> String {
             let code = code.map_or_else(|| "?".to_owned(), |c| c.to_string());
             fill(t.cn_failed, &[&at(*phase, t), &code])
         }
+        Fault::Tool(name, why) => fill(t.cn_tool_failed, &[name, &refused(why, t)]),
+        Fault::Asks(_) => t.cn_tools_ask.to_owned(),
         Fault::Stopped => t.cn_stopped.to_owned(),
+    }
+}
+
+fn refused(why: &Refused, t: &Strings) -> String {
+    match why {
+        Refused::Name => t.cn_t_name.to_owned(),
+        Refused::Account => t.cn_t_account.to_owned(),
+        Refused::Answer(said) => fill(t.cn_t_answer, &[said]),
+        Refused::Broken(what) => fill(t.cn_t_broken, &[what]),
+        Refused::Changed => t.cn_t_changed.to_owned(),
+        Refused::Loop => t.cn_t_loop.to_owned(),
     }
 }
 
@@ -395,6 +450,8 @@ fn at(phase: Phase, t: &Strings) -> String {
         Phase::Here => t.cn_p_here.to_owned(),
         Phase::Getting => t.cn_p_getting.to_owned(),
         Phase::Building => t.cn_p_building.to_owned(),
+        Phase::Fetching => t.cn_p_fetching.to_owned(),
+        Phase::Adding => t.cn_p_adding.to_owned(),
         Phase::Starting => t.cn_p_starting.to_owned(),
         Phase::Inside(moment) => fill(t.cn_p_inside, &[&moment.name()]),
     }
@@ -612,10 +669,18 @@ fn contents(
         }
         ui.add_space(8.0);
     }
+    let more = state.more.as_ref().filter(|more| more.of == *described);
+    if more.is_some_and(|more| more.waits) {
+        ui.label(plain(t.cn_tools_ask, colors.warning));
+        ui.add_space(8.0);
+    }
+    let more = more.map_or(&[][..], |more| &more.asks);
     ScrollArea::vertical()
         .id_salt("vyron-container-asks")
         .auto_shrink([false, true])
-        .show(ui, |ui| details(ui, described, &root, joined, t, colors));
+        .show(ui, |ui| {
+            details(ui, (described, more), &root, joined, t, colors)
+        });
     action
 }
 
@@ -737,7 +802,7 @@ fn output<'a>(ui: &mut Ui, id: &str, lines: impl Iterator<Item = &'a str>, color
 /// What the description says: what it asks, what it runs, what is not done.
 fn details(
     ui: &mut Ui,
-    described: &Description,
+    (described, more): (&Description, &[Ask]),
     root: &Path,
     joined: Option<&Inside>,
     t: &Strings,
@@ -759,6 +824,7 @@ fn details(
     }
     title(ui, t.cn_asks);
     let mut asks = described.asks(root);
+    asks.extend_from_slice(more);
     // What opens this computer comes first.
     asks.sort_by_key(|ask| !ask.is_serious());
     if asks.is_empty() {
@@ -770,6 +836,13 @@ fn details(
             false => (icons::INFO, colors.text_muted),
         };
         row(ui, look, asked(ask, t));
+    }
+    if !described.tools.is_empty() {
+        title(ui, t.cn_tools);
+        for tool in &described.tools {
+            let look = (icons::TOOLS, colors.text_muted);
+            row(ui, look, tool.shown());
+        }
     }
     if !described.inside.is_empty() {
         title(ui, t.cn_inside);

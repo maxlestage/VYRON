@@ -1,6 +1,7 @@
 //! What a project says of its development container, in the format of
 //! containers.dev. Reading starts nothing and writes nothing.
 
+use crate::tools::{self, Wanted};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -197,6 +198,12 @@ pub struct Description {
     pub goes_on: bool,
     /// The names of the variables of this computer it reads.
     pub reads: Vec<String>,
+    /// The tools it adds to the image.
+    pub tools: Vec<Wanted>,
+    /// Those to install first, by name.
+    pub first: Vec<String>,
+    /// What its tools run each time it starts, before anything else.
+    pub entries: Vec<String>,
     /// What it asks for and VYRON does not do.
     pub left_out: Vec<String>,
 }
@@ -270,7 +277,7 @@ pub fn read(
     reader.read(text)
 }
 
-fn text_of(path: &Path) -> Result<String, String> {
+pub(crate) fn text_of(path: &Path) -> Result<String, String> {
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > MOST {
         return Err(format!("{size} > {MOST}"));
@@ -281,7 +288,7 @@ fn text_of(path: &Path) -> Result<String, String> {
 /// What is known of a description and not done yet. Those that change
 /// nothing here (the settings of other editors, the size of the computer
 /// wanted) are not told.
-const LEFT_OUT: [&str; 2] = ["features", "secrets"];
+const LEFT_OUT: [&str; 1] = ["secrets"];
 
 struct Reader<'a> {
     root: &'a Path,
@@ -331,6 +338,17 @@ impl Reader<'_> {
             print.update([0]);
             print.update(text_of(&build.file).unwrap_or_default().as_bytes());
         }
+        let tools = self.tools()?;
+        let beside = self.root.join(self.file);
+        let beside = beside.parent().unwrap_or(self.root);
+        // Those of the project change with it.
+        for tool in tools.iter().filter(|tool| tool.name.starts_with('.')) {
+            for file in ["devcontainer-feature.json", "install.sh"] {
+                let text = text_of(&beside.join(&tool.name).join(file));
+                print.update([0]);
+                print.update(text.unwrap_or_default().as_bytes());
+            }
+        }
         let mut ports = self.published()?;
         let left = self.forwarded(&mut ports)?;
         let mut inside = Vec::new();
@@ -376,9 +394,25 @@ impl Reader<'_> {
             inside,
             waits: self.flag("overrideCommand", true)?,
             goes_on: self.text("shutdownAction")?.as_deref() == Some("none"),
+            first: self.texts(
+                self.given.get("overrideFeatureInstallOrder"),
+                "overrideFeatureInstallOrder",
+            )?,
+            tools,
+            entries: Vec::new(),
             reads: std::mem::take(&mut self.reads),
             left_out,
         })
+    }
+
+    /// The tools to add, with what they are told.
+    fn tools(&mut self) -> Result<Vec<Wanted>, Wrong> {
+        let tools = tools::described_in(self.given.get("features"));
+        let mut tools = tools.ok_or(Wrong::Shape("features"))?;
+        for (_, value) in tools.iter_mut().flat_map(|tool| &mut tool.options) {
+            *value = self.filled(value);
+        }
+        Ok(tools)
     }
 
     /// Adds what one description of an image says.
@@ -669,6 +703,52 @@ impl Reader<'_> {
     }
 }
 
+/// Adds what a tool asks for the container it is in, from what it says of
+/// itself. An error is what does not have the shape it should.
+pub(crate) fn add_tool(
+    root: &Path,
+    described: &mut Description,
+    given: &Map<String, Value>,
+) -> Result<(), &'static str> {
+    let file = described.file.clone();
+    let mut reader = Reader {
+        root,
+        file: &file,
+        // It is the project that says what is read of this computer.
+        here: &|_| None,
+        given,
+        folder: described.folder.clone(),
+        reads: Vec::new(),
+        from_here: false,
+    };
+    let mut add = || {
+        described.privileged |= reader.flag("privileged", false)?;
+        described.init |= reader.flag("init", false)?;
+        for right in reader.texts(given.get("capAdd"), "capAdd")? {
+            if !described.rights.contains(&right) {
+                described.rights.push(right);
+            }
+        }
+        for wall in reader.texts(given.get("securityOpt"), "securityOpt")? {
+            if !described.walls.contains(&wall) {
+                described.walls.push(wall);
+            }
+        }
+        for mount in reader.mounts()? {
+            // The project has the last word on what is at a place.
+            if !described.mounts.iter().any(|m| m.target == mount.target) {
+                described.mounts.push(mount);
+            }
+        }
+        described.entries.extend(reader.text("entrypoint")?);
+        Ok(())
+    };
+    add().map_err(|wrong| match wrong {
+        Wrong::Shape(name) => name,
+        _ => "",
+    })
+}
+
 /// What an image says of the containers made from it.
 #[derive(Debug, Default)]
 pub(crate) struct OfImage {
@@ -728,7 +808,7 @@ pub fn id(root: &Path, file: &Path) -> String {
     id
 }
 
-fn hex(print: Sha256) -> String {
+pub(crate) fn hex(print: Sha256) -> String {
     let print = print.finalize();
     print.iter().map(|byte| format!("{byte:02x}")).collect()
 }

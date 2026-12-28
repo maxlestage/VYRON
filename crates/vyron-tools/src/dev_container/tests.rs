@@ -12,7 +12,7 @@ const DESCRIBED: &str = r#"{
     "runArgs": ["--cap-add=SYS_PTRACE"],
     "remoteEnv": { "TOKEN": "${localEnv:VYRON_TEST_NO_TOKEN}" },
     "forwardPorts": [3000],
-    "features": { "ghcr.io/devcontainers/features/node:1": {} }
+    "secrets": { "SHOP_KEY": {} }
 }"#;
 
 const FILE: &str = ".devcontainer/devcontainer.json";
@@ -43,7 +43,7 @@ fn what_it_asks_is_shown_before_anything_runs() {
         "Read your variable VYRON_TEST_NO_TOKEN",
         "Open this port: 3000",
         "echo inside=$IN_THE_CONTAINER",
-        "features",
+        "secrets (SHOP_KEY)",
     ]);
     stage.assert_hides(&["  Start", "Open a terminal in it"]);
     stage.click("See the description");
@@ -171,6 +171,69 @@ mod run {
             "Not made yet",
         ]);
         assert!(room(&mut stage, &bench.project.0).is_none());
+    }
+
+    /// A project that adds a tool of its own.
+    const WITH_TOOL: &str = r#"{
+        "name": "Shop", "image": "shop:1", "workspaceFolder": "/workspaces/shop",
+        "initializeCommand": "echo from here",
+        "features": { "./till": { "size": "2" } }
+    }"#;
+
+    const TOOL: &str = ".devcontainer/till/devcontainer-feature.json";
+    const INSTALL: (&str, &str) = (".devcontainer/till/install.sh", "true");
+
+    #[test]
+    fn a_tool_that_asks_for_more_waits_for_a_second_yes() {
+        let tool = r#"{ "id": "till", "privileged": true, "capAdd": ["SYS_PTRACE"] }"#;
+        let bench = Bench::new(&[(FILE, WITH_TOOL), (TOOL, tool), INSTALL]);
+        let mut stage = bench.open();
+        stage.assert_shows(&["The tools added to the image", "./till (size 2)"]);
+        stage.assert_hides(&["Have all rights"]);
+        stage.click("  Start");
+        stage.wait(|p| !p.view.is_busy());
+        let ask = stage.host().strings().cn_tools_ask;
+        stage.assert_shows(&[
+            ask,
+            stage_text(|t| t.cn_all_rights),
+            "SYS_PTRACE",
+            "Not made yet",
+        ]);
+        // Nothing was made, nor run on this computer.
+        assert!(!bench.asked().contains("pull"));
+        assert!(!bench.asked().contains("build"));
+        stage.click("  Start");
+        stage.wait(|p| !p.view.is_busy());
+        stage.assert_shows(&["Running", stage_text(|t| t.cn_all_rights)]);
+        stage.assert_hides(&[ask]);
+        let asked = bench.asked();
+        let made = asked.lines().find(|l| l.starts_with("build ")).unwrap();
+        assert!(made.contains("--build-arg VYRON_BASE=shop:1"), "{made}");
+        let run = asked.lines().find(|l| l.starts_with("run ")).unwrap();
+        assert!(run.contains("--privileged --cap-add=SYS_PTRACE"), "{run}");
+        assert!(run.contains("-tools "), "{run}");
+    }
+
+    #[test]
+    fn a_tool_that_asks_nothing_is_added_at_once_and_a_wrong_one_is_named() {
+        let bench = Bench::new(&[(FILE, WITH_TOOL), (TOOL, r#"{ "id": "till" }"#), INSTALL]);
+        let mut stage = bench.open();
+        stage.click("  Start");
+        stage.wait(|p| !p.view.is_busy());
+        stage.assert_shows(&["Running"]);
+
+        let bench = Bench::new(&[(FILE, WITH_TOOL), (TOOL, "till"), INSTALL]);
+        let mut stage = bench.open();
+        stage.click("  Start");
+        stage.wait(|p| !p.view.is_busy());
+        stage.assert_shows(&[
+            "“./till” cannot be added: it is not a valid tool (devcontainer-feature.json).",
+            "Not made yet",
+        ]);
+    }
+
+    fn stage_text(of: fn(&Strings) -> &'static str) -> &'static str {
+        of(Fake::default().strings())
     }
 
     #[test]

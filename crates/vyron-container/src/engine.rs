@@ -5,11 +5,13 @@
 //! is read as data. All this works on the thread that calls it.
 
 use crate::description::{self, Command, Description, Moment, OfImage, Source, Variable};
+use crate::tools::bring::Finder;
+use crate::tools::{self, Content, People, Refused, Tools};
 use serde_json::Value;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use vyron_core::process::{self, Ended, Order, Outputs};
 use vyron_platform_core::TaskId;
@@ -59,6 +61,10 @@ pub enum Phase {
     Getting,
     /// The image is made.
     Building,
+    /// The tools of the description come.
+    Fetching,
+    /// They are added to the image.
+    Adding,
     /// The container starts.
     Starting,
     /// A command of the project in the container.
@@ -92,6 +98,11 @@ pub enum Fault {
         /// The last lines it wrote.
         said: String,
     },
+    /// This tool cannot be added.
+    Tool(String, Refused),
+    /// The tools ask more of this computer than the description says: the
+    /// person has to see it first. Nothing was made.
+    Asks(Tools),
     /// The person stopped it.
     Stopped,
 }
@@ -162,6 +173,10 @@ pub fn is_mark(mark: &str) -> bool {
 struct Config {
     user: Option<String>,
     env: Vec<(String, String)>,
+    /// What the image starts by itself.
+    starts: Vec<String>,
+    /// What it says of itself, as it says it.
+    metadata: String,
     of_image: OfImage,
 }
 
@@ -324,17 +339,36 @@ impl Docker {
 
     /// Starts the container of a project: makes it when there is none, or
     /// when it is asked anew. The person has been shown what it asks of this
-    /// computer.
+    /// computer, and what `tools` ask; without them, those of the description
+    /// come, and [`Fault::Asks`] says when they ask for more.
     pub fn start(
         &self,
         root: &Path,
         described: &Description,
-        again: Again,
+        (again, tools): (Again, Option<&Tools>),
         stop: &AtomicBool,
         say: &mut dyn FnMut(Step),
     ) -> Result<Inside, Fault> {
         self.answers(stop)?;
         let there = self.there(root, stop)?;
+        let made = there.is_none() || again == Again::Anew;
+        let come = match tools {
+            None if made && !described.tools.is_empty() => {
+                say(Step::Begins(Phase::Fetching));
+                let come = fetched(root, described, stop)?;
+                if come.asks(root, described).iter().any(|a| a.is_serious()) {
+                    return Err(Fault::Asks(come));
+                }
+                Some(come)
+            }
+            _ => None,
+        };
+        let tools = come.as_ref().or(tools);
+        let whole = tools.map(|tools| tools.with(root, described));
+        let whole = whole
+            .transpose()
+            .map_err(|(name, why)| Fault::Tool(name, why))?;
+        let described = whole.as_ref().unwrap_or(described);
         for command in &described.here {
             say(Step::Begins(Phase::Here));
             say(Step::Runs(command.shown()));
@@ -362,7 +396,7 @@ impl Docker {
                 there.id
             }
             (there, _) => {
-                let made = self.make(root, described, there, stop, say);
+                let made = self.make(root, described, (there, tools), stop, say);
                 if made.is_err() {
                     self.clear(root);
                 }
@@ -408,11 +442,11 @@ impl Docker {
         &self,
         root: &Path,
         described: &Description,
-        there: Option<There>,
+        (there, tools): (Option<There>, Option<&Tools>),
         stop: &AtomicBool,
         say: &mut dyn FnMut(Step),
     ) -> Result<String, Fault> {
-        let (image, asked) = image(root, described);
+        let (mut image, asked) = image(root, described);
         let has = |name: &str| self.answer(words(&["image", "inspect", name]), stop);
         match asked {
             Some(asked) => {
@@ -435,6 +469,10 @@ impl Docker {
                 }
             }
         }
+        if let Some(tools) = tools {
+            say(Step::Begins(Phase::Adding));
+            image = self.add(root, described, &image, tools, stop, say)?;
+        }
         // The one that is there goes once the new image is known to be good.
         if let Some(there) = there {
             self.remove(&there.id)?;
@@ -456,6 +494,36 @@ impl Docker {
         })
     }
 
+    /// Adds its tools to an image, and gives the name of the one it makes.
+    fn add(
+        &self,
+        root: &Path,
+        described: &Description,
+        image: &str,
+        tools: &Tools,
+        stop: &AtomicBool,
+        say: &mut dyn FnMut(Step),
+    ) -> Result<String, Fault> {
+        let config = self.config(root, described, "image", image, stop)?;
+        let user = config.user.as_deref().unwrap_or_default();
+        let recipe = tools.recipe(&config.metadata, user, &people(described, &config));
+        let recipe = recipe.map_err(|(name, why)| Fault::Tool(name, why))?;
+        let folder = Folder::new(&recipe).map_err(|e| Fault::Failed {
+            phase: Phase::Adding,
+            code: None,
+            said: e.to_string(),
+        })?;
+        let name = with_tools(root, &described.file);
+        let from = format!("VYRON_BASE={image}");
+        let place = process::plain(&folder.0).to_string_lossy().into_owned();
+        let asked = Asked {
+            limit: None,
+            ..Asked::new(words(&["build", "-t", &name, "--build-arg", &from, &place]))
+        };
+        self.told(Phase::Adding, asked, stop, say)?;
+        Ok(name)
+    }
+
     /// Runs what the project asks in a container that started, and learns how
     /// to run commands in it.
     fn join(
@@ -468,12 +536,7 @@ impl Docker {
     ) -> Result<Inside, Fault> {
         let config = self.config(root, described, "container", id, stop)?;
         let of_image = &config.of_image;
-        let user = described.remote_user.clone();
-        let user = user.or_else(|| of_image.remote_user.clone());
-        let user = user.or_else(|| described.container_user.clone());
-        let user = user.or_else(|| of_image.container_user.clone());
-        let user = user.or_else(|| config.user.clone().filter(|u| !u.is_empty()));
-        let user = user.unwrap_or_else(|| "root".into());
+        let user = people(described, &config).remote;
 
         let root_script = |script: &str, more: &[&str]| {
             let asked = words(&["exec", "-u", "0", id, "/bin/sh", "-c", script, "vyron"]);
@@ -513,9 +576,13 @@ impl Docker {
                 });
             }
         }
+        let mut ready = self.is_ready(id);
+        if !ready {
+            // Without it the tools of the image are only harder to find.
+            let _ = self.answer(root_script(KEEPS_PATH, &[]), stop)?;
+        }
         inside.shell_env = self.probe(&inside, &config, stop)?;
 
-        let mut ready = self.is_ready(id);
         let all = Moment::ALL.iter().map(|(moment, _)| *moment);
         for moment in all {
             if moment.each_start() && !ready {
@@ -595,7 +662,13 @@ impl Docker {
         let env = config["Env"].as_array().into_iter().flatten();
         let env = env.filter_map(|v| v.as_str()?.split_once('='));
         let metadata = config["Labels"][METADATA].as_str().unwrap_or_default();
+        let starts = ["Entrypoint", "Cmd"].into_iter();
+        let starts = starts.flat_map(|name| config[name].as_array().into_iter().flatten());
         Ok(Config {
+            starts: starts
+                .filter_map(|w| w.as_str().map(str::to_owned))
+                .collect(),
+            metadata: metadata.to_owned(),
             user: config["User"].as_str().map(str::to_owned),
             env: env.map(|(n, v)| (n.to_owned(), v.to_owned())).collect(),
             of_image: description::of_image(root, described, metadata),
@@ -689,10 +762,17 @@ impl Docker {
         self.short(&["rm", "--force", "--volumes", id])
     }
 
-    /// Takes away the image made from this description, once its container is
+    /// Takes away the images made from this description, once its container is
     /// gone. One that was brought stays: other projects may use it.
-    pub fn remove_image(&self, root: &Path, file: &Path) -> Result<(), Fault> {
-        self.short(&["image", "rm", &image_name(root, file)])
+    pub fn remove_images(&self, root: &Path, file: &Path) -> Result<(), Fault> {
+        for name in [with_tools(root, file), image_name(root, file)] {
+            let known =
+                self.answer(words(&["image", "inspect", &name]), &AtomicBool::new(false))?;
+            if known.is_ok() {
+                self.short(&["image", "rm", &name])?;
+            }
+        }
+        Ok(())
     }
 
     fn short(&self, asked: &[&str]) -> Result<(), Fault> {
@@ -778,6 +858,93 @@ fn image_name(root: &Path, file: &Path) -> String {
     format!("vyron-{}", description::id(root, file))
 }
 
+/// The name of that image once its tools are in it.
+fn with_tools(root: &Path, file: &Path) -> String {
+    format!("{}-tools", image_name(root, file))
+}
+
+/// The tools of a description, from where they are published.
+fn fetched(root: &Path, described: &Description, stop: &AtomicBool) -> Result<Tools, Fault> {
+    let mut finder = Finder::new(root, &described.file, stop);
+    let found = tools::gather(described, &mut |name| finder.find(name));
+    found.map_err(|(name, why)| match stop.load(Ordering::Relaxed) {
+        true => Fault::Stopped,
+        false => Fault::Tool(name, why),
+    })
+}
+
+/// Who is in the container: who the description says, or its image.
+fn people(described: &Description, config: &Config) -> People {
+    let of_image = &config.of_image;
+    let container = described.container_user.clone();
+    let container = container.or_else(|| of_image.container_user.clone());
+    let container = container.or_else(|| config.user.clone().filter(|u| !u.is_empty()));
+    let container = container.unwrap_or_else(|| "root".into());
+    let remote = described.remote_user.clone();
+    let remote = remote.or_else(|| of_image.remote_user.clone());
+    People {
+        remote: remote.unwrap_or_else(|| container.clone()),
+        container,
+    }
+}
+
+/// What Docker reads to add tools: a folder of this computer, gone with this.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(recipe: &tools::Recipe) -> std::io::Result<Folder> {
+        let id = TaskId::random().map_err(std::io::Error::other)?;
+        let path = std::env::temp_dir().join(format!("vyron-tools-{id}"));
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(&path)?;
+        let folder = Folder(path);
+        let path = &folder.0;
+        std::fs::write(path.join("Dockerfile"), &recipe.file)?;
+        std::fs::write(path.join("add"), tools::ADD)?;
+        for (at, variables) in recipe.variables.iter().enumerate() {
+            std::fs::write(path.join(format!("{at}.env")), variables)?;
+        }
+        for (at, content) in recipe.contents.iter().enumerate() {
+            let to = path.join(at.to_string());
+            match content {
+                Content::Archive(bytes) => std::fs::write(to, bytes.as_slice())?,
+                Content::Folder(from) => copied(from, &to, &mut 0)?,
+            }
+        }
+        Ok(folder)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Copies a folder of the project; a link could lead out of it, and is left.
+fn copied(from: &Path, to: &Path, files: &mut usize) -> std::io::Result<()> {
+    /// A tool is a script and a few files.
+    const MOST: usize = 2000;
+    std::fs::create_dir(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        *files += 1;
+        if *files > MOST {
+            return Err(std::io::Error::other(format!("> {MOST}")));
+        }
+        let (kind, to) = (entry.file_type()?, to.join(entry.file_name()));
+        if kind.is_dir() {
+            copied(&entry.path(), &to, files)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), to)?;
+        }
+    }
+    Ok(())
+}
+
 /// The image of a container, and how it is made when it is made here.
 fn image<'a>(root: &'a Path, described: &Description) -> (String, Option<Asked<'a>>) {
     let build = match &described.source {
@@ -844,10 +1011,19 @@ fn run_words(
     give(&config.of_image.container_env, "-e", &mut args, &mut env);
     give(&described.container_env, "-e", &mut args, &mut env);
     args.extend(described.options.iter().cloned());
+    let entries = described.entries.join("\n");
     if described.waits {
         args.push("--entrypoint=/bin/sh".into());
         args.push(image.to_owned());
-        args.extend(words(&["-c", WAIT]));
+        let script = format!("{entries}\n{WAIT}");
+        args.extend(words(&["-c", script.trim_start()]));
+    } else if !entries.is_empty() {
+        // What the image starts comes after what its tools start.
+        args.push("--entrypoint=/bin/sh".into());
+        args.push(image.to_owned());
+        let script = format!("{entries}\nexec \"$@\"");
+        args.extend(words(&["-c", &script, "vyron"]));
+        args.extend(config.starts.iter().cloned());
     } else {
         args.push(image.to_owned());
     }
@@ -950,6 +1126,14 @@ sed -i "s/^\($1:[^:]*:\)[^:]*:[^:]*:/\1$2:$group:/" /etc/passwd
 case $home in
   /?*) chown -R "$2:$group" "$home" ;;
 esac
+exit 0
+"#;
+
+/// The settings of many systems forget where the image says its programs are:
+/// `PATH="/usr/bin"` gives way to what is known already.
+const KEEPS_PATH: &str = r#"
+[ -w /etc/profile ] || exit 0
+sed -i -E 's/((^|[[:space:]])PATH=)([^$]*)$/\1${PATH:-\3}/' /etc/profile
 exit 0
 "#;
 

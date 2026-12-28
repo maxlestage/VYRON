@@ -138,6 +138,10 @@ const DOORS: &[&str] = &[
 /// door.
 const CRATES: &[(&str, &str)] = &[
     ("vyron-app", "its log, and the report of a crash"),
+    (
+        "vyron-container",
+        "what Docker reads to add tools to an image, in a folder of its own",
+    ),
     ("vyron-core", "how the files of VYRON are written"),
     ("vyron-dap", "the debuggers it downloads"),
     ("vyron-extensions", "the extensions installed"),

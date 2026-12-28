@@ -4324,6 +4324,28 @@ pub struct Strings {
     pub cn_p_getting: &'static str,
     /// Development container: going on: the image is made.
     pub cn_p_building: &'static str,
+    /// Development container: going on: the tools it adds come.
+    pub cn_p_fetching: &'static str,
+    /// Development container: going on: its tools are put in the image.
+    pub cn_p_adding: &'static str,
+    /// Development container: above the tools it adds to the image.
+    pub cn_tools: &'static str,
+    /// Development container: its tools ask more of the computer than was shown.
+    pub cn_tools_ask: &'static str,
+    /// Development container: this tool cannot be added, and why.
+    pub cn_tool_failed: &'static str,
+    /// Development container, why a tool is not added: its name is not one VYRON follows.
+    pub cn_t_name: &'static str,
+    /// Development container, why a tool is not added: an account is needed.
+    pub cn_t_account: &'static str,
+    /// Development container, why a tool is not added: what was answered.
+    pub cn_t_answer: &'static str,
+    /// Development container, why a tool is not added: what is wrong in it.
+    pub cn_t_broken: &'static str,
+    /// Development container, why a tool is not added: it is another one.
+    pub cn_t_changed: &'static str,
+    /// Development container, why a tool is not added: tools wait for each other.
+    pub cn_t_loop: &'static str,
     /// Development container: going on: it starts.
     pub cn_p_starting: &'static str,
     /// Development container: going on: a command in it.
