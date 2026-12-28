@@ -8,8 +8,10 @@
 # described beside its field, in `Syntax` (`src/lib.rs`).
 #
 # - `block_comment`: what opens it and what closes it; `[]` for none.
-# - `long_strings`: strings over several lines, each by what opens and closes it.
-# - `quotes`, `sigils`: characters, one after the other.
+# - `long_strings`: strings over several lines, each by what opens and closes it;
+#   `raw_strings`, those where a backslash is only a backslash.
+# - `quotes`, `raw_quotes`, `sigils`: characters, one after the other.
+# - `soft`: the `keywords` that are names too, unless another word follows.
 # - `key`: the character after a key; `""` for none.
 
 # Coloured by a reader of their own (`src/lib.rs`), or not at all.
@@ -19,19 +21,26 @@ own = ["Html", "Markdown", "Http", "PlainText", "Xml", "Vue", "Svelte", "Astro"]
 line_comments = ["//"]
 block_comment = ["/*", "*/"]
 long_strings = []
+raw_strings = []
 quotes = "\"'"
+raw_quotes = ""
 strings_span_lines = false
 keywords = []
+soft = []
 types = []
 constants = ["true", "false", "null"]
 ignore_case = false
 capital_types = true
 rust_macros = false
+attributes = false
 lifetimes = false
 decorators = false
+regexes = false
+arrows = false
 sigils = ""
 dashes = false
 key = ""
+prose = false
 css = false
 sections = false
 operators = true
@@ -39,7 +48,9 @@ shell = false
 
 [[language]]
 names = ["Rust"]
-long_strings = [['r#"', '"#'], ['br#"', '"#']]
+raw_strings = [
+    ['r"', '"'], ['r#"', '"#'], ['r##"', '"##'], ['br"', '"'], ['br#"', '"#'], ['cr"', '"'],
+]
 strings_span_lines = true
 keywords = [
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
@@ -53,6 +64,7 @@ types = [
 ]
 constants = ["true", "false", "self", "Self", "None", "Some", "Ok", "Err"]
 rust_macros = true
+attributes = true
 lifetimes = true
 
 [[language]]
@@ -63,9 +75,10 @@ long_strings = [['"""', '"""'], ["'''", "'''"]]
 keywords = [
     "and", "as", "assert", "async", "await", "break", "case", "class", "continue", "def", "del",
     "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is",
-    "lambda", "match", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with",
-    "yield",
+    "lambda", "match", "nonlocal", "not", "or", "pass", "raise", "return", "try", "type", "while",
+    "with", "yield",
 ]
+soft = ["case", "match", "type"]
 types = ["int", "float", "str", "bool", "list", "dict", "set", "tuple", "bytes", "object"]
 constants = ["True", "False", "None", "self", "cls"]
 decorators = true
@@ -92,35 +105,170 @@ keywords = [
     "enum", "implements", "private", "public", "protected", "readonly", "declare", "namespace",
     "abstract", "keyof", "satisfies",
 ]
+soft = [
+    "abstract", "as", "declare", "from", "get", "implements", "interface", "keyof", "namespace",
+    "of", "private", "protected", "public", "readonly", "satisfies", "set", "static", "type",
+]
 types = ["string", "number", "boolean", "any", "unknown", "never", "object", "bigint", "symbol"]
 constants = ["true", "false", "null", "undefined", "NaN", "this", "Infinity"]
 decorators = true
+regexes = true
 
 [[language]]
-names = ["C", "Cpp", "CSharp", "Java", "Kotlin", "Swift", "Dart"]
-long_strings = [['"""', '"""']]
+names = ["C"]
+arrows = true
 keywords = [
-    "auto", "break", "case", "catch", "class", "const", "continue", "default", "delete", "do",
-    "else", "enum", "explicit", "extends", "extern", "final", "finally", "for", "friend", "fun",
-    "func", "goto", "guard", "if", "implements", "import", "in", "inline", "interface", "internal",
-    "is", "let", "namespace", "new", "object", "operator", "override", "package", "private",
-    "protected", "public", "return", "sealed", "sizeof", "static", "struct", "switch", "template",
-    "throw", "throws", "try", "typedef", "typename", "union", "using", "val", "var", "virtual",
-    "volatile", "when", "where", "while", "async", "await", "late", "required", "extension",
-    "protocol", "init", "deinit", "mutating", "#include", "#define", "#if", "#ifdef", "#ifndef",
-    "#endif", "#pragma", "#else",
+    "_Alignas", "_Alignof", "_Atomic", "_Generic", "_Noreturn", "_Static_assert", "_Thread_local",
+    "alignas", "alignof", "auto", "break", "case", "const", "constexpr", "continue", "default",
+    "do", "else", "enum", "extern", "for", "goto", "if", "inline", "register", "restrict",
+    "return", "sizeof", "static", "static_assert", "struct", "switch", "thread_local", "typedef",
+    "typeof", "union", "volatile", "while", "#include", "#define", "#undef", "#if", "#ifdef",
+    "#ifndef", "#elif", "#else", "#endif", "#pragma", "#error", "#line", "#warning",
 ]
 types = [
-    "void", "int", "long", "short", "char", "float", "double", "bool", "boolean", "byte",
-    "unsigned", "signed", "string", "size_t", "uint8_t", "int32_t", "int64_t", "uint32_t",
-    "uint64_t", "dynamic",
+    "void", "int", "long", "short", "char", "float", "double", "bool", "_Bool", "unsigned",
+    "signed", "size_t", "ssize_t", "ptrdiff_t", "intptr_t", "uintptr_t", "wchar_t", "int8_t",
+    "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t",
 ]
-constants = ["true", "false", "null", "nullptr", "NULL", "this", "self", "nil", "super"]
+constants = ["true", "false", "nullptr", "NULL"]
+
+[[language]]
+names = ["Cpp"]
+raw_strings = [['R"(', ')"']]
+arrows = true
+keywords = [
+    "alignas", "alignof", "asm", "auto", "break", "case", "catch", "class", "co_await",
+    "co_return", "co_yield", "concept", "const", "const_cast", "consteval", "constexpr",
+    "constinit", "continue", "decltype", "default", "delete", "do", "dynamic_cast", "else", "enum",
+    "explicit", "export", "extern", "final", "for", "friend", "goto", "if", "import", "inline",
+    "module", "mutable", "namespace", "new", "noexcept", "operator", "override", "private",
+    "protected", "public", "register", "reinterpret_cast", "requires", "return", "sizeof",
+    "static", "static_assert", "static_cast", "struct", "switch", "template", "thread_local",
+    "throw", "try", "typedef", "typeid", "typename", "union", "using", "virtual", "volatile",
+    "while", "and", "or", "not", "#include", "#define", "#undef", "#if", "#ifdef", "#ifndef",
+    "#elif", "#else", "#endif", "#pragma", "#error", "#line", "#warning",
+]
+soft = ["import", "module", "and", "or", "not"]
+types = [
+    "void", "int", "long", "short", "char", "float", "double", "bool", "unsigned", "signed",
+    "size_t", "ssize_t", "ptrdiff_t", "intptr_t", "uintptr_t", "wchar_t", "char8_t", "char16_t",
+    "char32_t", "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t",
+    "uint64_t",
+]
+constants = ["true", "false", "nullptr", "NULL", "this"]
+
+[[language]]
+names = ["CSharp"]
+long_strings = [['"""', '"""']]
+raw_strings = [['@"', '"']]
+keywords = [
+    "abstract", "as", "async", "await", "base", "break", "case", "catch", "checked", "class",
+    "const", "continue", "default", "delegate", "do", "else", "enum", "event", "explicit",
+    "extern", "finally", "fixed", "for", "foreach", "from", "get", "global", "goto", "group", "if",
+    "implicit", "in", "init", "interface", "internal", "into", "is", "join", "let", "lock",
+    "namespace", "new", "not", "operator", "orderby", "out", "override", "params", "partial",
+    "private", "protected", "public", "readonly", "record", "ref", "required", "return", "sealed",
+    "select", "set", "sizeof", "stackalloc", "static", "struct", "switch", "throw", "try",
+    "typeof", "unchecked", "unsafe", "using", "var", "virtual", "volatile", "when", "where",
+    "while", "with", "yield", "#if", "#elif", "#else", "#endif", "#define", "#undef", "#region",
+    "#endregion", "#nullable", "#pragma", "#error", "#warning",
+]
+soft = [
+    "from", "global", "group", "into", "join", "let", "not", "orderby", "partial", "record",
+    "required", "select", "when", "where", "with",
+]
+types = [
+    "void", "bool", "byte", "sbyte", "char", "decimal", "double", "float", "int", "uint", "nint",
+    "nuint", "long", "ulong", "short", "ushort", "string", "object", "dynamic",
+]
+constants = ["true", "false", "null", "this"]
+
+[[language]]
+names = ["Java"]
+long_strings = [['"""', '"""']]
+keywords = [
+    "abstract", "assert", "break", "case", "catch", "class", "const", "continue", "default", "do",
+    "else", "enum", "exports", "extends", "final", "finally", "for", "goto", "if", "implements",
+    "import", "instanceof", "interface", "module", "native", "new", "opens", "package", "permits",
+    "private", "protected", "provides", "public", "record", "requires", "return", "sealed",
+    "static", "strictfp", "super", "switch", "synchronized", "throw", "throws", "transient", "try",
+    "uses", "var", "volatile", "when", "while", "yield",
+]
+soft = [
+    "exports", "module", "opens", "permits", "provides", "record", "requires", "sealed", "uses",
+    "var", "when", "yield",
+]
+types = ["void", "boolean", "byte", "short", "int", "long", "char", "float", "double"]
+constants = ["true", "false", "null", "this"]
+decorators = true
+
+[[language]]
+names = ["Kotlin"]
+long_strings = [['"""', '"""']]
+keywords = [
+    "abstract", "actual", "annotation", "as", "break", "by", "catch", "class", "companion",
+    "const", "constructor", "continue", "crossinline", "data", "do", "else", "enum", "expect",
+    "external", "final", "finally", "for", "fun", "get", "if", "import", "in", "infix", "init",
+    "inline", "inner", "interface", "internal", "is", "lateinit", "noinline", "object", "open",
+    "operator", "out", "override", "package", "private", "protected", "public", "reified",
+    "return", "sealed", "set", "suspend", "tailrec", "throw", "try", "typealias", "val", "value",
+    "var", "vararg", "when", "where", "while",
+]
+soft = [
+    "actual", "annotation", "by", "catch", "companion", "constructor", "data", "expect",
+    "external", "finally", "get", "import", "infix", "init", "inner", "open", "out", "set",
+    "value", "where",
+]
+constants = ["true", "false", "null", "this", "super"]
+decorators = true
+
+[[language]]
+names = ["Swift"]
+long_strings = [['"""', '"""']]
+keywords = [
+    "actor", "any", "as", "associatedtype", "async", "await", "borrowing", "break", "case",
+    "catch", "class", "consuming", "continue", "convenience", "default", "defer", "deinit",
+    "didSet", "do", "dynamic", "else", "enum", "extension", "fallthrough", "fileprivate", "final",
+    "for", "func", "get", "guard", "if", "import", "in", "indirect", "infix", "init", "inout",
+    "internal", "is", "lazy", "let", "macro", "mutating", "nonisolated", "nonmutating", "open",
+    "operator", "optional", "override", "package", "postfix", "precedencegroup", "prefix",
+    "private", "protocol", "public", "repeat", "required", "rethrows", "return", "set", "some",
+    "static", "struct", "subscript", "super", "switch", "throw", "throws", "try", "typealias",
+    "unowned", "var", "weak", "where", "while", "willSet", "#if", "#elseif", "#else", "#endif",
+    "#available", "#selector",
+]
+soft = [
+    "actor", "any", "convenience", "dynamic", "get", "indirect", "infix", "lazy", "macro", "open",
+    "optional", "package", "postfix", "prefix", "required", "set", "some", "unowned", "weak",
+]
+constants = ["true", "false", "nil", "self"]
+decorators = true
+
+[[language]]
+names = ["Dart"]
+long_strings = [['"""', '"""'], ["'''", "'''"]]
+raw_strings = [['r"""', '"""'], ["r'''", "'''"], ['r"', '"'], ["r'", "'"]]
+keywords = [
+    "abstract", "as", "assert", "async", "await", "base", "break", "case", "catch", "class",
+    "const", "continue", "covariant", "default", "deferred", "do", "else", "enum", "export",
+    "extends", "extension", "external", "factory", "final", "finally", "for", "Function", "get",
+    "hide", "if", "implements", "import", "in", "interface", "is", "late", "library", "mixin",
+    "new", "of", "on", "operator", "part", "required", "rethrow", "return", "sealed", "set",
+    "show", "static", "super", "switch", "sync", "throw", "try", "typedef", "var", "when", "while",
+    "with", "yield",
+]
+soft = [
+    "abstract", "as", "async", "base", "covariant", "deferred", "export", "extension", "external",
+    "factory", "get", "hide", "import", "interface", "late", "library", "mixin", "of", "on",
+    "operator", "part", "required", "sealed", "set", "show", "sync", "when",
+]
+types = ["void", "int", "double", "num", "bool", "dynamic", "String"]
+constants = ["true", "false", "null", "this"]
 decorators = true
 
 [[language]]
 names = ["Go"]
-long_strings = [["`", "`"]]
+raw_strings = [["`", "`"]]
 keywords = [
     "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough", "for",
     "func", "go", "goto", "if", "import", "interface", "map", "package", "range", "return",
@@ -136,7 +284,7 @@ constants = ["true", "false", "nil", "iota"]
 [[language]]
 names = ["GoMod"]
 block_comment = []
-long_strings = [["`", "`"]]
+raw_strings = [["`", "`"]]
 keywords = [
     "exclude", "go", "godebug", "ignore", "module", "replace", "require", "retract", "tool",
     "toolchain", "use",
@@ -146,21 +294,28 @@ capital_types = false
 
 [[language]]
 names = ["Php"]
+attributes = true
+arrows = true
 line_comments = ["//", "#"]
 keywords = [
-    "abstract", "as", "break", "case", "catch", "class", "const", "continue", "declare", "default",
-    "do", "echo", "else", "elseif", "enum", "extends", "final", "finally", "fn", "for", "foreach",
-    "function", "global", "if", "implements", "include", "instanceof", "interface", "match",
-    "namespace", "new", "private", "protected", "public", "readonly", "require", "require_once",
-    "return", "static", "switch", "throw", "trait", "try", "use", "while", "yield",
+    "abstract", "and", "array", "as", "break", "case", "catch", "class", "const", "continue", "declare", "default",
+    "do", "echo", "else", "empty", "exit", "goto", "elseif", "enum", "extends", "final", "finally", "fn", "for", "foreach", "from",
+    "function", "global", "if", "implements", "include", "include_once", "instanceof", "insteadof", "interface", "isset", "list", "match",
+    "namespace", "new", "or", "print", "private", "protected", "public", "readonly", "require", "require_once",
+    "return", "static", "switch", "throw", "trait", "try", "unset", "use", "while", "xor", "yield",
+]
+types = [
+    "bool", "callable", "float", "int", "iterable", "mixed", "never", "object", "string",
+    "void",
 ]
 constants = ["true", "false", "null", "TRUE", "FALSE", "NULL"]
 sigils = "$"
 
 [[language]]
 names = ["Ruby"]
+regexes = true
 line_comments = ["#"]
-block_comment = []
+block_comment = ["=begin", "=end"]
 keywords = [
     "alias", "and", "begin", "break", "case", "class", "def", "defined?", "do", "else", "elsif",
     "end", "ensure", "for", "if", "in", "module", "next", "not", "or", "redo", "rescue", "retry",
@@ -185,6 +340,7 @@ shell = true
 
 [[language]]
 names = ["Sql"]
+raw_quotes = "'"
 line_comments = ["--"]
 keywords = [
     "select", "from", "where", "insert", "into", "values", "update", "set", "delete", "create",
@@ -205,7 +361,9 @@ capital_types = false
 names = ["Toml"]
 line_comments = ["#"]
 block_comment = []
-long_strings = [['"""', '"""'], ["'''", "'''"]]
+long_strings = [['"""', '"""']]
+raw_strings = [["'''", "'''"]]
+raw_quotes = "'"
 capital_types = false
 dashes = true
 key = "="
@@ -221,6 +379,8 @@ operators = false
 
 [[language]]
 names = ["Yaml"]
+prose = true
+raw_quotes = "'"
 line_comments = ["#"]
 block_comment = []
 constants = ["true", "false", "null", "yes", "no", "on", "off", "~"]
@@ -243,7 +403,7 @@ operators = false
 names = ["Lua"]
 line_comments = ["--"]
 block_comment = ["--[[", "]]"]
-long_strings = [["[[", "]]"]]
+raw_strings = [["[[", "]]"]]
 keywords = [
     "and", "break", "do", "else", "elseif", "end", "for", "function", "goto", "if", "in", "local",
     "not", "or", "repeat", "return", "then", "until", "while",
@@ -354,6 +514,8 @@ decorators = true
 
 [[language]]
 names = ["Perl"]
+arrows = true
+regexes = true
 line_comments = ["#"]
 block_comment = []
 keywords = [
@@ -367,6 +529,7 @@ sigils = "$@%"
 
 [[language]]
 names = ["ObjectiveC"]
+arrows = true
 keywords = [
     "@interface", "@implementation", "@end", "@property", "@synthesize", "@protocol", "@class",
     "@selector", "@autoreleasepool", "@try", "@catch", "@finally", "@import", "auto", "break",
@@ -450,7 +613,7 @@ operators = false
 names = ["Nim"]
 line_comments = ["#"]
 block_comment = ["#[", "]#"]
-long_strings = [['"""', '"""']]
+raw_strings = [['"""', '"""'], ['r"', '"']]
 keywords = [
     "addr", "and", "as", "asm", "bind", "block", "break", "case", "cast", "concept", "const",
     "continue", "converter", "defer", "discard", "distinct", "div", "do", "elif", "else", "end",
@@ -467,6 +630,7 @@ constants = ["true", "false", "nil", "result"]
 
 [[language]]
 names = ["Crystal"]
+regexes = true
 line_comments = ["#"]
 block_comment = []
 keywords = [
@@ -481,6 +645,7 @@ sigils = "@:"
 
 [[language]]
 names = ["Fortran"]
+raw_quotes = "\"'"
 line_comments = ["!"]
 block_comment = []
 keywords = [
@@ -496,6 +661,7 @@ capital_types = false
 
 [[language]]
 names = ["Pascal"]
+raw_quotes = "'"
 block_comment = ["{", "}"]
 quotes = "'"
 keywords = [
@@ -515,6 +681,7 @@ ignore_case = true
 
 [[language]]
 names = ["Ada"]
+raw_quotes = "\""
 line_comments = ["--"]
 block_comment = []
 quotes = '"'
@@ -534,6 +701,7 @@ ignore_case = true
 
 [[language]]
 names = ["Cobol"]
+raw_quotes = "\"'"
 line_comments = ["*>"]
 block_comment = []
 keywords = [
@@ -649,6 +817,7 @@ constants = ["true", "false", "this", "msg", "block", "tx"]
 
 [[language]]
 names = ["Groovy"]
+regexes = true
 long_strings = [['"""', '"""'], ["'''", "'''"]]
 keywords = [
     "abstract", "as", "assert", "break", "case", "catch", "class", "const", "continue", "def",
@@ -662,6 +831,7 @@ decorators = true
 
 [[language]]
 names = ["PowerShell"]
+raw_quotes = "\"'"
 line_comments = ["#"]
 block_comment = ["<#", "#>"]
 keywords = [
@@ -677,6 +847,7 @@ dashes = true
 
 [[language]]
 names = ["Batch"]
+raw_quotes = "\""
 line_comments = ["::"]
 block_comment = []
 quotes = '"'
@@ -779,6 +950,7 @@ sigils = "$"
 
 [[language]]
 names = ["Ini"]
+prose = true
 line_comments = ["#", ";"]
 block_comment = []
 capital_types = false
@@ -798,6 +970,7 @@ operators = false
 
 [[language]]
 names = ["VisualBasic"]
+raw_quotes = "\""
 line_comments = ["'"]
 block_comment = []
 quotes = '"'
@@ -845,7 +1018,7 @@ constants = ["True", "False", "Nil", "Ok", "Error"]
 
 [[language]]
 names = ["Odin"]
-long_strings = [["`", "`"]]
+raw_strings = [["`", "`"]]
 keywords = [
     "asm", "auto_cast", "bit_set", "break", "case", "cast", "context", "continue", "defer",
     "distinct", "do", "dynamic", "else", "enum", "fallthrough", "for", "foreign", "if", "import",
@@ -861,6 +1034,7 @@ decorators = true
 
 [[language]]
 names = ["Vhdl"]
+raw_quotes = "\""
 line_comments = ["--"]
 block_comment = []
 quotes = '"'

@@ -29,6 +29,8 @@ pub enum Mode {
     Comment(&'static str, bool),
     /// A string, closed by this; a docstring or not.
     Text(&'static str, bool),
+    /// A string where a backslash is only a backslash, closed by this.
+    Raw(&'static str),
     /// A block of code in Markdown, in this language.
     Fence(Option<Language>),
     /// A string or a heredoc of the shell.
@@ -290,12 +292,19 @@ struct Syntax {
     block_comment: Option<(&'static str, &'static str)>,
     /// Strings over several lines: what opens them, and what closes them.
     long_strings: &'static [(&'static str, &'static str)],
+    /// The same, where a backslash is only a backslash: `r"C:\"` in Rust.
+    raw_strings: &'static [(&'static str, &'static str)],
     /// What opens a string on one line.
     quotes: &'static str,
+    /// Those of `quotes` where a backslash is only a backslash.
+    raw_quotes: &'static str,
     /// Plain strings may go on to the next line.
     strings_span_lines: bool,
     /// The words of the language. One listed twice is a keyword first.
     keywords: &'static [&'static str],
+    /// The keywords that are names too, unless another word or a block
+    /// follows: `type` in TypeScript, `match` in Python.
+    soft: &'static [&'static str],
     /// The types it comes with.
     types: &'static [&'static str],
     /// The values it comes with: `true`, `nil`.
@@ -304,18 +313,27 @@ struct Syntax {
     ignore_case: bool,
     /// Names starting with a capital are types.
     capital_types: bool,
-    /// `name!` is a macro, `#[...]` an attribute.
+    /// `name!` is a macro.
     rust_macros: bool,
+    /// `#[...]` is an attribute.
+    attributes: bool,
     /// `'a` is a lifetime, not a character.
     lifetimes: bool,
     /// `@name` is a decorator.
     decorators: bool,
+    /// `/.../` is a regular expression, where a value can begin.
+    regexes: bool,
+    /// `a->b` gives a member of `a`.
+    arrows: bool,
     /// What starts a variable: `$name`.
     sigils: &'static str,
     /// Names may hold dashes (CSS).
     dashes: bool,
     /// A name or string followed by this is a key.
     key: Option<char>,
+    /// Its values are plain words: `it's` opens no string, `a#b` no comment,
+    /// and `on` in a sentence is not a constant.
+    prose: bool,
     /// CSS: `#fff` is a color, `.name` a class.
     css: bool,
     /// TOML: `[section]`.
@@ -429,6 +447,7 @@ pub fn spans(text: &str, language: Language, state: State) -> (Vec<Span>, State)
         params: None,
         params_next: false,
         prev: None,
+        steers: false,
         command: true,
         shell: Shell::default(),
     };
@@ -454,6 +473,8 @@ struct Lexer {
     params_next: bool,
     /// The last character that is not a space nor part of a name.
     prev: Option<char>,
+    /// The last word was a keyword: `return`, after which a value begins.
+    steers: bool,
     /// The shell: the next word is a command.
     command: bool,
     /// The shell: what is open.
@@ -488,6 +509,17 @@ impl Lexer {
                 }
                 None => {
                     self.string(0, n, close, doc, "");
+                    return mode;
+                }
+            },
+            Mode::Raw(close) => match find_raw(&self.c, 0, close) {
+                Some(end) => {
+                    self.push(0, end, Kind::String);
+                    self.prev = Some('"');
+                    i = end;
+                }
+                None => {
+                    self.push(0, n, Kind::String);
                     return mode;
                 }
             },
@@ -526,10 +558,20 @@ impl Lexer {
                 continue;
             }
             let at_start = self.c[..i].iter().all(|x| x.is_whitespace());
+            // `#[route("/")]` in PHP, where `#` alone starts a comment.
+            let bang = usize::from(self.c.get(i + 1) == Some(&'!'));
+            if self.s.attributes && ch == '#' && self.c.get(i + 1 + bang) == Some(&'[') {
+                let end = closing(&self.c, i + 1 + bang).unwrap_or(n);
+                self.push(i, end, Kind::Attribute);
+                i = end;
+                continue;
+            }
             // Block comments first: `--[[` in Lua, `#=` in Julia start
             // like line comments.
             if let Some((open, close)) = self.s.block_comment
                 && starts(&self.c, i, open)
+                // `=begin` opens one at the start of a line only.
+                && (i == 0 || !open.starts_with('='))
             {
                 let len = open.chars().count();
                 let doc = open == "/*"
@@ -547,7 +589,9 @@ impl Lexer {
                     }
                 }
             }
-            if let Some(p) = self.s.line_comments.iter().find(|p| starts(&self.c, i, p)) {
+            if let Some(p) = self.s.line_comments.iter().find(|p| starts(&self.c, i, p))
+                && !(self.s.prose && i > 0 && !self.c[i - 1].is_whitespace())
+            {
                 let len = p.chars().count();
                 let next = self.c.get(i + len).copied();
                 let last = p.chars().last();
@@ -555,6 +599,21 @@ impl Lexer {
                     || (*p == "//" && next == Some('!'));
                 self.comment(i, n, doc);
                 break;
+            }
+            if let Some(&(open, close)) = self
+                .s
+                .raw_strings
+                .iter()
+                .find(|(o, _)| starts(&self.c, i, o))
+            {
+                let Some(end) = find_raw(&self.c, i + open.chars().count(), close) else {
+                    self.push(i, n, Kind::String);
+                    return Mode::Raw(close);
+                };
+                self.push(i, end, Kind::String);
+                self.prev = Some('"');
+                i = end;
+                continue;
             }
             if let Some(&(open, close)) = self
                 .s
@@ -582,6 +641,10 @@ impl Lexer {
                     }
                 }
             }
+            if self.s.quotes.contains(ch) && self.s.prose && !self.value_begins(i) {
+                i += 1;
+                continue;
+            }
             if self.s.quotes.contains(ch) {
                 // `'a` in Rust is a lifetime.
                 if self.s.lifetimes
@@ -594,10 +657,11 @@ impl Lexer {
                     i = end;
                     continue;
                 }
+                let raw = self.s.raw_quotes.contains(ch);
                 let mut j = i + 1;
                 let mut closed = false;
                 while j < n {
-                    if self.c[j] == '\\' {
+                    if self.c[j] == '\\' && !raw {
                         j += 2;
                         continue;
                     }
@@ -612,7 +676,7 @@ impl Lexer {
                 if self.s.key.is_some_and(|k| key_after(&self.c, j, k)) {
                     self.push(i, j, Kind::Key);
                 } else {
-                    let prefix = self.prefix(i);
+                    let prefix = if raw { "r" } else { self.prefix(i) };
                     self.string(i, j, close, false, prefix);
                 }
                 self.prev = Some('"');
@@ -622,8 +686,10 @@ impl Lexer {
                 i = j;
                 continue;
             }
+            // `pair.0` is a member, not `.0`.
+            let of_a_value = i > 0 && (is_ident(self.c[i - 1]) || ")]".contains(self.c[i - 1]));
             if ch.is_ascii_digit()
-                || (ch == '.' && self.c.get(i + 1).is_some_and(char::is_ascii_digit))
+                || (ch == '.' && !of_a_value && self.c.get(i + 1).is_some_and(char::is_ascii_digit))
             {
                 let end = self.number(i);
                 self.push(i, end, Kind::Number);
@@ -660,13 +726,10 @@ impl Lexer {
                 i = end;
                 continue;
             }
-            if self.s.rust_macros && ch == '#' && matches!(self.c.get(i + 1), Some('[') | Some('!'))
+            if self.s.regexes
+                && ch == '/'
+                && let Some(end) = self.regex(i)
             {
-                let end = self.c[i..]
-                    .iter()
-                    .position(|&x| x == ']')
-                    .map_or(n, |p| i + p + 1);
-                self.push(i, end, Kind::Attribute);
                 i = end;
                 continue;
             }
@@ -692,6 +755,60 @@ impl Lexer {
             i = self.symbol(i);
         }
         self.shell.mode()
+    }
+
+    /// In plain words, whether a value begins at `i`: `key: "a"`, not `it's`.
+    fn value_begins(&self, i: usize) -> bool {
+        let before = self.c[..i].iter().rev();
+        let Some(near) = before.clone().find(|x| !x.is_whitespace()) else {
+            return true;
+        };
+        !is_ident(self.c[i - 1]) && ":-[{(,=?>|&*!".contains(*near)
+    }
+
+    /// In plain words, whether a value ends at `i`.
+    fn value_ends(&self, i: usize) -> bool {
+        let mut after = self.c[i..].iter().skip_while(|x| x.is_whitespace());
+        after.next().is_none_or(|x| ",]}#;".contains(*x))
+    }
+
+    /// `/a+/g`, where a value can begin; else `/` divides.
+    fn regex(&mut self, i: usize) -> Option<usize> {
+        let arrow = self.c[..i].iter().rev().skip_while(|x| x.is_whitespace());
+        let arrow = arrow.take(2).eq(['>', '='].iter());
+        let begins = match self.prev {
+            None => true,
+            Some('a') => self.steers,
+            Some(x) => arrow || "(,=:[!&|?{;+-*%~^".contains(x),
+        };
+        if !begins || matches!(self.c.get(i + 1), Some('/' | '*' | '>')) {
+            return None;
+        }
+        let (mut j, mut class) = (i + 1, false);
+        let mut pieces = Vec::new();
+        loop {
+            match *self.c.get(j)? {
+                '\\' => {
+                    pieces.push(j);
+                    j += 1;
+                }
+                '[' => class = true,
+                ']' => class = false,
+                '/' if !class => break,
+                _ => {}
+            }
+            j += 1;
+        }
+        let end = ident_end(&self.c, j + 1, false);
+        let mut from = i;
+        for at in pieces {
+            self.push(from, at, Kind::String);
+            self.push(at, at + 2, Kind::Escape);
+            from = at + 2;
+        }
+        self.push(from, end, Kind::String);
+        self.prev = Some('"');
+        Some(end)
     }
 
     /// The letters right before a quote: `f`, `r`, `b`, `$`.
@@ -726,8 +843,13 @@ impl Lexer {
             let exponent = matches!(x, '+' | '-')
                 && matches!(self.c[j - 1], 'e' | 'E')
                 && !self.c[i..j].iter().any(|d| matches!(d, 'x' | 'X'));
+            // `1'000'000` in C++.
+            let apart = x == '\''
+                && self.c[j - 1].is_ascii_hexdigit()
+                && self.c.get(j + 1).is_some_and(char::is_ascii_hexdigit);
             if x.is_alphanumeric()
                 || x == '_'
+                || apart
                 || exponent
                 || (x == '.' && self.c.get(j + 1).is_some_and(char::is_ascii_digit))
             {
@@ -786,7 +908,6 @@ impl Lexer {
     /// A name: what it is depends on what is around it.
     fn word(&mut self, i: usize) -> usize {
         let c = &self.c;
-        let n = c.len();
         let s = &self.s;
         let end = ident_end(c, i + 1, s.dashes);
         let word: String = c[i..end].iter().collect();
@@ -813,7 +934,30 @@ impl Lexer {
         let dot_before = self.prev == Some('.')
             && c[..i].last() == Some(&'.')
             && !(c.len() > 1 && i >= 2 && c[i - 2] == '.');
-        let keyword = is(s.keywords);
+        // `a->b`, not `fn a() -> b`.
+        let arrow_before = s.arrows
+            && i > 2
+            && c[i - 2..i] == ['-', '>']
+            && (is_ident(c[i - 3]) || ")]?".contains(c[i - 3]));
+        // Alone, a dot starts the name of a directive in assembly.
+        let alone = s.ignore_case && (i < 2 || c[i - 2].is_whitespace());
+        let member = arrow_before || (dot_before && word != "await" && !alone);
+        // `{ class: "wide" }`, but `default:` in a `switch`.
+        let key_of_object = s.regexes && word != "default" && next == Some(':');
+        let named = is(s.soft)
+            && (self.after_declare
+                || self.after_def
+                || matches!(c.get(end), Some('(' | '[' | '<'))
+                || match next {
+                    None => self.prev.is_some(),
+                    Some(x) => "=.,);:]}?!/%>&|".contains(x),
+                });
+        // In plain words, `on` is one when it is the whole value.
+        let whole = !s.prose || (self.value_begins(i) && self.value_ends(end));
+        let keyword = is(s.keywords)
+            && !named
+            && !(member && !s.css)
+            && !(key_of_object && after_next != Some(':'));
         let mut end = end;
         let kind = if s.key.is_some_and(|k| key_after(c, end, k)) && !keyword && !s.css {
             Kind::Key
@@ -835,18 +979,18 @@ impl Lexer {
             } else {
                 Kind::Keyword
             }
-        } else if is(BUILTINS) && !s.ignore_case {
+        } else if is(BUILTINS) && !s.ignore_case && !member {
             Kind::Builtin
-        } else if is(s.constants) {
+        } else if is(s.constants) && whole && !member {
             Kind::Constant
-        } else if is(s.types) {
+        } else if is(s.types) && !member {
             Kind::Type
         } else if s.rust_macros && c.get(end) == Some(&'!') && c.get(end + 1) != Some(&'=') {
             end += 1;
             Kind::Macro
         } else if self.after_def {
             Kind::FunctionDef
-        } else if dot_before {
+        } else if member || dot_before {
             if next == Some('(') || path {
                 Kind::Method
             } else {
@@ -894,7 +1038,16 @@ impl Lexer {
         }
         self.push(i, end, kind);
         self.prev = Some('a');
-        let _ = n;
+        self.steers = keyword;
+        // `#include <stdio.h>`.
+        if keyword
+            && matches!(word.as_str(), "#include" | "#import")
+            && next == Some('<')
+            && let (Some(from), Some(close)) = (next_at, find_raw(&self.c, end, ">"))
+        {
+            self.push(from, close, Kind::String);
+            return close;
+        }
         end
     }
 
@@ -1503,6 +1656,26 @@ fn find(c: &[char], from: usize, close: &str) -> Option<usize> {
     None
 }
 
+/// The same, where a backslash is only a backslash.
+fn find_raw(c: &[char], from: usize, close: &str) -> Option<usize> {
+    let end = (from..c.len()).find(|&i| starts(c, i, close))?;
+    Some(end + close.chars().count())
+}
+
+/// Where the brackets open at `from` close.
+fn closing(c: &[char], from: usize) -> Option<usize> {
+    let mut open = 0;
+    for (i, x) in c.iter().enumerate().skip(from) {
+        match x {
+            '[' => open += 1,
+            ']' if open == 1 => return Some(i + 1),
+            ']' => open -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
 fn is_ident_start(c: char) -> bool {
     c.is_alphabetic() || c == '_' || c == '$'
 }
@@ -1661,6 +1834,179 @@ mod tests {
             .flat_map(|(l, words)| words.iter().map(move |w| format!("{l:?}: {w}")))
             .collect();
         assert_eq!(wrong, known);
+    }
+
+    /// Whether a word is shown as `kind` nowhere in this line.
+    fn never(text: &str, language: Language, word: &str, kind: Kind) {
+        let k = kinds(text, language);
+        assert!(!k.contains(&(word.to_owned(), kind)), "{word} in {k:?}");
+    }
+
+    /// The words of C, C++, C#, Java, Kotlin, Swift and Dart were in one list:
+    /// `val` was a keyword in C, and `synchronized` was not one in Java.
+    #[test]
+    fn a_language_has_its_own_words_only() {
+        use Language as L;
+        for (language, line, words) in [
+            (
+                L::C,
+                "int val = in + is + object;",
+                &["val", "in", "is", "object"][..],
+            ),
+            (L::C, "int class = new + let;", &["class", "new", "let"]),
+            (L::Cpp, "int val = object + fun;", &["val", "object", "fun"]),
+            (L::Java, "int val = in + fun;", &["val", "in", "fun"]),
+            (L::CSharp, "int func = guard;", &["func", "guard"]),
+            (L::Kotlin, "x = struct + union", &["struct", "union"]),
+            (L::Dart, "x = guard + union;", &["guard", "union"]),
+            (L::Swift, "x = union + goto", &["union", "goto"]),
+        ] {
+            for word in words {
+                never(line, language, word, Kind::Keyword);
+                never(line, language, word, Kind::Control);
+            }
+        }
+        has("static_assert(x);", L::C, "static_assert", Kind::Keyword);
+        has("constexpr int a = 1;", L::Cpp, "constexpr", Kind::Keyword);
+        has("foreach (var x in xs)", L::CSharp, "foreach", Kind::Control);
+        has(
+            "synchronized (lock) {",
+            L::Java,
+            "synchronized",
+            Kind::Keyword,
+        );
+        has("data class A", L::Kotlin, "data", Kind::Keyword);
+        has("fallthrough", L::Swift, "fallthrough", Kind::Control);
+        has("mixin A on B {", L::Dart, "mixin", Kind::Keyword);
+        has("#include <stdio.h>", L::C, "<stdio.h>", Kind::String);
+        has("int n = 1'000'000;", L::Cpp, "1'000'000", Kind::Number);
+    }
+
+    /// `map.get(…)` calls a method, whatever `get` is elsewhere; and some
+    /// words are keywords only where one is expected.
+    #[test]
+    fn a_keyword_that_is_a_name_is_shown_as_a_name() {
+        use Language as L;
+        has("cache.get(key)", L::JavaScript, "get", Kind::Method);
+        has("  .catch(e => 1)", L::JavaScript, "catch", Kind::Method);
+        has("event.type", L::TypeScript, "type", Kind::Property);
+        has("re.match(p, s)", L::Python, "match", Kind::Method);
+        has("z.string()", L::TypeScript, "string", Kind::Method);
+        has("p->next = 0;", L::C, "next", Kind::Property);
+        has("$this->list($a)", L::Php, "list", Kind::Method);
+        has("run().await?", L::Rust, "await", Kind::Control);
+        never("const type = 1;", L::TypeScript, "type", Kind::Keyword);
+        never("match = f(x)", L::Python, "match", Kind::Control);
+        never("{ class: \"wide\" }", L::JavaScript, "class", Kind::Keyword);
+        never("let data = 1", L::Kotlin, "data", Kind::Keyword);
+        has("type Name = string;", L::TypeScript, "type", Kind::Keyword);
+        has("import a from 'b';", L::JavaScript, "from", Kind::Keyword);
+        has("for (const a of b) {", L::JavaScript, "of", Kind::Keyword);
+        has("get size() { }", L::JavaScript, "get", Kind::Keyword);
+        has("default: f();", L::JavaScript, "default", Kind::Control);
+        has("match command:", L::Python, "match", Kind::Control);
+        has("case (a, b):", L::Python, "case", Kind::Control);
+        has("int Age { get; set; }", L::CSharp, "get", Kind::Keyword);
+        has("section .text", L::Assembly, "section", Kind::Keyword);
+        has(".global main", L::Assembly, "global", Kind::Keyword);
+        // `-> u8` right after the parameters is a type.
+        has("fn a()->u8 {", L::Rust, "u8", Kind::Type);
+    }
+
+    /// A quote in `/["']/` opened a string that hid the rest of the line.
+    #[test]
+    fn a_regular_expression_is_one_piece() {
+        use Language as L;
+        let line = r#"const a = s.replace(/["']/g, "x"); // done"#;
+        has(line, L::JavaScript, r#"/["']/g"#, Kind::String);
+        has(line, L::JavaScript, "// done", Kind::Comment);
+        has(r"return /\d+[/]x/i;", L::TypeScript, r"\d", Kind::Escape);
+        has(
+            r"return /\d+[/]x/i;",
+            L::TypeScript,
+            "+[/]x/i",
+            Kind::String,
+        );
+        has("f = (x) => /a/", L::JavaScript, "/a/", Kind::String);
+        has("x =~ /a'b/ # c", L::Ruby, "# c", Kind::Comment);
+        // It divides.
+        for line in ["a / b / c", "f(x) / 2 / y", "a[0] / b / c", "2 / 3 / 4"] {
+            has(line, L::JavaScript, "/", Kind::Operator);
+        }
+        has("<b>a</b>", L::JavaScript, "</", Kind::Operator);
+    }
+
+    /// `r"C:\"` ends there: read as an escape, its last quote made a string
+    /// of the whole rest of the file.
+    #[test]
+    fn a_backslash_is_only_a_backslash_in_a_raw_string() {
+        use Language as L;
+        for (language, line) in [
+            (L::Rust, r#"let a = r"C:\"; let b = 1;"#),
+            (L::Rust, r###"let a = r##"a "# b"##; let b = 1;"###),
+            (L::Go, r"a := `C:\`; b := 1"),
+            (L::CSharp, r#"var a = @"C:\"; var b = 1;"#),
+            (L::Cpp, r#"auto a = R"(a"b\)"; auto b = 1;"#),
+            (L::Dart, r"var a = r'C:\'; var b = 1;"),
+            (L::Sql, r"select 'C:\', 1"),
+            (L::PowerShell, r#"$a = "C:\"; $b = 1"#),
+            (L::Toml, r"a = ['C:\', 1]"),
+            (L::Yaml, r"[ 'C:\', 1 ]"),
+        ] {
+            has(line, language, "1", Kind::Number);
+            assert_eq!(spans(line, language, State::NORMAL).1.mode, Mode::Normal);
+        }
+        let (_, open) = spans("a := `C:\\", L::Go, State::NORMAL);
+        assert_eq!(open.mode, Mode::Raw("`"));
+        let (sp, after) = spans("b\\` + 1", L::Go, open);
+        assert_eq!((sp[0].end, sp[0].kind), (3, Kind::String));
+        assert_eq!(after.mode, Mode::Normal);
+    }
+
+    /// `it's` opened a string, `on` was a constant in the middle of a
+    /// sentence, and `a#b` a comment.
+    #[test]
+    fn the_values_of_a_configuration_are_plain_words() {
+        for language in [Language::Yaml, Language::Ini] {
+            for line in ["a = it's on # c", "a: it's on # c"] {
+                never(line, language, "on", Kind::Constant);
+                assert!(
+                    !kinds(line, language)
+                        .iter()
+                        .any(|(_, k)| *k == Kind::String)
+                );
+                has(line, language, "# c", Kind::Comment);
+            }
+            let line = "a: http://nora.example/b#c";
+            assert!(
+                !kinds(line, language)
+                    .iter()
+                    .any(|(_, k)| *k == Kind::Comment)
+            );
+        }
+        let y = Language::Yaml;
+        has("a: on", y, "on", Kind::Constant);
+        has("- [yes, no]", y, "yes", Kind::Constant);
+        has("a: 'it' # c", y, "'it'", Kind::String);
+        has("- \"x\"", y, "\"x\"", Kind::String);
+        has("{ a: 'b' }", y, "'b'", Kind::String);
+    }
+
+    #[test]
+    fn attributes_and_members_of_other_languages() {
+        let php = Language::Php;
+        let line = "#[Route('/a', methods: ['GET'])] // c";
+        has(
+            line,
+            php,
+            "#[Route('/a', methods: ['GET'])]",
+            Kind::Attribute,
+        );
+        has("# a note", php, "# a note", Kind::Comment);
+        has("pair.0.len()", Language::Rust, "len", Kind::Method);
+        never("pair.0.len()", Language::Rust, ".0", Kind::Number);
+        let (_, open) = spans("=begin", Language::Ruby, State::NORMAL);
+        assert_eq!(open.mode, Mode::Comment("=end", false));
     }
 
     #[test]

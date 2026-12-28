@@ -33,23 +33,30 @@ impl Shape {
 }
 
 /// The settings of `Syntax`, as `src/lib.rs` declares them.
-const SETTINGS: [(&str, Shape); 20] = [
+const SETTINGS: [(&str, Shape); 27] = [
     ("line_comments", Shape::Texts),
     ("block_comment", Shape::Pair),
     ("long_strings", Shape::Pairs),
+    ("raw_strings", Shape::Pairs),
     ("quotes", Shape::Text),
+    ("raw_quotes", Shape::Text),
     ("strings_span_lines", Shape::Flag),
     ("keywords", Shape::Texts),
+    ("soft", Shape::Texts),
     ("types", Shape::Texts),
     ("constants", Shape::Texts),
     ("ignore_case", Shape::Flag),
     ("capital_types", Shape::Flag),
     ("rust_macros", Shape::Flag),
+    ("attributes", Shape::Flag),
     ("lifetimes", Shape::Flag),
     ("decorators", Shape::Flag),
+    ("regexes", Shape::Flag),
+    ("arrows", Shape::Flag),
     ("sigils", Shape::Text),
     ("dashes", Shape::Flag),
     ("key", Shape::Character),
+    ("prose", Shape::Flag),
     ("css", Shape::Flag),
     ("sections", Shape::Flag),
     ("operators", Shape::Flag),
