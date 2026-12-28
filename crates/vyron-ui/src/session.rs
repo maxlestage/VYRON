@@ -206,6 +206,13 @@ impl Workbench {
         }
     }
 
+    /// Whether a file being read is one of the session, and not one the
+    /// person opens now.
+    pub(crate) fn comes_back(&self, path: &Path) -> bool {
+        let restoring = self.files.restoring.as_ref();
+        restoring.is_some_and(|restoring| restoring.carets.contains_key(path))
+    }
+
     /// A file of the session was read (or could not be): puts its caret
     /// back; once they are all there, shows the tab that was shown.
     pub(crate) fn restored(&mut self, path: Option<&Path>) {

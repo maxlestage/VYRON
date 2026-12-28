@@ -2,6 +2,8 @@
 //! question before one is installed, their commands in the palette, and
 //! running them on the document.
 
+pub mod alone;
+
 use egui::{RichText, Ui};
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
@@ -51,6 +53,8 @@ pub struct Extensions {
     pub downloading: Option<(String, Job<Result<Package, String>>)>,
     /// A command running.
     pub running: Option<Running>,
+    /// What they do by themselves, when a file is opened or saved.
+    pub alone: alone::Alone,
     /// What each extension logged, by its id, the last lines: shown in its
     /// card, whatever came of its commands.
     pub logs: HashMap<String, VecDeque<String>>,
@@ -96,6 +100,13 @@ impl Extensions {
     /// Whether a command runs.
     pub fn is_running(&self) -> bool {
         self.running.is_some()
+    }
+
+    /// Whether a command of this extension runs, asked for or by itself.
+    pub fn runs(&self, id: &str) -> bool {
+        let alone = self.alone.now.as_ref().map(|now| &now.running);
+        let mut running = self.running.iter().chain(alone);
+        running.any(|running| running.id == id)
     }
 
     /// Whether modules are being compiled, or downloaded: the catalog, an
@@ -163,6 +174,8 @@ pub enum Act {
     FromFolder,
     /// Erase what this extension keeps.
     Erase(String),
+    /// Let this extension run by itself again.
+    Resume(String),
     /// Clear what this extension logged.
     ClearLog(String),
     /// Read the catalog online.
@@ -205,6 +218,14 @@ pub fn kept(ui: &mut Ui, size: u64, may_erase: bool, colors: &Palette, t: &Strin
         may_erase && ui.small_button(t.ext_kept_erase).clicked()
     })
     .inner
+}
+
+/// That an extension no longer runs by itself, and why; whether it was asked
+/// to be taken back.
+pub fn aside(ui: &mut Ui, why: &str, colors: &Palette, t: &Strings) -> bool {
+    let text = format!("{} {}", icons::WARNING, fill(t.ext_aside, &[&why]));
+    ui.add(egui::Label::new(RichText::new(text).color(colors.warning).small()).wrap());
+    ui.small_button(t.ext_aside_resume).clicked()
 }
 
 /// A line that says something is being done, with a spinner.
@@ -313,7 +334,10 @@ pub fn permissions(ui: &mut Ui, list: &[Permission], colors: &Palette, t: &Strin
     }
     for p in list {
         let sign = match p {
-            Permission::EditorWrite | Permission::ProjectRead => colors.warning,
+            Permission::EditorWrite
+            | Permission::ProjectRead
+            | Permission::OnOpen
+            | Permission::OnSave => colors.warning,
             _ => colors.text_muted,
         };
         ui.label(

@@ -501,12 +501,12 @@ fn only_rythme_has_what_vyron_gives_it() {
     }
 }
 
-/// The guide of extensions, in a language.
+/// The guide to write an extension, in a language.
 fn guide(language: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../docs/guides")
         .join(language)
-        .join("extensions.md");
+        .join("write-an-extension.md");
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 

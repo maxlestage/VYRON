@@ -4758,6 +4758,74 @@ fn what_an_extension_keeps_is_told_kept_apart_and_erased_when_asked() {
 }
 
 #[test]
+fn an_extension_tidies_what_the_person_saves_once_they_agreed() {
+    let config = temp("extension-tidies");
+    let paths = Paths::under(&config, &config);
+    let source = temp("extension-tidy");
+    let manifest = "id = \"nora.tidy\"\nname = \"Tidy\"\nversion = \"1.0.0\"\n\
+         api = \"1.3\"\nmain = \"main.ry\"\n\
+         permissions = [\"editor.read\", \"editor.write\", \"notify\", \"on.save\"]\n\n\
+         [[commands]]\nid = \"tidy\"\ntitle = \"Tidy the shopping list\"\n\
+         on = [\"save\"]\nlanguages = [\"text\"]\n";
+    std::fs::write(source.join("extension.toml"), manifest).unwrap();
+    let program = "fn run(cx)\n  if contains(cx.selection \"?\") then return Err(\"what is ?\")\n  \
+         {replace: replace(cx.selection \"- \" \"* \") notify: \"tidied\"}\nend\n";
+    std::fs::write(source.join("main.ry"), program).unwrap();
+    let project = temp("extension-tidied");
+    let list = project.join("list.txt");
+    std::fs::write(&list, "- milk\n").unwrap();
+
+    let mut h = harness(
+        Options {
+            paths: Some(paths),
+            folder: Some(project),
+            ..Options::default()
+        },
+        vec![Some(source)],
+    );
+    settle(&mut h);
+    h.state_mut().run(CommandId::InstallExtension);
+    settle(&mut h);
+    h.get_by_label("Install “Tidy”?");
+    h.get_by_label_contains("Run by itself when you save a file");
+    h.get_by_label_contains("is saved at once. Undo takes it back.");
+    h.get_by_label("Allow and install").click();
+    settle(&mut h);
+
+    h.state_mut().open_path(list.clone());
+    settle(&mut h);
+    h.event(Event::Paste("- tea\n".into()));
+    h.run();
+    h.state_mut().run(CommandId::Save);
+    let on_disk = || std::fs::read_to_string(&list).unwrap();
+    wait_for_extension(&mut h, |_| on_disk() == "* tea\n* milk\n");
+    settle(&mut h);
+    assert_eq!(h.state().message().unwrap().text, "Tidy · tidied");
+    let document = h.state().active_document().unwrap();
+    assert!(!document.is_dirty());
+    // Between two lines that changed, the caret did not move.
+    assert_eq!(document.buffer.caret_position(), (1, 0));
+
+    // It fails: the file is saved, and the third time it is put aside.
+    for times in 1..=3 {
+        h.event(Event::Paste("?".into()));
+        h.run();
+        h.state_mut().run(CommandId::Save);
+        wait_for_extension(&mut h, |wb| {
+            wb.message().is_some_and(|m| m.text.contains("what is ?"))
+        });
+        settle(&mut h);
+        assert_eq!(on_disk().matches('?').count(), times);
+        let aside = h.query_by_label_contains("No longer runs by itself:");
+        assert_eq!(aside.is_some(), times == 3);
+    }
+    h.get_by_label("Take it back").click();
+    settle(&mut h);
+    let aside = h.query_by_label_contains("No longer runs by itself:");
+    assert!(aside.is_none());
+}
+
+#[test]
 fn an_extension_of_the_catalog_online_is_read_on_a_click_checked_and_installed() {
     let config = temp("extensions-online");
     let paths = Paths::under(&config, &config);

@@ -3700,7 +3700,13 @@ ext_permissions = [
     "Lire les fichiers du projet",
     "Afficher des messages",
     "Garder des données sur cet ordinateur, à part de celles des autres",
+    "Se lancer toute seule quand vous ouvrez un fichier",
+    "Se lancer toute seule quand vous enregistrez un fichier",
 ]
+ext_put_aside = "« {} » ne se lancera plus toute seule : {}. Sa carte, dans Extensions, permet de la reprendre."
+ext_aside = "Ne se lance plus toute seule : {}"
+ext_aside_resume = "Reprendre"
+ext_saves_alone = "Ce qu'elle change quand vous enregistrez un fichier est enregistré aussitôt. Annuler le reprend."
 ext_kept = "Garde {} sur cet ordinateur"
 ext_kept_erase = "Effacer ses données…"
 ext_uninstall_title = "Désinstaller « {} » ?"

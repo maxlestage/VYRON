@@ -16,6 +16,7 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::paths::real;
 use vyron_event_bus::{Announced, Deed, Listener, Place, PlatformEvent, publish};
+use vyron_extensions::Moment;
 use vyron_panel::tool::Tool;
 use vyron_tools::workflows::Start;
 
@@ -97,6 +98,10 @@ pub(crate) const LISTENERS: &[Listener<Workbench>] = &[
     Listener {
         name: "workflows",
         hear: workflows,
+    },
+    Listener {
+        name: "extensions",
+        hear: extensions,
     },
 ];
 
@@ -652,10 +657,24 @@ fn workflows(wb: &mut Workbench, event: &PlatformEvent) {
                     Start::Save
                 }
                 Deed::Committed(_) => Start::Commit,
+                Deed::Opened(_) => return,
             };
             wb.understand.workflows.person_did(why);
         }
         PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::ProjectClosed(_)
+        | PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::FilesChanged(_) => {}
+    }
+}
+
+/// The commands of extensions that run by themselves: only noted here.
+fn extensions(wb: &mut Workbench, event: &PlatformEvent) {
+    match event {
+        PlatformEvent::PersonDid(Deed::Opened(file)) => wb.extensions_told(Moment::Open, file),
+        PlatformEvent::PersonDid(Deed::Saved(file)) => wb.extensions_told(Moment::Save, file),
+        PlatformEvent::PersonDid(Deed::Committed(_))
+        | PlatformEvent::ProjectOpened(_)
         | PlatformEvent::ProjectClosed(_)
         | PlatformEvent::FolderTrusted(_)
         | PlatformEvent::FilesChanged(_) => {}

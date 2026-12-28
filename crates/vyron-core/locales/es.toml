@@ -3700,7 +3700,13 @@ ext_permissions = [
     "Leer los archivos del proyecto",
     "Mostrar mensajes",
     "Guardar datos en este ordenador, aparte de los de las demás",
+    "Ejecutarse sola cuando abres un archivo",
+    "Ejecutarse sola cuando guardas un archivo",
 ]
+ext_put_aside = "«{}» ya no se ejecutará sola: {}. Su tarjeta, en Extensiones, permite recuperarla."
+ext_aside = "Ya no se ejecuta sola: {}"
+ext_aside_resume = "Recuperarla"
+ext_saves_alone = "Lo que cambia cuando guardas un archivo se guarda enseguida. Deshacer lo recupera."
 ext_kept = "Guarda {} en este ordenador"
 ext_kept_erase = "Borrar sus datos…"
 ext_uninstall_title = "¿Desinstalar «{}»?"

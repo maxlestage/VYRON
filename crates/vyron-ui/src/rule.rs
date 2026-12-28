@@ -49,6 +49,13 @@ pub(crate) fn may_give(private: bool) -> bool {
     refusal(Actor::External, &wish).is_none()
 }
 
+/// Whether an extension may look at a file by itself, that the person opened
+/// or saved: not where they do not trust the folder, nor one that keeps
+/// secrets, as no program of another is given it.
+pub(crate) fn may_look_alone(trusted: bool, private: bool) -> bool {
+    may_run(trusted) && may_give(private)
+}
+
 #[cfg(test)]
 #[path = "../../vyron-platform-core/tests/cases/mod.rs"]
 mod cases;

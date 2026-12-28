@@ -18,8 +18,12 @@
 //! title = "To snake_case"
 //! titles = { fr = "En snake_case" }
 //! ```
+//!
+//! With `api = "1.3"`, a command may run by itself: `on = ["save"]`, for the
+//! documents of `languages = ["python"]` only, or of any. The permission
+//! `on.save` is then asked for with the others.
 
-use crate::api::{API, Api, FIRST, RYTHME, STORAGE, Side};
+use crate::api::{API, Api, FIRST, MOMENTS, RYTHME, STORAGE, Side};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -50,16 +54,24 @@ pub enum Permission {
     /// extension keeps ([`crate::storage`]).
     #[serde(rename = "storage")]
     Storage,
+    /// Run a command by itself when the person opens a file.
+    #[serde(rename = "on.open")]
+    OnOpen,
+    /// Run a command by itself when the person saves a file.
+    #[serde(rename = "on.save")]
+    OnSave,
 }
 
 impl Permission {
     /// Every permission, in the order they are shown.
-    pub const ALL: [Permission; 5] = [
+    pub const ALL: [Permission; 7] = [
         Permission::EditorRead,
         Permission::EditorWrite,
         Permission::ProjectRead,
         Permission::Notify,
         Permission::Storage,
+        Permission::OnOpen,
+        Permission::OnSave,
     ];
 
     /// Its name in `extension.toml`.
@@ -70,12 +82,35 @@ impl Permission {
             Permission::ProjectRead => "project.read",
             Permission::Notify => "notify",
             Permission::Storage => "storage",
+            Permission::OnOpen => "on.open",
+            Permission::OnSave => "on.save",
         }
     }
 
     /// Its place in [`Permission::ALL`].
     pub fn index(self) -> usize {
         self as usize
+    }
+}
+
+/// When a command runs by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+pub enum Moment {
+    /// The person opened a file.
+    #[serde(rename = "open")]
+    Open,
+    /// The person saved a file.
+    #[serde(rename = "save")]
+    Save,
+}
+
+impl Moment {
+    /// The permission it needs.
+    pub fn permission(self) -> Permission {
+        match self {
+            Moment::Open => Permission::OnOpen,
+            Moment::Save => Permission::OnSave,
+        }
     }
 }
 
@@ -90,12 +125,26 @@ pub struct Command {
     /// Its title in other languages, by code: `fr`, `es`.
     #[serde(default)]
     pub titles: BTreeMap<String, String>,
+    /// When it runs by itself, on the whole document: never, when empty.
+    #[serde(default)]
+    pub on: Vec<Moment>,
+    /// The documents it runs by itself for, by their language in small
+    /// letters, as a command is given it: any, when empty.
+    #[serde(default)]
+    pub languages: Vec<String>,
 }
 
 impl Command {
     /// Its title in a language, in English when it has none.
     pub fn title_in(&self, language: &str) -> &str {
         self.titles.get(language).unwrap_or(&self.title)
+    }
+
+    /// Whether it runs by itself at this moment, for a document in this
+    /// language.
+    fn runs_at(&self, moment: Moment, language: &str) -> bool {
+        self.on.contains(&moment)
+            && (self.languages.is_empty() || self.languages.iter().any(|l| l == language))
     }
 }
 
@@ -169,6 +218,11 @@ pub enum ManifestError {
     /// It asks for the permission `storage`, for a version of the interface
     /// that had none: which. An older VYRON could not read its manifest.
     NoStorage(Api),
+    /// One of its commands runs by itself, or it asks for that permission,
+    /// for a version of the interface that had none: which.
+    NoMoments(Api),
+    /// One of its commands runs by itself without the permission for it.
+    Unasked(Permission),
     /// It has no command, or two with the same id, or one without a title.
     BadCommands,
 }
@@ -190,6 +244,15 @@ impl fmt::Display for ManifestError {
             ManifestError::NoStorage(api) => write!(
                 f,
                 "extension API {api} has no permission storage: write api = \"{STORAGE}\""
+            ),
+            ManifestError::NoMoments(api) => write!(
+                f,
+                "extension API {api} has no command that runs by itself: write api = \"{MOMENTS}\""
+            ),
+            ManifestError::Unasked(p) => write!(
+                f,
+                "a command runs by itself: write the permission \"{}\"",
+                p.key()
             ),
             ManifestError::BadCommands => f.write_str("no command, or invalid commands"),
         }
@@ -244,6 +307,17 @@ impl Manifest {
         if manifest.may(Permission::Storage) && manifest.api < STORAGE {
             return Err(ManifestError::NoStorage(manifest.api));
         }
+        let alone = |c: &Command| !c.on.is_empty() || !c.languages.is_empty();
+        let asks = [Permission::OnOpen, Permission::OnSave]
+            .iter()
+            .any(|p| manifest.may(*p));
+        if manifest.api < MOMENTS && (asks || manifest.commands.iter().any(alone)) {
+            return Err(ManifestError::NoMoments(manifest.api));
+        }
+        let mut moments = manifest.commands.iter().flat_map(|c| &c.on);
+        if let Some(moment) = moments.find(|m| !manifest.may(m.permission())) {
+            return Err(ManifestError::Unasked(moment.permission()));
+        }
         let mut ids: Vec<&str> = manifest.commands.iter().map(|c| c.id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();
@@ -284,6 +358,14 @@ impl Manifest {
     /// Whether it may do something.
     pub fn may(&self, permission: Permission) -> bool {
         self.permissions.contains(&permission)
+    }
+
+    /// Its commands that run by themselves at this moment, for a document in
+    /// this language.
+    pub fn alone(&self, moment: Moment, language: &str) -> impl Iterator<Item = &Command> {
+        self.commands
+            .iter()
+            .filter(move |c| c.runs_at(moment, language))
     }
 
     /// Its permissions, once each, in the order of [`Permission::ALL`].
@@ -443,6 +525,32 @@ titles = { fr = "En snake_case" }
         let refused = with("1.1").unwrap_err();
         assert_eq!(refused, ManifestError::NoStorage(RYTHME));
         assert!(refused.to_string().ends_with("write api = \"1.2\""));
+    }
+
+    #[test]
+    fn a_command_runs_by_itself_only_when_it_says_so_and_asks_for_it() {
+        let with = |api: &str, permission: &str, more: &str| {
+            let text = GOOD.replace("vyron = ", &format!("api = {api:?}\nvyron = "));
+            let text = text.replace("\"editor.write\"", permission);
+            Manifest::parse(&format!("{text}\n{more}"))
+        };
+        let on = "on = [\"save\"]\nlanguages = [\"python\"]";
+        let good = with("1.3", "\"on.save\"", on).unwrap();
+        let runs = |moment, language: &str| good.alone(moment, language).count();
+        assert_eq!(runs(Moment::Save, "python"), 1);
+        assert_eq!(runs(Moment::Save, "rust"), 0);
+        assert_eq!(runs(Moment::Open, "python"), 0);
+        let any = with("1.3", "\"on.save\"", "on = [\"save\"]").unwrap();
+        assert_eq!(any.alone(Moment::Save, "").count(), 1);
+
+        let refused = with("1.3", "\"on.open\"", on).unwrap_err();
+        assert_eq!(refused, ManifestError::Unasked(Permission::OnSave));
+        assert!(refused.to_string().ends_with("the permission \"on.save\""));
+        for (permission, more) in [("\"on.save\"", ""), ("\"notify\"", on)] {
+            let refused = with("1.2", permission, more).unwrap_err();
+            assert_eq!(refused, ManifestError::NoMoments(STORAGE));
+            assert!(refused.to_string().ends_with("write api = \"1.3\""));
+        }
     }
 
     /// The folder of an extension has its id for a name, on every system.

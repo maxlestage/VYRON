@@ -1,4 +1,4 @@
-version 1.1
+version 1.2
 Announced has private fields
 Announced: Clone
 Announced: Debug
@@ -11,6 +11,7 @@ Deed: Debug
 Deed: Eq
 Deed: PartialEq
 Deed::Committed (PathBuf)
+Deed::Opened (PathBuf)
 Deed::Saved (PathBuf)
 Listener.hear: fn(&mut C,&PlatformEvent)
 Listener.name: &'static str

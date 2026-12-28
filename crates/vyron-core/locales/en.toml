@@ -3700,7 +3700,13 @@ ext_permissions = [
     "Read the files of the project",
     "Show messages",
     "Keep data on this computer, apart from that of the others",
+    "Run by itself when you open a file",
+    "Run by itself when you save a file",
 ]
+ext_put_aside = "“{}” will no longer run by itself: {}. Its card, in Extensions, takes it back."
+ext_aside = "No longer runs by itself: {}"
+ext_aside_resume = "Take it back"
+ext_saves_alone = "What it changes when you save a file is saved at once. Undo takes it back."
 ext_kept = "Keeps {} on this computer"
 ext_kept_erase = "Erase its data…"
 ext_uninstall_title = "Uninstall “{}”?"

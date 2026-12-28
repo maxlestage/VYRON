@@ -2,22 +2,29 @@
 //! question before one is installed, their commands in the palette, and
 //! running them on the document.
 
+mod alone;
+
 use crate::chrome::{self, icon_button, section_title};
+use crate::document::Document;
 use crate::icons;
 use crate::look::{Palette, mix};
 use crate::workbench::{LeftView, Workbench};
 use egui::{Id, RichText, Ui, WidgetInfo};
+use std::ops::Range;
 use std::time::{Duration, Instant};
 use vyron_core::i18n::{Strings, fill};
 use vyron_core::log::Level;
 use vyron_extensions::api::Side;
 use vyron_extensions::{
-    API, Change, Entry, Index, InstallError, Package, Permission, Request, RunError, catalog,
-    online,
+    API, Change, Entry, Index, InstallError, Package, Permission, Reply, Request, RunError,
+    catalog, online,
 };
 use vyron_filesystem::project::Job;
 use vyron_panel::task::{Ended, Task};
 pub use vyron_panels::extensions::*;
+
+/// A command at work: its answer, and what it logged.
+type Work = Task<(Result<Reply, RunError>, Vec<String>)>;
 
 impl Workbench {
     /// Shows the extensions in the left sidebar.
@@ -193,7 +200,9 @@ impl Workbench {
         };
         let m = &package.manifest;
         let name = m.name_in(code(self.config.settings.locale()));
-        match library.install(package) {
+        let done = library.install(package);
+        self.app.extensions.alone.resume(&m.id);
+        match done {
             Ok(Change::Updated(from)) => {
                 let text = fill(
                     t.ext_done_updated,
@@ -267,6 +276,7 @@ impl Workbench {
 
     /// Turns an extension on or off.
     pub(crate) fn enable_extension(&mut self, id: &str, enabled: bool) {
+        self.app.extensions.alone.resume(id);
         if let Some(library) = &mut self.app.extensions.library
             && let Err(e) = library.set_enabled(id, enabled)
         {
@@ -296,27 +306,9 @@ impl Workbench {
             self.say(Level::Info, fill(t.ext_busy, &[&running.name]));
             return;
         }
-        let Some(library) = self.app.extensions.library.as_ref() else {
-            return;
-        };
-        let runner = installed.runner(&library.sandbox);
-        let name = installed
-            .manifest
-            .name_in(code(self.config.settings.locale()))
-            .to_owned();
         let writes = installed.manifest.may(Permission::EditorWrite);
-        let keeps = installed.manifest.may(Permission::Storage);
-        let project = self
-            .explorer
-            .tree
-            .as_ref()
-            .map(|tree| tree.root().to_path_buf());
-        let mut request = Request {
-            command: command.to_owned(),
-            locale: code(self.config.settings.locale()).into(),
-            ..Request::default()
-        };
         let mut target = None;
+        let mut given = None;
         if let Some(doc) = self.active_document() {
             let buffer = &doc.buffer;
             let mut range = buffer.selection().range();
@@ -330,28 +322,13 @@ impl Workbench {
                     range = first + start..first + end;
                 }
             }
-            request.language = doc.language.name().to_lowercase();
-            request.selection = Some(buffer.rope().slice(range.start, range.end));
-            if buffer.rope().len_chars() <= MOST_TEXT {
-                request.text = Some(buffer.text());
-            }
-            request.path = doc
-                .path
-                .as_ref()
-                .map(|path| vyron_core::paths::shown(path, project.as_deref()).replace('\\', "/"));
-            target = Some((doc.id, buffer.version(), range));
+            target = Some((doc.id, buffer.version(), range.clone()));
+            given = Some((doc, range));
         }
-        // What it keeps of a project follows it where it is moved.
-        let known = project
-            .as_deref()
-            .filter(|_| keeps)
-            .map(|root| self.identity_now(root));
-        let answer = Task::spawn("vyron-extension", &self.repaint, move |_| {
-            let known = known.and_then(|known| known.wait());
-            runner
-                .in_project(known.map(|project| project.id.to_string()))
-                .run_logged(project.as_deref(), request)
-        });
+        let request = self.extension_request(command, given);
+        let Some((name, answer)) = self.start_extension(id, request) else {
+            return;
+        };
         self.app.extensions.running = Some(Running {
             id: id.to_owned(),
             name,
@@ -361,9 +338,87 @@ impl Workbench {
         });
     }
 
+    /// What a command is sent: a document, and the part of it to work on.
+    fn extension_request(
+        &self,
+        command: &str,
+        given: Option<(&Document, Range<usize>)>,
+    ) -> Request {
+        let mut request = Request {
+            command: command.to_owned(),
+            locale: code(self.config.settings.locale()).into(),
+            ..Request::default()
+        };
+        if let Some((doc, range)) = given {
+            let rope = doc.buffer.rope();
+            request.language = doc.language.name().to_lowercase();
+            request.selection = Some(rope.slice(range.start, range.end));
+            if rope.len_chars() <= MOST_TEXT {
+                request.text = Some(doc.buffer.text());
+            }
+            let root = self.explorer.tree.as_ref().map(|tree| tree.root());
+            request.path = doc
+                .path
+                .as_ref()
+                .map(|path| vyron_core::paths::shown(path, root).replace('\\', "/"));
+        }
+        request
+    }
+
+    /// Starts a command of an extension beside the interface, if it is
+    /// installed and turned on: its name, and the work.
+    fn start_extension(&mut self, id: &str, request: Request) -> Option<(String, Work)> {
+        let library = self.app.extensions.library.as_ref()?;
+        let installed = library.get(id).filter(|e| e.enabled)?;
+        let runner = installed.runner(&library.sandbox);
+        let name = installed
+            .manifest
+            .name_in(code(self.config.settings.locale()))
+            .to_owned();
+        let keeps = installed.manifest.may(Permission::Storage);
+        let project = self
+            .explorer
+            .tree
+            .as_ref()
+            .map(|tree| tree.root().to_path_buf());
+        // What it keeps of a project follows it where it is moved.
+        let known = project
+            .as_deref()
+            .filter(|_| keeps)
+            .map(|root| self.identity_now(root));
+        let work = Task::spawn("vyron-extension", &self.repaint, move |_| {
+            let known = known.and_then(|known| known.wait());
+            runner
+                .in_project(known.map(|project| project.id.to_string()))
+                .run_logged(project.as_deref(), request)
+        });
+        Some((name, work))
+    }
+
+    /// A command of an extension ended: what it logged is kept, whatever came
+    /// of it. When it fails, that is what tells why.
+    fn extension_ended(&mut self, running: &Running, logs: Vec<String>) {
+        let extensions = &mut self.app.extensions;
+        if let Some(library) = &mut extensions.library {
+            library.look_at_kept(&running.id);
+        }
+        if logs.is_empty() {
+            return;
+        }
+        let kept = extensions.logs.entry(running.id.clone()).or_default();
+        for line in logs {
+            tracing::info!("{}: {line}", running.name);
+            kept.push_back(line);
+        }
+        while kept.len() > MOST_LOG_LINES {
+            kept.pop_front();
+        }
+    }
+
     /// Takes the answer of the command running, if it came.
     pub(crate) fn extensions_poll(&mut self) {
         self.extensions_compiled();
+        self.extensions_alone();
         let Some(running) = &mut self.app.extensions.running else {
             return;
         };
@@ -375,26 +430,7 @@ impl Workbench {
         let Some(running) = self.app.extensions.running.take() else {
             return;
         };
-        if let Some(library) = &mut self.app.extensions.library {
-            library.look_at_kept(&running.id);
-        }
-        // What it logged is kept, whatever came of it: when it fails, that
-        // is what tells why.
-        if !logs.is_empty() {
-            let kept = self
-                .app
-                .extensions
-                .logs
-                .entry(running.id.clone())
-                .or_default();
-            for line in logs {
-                tracing::info!("{}: {line}", running.name);
-                kept.push_back(line);
-            }
-            while kept.len() > MOST_LOG_LINES {
-                kept.pop_front();
-            }
-        }
+        self.extension_ended(&running, logs);
         let t = self.strings();
         let reply = match result {
             Ok(reply) => reply,
@@ -507,9 +543,13 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                     {
                         act = Some(Act::ClearLog(id.clone()));
                     }
+                    if let Some(why) = wb.app.extensions.alone.aside(id)
+                        && aside(ui, why, colors, t)
+                    {
+                        act = Some(Act::Resume(id.clone()));
+                    }
                     // Not while it runs: it would write it again.
-                    let running = wb.app.extensions.running.as_ref();
-                    let runs = running.is_some_and(|running| &running.id == id);
+                    let runs = wb.app.extensions.runs(id);
                     if e.kept > 0 && kept(ui, e.kept, !runs, colors, t) {
                         act = Some(Act::Erase(id.clone()));
                     }
@@ -632,6 +672,7 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
         Some(Act::Install(p)) => wb.offer_extension(*p),
         Some(Act::Uninstall(id)) => wb.ask_to_uninstall(&id),
         Some(Act::Erase(id)) => wb.app.extensions.erasing = Some((id, false)),
+        Some(Act::Resume(id)) => wb.app.extensions.alone.resume(&id),
         Some(Act::Enable(id, on)) => wb.enable_extension(&id, on),
         Some(Act::FromFolder) => wb.install_extension_from_folder(),
         Some(Act::ClearLog(id)) => {
@@ -803,6 +844,10 @@ pub(crate) fn windows(
         ui.label(t.ext_ask_lead);
         ui.add_space(4.0);
         permissions(ui, &m.permissions_sorted(), colors, t);
+        if m.may(Permission::OnSave) && m.may(Permission::EditorWrite) {
+            ui.add_space(4.0);
+            ui.label(RichText::new(t.ext_saves_alone).color(colors.text));
+        }
         ui.add_space(12.0);
         ui.horizontal(|ui| {
             if ui.button(RichText::new(t.ext_allow).strong()).clicked() {

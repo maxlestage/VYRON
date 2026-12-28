@@ -46,6 +46,9 @@ pub enum PlatformEvent {
 /// What the person did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Deed {
+    /// They opened this file, in a tab: not one of the last session, that
+    /// comes back by itself.
+    Opened(PathBuf),
     /// They saved this file.
     Saved(PathBuf),
     /// They committed in this repository.

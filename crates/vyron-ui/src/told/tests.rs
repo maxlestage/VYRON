@@ -89,6 +89,7 @@ const TRIED: &[(&str, fn())] = &[
 /// Those who do nothing of them, and say so: `nothing_else_moves`.
 const STILL: &[&str] = &[
     "assistant",
+    "extensions",
     "health",
     "meaning",
     "running",

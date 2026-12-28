@@ -7,11 +7,11 @@
 | Contrat | Version | Ce que c'est | Qui compte dessus | Sa page |
 |---|---|---|---|---|
 | `platform-names` | 4.1 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
-| `platform-events` | 1.1 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
-| `extension-api` | 1.2 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Le guide des extensions](../guides/fr/extensions.md) |
+| `platform-events` | 1.2 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
+| `extension-api` | 1.3 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Écrire une extension](../guides/fr/write-an-extension.md) |
 | `extension-catalog` | 1.0 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-choices` | 1.0 | Les extensions installées, et ce que vous leur permettez | VYRON | [Le guide des extensions](../guides/fr/extensions.md) |
-| `extension-data` | 1.0 | `extensions-kept/`, ce que chaque extension garde : un dossier par extension, un fichier pour tous les projets et un par projet | VYRON | [Le guide des extensions](../guides/fr/extensions.md#garder-des-données) |
+| `extension-data` | 1.0 | `extensions-kept/`, ce que chaque extension garde : un dossier par extension, un fichier pour tous les projets et un par projet | VYRON | [Écrire une extension](../guides/fr/write-an-extension.md#garder-des-données) |
 | `update` | 1.0 | Le fichier signé `vyron-update.json` d'une version | VYRON et la publication | [Ce qu'une version doit passer](../quality/release-criteria.md) |
 | `settings` | 1.6 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
@@ -129,3 +129,5 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `kept-artifacts` | 1.1 | 28/12/2026 | `origin` : le commit, les fichiers hors du commit, les commandes, les outils et le système. Absent d'une fiche plus ancienne, et ignoré par un VYRON plus ancien (P3-17) |
 | `extension-api` | 1.2 | 28/12/2026 | La permission `storage` et ce qu'une extension garde : `kept_get`, `kept_set`, `kept_forget`, `kept_names` (P4-02a). Une extension faite pour 1.0 ou 1.1 marche sans être touchée |
 | `extension-data` | 1.0 | 28/12/2026 | Première version : des textes, chacun sous un nom (P4-02a) |
+| `extension-api` | 1.3 | 28/12/2026 | Les permissions `on.open` et `on.save`, et dans une commande `on` et `languages` : elle se lance toute seule (P4-02b). Le module et ce qu'il échange ne changent pas |
+| `platform-events` | 1.2 | 28/12/2026 | `Deed::Opened` : la personne a ouvert un fichier dans un onglet (P4-02b) |

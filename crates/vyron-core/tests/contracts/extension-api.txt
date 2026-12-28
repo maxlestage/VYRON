@@ -1,7 +1,9 @@
-version 1.2
+version 1.3
 Answer.error: Option<String> #[serde(default)]
 Answer.reply: Reply #[serde(flatten)]
 Command.id: String
+Command.languages: Vec<String> #[serde(default)]
+Command.on: Vec<Moment> #[serde(default)]
 Command.title: String
 Command.titles: BTreeMap<String,String> #[serde(default)]
 Context.command: String
@@ -39,9 +41,13 @@ Manifest.names: BTreeMap<String,String> #[serde(default)]
 Manifest.permissions: Vec<Permission> #[serde(default)]
 Manifest.version: semver::Version
 Manifest.vyron: Option<semver::VersionReq> #[serde(default)]
+Moment::Open  #[serde(rename="open")]
+Moment::Save  #[serde(rename="save")]
 Permission::EditorRead  #[serde(rename="editor.read")]
 Permission::EditorWrite  #[serde(rename="editor.write")]
 Permission::Notify  #[serde(rename="notify")]
+Permission::OnOpen  #[serde(rename="on.open")]
+Permission::OnSave  #[serde(rename="on.save")]
 Permission::ProjectRead  #[serde(rename="project.read")]
 Permission::Storage  #[serde(rename="storage")]
 Place: Clone
@@ -101,6 +107,7 @@ const TIME:Duration=Duration::from_secs(3)
 const VYRON_VERSION:&str=env!("CARGO_PKG_VERSION")
 const fn __api_of(version:&str)->u32
 enum KeepError
+enum Moment
 enum Permission
 enum Place
 enum ReadError

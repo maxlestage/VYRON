@@ -7,7 +7,7 @@ use vyron_extensions::api::{MODULE, RYTHME};
 use vyron_extensions::sandbox::{MEMORY, MOST_BYTES, MOST_LOGS, TIME};
 use vyron_extensions::storage::{MOST_KEPT, MOST_NAME};
 use vyron_extensions::{
-    API, Api, InstallError, Library, Manifest, Package, RunError, Sandbox, catalog,
+    API, Api, InstallError, Library, Manifest, Moment, Package, RunError, Sandbox, catalog,
 };
 
 /// A folder of its own for a test, empty.
@@ -213,12 +213,12 @@ fn a_module_that_never_says_its_version_is_stopped() {
     );
 }
 
-/// The guide of extensions, in a language.
+/// The guide to write an extension, in a language.
 fn guide(language: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../docs/guides")
         .join(language)
-        .join("extensions.md");
+        .join("write-an-extension.md");
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -256,6 +256,8 @@ fn the_guide_tells_the_interface_as_the_code_has_it() {
             "project.read",
             "notify",
             "storage",
+            "on.open",
+            "on.save",
         ] {
             says(&format!("`{permission}`"));
         }
@@ -275,5 +277,16 @@ fn the_guide_tells_the_interface_as_the_code_has_it() {
         ] {
             says(&format!("cx.{name}"));
         }
+        // The command that runs by itself is read as it is written there.
+        let blocks = text.split("```toml\n").skip(1);
+        let mut blocks = blocks.map(|b| b.split("```").next().unwrap());
+        let alone = blocks.find(|b| b.contains("on = [")).unwrap();
+        let start = format!(
+            "id = \"nora.tidy\"\nname = \"Tidy\"\nversion = \"1.0.0\"\napi = \"{API}\"\n\
+             permissions = [\"on.save\"]\n{alone}"
+        );
+        let tidy = Manifest::parse(&start).unwrap();
+        assert_eq!(tidy.alone(Moment::Save, "python").count(), 1);
+        assert_eq!(tidy.alone(Moment::Save, "rust").count(), 0);
     }
 }

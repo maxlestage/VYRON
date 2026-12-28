@@ -53,6 +53,7 @@ One short guide per task.
 - [Databases](docs/guides/en/databases.md)
 - [Check security](docs/guides/en/security.md)
 - [Extensions](docs/guides/en/extensions.md)
+- [Write an extension](docs/guides/en/write-an-extension.md)
 
 **Help and take part**
 

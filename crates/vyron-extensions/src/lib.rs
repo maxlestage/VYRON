@@ -23,6 +23,6 @@ pub mod storage;
 pub use api::{API, Api, Side};
 pub use catalog::catalog;
 pub use library::{Change, InstallError, Installed, Library, Package, Runner};
-pub use manifest::{Command, MANIFEST, Manifest, ManifestError, Permission, VYRON_VERSION};
+pub use manifest::{Command, MANIFEST, Manifest, ManifestError, Moment, Permission, VYRON_VERSION};
 pub use online::{CATALOG_URL, Entry, Index, OnlineError};
 pub use sandbox::{Outcome, Reply, Request, RunError, Sandbox, TABLE_ELEMENTS, TIME};

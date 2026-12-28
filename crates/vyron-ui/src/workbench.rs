@@ -625,6 +625,7 @@ impl Workbench {
             ("the workspaces", self.project.workspaces.working()),
             ("the links of Markdown", self.editing.md_links.following()),
             ("the extensions", self.app.extensions.compiling()),
+            ("what they do", self.app.extensions.alone.is_busy()),
             ("the agent", self.agent_writes()),
         ];
         let busy = parts.into_iter().filter(|(_, busy)| *busy);
@@ -632,7 +633,7 @@ impl Workbench {
     }
 
     /// Files being read or written by the files thread.
-    fn files_busy(&self) -> bool {
+    pub(crate) fn files_busy(&self) -> bool {
         !self.files.opening.is_empty()
             || !self.files.peeking_again.is_empty()
             || self.docs.iter().any(|d| d.saving.is_some())
@@ -2086,6 +2087,7 @@ impl Workbench {
                         doc.breakpoints = self.running.debug.restore(&path);
                         self.docs.push(doc);
                         self.set_indent(self.docs.len() - 1);
+                        let comes_back = self.comes_back(&path);
                         if self.files.preview_wanted.as_ref() == Some(&path) {
                             self.files.preview_wanted = None;
                             self.became_preview(self.docs.len() - 1);
@@ -2113,6 +2115,9 @@ impl Workbench {
                         self.place_reopened();
                         self.tell_apart(&path);
                         self.git_refresh();
+                        if !comes_back {
+                            self.say_done(Deed::Opened(path.clone()));
+                        }
                     }
                     Err(ReadError::TooLarge { size }) => {
                         let text = fill(
@@ -2155,6 +2160,8 @@ impl Workbench {
                     return;
                 };
                 let last = self.docs[i].save_answered();
+                // What an extension changed since the person saved.
+                let for_them = self.app.extensions.alone.saving.remove(&document);
                 if !self.language.writings.is_empty() || self.language.lsp.file_rename.is_some() {
                     // The renaming of its file may wait for this.
                     self.waker()();
@@ -2191,10 +2198,12 @@ impl Workbench {
                             };
                             let there = self.ssh_saved(&path, &title);
                             let text = there.unwrap_or_else(|| fill(saved, &[&title]));
-                            self.say(Level::Info, text);
+                            if !for_them {
+                                self.say(Level::Info, text);
+                            }
                         }
                         self.files_changed(changes);
-                        if by_hand {
+                        if by_hand && !for_them {
                             self.say_done(Deed::Saved(real(&path)));
                         }
                         if last.is_some() {

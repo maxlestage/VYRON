@@ -6456,7 +6456,15 @@ pub struct Strings {
     /// Extensions: No data folder to install in.
     pub ext_no_place: &'static str,
     /// The permissions an extension may ask for, in their order.
-    pub ext_permissions: [&'static str; 5],
+    pub ext_permissions: [&'static str; 7],
+    /// Extensions: An extension that runs by itself was slow or kept failing: name, why.
+    pub ext_put_aside: &'static str,
+    /// Extensions: Why an extension no longer runs by itself, in its card.
+    pub ext_aside: &'static str,
+    /// Extensions: The button that lets it run by itself again.
+    pub ext_aside_resume: &'static str,
+    /// Extensions: In the question before it is installed: it changes what is being saved.
+    pub ext_saves_alone: &'static str,
     /// Extensions: The size of what an extension keeps: a size.
     pub ext_kept: &'static str,
     /// Extensions: The button that erases what an extension keeps.

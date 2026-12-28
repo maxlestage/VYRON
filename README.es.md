@@ -53,6 +53,7 @@ Una guía corta por tarea.
 - [Bases de datos](docs/guides/es/databases.md)
 - [Revisar la seguridad](docs/guides/es/security.md)
 - [Las extensiones](docs/guides/es/extensions.md)
+- [Escribir una extensión](docs/guides/es/write-an-extension.md)
 
 **Ayuda y participación**
 

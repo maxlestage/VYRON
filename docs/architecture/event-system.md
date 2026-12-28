@@ -102,7 +102,7 @@ Un auditeur ne fait que noter ; la lecture vient juste après, quand tous ont en
 - VYRON ne surveille pas le disque : ce qu'un terminal ou une tâche crée n'apparaît dans l'explorateur qu'après « Actualiser ».
 
 ## Un geste de la personne
-`PersonDid` (P3-05, 28/12/2026) dit que la personne vient de faire elle-même quelque chose dans cette fenêtre, et que c'est fini : elle a enregistré un fichier (`Deed::Saved`) ou fait un commit (`Deed::Committed`). `FilesChanged` ne suffit pas : il part aussi pour l'enregistrement automatique, un pull ou une remise.
+`PersonDid` (P3-05, 28/12/2026) dit que la personne vient de faire elle-même quelque chose dans cette fenêtre, et que c'est fini : elle a enregistré un fichier (`Deed::Saved`) fait un commit (`Deed::Committed`), ou ouvert un fichier dans un onglet (`Deed::Opened`, P4-02b ; pas ceux de la dernière fois, qui reviennent seuls). Les enchaînements et les extensions qui se lancent tout seuls l'écoutent. `FilesChanged` ne suffit pas : il part aussi pour l'enregistrement automatique, un pull ou une remise.
 
 Il n'est dit qu'à deux endroits, là où VYRON apprend que le geste a réussi. Ce qu'un agent, un outil, un enchaînement ou un autre programme écrit n'en est jamais un : c'est ce qui empêche un enchaînement de se relancer lui-même. Comme les autres, il ne donne aucun droit.
 
