@@ -13,7 +13,7 @@ use std::time::Duration;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_core::process::Who;
+use vyron_core::process::{Room, Who, written_for};
 use vyron_filesystem::projects::Known;
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
@@ -82,6 +82,8 @@ pub struct TestRadarState {
     commands: HashMap<PathBuf, String>,
     /// The commands found in the project.
     pub found: Vec<String>,
+    /// Where these commands run, when it is not on this computer.
+    place: Option<Arc<dyn Room>>,
     /// The runs kept, oldest first.
     pub runs: Vec<Run>,
     /// The tests across the runs.
@@ -163,7 +165,9 @@ impl TestRadarState {
             .command_again()
             .unwrap_or(self.command.trim())
             .to_owned();
-        let command = radar::again(&of, self.root.as_deref()?, tests)?;
+        let root = self.root.as_deref()?;
+        let again = || radar::again(&of, root, tests);
+        let command = written_for(self.place.clone(), again)?;
         Some(Part { command, of })
     }
 
@@ -214,6 +218,26 @@ struct Asked {
     stop: bool,
     clear: bool,
     goto: Option<(PathBuf, usize)>,
+}
+
+/// Where the tests of a project run, when it is not on this computer.
+fn room_of(host: &dyn Host, root: Option<&Path>) -> Option<Arc<dyn Room>> {
+    host.rooms().and_then(|rooms| rooms.room(root?))
+}
+
+fn name_of(room: &Option<Arc<dyn Room>>) -> Option<String> {
+    room.as_ref().map(|room| room.name())
+}
+
+/// The commands that run the tests of the project, and where they run.
+fn ways_in(host: &dyn Host, root: Option<&Path>) -> (Vec<String>, Option<Arc<dyn Room>>) {
+    let room = room_of(host, root);
+    let found = written_for(room.clone(), || {
+        // A project inside may not be trusted with this one.
+        root.map(|root| radar::suggest_all(root, &|inside| !host.is_held(inside)))
+    });
+    let commands = found.into_iter().flatten().map(|s| s.command);
+    (commands.collect(), room)
 }
 
 /// The runs kept for a project: none in it when VYRON keeps nothing of it,
@@ -301,19 +325,19 @@ impl TestRadarState {
             let state = &mut *self;
             state.root = root.clone();
             state.unread = host.unread();
-            state.found = root
-                .as_deref()
-                .map(|root| {
-                    // A project inside may not be trusted with this one.
-                    radar::suggest_all(root, &|inside| !host.is_held(inside))
-                })
-                .unwrap_or_default()
-                .into_iter()
-                .map(|s| s.command)
-                .collect();
+            (state.found, state.place) = ways_in(host, root.as_deref());
             let written = root.as_ref().and_then(|root| state.commands.remove(root));
             let command = written.or_else(|| state.found.first().cloned());
             state.command = command.unwrap_or_default();
+        } else if name_of(&self.place) != name_of(&room_of(host, root.as_deref())) {
+            // Its container was joined or left since: it has other programs.
+            // What the person wrote stays.
+            let (found, place) = ways_in(host, root.as_deref());
+            let at = self.found.iter().position(|one| *one == self.command);
+            if let Some(command) = at.and_then(|at| found.get(at)) {
+                self.command.clone_from(command);
+            }
+            (self.found, self.place) = (found, place);
         }
         if let Some(root) = &self.root {
             host.project_now(root);
@@ -328,8 +352,8 @@ impl TestRadarState {
         let Some(root) = self.root.clone() else {
             return;
         };
-        let tool = radar::for_file(&root, file, &|inside| !host.is_held(inside));
-        let part = tool.and_then(|tool| {
+        let part = written_for(room_of(host, Some(&root)), || {
+            let tool = radar::for_file(&root, file, &|inside| !host.is_held(inside))?;
             let command = radar::again(&tool.command, &root, &[(suite, name)])?;
             Some(Part {
                 command,

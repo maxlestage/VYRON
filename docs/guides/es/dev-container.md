@@ -52,7 +52,7 @@ No hay nada que ajustar: lo que escribes en el contenedor también es tuyo aquí
 - El depurador (F5) ejecuta tu programa en el contenedor y se detiene en tus archivos. Si no está instalado allí, la consola da el comando: añádelo a la imagen para no repetirlo. Conectarse a un programa ya iniciado todavía se hace solo en tu ordenador.
 - Un paso hecho en tu ordenador se rehace en el contenedor: sus herramientas son otras.
 - Un paso que pide protección (`writes` o `internet`) no se lanza allí: VYRON no la pone dentro de un contenedor, y lo dice.
-- Un entorno de Python (`.venv`) creado en tu ordenador no funciona en el contenedor: créalo de nuevo allí.
+- Los comandos que prepara VYRON son los del contenedor: el Python de su `.venv`, sus programas, su shell. Un `.venv` creado en tu ordenador no funciona allí: VYRON lo deja de lado, créalo de nuevo allí.
 
 ## Detener, rehacer, eliminar
 

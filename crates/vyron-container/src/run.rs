@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use vyron_core::process::{Entered, Room, moved, plain};
+use vyron_core::process::{Entered, Room, moved, plain, unmarked};
 use vyron_platform_core::TaskId;
 
 /// The container of a project that runs, for all that use it.
@@ -28,7 +28,9 @@ impl Joined {
     /// the project.
     pub fn there(&self, folder: &Path) -> Option<String> {
         let mut place = self.inside.folder.trim_end_matches('/').to_owned();
-        for name in folder.strip_prefix(&self.root).ok()? {
+        // The two may not be written the same way on Windows.
+        let (inside, root) = (unmarked(folder), unmarked(&self.root));
+        for name in inside.strip_prefix(&root).ok()? {
             place.push('/');
             place.push_str(name.to_str()?);
         }

@@ -66,6 +66,7 @@ impl Workbench {
         // A script names its program: said here, not by the terminal.
         if doc.language == Language::Shell
             && let Some(runner) = runnable::shell_runner(&text)
+            && self.running.rooms.of(&top).is_none()
             && script::place(runner.program()).is_none()
         {
             let t = self.strings();
@@ -77,15 +78,9 @@ impl Workbench {
             self.say(Level::Warn, fill(why, &[&runner.program()]));
             return true;
         }
-        let found = runnable::line(
-            &runs,
-            doc.language,
-            &path,
-            &text,
-            &top,
-            open,
-            script::hidden,
-        );
+        let hidden = script::hidden;
+        let write = || runnable::line(&runs, doc.language, &path, &text, &top, open, hidden);
+        let found = self.running.rooms.written(&top, write);
         let Some((label, line)) = found else {
             if matches!(runs, Runnable::Named(..)) {
                 let t = self.strings();

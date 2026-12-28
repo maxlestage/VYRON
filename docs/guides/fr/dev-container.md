@@ -52,7 +52,7 @@ Rien n'est à régler : ce que vous écrivez dans le conteneur vous appartient a
 - Le débogueur (F5) lance votre programme dans le conteneur, et s'arrête sur vos fichiers. S'il n'y est pas installé, la console donne la commande : ajoutez-la à l'image pour ne pas recommencer. S'attacher à un programme déjà lancé ne se fait encore que sur votre ordinateur.
 - Une étape faite sur votre ordinateur est refaite dans le conteneur : ses outils sont d'autres outils.
 - Une étape qui demande un abri (`writes` ou `internet`) n'y est pas lancée : VYRON n'en met pas dans un conteneur, et le dit.
-- Un environnement Python (`.venv`) créé sur votre ordinateur ne marche pas dans le conteneur : recréez-le là-bas.
+- Les commandes que VYRON prépare sont celles du conteneur : le Python de son `.venv`, ses programmes, son shell. Un `.venv` créé sur votre ordinateur n'y marche pas : VYRON le laisse de côté, recréez-le là-bas.
 
 ## Arrêter, refaire, supprimer
 

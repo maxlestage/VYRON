@@ -29,7 +29,7 @@ use std::process::Stdio;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
-use vyron_core::process::{self, Ended, Order, Outputs, Room, Step, text_here};
+use vyron_core::process::{self, Ended, Order, Outputs, Room, Step, text_here, written_for};
 use vyron_core::python;
 use vyron_core::script::quote;
 use vyron_filesystem::exclude::Exclude;
@@ -1403,7 +1403,7 @@ pub fn run_measured(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(Progress),
 ) -> (Option<Run>, Result<Covered, Lack>) {
-    let Some(plan) = plan(command, root) else {
+    let Some(plan) = written_for(room.clone(), || plan(command, root)) else {
         return (None, Err(Lack::Never));
     };
     let lack = || {
@@ -1551,7 +1551,9 @@ fn run_asked(
         .and_then(|plan| plan.left)
         .map(|left| covered::Before::of(folder_of(command, root).join(left)));
     let whole = |command: &str| {
-        reports::Folder::put(folder.as_ref(), command).replace("{json}", &quote(&json_name))
+        written_for(within.room.clone(), || {
+            reports::Folder::put(folder.as_ref(), command).replace("{json}", &quote(&json_name))
+        })
     };
     let order = Order {
         id,

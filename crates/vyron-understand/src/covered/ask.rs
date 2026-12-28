@@ -4,6 +4,7 @@ use crate::test_radar::{again::tool, folder_of, reports::HERE};
 use regex::Regex;
 use std::path::Path;
 use std::sync::LazyLock;
+use vyron_core::process::{is_for_elsewhere, is_for_windows};
 
 /// Why nothing tells which lines ran.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -405,10 +406,11 @@ fn ruby(a: &Asked) -> Option<Plan> {
         });
     }
     let after = |name: &str, own: String, between: &str| match std::env::var(name) {
-        Ok(there) if !there.is_empty() => format!("{own}{between}{there}"),
+        // Those of this computer say nothing to a container.
+        Ok(there) if !there.is_empty() && !is_for_elsewhere() => format!("{own}{between}{there}"),
         _ => own,
     };
-    let paths = if cfg!(windows) { ";" } else { ":" };
+    let paths = if is_for_windows() { ";" } else { ":" };
     Some(Plan {
         command,
         env: vec![

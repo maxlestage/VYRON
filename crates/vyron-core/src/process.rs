@@ -3,6 +3,7 @@
 //! know how it ended, what runs at this moment, and how to stop a program with all it started, at the
 //! latest when VYRON closes.
 
+mod aim;
 mod closing;
 mod folder;
 mod go;
@@ -13,6 +14,8 @@ mod runs;
 mod shell;
 mod sides;
 
+pub(crate) use aim::there;
+pub use aim::{is_for_elsewhere, is_for_windows, named, written_for};
 pub use closing::{Tie, descendants, finish, let_go, let_go_then, start};
 pub use folder::{is_reserved, plain, unmarked, unmarked_text};
 pub use output::Output;

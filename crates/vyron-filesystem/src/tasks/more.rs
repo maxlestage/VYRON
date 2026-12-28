@@ -4,6 +4,7 @@
 use super::{Group, MAX_PER_FILE, Task, group_of, quote};
 use crate::made_of::{Source, manifest};
 use std::path::Path;
+use vyron_core::process::is_for_windows;
 
 /// The text of the file that says a folder is made with this tool.
 fn text_of(folder: &Path, source: Source) -> String {
@@ -50,7 +51,7 @@ pub(super) fn cmake(folder: &Path) -> Vec<Task> {
 /// What starts a tool that a project brings with it (`mvnw`, `gradlew`), or
 /// the one of the computer.
 fn brought(folder: &Path, own: &str, on_windows: &str, usual: &str) -> String {
-    if cfg!(windows) {
+    if is_for_windows() {
         let there = folder.join(on_windows).is_file();
         return if there {
             format!(".\\{on_windows}")

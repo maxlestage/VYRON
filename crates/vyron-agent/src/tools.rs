@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use vyron_core::process::{self, Ended, Order, Outputs, Room, Runs, Step};
+use vyron_core::process::{self, Ended, Order, Outputs, Room, Runs, Step, written_for};
 use vyron_core::script;
 use vyron_core::search::Query;
 use vyron_filesystem::copies::{self, Keeper};
@@ -540,11 +540,13 @@ impl Workspace {
             }
             Some(rel)
         };
-        let why = rel
-            .as_deref()
-            .and_then(|rel| crate::proof::shell::missing(&self.root, rel));
         let place = |program: &str| self.place(program);
-        crate::proof::command_with(&self.root, rel.as_deref(), &place).ok_or_else(|| {
+        let rel = rel.as_deref();
+        let (why, command) = written_for(self.elsewhere.clone(), || {
+            let why = rel.and_then(|rel| crate::proof::shell::missing(&self.root, rel));
+            (why, crate::proof::command_with(&self.root, rel, &place))
+        });
+        command.ok_or_else(|| {
             self.said_of_programs(why.unwrap_or("No way to run these tests was found in this project (Cargo, Rythme, Facile, Go, pytest, unittest, Jest, Vitest, bats): use run with the command it uses."))
         })
     }

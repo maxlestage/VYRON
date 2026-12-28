@@ -31,7 +31,7 @@ use vyron_core::Strings;
 use vyron_core::checks::Checks;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_core::process::{Place, Room, Who};
+use vyron_core::process::{Place, Room, Who, written_for};
 use vyron_filesystem::projects::Known;
 use vyron_filesystem::{Exclude, tasks};
 use vyron_panel::host::Host;
@@ -227,7 +227,9 @@ impl WorkflowsState {
         self.note = None;
         self.page = match &self.root {
             None => Page::NoFolder,
-            Some(root) => page(root, &|inside| host.is_held(inside), t),
+            Some(root) => {
+                for_its_place(host, root, || page(root, &|inside| host.is_held(inside), t))
+            }
         };
         let unsaved = |root: &PathBuf| host.is_unsaved(&root.join(FILE));
         if self.root.as_ref().is_some_and(unsaved) {
@@ -250,7 +252,8 @@ impl WorkflowsState {
         let (Some(root), Some(workflow)) = (&self.root, self.workflow()) else {
             return;
         };
-        let tasks = tasks_of(root, &|inside| host.is_held(inside));
+        let held = |inside: &Path| host.is_held(inside);
+        let tasks = for_its_place(host, root, || tasks_of(root, &held));
         let text = text_in(&root.join(FILE)).unwrap_or_default();
         // What is changed is what the person sees.
         let same = read(&text, &tasks).is_ok_and(|all| self.page == Page::Read(all));
@@ -574,6 +577,12 @@ impl WorkflowsState {
             going.listen(project, host);
         }
     }
+}
+
+/// Makes commands for where the workflows of this project run now.
+fn for_its_place<T>(host: &dyn Host, root: &Path, write: impl FnOnce() -> T) -> T {
+    let room = host.rooms().and_then(|rooms| rooms.room(root));
+    written_for(room, write)
 }
 
 /// The tasks of a project, but those of a project inside that is `held`, not

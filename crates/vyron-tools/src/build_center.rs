@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_core::process::Who;
+use vyron_core::process::{Who, written_for};
 use vyron_filesystem::projects::Known;
 use vyron_filesystem::tasks::{self, Group};
 use vyron_panel::host::Host;
@@ -191,7 +191,8 @@ impl BuildCenterState {
             return;
         };
         self.unread = host.unread();
-        let (found, _) = tasks::detect(&root);
+        let room = host.rooms().and_then(|rooms| rooms.room(&root));
+        let (found, _) = written_for(room, || tasks::detect(&root));
         let found = found.into_iter().filter(|task| task.group == Group::Build);
         self.found = found
             .map(|task| self::asked(&host.as_built(&task), &root))

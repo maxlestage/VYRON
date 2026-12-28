@@ -2,7 +2,7 @@
 //! is written in and run by, and where the shells are on the computer.
 
 use crate::language::Language;
-use crate::process::{find, which};
+use crate::process::{find, is_for_elsewhere, is_for_windows, which};
 use std::path::{Path, PathBuf};
 
 /// What the systems read of the first line, at most, in bytes.
@@ -72,10 +72,10 @@ impl Runner<'_> {
 
     /// The program to start: the path the line gives when it is there, else
     /// its name, for a computer that has it elsewhere. Windows has none of
-    /// these paths.
+    /// these paths, and a container of the project has its own.
     pub fn program(&self) -> &str {
         let given = self.words[0];
-        if !cfg!(windows) && Path::new(given).is_file() {
+        if !cfg!(windows) && !is_for_elsewhere() && Path::new(given).is_file() {
             return given;
         }
         base(given)
@@ -91,7 +91,7 @@ pub fn quote(word: &str) -> String {
             .all(|c| c.is_ascii_alphanumeric() || "_-./:".contains(c))
     {
         word.to_owned()
-    } else if !cfg!(windows) && word.contains(['$', '`', '"', '\\']) {
+    } else if !is_for_windows() && word.contains(['$', '`', '"', '\\']) {
         format!("'{}'", word.replace('\'', r"'\''"))
     } else {
         format!("\"{}\"", word.replace('"', ""))
@@ -107,8 +107,12 @@ pub fn is_shell(name: &str) -> bool {
 }
 
 /// Where a program that runs scripts is, as [`which`]. On Windows, `bash`
-/// and `sh` are those of Git.
+/// and `sh` are those of Git. In a container, its name: only its own shell
+/// finds it.
 pub fn place(program: &str) -> Option<PathBuf> {
+    if is_for_elsewhere() {
+        return Some(program.into());
+    }
     let found = which(program);
     if !cfg!(windows) || !matches!(program, "bash" | "sh") {
         return found;
@@ -124,6 +128,9 @@ pub fn place(program: &str) -> Option<PathBuf> {
 /// Where a program is when the terminal would not find it: the folders its
 /// installer uses may not be in its `PATH`.
 pub fn hidden(program: &str) -> Option<PathBuf> {
+    if is_for_elsewhere() {
+        return None;
+    }
     match find(program) {
         // On Windows, the `bash` found may only know the files of Linux.
         Some(found) if is_shell(program) => {

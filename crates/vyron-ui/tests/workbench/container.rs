@@ -185,6 +185,49 @@ fn the_tests_and_the_workflows_run_in_the_container() {
     assert!(why.count() > 0);
 }
 
+/// The commands found for the tests are those of the place they run in: a
+/// Python environment made in the container leads nowhere here.
+#[test]
+fn the_commands_found_are_those_of_the_container() {
+    let (root, docker) = shop("container-python");
+    let test = "import unittest\n\n\nclass Till(unittest.TestCase):\n    pass\n";
+    std::fs::write(root.join("test_till.py"), test).unwrap();
+    std::fs::write(root.join("pyproject.toml"), "[project]\nname = \"shop\"\n").unwrap();
+    let home = root.join(".venv");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    std::fs::write(home.join("pyvenv.cfg"), "version = 3.14\n").unwrap();
+    let says = "VIRTUAL_ENV=/workspaces/shop/.venv\nexport VIRTUAL_ENV\n";
+    std::fs::write(home.join("bin/activate"), says).unwrap();
+    std::os::unix::fs::symlink("/nowhere/python3", home.join("bin/python")).unwrap();
+    let mut h = window(&root, docker);
+    let command = |h: &mut Harness<'static, Workbench>| {
+        h.state_mut().run(CommandId::ShowTestRadar);
+        settle(h);
+        let radar = &mut h.state_mut().understand.test_radar;
+        radar.open = false;
+        let (command, found) = (radar.command.clone(), radar.found.clone());
+        settle(h);
+        (command, found)
+    };
+    let (here, _) = command(&mut h);
+    assert!(!here.is_empty() && !here.starts_with(".venv"), "{here}");
+    start(&mut h);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    let (there, found) = command(&mut h);
+    assert!(there.starts_with(".venv/bin/python -m unittest"), "{there}");
+    assert_eq!(found[0], there);
+    // What the person wrote stays, wherever it runs.
+    h.state_mut().understand.test_radar.command = "make check".into();
+    h.state_mut().run(CommandId::ShowDevContainer);
+    settle(&mut h);
+    h.get_by_label("Stop").click();
+    settle(&mut h);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert_eq!(command(&mut h), ("make check".into(), vec![here]));
+}
+
 /// The agent of VYRON works in the project: its commands do too.
 #[test]
 fn the_agent_runs_its_commands_in_the_container() {

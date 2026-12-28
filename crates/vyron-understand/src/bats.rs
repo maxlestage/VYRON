@@ -6,7 +6,7 @@ use regex::Regex;
 use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-use vyron_core::process::which;
+use vyron_core::process::{is_for_windows, which};
 use vyron_core::script::quote;
 
 /// The folders where the tests are.
@@ -69,13 +69,13 @@ fn files(root: &Path, folder: &str, deep: usize) -> Vec<String> {
 fn own_copy(root: &Path) -> Option<String> {
     let own = FOLDERS.map(|folder| format!("{folder}/bats/bin/bats"));
     let own = own.iter().find(|own| root.join(own).is_file())?;
-    (!cfg!(windows)).then(|| format!("./{own}"))
+    (!is_for_windows()).then(|| format!("./{own}"))
 }
 
 /// What starts bats: the copy of the project, else that of the computer.
 /// Windows seldom has one: none is better than one that fails.
 fn program(root: &Path) -> Option<String> {
-    let there = || !cfg!(windows) || which("bats").is_some();
+    let there = || !is_for_windows() || which("bats").is_some();
     own_copy(root).or_else(|| there().then(|| "bats".to_owned()))
 }
 

@@ -5,7 +5,7 @@ use crate::run::Joined;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use vyron_core::process::Room;
+use vyron_core::process::{Room, written_for};
 
 /// The containers joined since VYRON is open. Its copies are the same list:
 /// once the last one goes, the containers stop, but for those whose project
@@ -65,6 +65,12 @@ impl Rooms {
     /// The same, for what runs a command: see [`Rooms::of`].
     pub fn room(&self, folder: &Path) -> Option<Arc<dyn Room>> {
         self.of(folder).map(|joined| joined as Arc<dyn Room>)
+    }
+
+    /// Makes commands for where those of this folder run: see
+    /// [`vyron_core::process::written_for`].
+    pub fn written<T>(&self, folder: &Path, write: impl FnOnce() -> T) -> T {
+        written_for(self.room(folder), write)
     }
 
     /// The container where the commands of this folder run: that of the

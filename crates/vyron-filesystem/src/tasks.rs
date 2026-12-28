@@ -10,6 +10,7 @@ use crate::made_of;
 pub use crate::made_of::{Manager, Source, files};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
+use vyron_core::process::is_for_windows;
 use vyron_core::{Language, script};
 
 mod more;
@@ -554,7 +555,7 @@ fn script_start(file: &Path) -> Option<String> {
     }
     let mut words = vec![match script::hidden(program) {
         // PowerShell only shows a path in quotes, unless told to run it.
-        Some(place) if cfg!(windows) => format!("& {}", quoted_path(&place)),
+        Some(place) if is_for_windows() => format!("& {}", quoted_path(&place)),
         Some(place) => quoted_path(&place),
         None => program.to_owned(),
     }];
@@ -569,7 +570,7 @@ fn script_start(file: &Path) -> Option<String> {
 
 /// A path between quotes, for the shell of this system.
 fn quoted_path(path: &Path) -> String {
-    let own = if cfg!(windows) { "''" } else { r"'\''" };
+    let own = if is_for_windows() { "''" } else { r"'\''" };
     format!("'{}'", path.to_string_lossy().replace('\'', own))
 }
 

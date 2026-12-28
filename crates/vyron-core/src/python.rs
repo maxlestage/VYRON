@@ -5,7 +5,7 @@
 //! An environment is code of the project: what is found here only runs once
 //! the folder is trusted.
 
-use crate::process::{find, which};
+use crate::process::{Room, find, is_for_elsewhere, is_for_windows, there, which};
 use crate::script::quote;
 use std::path::{Path, PathBuf};
 
@@ -14,7 +14,7 @@ const ENVIRONMENTS: [&str; 3] = [".venv", "venv", "env"];
 
 /// Where the Python of an environment is, there or not.
 pub fn python_in(environment: &Path) -> PathBuf {
-    if cfg!(windows) {
+    if is_for_windows() {
         environment.join("Scripts").join("python.exe")
     } else {
         environment.join("bin").join("python")
@@ -66,8 +66,25 @@ pub fn of_project(dir: &Path, top: &Path) -> Option<PathBuf> {
     dir.ancestors()
         .take_while(|here| here.starts_with(top))
         .flat_map(|here| ENVIRONMENTS.iter().map(move |name| here.join(name)))
+        .find(|environment| match there() {
+            Some(room) => is_made_in(&*room, environment),
+            None => python_in(environment).is_file(),
+        })
         .map(|environment| python_in(&environment))
-        .find(|python| python.is_file())
+}
+
+/// Whether an environment was made in this place, not on this computer: it
+/// wrote down where it is, and its Python leads where only one of the two has
+/// one.
+fn is_made_in(room: &dyn Room, environment: &Path) -> bool {
+    let Some(there) = room.there(environment) else {
+        return false;
+    };
+    let says = std::fs::read_to_string(environment.join("bin").join("activate"));
+    let ends = |rest: &str| !rest.starts_with(|c: char| c.is_alphanumeric() || "-_./".contains(c));
+    says.is_ok_and(|text| {
+        (text.match_indices(&there)).any(|(at, _)| ends(&text[at + there.len()..]))
+    })
 }
 
 /// What a terminal opened in `top` types to start the Python of `dir`: that
@@ -77,9 +94,11 @@ pub fn of_project(dir: &Path, top: &Path) -> Option<PathBuf> {
 pub fn command_for(dir: &Path, top: &Path) -> String {
     let own = of_project(dir, top);
     if let Some(own) = own.as_deref().and_then(|own| own.strip_prefix(top).ok()) {
-        return own.to_string_lossy().into_owned();
+        return as_typed(own);
     }
-    if cfg!(windows) || find(COMMAND).is_some() {
+    if is_for_elsewhere() {
+        "python3".to_owned()
+    } else if cfg!(windows) || find(COMMAND).is_some() {
         COMMAND.to_owned()
     } else {
         "python".to_owned()
@@ -99,10 +118,19 @@ pub fn command_in(folder: &Path, top: &Path) -> String {
         }
     });
     // As the system writes it: `cmd` takes `..` for a program before a `/`.
-    match shown.map(|path| path.to_string_lossy().into_owned()) {
+    match shown.map(|path| as_typed(&path)) {
         Some(path) if path.contains(is_strange) => quote(&path),
         Some(path) => path,
         None => command_for(folder, folder),
+    }
+}
+
+/// A path of the project, as the shell of the command writes it.
+fn as_typed(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    match cfg!(windows) && !is_for_windows() {
+        true => path.replace('\\', "/"),
+        false => path.into_owned(),
     }
 }
 

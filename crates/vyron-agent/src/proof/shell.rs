@@ -6,6 +6,7 @@
 
 use super::{folder_of_tests, quote, slashed};
 use std::path::{Path, PathBuf};
+use vyron_core::process::is_for_windows;
 use vyron_core::{Language, script};
 use vyron_understand::bats;
 use vyron_understand::test_radar::{self, Kind, Outcome, Run, TestResult};
@@ -16,8 +17,9 @@ const SHELLCHECK: &str = "shellcheck -S warning -f gcc";
 /// The name of what is said of bats itself, among the results of its tests.
 const BATS: &str = "bats";
 
-/// Between two commands when the second one runs whatever the first one did.
-const THEN: &str = if cfg!(windows) { " & " } else { "; " };
+/// Between two commands when the second one runs whatever the first one did:
+/// for `sh`, then for the `cmd` of Windows.
+const THEN: [&str; 2] = ["; ", " & "];
 
 /// The shell a script is written for, by its first line, else by its name;
 /// `bats` for tests. None when the file is no script of a shell.
@@ -82,7 +84,7 @@ pub(super) fn command(
         && let Some(found) = place(&shell)
     {
         // On Windows, that of Git is not where a command looks.
-        let program = match cfg!(windows) {
+        let program = match is_for_windows() {
             true => quote(&found.to_string_lossy()),
             false => shell.clone(),
         };
@@ -110,7 +112,10 @@ pub(super) fn command(
     // A test that fails, maybe for long, does not hide what ShellCheck says.
     parts.extend(match rest.len() {
         0 | 1 => rest.pop(),
-        _ => Some(format!("({})", rest.join(THEN))),
+        _ => Some(format!(
+            "({})",
+            rest.join(THEN[usize::from(is_for_windows())])
+        )),
     });
     if parts.is_empty() {
         return None;
@@ -141,7 +146,7 @@ pub(crate) fn missing(root: &Path, rel: &str) -> Option<&'static str> {
     let shell = shell_of(root, Path::new(rel))?;
     Some(if shell == "bats" {
         "These tests are run by bats, which is not on this computer. Say so to the person."
-    } else if cfg!(windows) {
+    } else if is_for_windows() {
         "This is a script of a shell, and this Windows has no shell to read it: Git for Windows brings bash. Say so to the person; do not run the script to prove it."
     } else {
         "This is a script of a shell that is not on this computer: nothing can read it here. Say so to the person; do not run the script to prove it."
@@ -150,11 +155,13 @@ pub(crate) fn missing(root: &Path, rel: &str) -> Option<&'static str> {
 
 /// The parts of a command made by [`command`].
 fn parts(command: &str) -> impl Iterator<Item = &str> {
+    // One made for a container is for `sh`, on Windows too.
+    let then = THEN[usize::from(cfg!(windows) && !command.contains(THEN[0]))];
     command
         .split(" && ")
-        .flat_map(|part| match part.strip_prefix('(') {
-            Some(rest) => rest.strip_suffix(')').unwrap_or(rest).split(THEN),
-            None => part.split(THEN),
+        .flat_map(move |part| match part.strip_prefix('(') {
+            Some(rest) => rest.strip_suffix(')').unwrap_or(rest).split(then),
+            None => part.split(then),
         })
 }
 

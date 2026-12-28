@@ -550,7 +550,7 @@ pub fn line(
             let own_python = python::of_project(folder, &project);
             let mut words = vec![match own_python.filter(|own| !own.starts_with(&base)) {
                 // The environment of the whole project.
-                Some(own) => own.to_string_lossy().into_owned(),
+                Some(own) => vyron_core::process::named(&own),
                 None => python::command_for(folder, &base),
             }];
             words.extend(match runs {

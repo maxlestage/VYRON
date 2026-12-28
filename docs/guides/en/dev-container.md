@@ -52,7 +52,7 @@ There is nothing to set up: what you write in the container is yours here too, e
 - The debugger (F5) runs your program in the container, and stops on your files. If it is not installed there, the console gives the command: add it to the image so as not to do it again. Attaching to a program that already runs is still done on your computer only.
 - A step done on your computer is done again in the container: its tools are other tools.
 - A step that asks for shelter (`writes` or `internet`) does not run there: VYRON puts up none inside a container, and says so.
-- A Python environment (`.venv`) made on your computer does not work in the container: make it again there.
+- The commands VYRON prepares are those of the container: the Python of its `.venv`, its programs, its shell. A `.venv` made on your computer does not work there: VYRON leaves it aside, make it again there.
 
 ## Stop, make again, delete
 

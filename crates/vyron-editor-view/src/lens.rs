@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use vyron_core::process::unmarked;
+use vyron_core::process::{is_for_windows, named, unmarked};
 use vyron_editor::TextVersion;
 use vyron_lsp::proto::CodeLens;
 
@@ -203,7 +203,7 @@ pub fn shell_line(folder: Option<&Path>, words: &[String]) -> String {
     let line: Vec<String> = words.iter().map(|w| quoted(w)).collect();
     let mut line = line.join(" ");
     // PowerShell only shows a quoted path, unless told to run it.
-    if cfg!(windows) && line.starts_with('\'') {
+    if is_for_windows() && line.starts_with('\'') {
         line.insert_str(0, "& ");
     }
     line_in(folder, &line)
@@ -217,7 +217,7 @@ fn quoted(word: &str) -> String {
             .all(|c| c.is_alphanumeric() || "-_./:=+,@%".contains(c));
     if plain {
         word.to_owned()
-    } else if cfg!(windows) {
+    } else if is_for_windows() {
         format!("'{}'", word.replace('\'', "''"))
     } else {
         format!("'{}'", word.replace('\'', r"'\''"))
@@ -228,7 +228,7 @@ fn quoted(word: &str) -> String {
 pub fn line_in(folder: Option<&Path>, line: &str) -> String {
     match folder {
         // `;` goes in every shell the terminal opens.
-        Some(folder) => format!("cd {}; {line}", quoted(&folder.to_string_lossy())),
+        Some(folder) => format!("cd {}; {line}", quoted(&named(folder))),
         None => line.to_owned(),
     }
 }

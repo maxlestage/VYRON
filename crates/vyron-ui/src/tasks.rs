@@ -29,7 +29,8 @@ impl Workbench {
         if !self.may_run_in(&root) {
             return false;
         }
-        let (list, problem) = tasks::detect(&root);
+        let rooms = &self.running.rooms;
+        let (list, problem) = rooms.written(&root, || tasks::detect(&root));
         if let Some(problem) = problem {
             self.say(
                 Level::Warn,
@@ -105,9 +106,26 @@ impl Workbench {
     /// Runs the last task again, or lists them when none ran yet.
     pub(crate) fn rerun_task(&mut self) {
         match self.running.tasks.last.clone() {
-            Some(task) => self.run_task(task),
+            Some(task) => {
+                let task = self.written_again(task);
+                self.run_task(task);
+            }
             None => self.open_tasks(),
         }
+    }
+
+    /// The same task, for where it runs now: a container that was joined or
+    /// left since has other programs.
+    fn written_again(&self, task: Task) -> Task {
+        let Some(root) = self.explorer.tree.as_ref().map(|t| t.root()) else {
+            return task;
+        };
+        let rooms = &self.running.rooms;
+        let (list, _) = rooms.written(root, || tasks::detect(root));
+        let same = |one: &Task| {
+            (one.source, &one.name, &one.folder) == (task.source, &task.name, &task.folder)
+        };
+        list.into_iter().find(same).unwrap_or(task)
     }
 
     /// Runs a task in its own terminal, once the versions the project asks
