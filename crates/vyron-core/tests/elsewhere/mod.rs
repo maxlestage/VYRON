@@ -62,6 +62,17 @@ impl Room for Elsewhere {
         self.asks("end".into());
     }
 
+    fn there(&self, path: &Path) -> Option<String> {
+        let inside = path.strip_prefix(&self.root).ok()?;
+        let there = Path::new(&self.there).join(inside);
+        Some(there.to_str()?.trim_end_matches('/').to_owned())
+    }
+
+    fn here(&self, named: &str) -> Option<PathBuf> {
+        let inside = Path::new(named).strip_prefix(&self.there).ok()?;
+        Some(self.root.components().chain(inside.components()).collect())
+    }
+
     fn text_here(&self, text: &[u8]) -> Vec<u8> {
         moved(text, &self.there, &self.root.to_string_lossy())
     }
@@ -69,7 +80,7 @@ impl Room for Elsewhere {
     fn lend(&self, folder: &Path, there: &str) -> Result<(), String> {
         self.asks("lend".into());
         std::fs::create_dir(there).map_err(|e| e.to_string())?;
-        copy(folder, Path::new(there));
+        copy_all(folder, Path::new(there));
         Ok(())
     }
 
@@ -77,22 +88,29 @@ impl Room for Elsewhere {
         self.asks("bring".into());
         let there = Path::new(there);
         if there.is_dir() {
-            copy(there, folder);
+            copy_all(there, folder);
             std::fs::remove_dir_all(there).unwrap();
         } else if there.is_file() {
             std::fs::copy(there, folder).unwrap();
             std::fs::remove_file(there).unwrap();
         }
     }
+
+    fn copy(&self, there: &str, to: &Path) -> Result<(), String> {
+        self.asks(format!("copy {there}"));
+        std::fs::copy(there, to)
+            .map(drop)
+            .map_err(|e| e.to_string())
+    }
 }
 
-fn copy(from: &Path, to: &Path) {
+fn copy_all(from: &Path, to: &Path) {
     for entry in std::fs::read_dir(from).unwrap() {
         let from = entry.unwrap().path();
         let to = to.join(from.file_name().unwrap());
         if from.is_dir() {
             std::fs::create_dir_all(&to).unwrap();
-            copy(&from, &to);
+            copy_all(&from, &to);
         } else {
             std::fs::copy(from, to).unwrap();
         }

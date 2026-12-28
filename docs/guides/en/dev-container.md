@@ -4,7 +4,7 @@
 
 Many projects describe their environment in a file, `.devcontainer/devcontainer.json`: which tools, in which versions. VYRON starts that environment with Docker. There is nothing else to install, and your files stay on your computer.
 
-**This is a beginning.** Terminals, tasks, tests, Build Center, workflows and the commands of the agent of VYRON run in it. Language servers, the debugger, Performance Observatory, Build Flow, external agents and an agent that works in a copy of the project still use the tools of your computer. It has been tried with a real Docker on Linux; not yet on Windows nor macOS.
+**This is a beginning.** Terminals, tasks, tests, Build Center, workflows, the commands of the agent of VYRON and language servers run in it. The debugger, Performance Observatory, Build Flow, external agents and an agent that works in a copy of the project still use the tools of your computer. It has been tried with a real Docker on Linux; not yet on Windows nor macOS.
 
 ## Start it
 
@@ -32,6 +32,7 @@ A triangle marks what deserves a real reading. If the image asks for more than t
 - A file named by a program of the container opens with a click, at its place here.
 - What you create in the container is yours here too.
 - Test Radar, Build Center and workflows follow too, once the container is joined. Their errors still lead to your files.
+- If a language server is installed in the container, it is the one that completes and underlines: it knows the libraries of there. *Go to definition* opens their source, read-only. Otherwise VYRON keeps the one of your computer, and the status bar says so.
 - A step done on your computer is done again in the container: its tools are other tools.
 - A step that asks for shelter (`writes` or `internet`) does not run there: VYRON puts up none inside a container, and says so.
 - A Python environment (`.venv`) made on your computer does not work in the container: make it again there.

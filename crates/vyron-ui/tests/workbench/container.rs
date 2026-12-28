@@ -216,3 +216,51 @@ fn the_agent_runs_its_commands_in_the_container() {
     let said = std::fs::read_to_string(root.join("agent.txt")).unwrap();
     assert_eq!(said, "agent yes\n");
 }
+
+/// The language server of the container speaks of the files of there: its
+/// problems come on those of here, and the source of a library it leads to
+/// opens, only to be read.
+#[test]
+fn the_language_server_is_that_of_the_container() {
+    let (root, docker) = shop("container-server");
+    std::fs::write(root.join("till.py"), "loads()\n").unwrap();
+    let there = docker.with_file_name("there");
+    std::fs::create_dir(&there).unwrap();
+    let library = root.with_file_name("json.py");
+    std::fs::write(&library, "def loads(): ...\n").unwrap();
+    std::fs::write(there.join("library"), library.to_str().unwrap()).unwrap();
+    let server = there.join("pyright-langserver");
+    std::fs::write(&server, include_str!("container_server.py")).unwrap();
+    std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let mut h = window(&root, docker);
+    let python = vyron_core::Language::Python;
+    h.state_mut().look_for_language_server(python);
+    start(&mut h);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    h.state_mut().open_path(root.join("till.py"));
+    // The names of there never show.
+    let said = format!("container yes, {}", root.join("till.py").display());
+    until(&mut h, "the problem the server finds", |wb| {
+        wb.problem_counts().0 == 1
+    });
+    h.state_mut().run(CommandId::ShowProblems);
+    settle(&mut h);
+    h.get_by_label_contains(&said);
+    h.get_by_label_contains("Pyright");
+
+    h.state_mut().run(CommandId::GoToDefinition);
+    until(&mut h, "the source of the library", |wb| {
+        let doc = wb.active_document().unwrap();
+        doc.path.as_ref().is_some_and(|p| p.ends_with("json.py"))
+    });
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.buffer.text(), "def loads(): ...\n");
+    let brought = doc.path.clone().unwrap();
+    assert_ne!(brought, library);
+    assert!(brought.metadata().unwrap().permissions().readonly());
+    // Nothing of it stays once the window is closed.
+    drop(h);
+    assert!(!brought.exists());
+}

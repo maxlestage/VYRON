@@ -1,8 +1,9 @@
 #!/bin/sh
 # A made-up `docker` for the tests of the window. Its one container is a folder
 # beside it; what runs "in" it runs here, in the folder of the project, with
-# IN_THE_CONTAINER=yes. The file `root` beside it names that folder, and each
-# file `no-<command>` makes that command fail with what it holds.
+# IN_THE_CONTAINER=yes and the programs of the folder `there` beside it. The
+# file `root` beside it names that folder of the project, and each file
+# `no-<command>` makes that command fail with what it holds.
 here=$(dirname "$0")
 said=$1
 echo "$*" >>"$here/asked"
@@ -41,13 +42,18 @@ run)
 start) echo running >"$here/state" ;;
 stop) echo exited >"$here/state" ;;
 rm) rm -f "$here/state" ;;
-cp) cp -R "${2#abc:}" "${3#abc:}" ;;
+cp)
+    [ "$2" != -L ] || shift
+    cp -R "${2#abc:}" "${3#abc:}"
+    ;;
 exec)
     shift
     folder=''
     user=''
+    hears=''
     while [ "$1" != abc ]; do
         case $1 in
+        -i) hears=yes ;;
         -u) user=$2 && shift ;;
         -w) folder=$2 && shift ;;
         -e)
@@ -77,7 +83,10 @@ exec)
     case $rest in */*) rest=/${rest#*/} ;; *) rest= ;; esac
     cd "$(cat "$here/root")$rest" || exit 1
     IN_THE_CONTAINER=yes
-    export IN_THE_CONTAINER
+    PATH=$here/there:$PATH
+    export IN_THE_CONTAINER PATH
+    # Nothing of what is written to `docker` reaches it without `-i`.
+    [ -n "$hears" ] || exec </dev/null
     exec "$@"
     ;;
 esac

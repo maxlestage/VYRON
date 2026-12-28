@@ -88,7 +88,9 @@ impl Room for Joined {
             });
         }
         let gone = taken_away(&mut inside);
-        let exec = self.docker.exec(&inside, false, Some(mark));
+        let mut exec = self.docker.exec(&inside, false, Some(mark));
+        // A language server is written to: without it, it hears the end.
+        exec.args.insert(1, "-i".into());
         let mut words = vec![exec.program.into_os_string()];
         let shell = ["/bin/sh".to_owned(), "-c".to_owned(), command.to_owned()];
         let rest = exec.args.into_iter().chain(gone).chain(shell);
@@ -106,6 +108,17 @@ impl Room for Joined {
         let _ = self.docker.end(&self.inside, mark);
     }
 
+    fn there(&self, path: &Path) -> Option<String> {
+        Joined::there(self, path)
+    }
+
+    fn here(&self, named: &str) -> Option<PathBuf> {
+        if named == self.inside.folder.trim_end_matches('/') {
+            return Some(self.root.clone());
+        }
+        Joined::here(self, named)
+    }
+
     fn text_here(&self, text: &[u8]) -> Vec<u8> {
         let here = plain(&self.root).to_string_lossy().replace('\\', "/");
         moved(text, &self.inside.folder, &here)
@@ -113,15 +126,24 @@ impl Room for Joined {
 
     fn lend(&self, folder: &Path, there: &str) -> Result<(), String> {
         let lent = self.docker.lend(&self.inside, folder, there);
-        lent.map_err(|fault| match fault {
-            Fault::Silent(why) | Fault::Failed { said: why, .. } => why,
-            Fault::NoDocker | Fault::Stopped => "Docker is no longer there.".into(),
-        })
+        lent.map_err(said)
     }
 
     fn bring(&self, there: &str, folder: &Path) {
         // What does not come is not read, and the tests say what they said.
         let _ = self.docker.bring(&self.inside.id, there, folder);
+    }
+
+    fn copy(&self, there: &str, to: &Path) -> Result<(), String> {
+        let copied = self.docker.copy(&self.inside.id, there, to);
+        copied.map_err(said)
+    }
+}
+
+fn said(fault: Fault) -> String {
+    match fault {
+        Fault::Silent(why) | Fault::Failed { said: why, .. } => why,
+        Fault::NoDocker | Fault::Stopped => "Docker is no longer there.".into(),
     }
 }
 

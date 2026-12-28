@@ -5939,6 +5939,7 @@ dependencies = [
  "serde_json",
  "toml",
  "vyron-core",
+ "vyron-platform-core",
 ]
 
 [[package]]

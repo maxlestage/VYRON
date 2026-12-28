@@ -4,7 +4,7 @@
 
 use std::ffi::OsString;
 use std::fmt::Debug;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// A place where the commands of a project run.
 ///
@@ -30,6 +30,14 @@ pub trait Room: Debug + Send + Sync {
     /// started here is gone, and the rest goes on without it.
     fn end(&self, mark: &str);
 
+    /// The name there of a file or a folder of here; none for one that is not
+    /// there.
+    fn there(&self, path: &Path) -> Option<String>;
+
+    /// Where a file named there is here; none for one that is not of the
+    /// project.
+    fn here(&self, named: &str) -> Option<PathBuf>;
+
     /// A text written there, with the names its files have here.
     fn text_here(&self, text: &[u8]) -> Vec<u8>;
 
@@ -40,6 +48,9 @@ pub trait Room: Debug + Send + Sync {
     /// Brings what this folder of there holds in this one of here, and takes
     /// it away there. What does not come is not there to be read.
     fn bring(&self, there: &str, folder: &Path);
+
+    /// Copies a file of there, one of a library for one, in this one of here.
+    fn copy(&self, there: &str, to: &Path) -> Result<(), String>;
 }
 
 /// What enters a [`Room`].

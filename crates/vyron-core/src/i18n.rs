@@ -645,6 +645,10 @@ pub struct Strings {
     pub lsp_status_held: &'static str,
     /// Tooltip.
     pub lsp_status_ready: &'static str,
+    /// Tooltip, after what the server does: it runs in the container of the project.
+    pub lsp_there: &'static str,
+    /// Tooltip, after what the server does: the container of the project has none.
+    pub lsp_not_there: &'static str,
     /// Message.
     pub lsp_still_missing: &'static str,
     /// Banner: the language has no server; the first {} is the language, the second the server offered.

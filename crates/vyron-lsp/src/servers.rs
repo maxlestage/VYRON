@@ -28,6 +28,11 @@ impl Install {
         self.command().map(|c| adapt(c, &|p| which(p).is_some()))
     }
 
+    /// The command to type in a container, which has Linux.
+    pub fn command_there(&self) -> Option<&'static str> {
+        self.linux.or(self.any).filter(|c| !c.is_empty())
+    }
+
     /// The command for the system VYRON runs on.
     pub fn command(&self) -> Option<&'static str> {
         let own = if cfg!(target_os = "macos") {

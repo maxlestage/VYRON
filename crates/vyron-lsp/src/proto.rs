@@ -107,7 +107,14 @@ pub fn uri(path: &Path) -> String {
     if !text.starts_with('/') {
         out.push('/'); // `C:/x` on Windows.
     }
-    for b in text.bytes() {
+    out.push_str(&encoded(&text));
+    out
+}
+
+/// A name as it is in an address.
+pub(crate) fn encoded(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for b in name.bytes() {
         let keep = b.is_ascii_alphanumeric() || b"/-_.~:".contains(&b);
         if keep {
             out.push(b as char);
@@ -120,6 +127,18 @@ pub fn uri(path: &Path) -> String {
 
 /// The file of an address, if it is one.
 pub fn path(uri: &str) -> Option<PathBuf> {
+    let text = decoded(uri)?;
+    // `/C:/x` is `C:/x` on Windows.
+    let text = if text.len() > 2 && text.as_bytes()[2] == b':' && text.starts_with('/') {
+        text[1..].to_owned()
+    } else {
+        text
+    };
+    Some(PathBuf::from(text))
+}
+
+/// The name in the address of a file.
+pub(crate) fn decoded(uri: &str) -> Option<String> {
     let rest = uri.strip_prefix("file://")?;
     let bytes = rest.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -136,14 +155,7 @@ pub fn path(uri: &str) -> Option<PathBuf> {
         out.push(bytes[i]);
         i += 1;
     }
-    let text = String::from_utf8(out).ok()?;
-    // `/C:/x` is `C:/x` on Windows.
-    let text = if text.len() > 2 && text.as_bytes()[2] == b':' && text.starts_with('/') {
-        text[1..].to_owned()
-    } else {
-        text
-    };
-    Some(PathBuf::from(text))
+    String::from_utf8(out).ok()
 }
 
 // ── What VYRON sends ───────────────────────────────────────────────────

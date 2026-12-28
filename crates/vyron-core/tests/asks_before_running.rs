@@ -54,6 +54,9 @@ const STARTS: &[&str] = &[
     "go::delve",
     "reach::reach",
     "vyron_lsp::starts",
+    "vyron_lsp::starts_there",
+    "Client::start_there",
+    "match start_in_place(",
     "builds::build",
     "test_radar::run",
     "test_radar::run_within",
@@ -130,6 +133,13 @@ const KNOWN: &[Known] = &[
         functions: &["open"],
         settled: false,
         why: "starts a server of tools: `vyron-agent/src/servers.rs` is below",
+    },
+    Known {
+        file: "vyron-agent/src/tools.rs",
+        functions: &["place"],
+        settled: true,
+        why: "asks the container of the project where a program is, once the mission \
+              has its permit to run commands",
     },
     Known {
         file: "vyron-agent/src/servers.rs",
@@ -226,7 +236,7 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-lsp/src/lib.rs",
-        functions: &["command", "start", "starts"],
+        functions: &["command", "command_there", "ends_well", "run"],
         settled: false,
         why: "starts a language server: `lsp_server_for` and `lsp_install` ask",
     },
@@ -502,6 +512,12 @@ const KNOWN: &[Known] = &[
         functions: &["lsp_server_down"],
         settled: true,
         why: "starts again a server that `lsp_server_for` allowed",
+    },
+    Known {
+        file: "vyron-ui/src/lsp/there.rs",
+        functions: &["start_in_place"],
+        settled: true,
+        why: "starts a language server, here or in the container: it is in STARTS",
     },
     Known {
         file: "vyron-ui/src/lsp/install.rs",

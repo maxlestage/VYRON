@@ -14,6 +14,7 @@ mod pointer;
 mod problems;
 mod ruff;
 mod running;
+mod there;
 mod writing;
 
 use crate::chrome::icon_button;
@@ -33,7 +34,7 @@ use vyron_core::{Language, Strings};
 use vyron_editor_view::lens::Starts;
 pub use vyron_editor_view::lsp::*;
 pub use vyron_editor_view::lsp::{Mark, from_lsp, severity_color, to_lsp};
-use vyron_filesystem::DocumentAt;
+use vyron_filesystem::{DocumentAt, toolchain};
 use vyron_lsp::proto::{
     self, Block, Capabilities, Completion, Diagnostic, Encoding, Position, Severity, Sync, TextEdit,
 };
@@ -54,6 +55,7 @@ pub(crate) use self::pointer::{after_editor, before_editor};
 pub(crate) use self::problems::{problems_view, show_problems};
 pub(crate) use self::ruff::Ruff;
 pub(crate) use self::running::status_item;
+use self::there::*;
 pub(crate) use self::writing::Writings;
 use self::writing::*;
 

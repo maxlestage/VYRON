@@ -672,6 +672,13 @@ impl Docker {
         brought
     }
 
+    /// Copies a file of there in this one of here: what a link leads to, not
+    /// the link.
+    pub(crate) fn copy(&self, id: &str, there: &str, here: &Path) -> Result<(), Fault> {
+        let to = process::plain(here).to_string_lossy().into_owned();
+        self.short(&["cp", "-L", &format!("{id}:{there}"), &to])
+    }
+
     /// Stops the container; it is kept.
     pub fn stop(&self, id: &str) -> Result<(), Fault> {
         self.short(&["stop", "-t", "3", id])

@@ -367,6 +367,13 @@ const KNOWN: &[Known] = &[
         why: "the folder of a copy of another computer, and what is known of it",
     },
     Known {
+        file: "vyron-lsp/src/place.rs",
+        functions: &["clear", "fetch", "only_read"],
+        settled: true,
+        why: "the sources of a container, brought to be read in a folder of their own, \
+              outside of the project",
+    },
+    Known {
         file: "vyron-ssh/src/mirror/forget.rs",
         functions: &["lock_of", "forget", "forget_old"],
         settled: true,

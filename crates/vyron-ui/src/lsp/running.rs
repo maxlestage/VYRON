@@ -19,7 +19,16 @@ impl Workbench {
         if servers::for_language(language).is_empty() {
             return None;
         }
-        let Some((spec, program)) = self.lsp_find(language) else {
+        if let Some(s) = self.lsp_that_brought(&path, language) {
+            self.language.lsp.by_path.insert(path, s);
+            return Some(s);
+        }
+        let found = match self.lsp_there(&path, language) {
+            There::Looking => return None,
+            There::Found(spec, place) => Some((spec, spec.program.into(), Some(place))),
+            There::None => (self.lsp_find(language)).map(|(spec, program)| (spec, program, None)),
+        };
+        let Some((spec, program, place)) = found else {
             if self.language.lsp.told.insert(language) {
                 tracing::info!("no language server for {}", language.name());
             }
@@ -61,9 +70,10 @@ impl Workbench {
                     open: HashMap::new(),
                     progress: HashMap::new(),
                     program: program.clone(),
+                    place: place.clone(),
                     restarts: Vec::new(),
                 };
-                match Client::start(&program, spec.args, &root, self.waker_after()) {
+                match start_in_place(spec, &program, place.as_ref(), &root, self.waker_after()) {
                     Ok(mut client) => {
                         server.init =
                             client.request("initialize", proto::initialize(&root, locale));
@@ -180,6 +190,7 @@ impl Workbench {
 
     /// Each frame: servers for the open files, their texts, their answers.
     pub(crate) fn lsp_tick(&mut self, ctx: &egui::Context) {
+        self.lsp_follow_rooms();
         self.lsp_watch_install(ctx);
         // Back in the window: a server may have been installed outside.
         let focused = ctx.input(|i| i.focused);
@@ -189,6 +200,7 @@ impl Workbench {
                 .lsp
                 .found
                 .retain(|language, s| s.is_some() || chosen.contains(language));
+            self.language.lsp.there.found.retain(|_, s| s.is_some());
             self.language.lsp.offers.clear();
             self.language.lsp.told.clear();
         }
@@ -546,7 +558,8 @@ impl Workbench {
             server.restarts.push(now);
             let n = server.restarts.len();
             let root = server.root.clone();
-            match Client::start(&server.program, server.spec.args, &root, waker) {
+            let place = server.place.as_ref();
+            match start_in_place(server.spec, &server.program, place, &root, waker) {
                 Ok(mut client) => {
                     server.init = client.request("initialize", proto::initialize(&root, locale));
                     server.client = Some(client);
@@ -644,6 +657,14 @@ pub(crate) fn status_item(
         .and_then(|p| wb.language.lsp.by_path.get(p))
         .and_then(|&s| wb.language.lsp.servers.get(s));
     let served = server.is_some();
+    // Whether the project runs in a container, and its server too.
+    let contained = |p: &PathBuf| wb.running.rooms.of(p).is_some();
+    let contained = doc.path.as_ref().is_some_and(contained);
+    let place = match server {
+        Some(s) if s.place.is_some() => Some(t.lsp_there),
+        Some(_) if contained => Some(t.lsp_not_there),
+        _ => None,
+    };
     // Installed or not, it is not what is missing.
     let held = match &doc.path {
         Some(path) if !served && language != Language::Json => wb.unserved(path),
@@ -703,6 +724,10 @@ pub(crate) fn status_item(
                 ),
             },
         },
+    };
+    let hint = match place {
+        Some(place) => format!("{hint}\n{place}"),
+        None => hint,
     };
     let mut text = text;
     if text.chars().count() > 60 {

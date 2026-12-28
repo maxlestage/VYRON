@@ -5,15 +5,16 @@ use egui::{Color32, FontId, Frame, Margin, Pos2, Rect, RichText, Sense, Stroke, 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use vyron_core::i18n::fill;
 use vyron_core::{Language, Strings};
 use vyron_editor::{Rope, TextVersion};
 use vyron_filesystem::{DocumentAt, DocumentId};
-use vyron_lsp::Client;
 use vyron_lsp::proto::{
     self, Block, Capabilities, Completion, Diagnostic, Encoding, Position, Severity, TextEdit,
 };
 use vyron_lsp::servers::{self, Server as Spec};
+use vyron_lsp::{Client, Place};
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
 /// A problem of the server, placed in the text of a document.
@@ -126,6 +127,8 @@ pub struct Server {
     pub progress: HashMap<String, proto::Progress>,
     /// The program, to start it again.
     pub program: PathBuf,
+    /// The container where it runs, when it is not this computer.
+    pub place: Option<Arc<Place>>,
     /// When it stopped and was started again, in the last minutes.
     pub restarts: Vec<std::time::Instant>,
 }
@@ -618,6 +621,23 @@ pub struct Installing {
     /// Its program and the folder of the project, when the program is there
     /// already and only says that the server is missing: it is run to know.
     pub try_in: Option<(PathBuf, PathBuf)>,
+    /// Where it runs, when it is not this computer.
+    pub place: Option<Arc<Place>>,
+}
+
+/// The server to offer for a language in a container, where nothing is known
+/// of what is there.
+pub fn offer_there(language: Language) -> Option<Offer> {
+    let specs = servers::for_language(language);
+    let command = |spec: &Spec| spec.install.command_there().map(str::to_owned);
+    let spec = specs.iter().find(|s| command(s).is_some());
+    let spec = spec.or(specs.first())?;
+    Some(Offer {
+        spec,
+        command: command(spec),
+        missing_tool: None,
+        toolchain: None,
+    })
 }
 
 /// The server to offer for a language: the first one this computer can
@@ -645,6 +665,25 @@ pub fn offer_for(language: Language) -> Option<Offer> {
     all.into_iter().nth(ready.unwrap_or(0))
 }
 
+/// What is known of the servers that run in a container, by its name.
+#[derive(Default)]
+pub struct InPlaces {
+    /// The containers joined and left when this was looked for.
+    pub seen: u64,
+    /// Where their servers run.
+    pub places: HashMap<String, Arc<Place>>,
+    /// The server each has for a language, once looked for.
+    pub found: HashMap<(String, Language), Option<&'static Spec>>,
+    /// The containers being asked for one.
+    pub looking: HashMap<(String, Language), vyron_panel::task::Task<Option<&'static Spec>>>,
+}
+
+impl Drop for InPlaces {
+    fn drop(&mut self) {
+        self.places.values().for_each(|place| place.clear());
+    }
+}
+
 /// Language servers.
 #[derive(Default)]
 pub struct LspState {
@@ -655,6 +694,8 @@ pub struct LspState {
     pub ready: u64,
     /// The server installed for a language, once looked for.
     pub found: HashMap<Language, Option<(&'static Spec, PathBuf)>>,
+    /// The servers of the projects that run in a container.
+    pub there: InPlaces,
     /// The languages whose server the tests chose: never looked for again.
     pub chosen: std::collections::HashSet<Language>,
     /// The server of each file.

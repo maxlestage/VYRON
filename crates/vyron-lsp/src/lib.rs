@@ -8,9 +8,11 @@
 //! which language and how to install it; [`proto`] writes and reads the
 //! messages.
 
+mod place;
 pub mod proto;
 pub mod servers;
 
+pub use place::Place;
 pub use serde_json::{Value, json};
 
 use std::collections::{HashMap, VecDeque};
@@ -24,6 +26,7 @@ use std::time::{Duration, Instant};
 
 use vyron_core::messages::{Frame, frame, read_frame, write_frame};
 use vyron_core::process::{self, Tie};
+use vyron_platform_core::TaskId;
 
 /// How the error of a request that ran out of time begins.
 pub const TIMED_OUT: &str = "no answer within";
@@ -133,12 +136,53 @@ fn command(program: &Path, root: &Path) -> Command {
     command
 }
 
+/// The same for one that runs in another place, there known by this mark.
+fn command_there(
+    place: &Place,
+    program: &str,
+    args: &[&str],
+    root: &Path,
+    mark: &str,
+) -> std::io::Result<Command> {
+    let line = [&["exec", program], args].concat().join(" ");
+    let env = [("RUSTUP_AUTO_INSTALL".into(), Some("0".into()))];
+    let entered = place.room().enter(&line, root, &env, mark);
+    let entered = entered.map_err(std::io::Error::other)?;
+    let mut words = entered.words.into_iter();
+    let mut command = Command::new(words.next().unwrap_or_default());
+    command.args(words).current_dir(process::plain(root));
+    for (name, value) in entered.env {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+    Ok(command)
+}
+
 /// Whether the program of a server runs in a project: it says its version
 /// there, rather than that it is missing. Waits for it, ten seconds at most.
 pub fn starts(program: &Path, root: &Path) -> bool {
     let mut command = command(program, root);
+    command.arg("--version");
+    ends_well(command)
+}
+
+/// The same for one that runs in another place.
+pub fn starts_there(place: &Place, program: &str, root: &Path) -> bool {
+    let Ok(mark) = TaskId::random() else {
+        return false;
+    };
+    let mark = mark.to_string();
+    let well = command_there(place, program, &["--version"], root, &mark).is_ok_and(ends_well);
+    if !well {
+        place.room().end(&mark);
+    }
+    well
+}
+
+fn ends_well(mut command: Command) -> bool {
     command
-        .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -165,6 +209,8 @@ const GRACE: Duration = Duration::from_secs(1);
 /// A language server running.
 pub struct Client {
     child: Option<(Child, Tie)>,
+    /// Where it runs, when it is not this computer, and its mark there.
+    there: Option<(Arc<Place>, String)>,
     writer: Sender<Out>,
     /// The messages given and not written yet.
     backlog: Arc<AtomicUsize>,
@@ -201,8 +247,30 @@ impl Client {
         wake: impl Fn(Duration) + Send + Sync + 'static,
     ) -> std::io::Result<Client> {
         let mut command = command(program, root);
+        command.args(args);
+        Self::run(command, None, wake)
+    }
+
+    /// Starts one in the other place where the project runs. What it says is
+    /// in names of here, and so is what it is told.
+    pub fn start_there(
+        place: Arc<Place>,
+        program: &str,
+        args: &[&str],
+        root: &Path,
+        wake: impl Fn(Duration) + Send + Sync + 'static,
+    ) -> std::io::Result<Client> {
+        let mark = TaskId::random().map_err(std::io::Error::other)?.to_string();
+        let command = command_there(&place, program, args, root, &mark)?;
+        Self::run(command, Some((place, mark)), wake)
+    }
+
+    fn run(
+        mut command: Command,
+        there: Option<(Arc<Place>, String)>,
+        wake: impl Fn(Duration) + Send + Sync + 'static,
+    ) -> std::io::Result<Client> {
         command
-            .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -227,6 +295,7 @@ impl Client {
         let (writer, to_write) = channel::<Out>();
         let backlog = Arc::new(AtomicUsize::new(0));
         let written = backlog.clone();
+        let place = there.as_ref().map(|(place, _)| place.clone());
         std::thread::Builder::new()
             .name("vyron-lsp-write".into())
             .spawn(move || {
@@ -234,7 +303,13 @@ impl Client {
                 for out in to_write {
                     let wrote = match out {
                         Out::Ready(bytes) => stdin.write_all(&bytes).and_then(|_| stdin.flush()),
-                        Out::Build(build) => write_frame(&mut stdin, &build()),
+                        Out::Build(build) => {
+                            let message = match &place {
+                                Some(place) => place.to_there(build()),
+                                None => build(),
+                            };
+                            write_frame(&mut stdin, &message)
+                        }
                     };
                     let failed = wrote.is_err();
                     written.fetch_sub(1, Ordering::Relaxed);
@@ -263,13 +338,17 @@ impl Client {
         // Reading.
         let (sender, incoming) = channel();
         let woken = wake.clone();
+        let place = there.as_ref().map(|(place, _)| place.clone());
         std::thread::Builder::new()
             .name("vyron-lsp-read".into())
             .spawn(move || {
                 let mut reader = BufReader::new(stdout);
                 loop {
                     let m = match read_frame(&mut reader) {
-                        Frame::Message(message) => classify(message),
+                        Frame::Message(message) => classify(match &place {
+                            Some(place) => place.to_here(message),
+                            None => message,
+                        }),
                         // A broken answer still answers its request.
                         Frame::Invalid(Some(id)) => Some(Incoming::Response {
                             id,
@@ -307,6 +386,7 @@ impl Client {
 
         Ok(Client {
             child: Some((child, tie)),
+            there,
             writer,
             backlog,
             incoming,
@@ -317,7 +397,10 @@ impl Client {
     }
 
     fn send(&self, message: Value) {
-        self.push(Out::Ready(frame(&message)));
+        self.push(match self.there {
+            None => Out::Ready(frame(&message)),
+            Some(_) => Out::Build(Box::new(move || message)),
+        });
     }
 
     fn push(&self, out: Out) {
@@ -447,6 +530,14 @@ impl Drop for Client {
         self.notify("exit", Value::Null);
         if let Some((child, tie)) = self.child.take() {
             process::let_go(child, tie, GRACE);
+        }
+        // Its `docker` can be gone, and it still be there.
+        if let Some((place, mark)) = self.there.take() {
+            let ending = std::thread::Builder::new().name("vyron-lsp-end".into());
+            let _ = ending.spawn(move || {
+                std::thread::sleep(GRACE);
+                place.room().end(&mark);
+            });
         }
     }
 }

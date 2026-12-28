@@ -991,6 +991,7 @@ fn what_works_for_another_project_goes_on() {
         open: HashMap::new(),
         progress: HashMap::new(),
         program: PathBuf::new(),
+        place: None,
         restarts: Vec::new(),
     };
     wb.language.lsp.servers.push(server(near));

@@ -4,7 +4,7 @@
 
 Beaucoup de projets décrivent leur environnement dans un fichier `.devcontainer/devcontainer.json` : quels outils, dans quelles versions. VYRON démarre cet environnement avec Docker. Rien d'autre à installer, et vos fichiers restent sur votre ordinateur.
 
-**C'est un début.** Les terminaux, les tâches, les tests, Build Center, les enchaînements et les commandes de l'agent de VYRON s'y lancent. Les serveurs de langage, le débogueur, Performance Observatory, Build Flow, les agents externes et un agent qui travaille dans une copie du projet se servent encore des outils de votre ordinateur. Il a été essayé avec un vrai Docker sous Linux ; pas encore sous Windows ni macOS.
+**C'est un début.** Les terminaux, les tâches, les tests, Build Center, les enchaînements, les commandes de l'agent de VYRON et les serveurs de langage s'y lancent. Le débogueur, Performance Observatory, Build Flow, les agents externes et un agent qui travaille dans une copie du projet se servent encore des outils de votre ordinateur. Il a été essayé avec un vrai Docker sous Linux ; pas encore sous Windows ni macOS.
 
 ## Démarrer
 
@@ -32,6 +32,7 @@ Un triangle marque ce qui mérite une vraie lecture. Si l'image demande plus que
 - Un fichier nommé par un programme du conteneur s'ouvre d'un clic, à sa place ici.
 - Ce que vous créez dans le conteneur vous appartient aussi ici.
 - Test Radar, Build Center et les enchaînements suivent aussi, dès que le conteneur est rejoint. Leurs erreurs mènent toujours à vos fichiers.
+- Si un serveur de langage est installé dans le conteneur, c'est lui qui complète et souligne : il connaît les bibliothèques de là-bas. *Aller à la définition* ouvre leur source, en lecture seule. Sinon VYRON garde celui de votre ordinateur, et la barre d'état le dit.
 - Une étape faite sur votre ordinateur est refaite dans le conteneur : ses outils sont d'autres outils.
 - Une étape qui demande un abri (`writes` ou `internet`) n'y est pas lancée : VYRON n'en met pas dans un conteneur, et le dit.
 - Un environnement Python (`.venv`) créé sur votre ordinateur ne marche pas dans le conteneur : recréez-le là-bas.

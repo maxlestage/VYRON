@@ -42,13 +42,19 @@ impl Workbench {
             };
             return Some((language, offer));
         }
-        if self.lsp_find(language).is_some() {
+        let path = doc.path.clone()?;
+        if !matches!(self.lsp_there(&path, language), There::None)
+            || self.lsp_find(language).is_some()
+        {
             return None;
         }
         if let Some(offer) = self.language.lsp.offers.get(&language) {
             return Some((language, offer.clone()));
         }
-        let offer = offer_for(language)?;
+        let offer = match self.running.rooms.of(&path) {
+            Some(_) => offer_there(language)?,
+            None => offer_for(language)?,
+        };
         self.language.lsp.offers.insert(language, offer.clone());
         Some((language, offer))
     }
@@ -62,9 +68,9 @@ impl Workbench {
         if path.is_some_and(|p| !self.may_run_in(&p)) {
             return;
         }
-        let try_in = self
-            .lsp_missing_component()
-            .map(|(s, _)| (s.program.clone(), s.root.clone()));
+        let missing = self.lsp_missing_component().map(|(s, _)| s);
+        let try_in = missing.map(|s| (s.program.clone(), s.root.clone()));
+        let place = missing.and_then(|s| s.place.clone());
         if !self.terminal_run(cmd) {
             return;
         }
@@ -75,9 +81,11 @@ impl Workbench {
             since: now,
             looked: now,
             try_in,
+            place,
         });
         self.language.lsp.trying = None;
         self.language.lsp.help = None;
+        self.lsp_forget_found(language);
     }
 
     /// The server of the active document, when the version of Rust of its
@@ -119,9 +127,16 @@ impl Workbench {
                 }
                 None if now - i.since > 30.0 * 60.0 => lsp.installing = None,
                 None if now - i.looked >= 2.0 => {
-                    lsp.trying = Some(Task::spawn("vyron-lsp-try", &self.repaint, move |_| {
-                        vyron_lsp::starts(&program, &root)
-                    }));
+                    lsp.trying = Some(Task::spawn(
+                        "vyron-lsp-try",
+                        &self.repaint,
+                        move |_| match (&i.place, program.to_str()) {
+                            (Some(place), Some(name)) => {
+                                vyron_lsp::starts_there(place, name, &root)
+                            }
+                            _ => vyron_lsp::starts(&program, &root),
+                        },
+                    ));
                 }
                 None => {}
             }
@@ -130,17 +145,19 @@ impl Workbench {
         if now - i.looked < 2.0 {
             return;
         }
-        self.language.lsp.found.remove(&i.language);
-        self.language.lsp.told.remove(&i.language);
-        if self.lsp_find(i.language).is_some() {
+        let Some(is_there) = self.lsp_look_again(i.language) else {
+            return;
+        };
+        if is_there {
             self.language.lsp.installing = None;
             self.language.lsp.offers.remove(&i.language);
             let t = self.strings();
             self.say(Level::Info, fill(t.lsp_installed, &[&i.name]));
         } else if now - i.since > 30.0 * 60.0 {
             self.language.lsp.installing = None;
-        } else if let Some(i) = &mut self.language.lsp.installing {
-            i.looked = now;
+        } else if let Some(now_is) = &mut self.language.lsp.installing {
+            now_is.looked = now;
+            self.lsp_forget_found(i.language);
         }
     }
 
@@ -162,6 +179,14 @@ impl Workbench {
     pub fn use_no_language_server(&mut self, language: Language) {
         self.language.lsp.found.insert(language, None);
         self.language.lsp.chosen.insert(language);
+    }
+
+    /// Uses the language server that is found for `language`, for the tests
+    /// where one is put there.
+    #[doc(hidden)]
+    pub fn look_for_language_server(&mut self, language: Language) {
+        self.language.lsp.found.remove(&language);
+        self.language.lsp.chosen.remove(&language);
     }
 }
 
@@ -202,6 +227,10 @@ pub(super) fn install_window(
         )
     });
     let missing = wb.lsp_missing_component().map(|(_, m)| m);
+    // What is installed goes where the project runs.
+    let there = wb
+        .open_root()
+        .is_some_and(|r| wb.running.rooms.of(&r).is_some());
     egui::Area::new(Id::unique("vyron-lsp-help"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos2(screen.center().x - width / 2.0, screen.top() + 90.0))
@@ -325,7 +354,12 @@ pub(super) fn install_window(
                                                 spec.install.url,
                                             );
                                         });
-                                        match spec.install.command_here() {
+                                        let command = if there {
+                                            spec.install.command_there().map(str::to_owned)
+                                        } else {
+                                            spec.install.command_here()
+                                        };
+                                        match command {
                                             Some(cmd) => {
                                                 ui.label(
                                                     RichText::new(&cmd)
@@ -333,7 +367,9 @@ pub(super) fn install_window(
                                                         .color(colors.accent),
                                                 );
                                                 let tool = servers::tool_of(&cmd);
-                                                if vyron_core::process::which(tool).is_none() {
+                                                if !there
+                                                    && vyron_core::process::which(tool).is_none()
+                                                {
                                                     tool_needed(ui, t, colors, tool);
                                                 }
                                                 ui.horizontal(|ui| {
@@ -374,10 +410,9 @@ pub(super) fn install_window(
         wb.lsp_install(language, name, cmd);
     }
     if retry {
-        wb.language.lsp.found.remove(&language);
-        wb.language.lsp.told.remove(&language);
+        wb.lsp_forget_found(language);
         wb.language.lsp.help = None;
-        if wb.lsp_find(language).is_none() {
+        if wb.lsp_look_again(language) == Some(false) {
             let t = wb.strings();
             wb.say(Level::Warn, fill(t.lsp_still_missing, &[&language.name()]));
         }

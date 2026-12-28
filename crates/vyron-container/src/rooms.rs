@@ -3,6 +3,7 @@
 use crate::engine::Docker;
 use crate::run::Joined;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use vyron_core::process::Room;
 
@@ -16,11 +17,14 @@ pub struct Rooms {
 }
 
 #[derive(Debug, Default)]
-struct List(Mutex<Vec<Arc<Joined>>>);
+struct List {
+    joined: Mutex<Vec<Arc<Joined>>>,
+    changes: AtomicU64,
+}
 
 impl List {
     fn all(&self) -> MutexGuard<'_, Vec<Arc<Joined>>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.joined.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -43,11 +47,19 @@ impl Rooms {
         let mut all = self.list.all();
         all.retain(|one| one.root != joined.root);
         all.push(Arc::new(joined));
+        self.list.changes.fetch_add(1, Ordering::Relaxed);
     }
 
     /// The container of this project is no longer there.
     pub fn leave(&self, root: &Path) {
         self.list.all().retain(|one| one.root != root);
+        self.list.changes.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// How many times one was joined or left: what runs in them looks again
+    /// when it changes.
+    pub fn changes(&self) -> u64 {
+        self.list.changes.load(Ordering::Relaxed)
     }
 
     /// The same, for what runs a command: see [`Rooms::of`].
