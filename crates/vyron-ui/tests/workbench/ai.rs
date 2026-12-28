@@ -923,6 +923,9 @@ fn a_mission_keeps_to_its_level_and_its_folders() {
         h.run();
         h.key_press(Key::Enter);
         wait_for(h, said);
+        // Its last word shows a little before it is over, and what it may do
+        // is not changed until then.
+        wait_for(h, "Send (Enter)");
         settle(h);
     };
 

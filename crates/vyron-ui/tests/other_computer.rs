@@ -1436,6 +1436,9 @@ fn what_is_put_aside_there_comes_back(server: &Path) {
     // Changed here too since: it stays aside, and it is said.
     b.put("src/cart.py", "TOTAL = 6\n");
     h.state_mut().run(CommandId::GitStashes);
+    // The palette shows in its second frame, and the panel of Git shows
+    // « later » too: the list is not taken for there before it is drawn.
+    settle(&mut h, 40);
     until(&mut h, "what is aside", |h| {
         shows(h, "later") && !shows(h, EN.git_reading)
     });

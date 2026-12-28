@@ -267,6 +267,9 @@ impl Workbench {
         if question.is_empty() || self.ai.assistant.is_answering() {
             return;
         }
+        // Folded from here: the work may be over before the next frame, that
+        // would leave it unfolded.
+        self.ai.mission_open = false;
         let mut known = std::mem::take(&mut self.ai.assistant.known);
         let mut context = if self.ai.assistant.attach {
             self.assistant_context(Some(&mut known))
@@ -1677,6 +1680,19 @@ mod tests {
         // What came stays; the answer is not taken for whole.
         assert_eq!(wb.ai.assistant.turns.last().unwrap().text, "Bonjour Nora");
         assert_eq!(wb.ai.assistant.error.as_deref(), Some("« Nora » stopped"));
+    }
+
+    /// A mission can begin and end between two frames: what is unfolded
+    /// under the question folds when it is asked, not when it is seen at work.
+    #[test]
+    fn a_question_asked_folds_the_mission() {
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.ai.mission_open = true;
+        wb.send_question();
+        assert!(wb.ai.mission_open, "nothing was asked");
+        wb.ai.assistant.input = "Bonjour ?".into();
+        wb.send_question();
+        assert!(!wb.ai.mission_open);
     }
 
     /// Asked before the list of the models was there: the answer was left
