@@ -54,6 +54,7 @@ Una guía corta por tarea.
 - [Revisar la seguridad](docs/guides/es/security.md)
 - [Las extensiones](docs/guides/es/extensions.md)
 - [Escribir una extensión](docs/guides/es/write-an-extension.md)
+- [Mostrar un panel desde una extensión](docs/guides/es/extension-panels.md)
 
 **Ayuda y participación**
 

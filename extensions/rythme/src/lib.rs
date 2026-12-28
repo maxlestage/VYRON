@@ -6,9 +6,11 @@
 //! `language`, `locale`, `selection`, `text` and `path`, empty when there is
 //! none, `cx.file(path)`, a file of the project in a Result, and what it keeps:
 //! `cx.kept(name)`, `cx.keep(name text)`, `cx.names()`, and the same for the
-//! project open, `cx.kept_here`, `cx.keep_here` and `cx.names_here`. It gives a
-//! text, put in place of the selection; or a record with `replace`, `notify`
-//! or both; or `()` for nothing. Each may be in `Ok` or `Some`, and `None` is
+//! project open, `cx.kept_here`, `cx.keep_here` and `cx.names_here`; run from
+//! its panel, `cx.field(name)`, what a field holds, and `cx.pressed`, what was
+//! clicked, empty otherwise. It gives a text, put in place of the selection; or
+//! a record with `replace`, `notify`, `panel`, the panel to show, or several of
+//! them; or `()` for nothing. Each may be in `Ok` or `Some`, and `None` is
 //! nothing; `Err(message)` tells the person why not.
 //!
 //! Sent without a command, the program is only checked: it is read, and must
@@ -119,6 +121,22 @@ static KEEPS: [Builtin; 6] = keeps!(
     keep_here "keep_here(name text)" 2 keep Project
     names_here "names_here()" 0 names Project
 );
+
+/// `cx.field(name)`.
+static FIELD: Builtin = Builtin {
+    name: "field",
+    sig: "field(name)",
+    min: 1,
+    max: 1,
+    cat: Category::Files,
+    en: "",
+    fr: "",
+    example: "",
+    func: |_, args, span| {
+        let held = sdk::panel::field(a_text(&args[0], span)?);
+        Ok(Value::text(&held.unwrap_or_default()))
+    },
+};
 
 type Given = Result<Value, Box<Diagnostic>>;
 
@@ -269,9 +287,17 @@ fn first_kept() -> String {
     told.into_iter().next().unwrap_or_else(program)
 }
 
-/// What the program answers to a command, as a record of the reply VYRON
-/// reads, or why it has none.
-fn answer(driver: &mut Driver, asked: &[(String, sdk::Value)]) -> Result<Record, String> {
+/// What the program answers to a command.
+#[derive(Default)]
+struct Reply {
+    /// The reply VYRON reads.
+    record: Record,
+    /// The panel to show.
+    panel: Option<Value>,
+}
+
+/// What the program answers to a command, or why it has no answer.
+fn answer(driver: &mut Driver, asked: &[(String, sdk::Value)]) -> Result<Reply, String> {
     let text = |key: &str| {
         let value = asked.iter().find(|(k, _)| k == key).map(|(_, v)| v);
         match value {
@@ -301,12 +327,15 @@ fn answer(driver: &mut Driver, asked: &[(String, sdk::Value)]) -> Result<Record,
         return Err(format!("{}: {why}", program()));
     };
     if text("command").is_empty() {
-        return Ok(Record::new());
+        return Ok(Reply::default());
     }
     let mut cx = Record::new();
     for key in ["command", "language", "locale", "selection", "text", "path"] {
         cx.set(key.into(), Value::text(text(key)));
     }
+    let pressed = sdk::panel::pressed().unwrap_or_default();
+    cx.set("pressed".into(), Value::text(&pressed));
+    cx.set("field".into(), Value::Builtin(&FIELD));
     // Not `read`: the language has a function of that name.
     cx.set("file".into(), Value::Builtin(&READ_FILE));
     for builtin in &KEEPS {
@@ -320,22 +349,29 @@ fn answer(driver: &mut Driver, asked: &[(String, sdk::Value)]) -> Result<Record,
 }
 
 /// The reply that what `run` gave stands for.
-fn reply(it: &Interp, given: &Value) -> Result<Record, String> {
-    let mut reply = Record::new();
+fn reply(it: &Interp, given: &Value) -> Result<Reply, String> {
+    let mut reply = Reply::default();
     match (it.wrap(given), given) {
         (Wrap::Err, _) => return Err(Interp::payload(given).display()),
         (Wrap::Ok | Wrap::Some, _) => return self::reply(it, &Interp::payload(given)),
         (Wrap::None, _) | (_, Value::Unit) => {}
-        (_, Value::Text(_)) => reply.set("replace_selection".into(), given.clone()),
+        (_, Value::Text(_)) => {
+            let record = &mut reply.record;
+            record.set("replace_selection".into(), given.clone());
+        }
         (_, Value::Record(fields)) => {
             for (name, value) in fields.iter() {
                 let key = match &**name {
                     "replace" => "replace_selection",
                     "notify" => "notify",
+                    "panel" => {
+                        reply.panel = panel(it, value)?;
+                        continue;
+                    }
                     _ => return Err(not_a_reply(&format!("{{{name}}}"))),
                 };
                 if let Some(text) = field(it, name, value)? {
-                    reply.set(key.into(), text);
+                    reply.record.set(key.into(), text);
                 }
             }
         }
@@ -356,12 +392,47 @@ fn field(it: &Interp, name: &str, value: &Value) -> Result<Option<Value>, String
     }
 }
 
+/// The panel of the reply, none for nothing.
+fn panel(it: &Interp, value: &Value) -> Result<Option<Value>, String> {
+    match (it.wrap(value), value) {
+        (Wrap::Err, _) => Err(Interp::payload(value).display()),
+        (Wrap::Ok | Wrap::Some, _) => panel(it, &Interp::payload(value)),
+        (Wrap::None, _) | (_, Value::Unit) => Ok(None),
+        (_, Value::Record(_)) => Ok(Some(value.clone())),
+        _ => Err(not_a_reply(&format!("{{panel: {}}}", value.type_name()))),
+    }
+}
+
+/// Shows a panel, or says why not.
+fn show(driver: &mut Driver, to_json: Option<Value>, panel: Value) -> Result<(), String> {
+    let write = to_json.ok_or_else(program)?;
+    let written = driver.interp.call(write, vec![panel], Default::default());
+    let json = match written.map_err(|e| told(&e))? {
+        Value::Text(json) => json,
+        other => return Err(not_a_reply(&format!("{{panel: {}}}", other.type_name()))),
+    };
+    let why = match sdk::panel::show_json(json.as_str()) {
+        Ok(()) => return Ok(()),
+        Err(sdk::panel::PanelError::Refused) => [
+            "the extension has no permission panel",
+            "l'extension n'a pas la permission panel",
+            "la extensión no tiene el permiso panel",
+        ],
+        Err(sdk::panel::PanelError::TooBig) => [
+            "the panel is too large",
+            "le panneau est trop gros",
+            "el panel es demasiado grande",
+        ],
+    };
+    Err(format!("{}: {}", program(), said(why)))
+}
+
 /// `run` gave something VYRON can do nothing with.
 fn not_a_reply(what: &str) -> String {
     let why = said([
-        "run(cx) gives a text, {replace notify} or (), not",
-        "run(cx) donne un texte, {replace notify} ou (), pas",
-        "run(cx) da un texto, {replace notify} o (), no",
+        "run(cx) gives a text, {replace notify panel} or (), not",
+        "run(cx) donne un texte, {replace notify panel} ou (), pas",
+        "run(cx) da un texto, {replace notify panel} o (), no",
     ]);
     format!("{}: {why} {what}", program())
 }
@@ -401,7 +472,13 @@ pub extern "C" fn vyron_run(ptr: u32, len: u32) -> u64 {
     driver.hide_warnings = true;
     // Before the program, which may give this name to something else.
     let to_json = driver.interp.globals.get(&Sym::new("to_json")).cloned();
-    let reply = answer(&mut driver, &asked).unwrap_or_else(|why| {
+    let said = answer(&mut driver, &asked).and_then(|reply| {
+        if let Some(panel) = reply.panel {
+            show(&mut driver, to_json.clone(), panel)?;
+        }
+        Ok(reply.record)
+    });
+    let reply = said.unwrap_or_else(|why| {
         let mut reply = Record::new();
         reply.set("error".into(), Value::text(&why));
         reply

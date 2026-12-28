@@ -54,6 +54,7 @@ One short guide per task.
 - [Check security](docs/guides/en/security.md)
 - [Extensions](docs/guides/en/extensions.md)
 - [Write an extension](docs/guides/en/write-an-extension.md)
+- [Show a panel from an extension](docs/guides/en/extension-panels.md)
 
 **Help and take part**
 

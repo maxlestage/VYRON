@@ -5,6 +5,7 @@ use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use vyron_core::{CommandId, Locale};
 use vyron_settings::Paths;
 use vyron_ui::{Options, Workbench};
@@ -4823,6 +4824,142 @@ fn an_extension_tidies_what_the_person_saves_once_they_agreed() {
     settle(&mut h);
     let aside = h.query_by_label_contains("No longer runs by itself:");
     assert!(aside.is_none());
+}
+
+/// The extension of the guide « Show a panel from an extension », in a folder.
+fn todo_of_the_guide(name: &str) -> PathBuf {
+    let guide =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guides/en/extension-panels.md");
+    let guide = std::fs::read_to_string(guide).unwrap();
+    let block = |kind: &str| {
+        let start = format!("```{kind}\n");
+        let block = guide.split(&start).nth(1).unwrap();
+        block.split("```").next().unwrap().to_owned()
+    };
+    let folder = temp(name);
+    std::fs::write(folder.join("extension.toml"), block("toml")).unwrap();
+    std::fs::write(folder.join("main.ry"), block("rythme")).unwrap();
+    folder
+}
+
+/// Until the panel of an extension says this.
+fn until_shown(h: &mut Harness<Workbench>, says: &str) {
+    let start = Instant::now();
+    while h.query_by_label(says).is_none() {
+        assert!(start.elapsed() < Duration::from_secs(30), "no {says:?}");
+        wait(h, 10);
+    }
+    h.run();
+}
+
+#[test]
+fn the_panel_of_an_extension_comes_when_asked_and_is_used_from_the_keyboard() {
+    let config = temp("extension-panel");
+    let project = temp("extension-panel-in");
+    std::fs::write(project.join("a.txt"), "one\n").unwrap();
+    let mut h = harness(
+        Options {
+            paths: Some(Paths::under(&config, &config)),
+            folder: Some(project),
+            ..Options::default()
+        },
+        vec![Some(todo_of_the_guide("extension-todo"))],
+    );
+    settle(&mut h);
+    h.state_mut().run(CommandId::InstallExtension);
+    settle(&mut h);
+    h.get_by_label_contains("Show a panel beside the code, under its name");
+    h.get_by_label("Allow and install").click();
+    settle(&mut h);
+    // Nothing comes by itself.
+    assert!(h.query_by_label("Extension “To do”").is_none());
+
+    // What is only for the panel is not in the palette.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    h.run();
+    h.event(Event::Text("to do: ".into()));
+    h.run();
+    h.get_by_label_contains("Show what is to be done");
+    assert!(h.query_by_label("Add").is_none() && h.query_by_label("Done").is_none());
+    h.key_press(Key::Escape);
+    h.run();
+
+    // From its card.
+    h.get_by_label("See its panel").click();
+    until_shown(&mut h, "0 to do");
+    h.get_by_label_contains("Extension “To do”");
+    // Typed and sent from the keyboard, one after the other.
+    h.get_by_label("What is to be done").focus();
+    h.run();
+    for (i, what) in ["milk", "tea"].iter().enumerate() {
+        h.event(Event::Text((*what).into()));
+        h.run();
+        h.key_press(Key::Enter);
+        h.run();
+        until_shown(&mut h, &format!("{} to do", i + 1));
+    }
+    h.get_by_label("milk").click();
+    until_shown(&mut h, "1 to do");
+    assert!(h.query_by_label("milk").is_none());
+
+    // Another project has its own list, and the panel of this one is closed.
+    h.state_mut().open_path(temp("extension-panel-other"));
+    settle(&mut h);
+    assert!(h.query_by_label("1 to do").is_none());
+    palette_run(&mut h, "show what is to be done");
+    until_shown(&mut h, "0 to do");
+    // Turned off, it shows nothing more.
+    h.state_mut().run(CommandId::ShowExtensions);
+    settle(&mut h);
+    h.get_by_label("Enabled To do").click();
+    settle(&mut h);
+    assert!(h.query_by_label_contains("Extension “To do”").is_none());
+}
+
+#[test]
+fn a_panel_opens_only_a_file_of_the_project_and_follows_the_language() {
+    let config = temp("extension-panel-files");
+    let project = temp("extension-panel-files-in");
+    std::fs::write(project.join("till.py"), "one\ntwo\nthree\n").unwrap();
+    std::fs::write(project.with_file_name("outside.txt"), "no\n").unwrap();
+    let folder = temp("extension-finder");
+    let manifest = "id = \"nora.finder\"\nname = \"Finder\"\nversion = \"1.0.0\"\napi = \"1.4\"\n\
+         main = \"main.ry\"\npermissions = [\"panel\"]\npanel = \"show\"\n\n[[commands]]\n\
+         id = \"show\"\ntitle = \"Show what it found\"\n";
+    std::fs::write(folder.join("extension.toml"), manifest).unwrap();
+    let main = "fn run(cx)\n  {panel: {title: \"In {cx.locale}\" items: [\n    \
+         {row: \"There\" opens: \"till.py\" line: 2}\n    \
+         {row: \"Outside\" opens: \"../outside.txt\"}\n  ]}}\nend\n";
+    std::fs::write(folder.join("main.ry"), main).unwrap();
+    let mut h = harness(
+        Options {
+            paths: Some(Paths::under(&config, &config)),
+            folder: Some(project),
+            ..Options::default()
+        },
+        vec![Some(folder)],
+    );
+    settle(&mut h);
+    h.state_mut().run(CommandId::InstallExtension);
+    settle(&mut h);
+    h.get_by_label("Allow and install").click();
+    settle(&mut h);
+    h.get_by_label("See its panel").click();
+    until_shown(&mut h, "In en");
+    h.get_by_label("Outside").click();
+    h.run();
+    h.get_by_label_contains("is not in this project");
+    assert!(h.state().active_document().is_none());
+    h.get_by_label("There").click();
+    settle(&mut h);
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.title(), "till.py");
+    assert_eq!(doc.buffer.caret_position().0, 1);
+    // Told again in the language chosen, and in that one only.
+    h.state_mut()
+        .change_settings(|s| s.appearance.locale = Some(Locale::Fr));
+    until_shown(&mut h, "In fr");
+    h.get_by_label_contains("Extension « Finder »");
 }
 
 #[test]

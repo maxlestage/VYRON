@@ -3702,6 +3702,7 @@ ext_permissions = [
     "Keep data on this computer, apart from that of the others",
     "Run by itself when you open a file",
     "Run by itself when you save a file",
+    "Show a panel beside the code, under its name",
 ]
 ext_put_aside = "“{}” will no longer run by itself: {}. Its card, in Extensions, takes it back."
 ext_aside = "No longer runs by itself: {}"
@@ -3716,6 +3717,13 @@ ext_erase_lead = "It stays installed, and starts again as on the first day. What
 ext_erase_yes = "Erase"
 ext_erased = "What “{}” kept is erased."
 ext_run_kept = "what it keeps could not be read or written: {}. Nothing was changed."
+ext_run_panel = "the panel it describes is not valid ({})."
+ext_panel = "Extension"
+ext_panel_of = "Extension “{}”"
+ext_panel_close = "Close this panel"
+ext_panel_works = "It is working…"
+ext_panel_show = "See its panel"
+ext_panel_no_file = "“{}” is not in this project."
 ai_edit_system = "You are the programming assistant of VYRON, a code editor. You rewrite code as asked. Answer only with the new code, whole, in a single block fenced by ```, without explanation. Keep the indentation and the style of the original code."
 ai_accept = "Accept"
 ai_reject = "Reject"

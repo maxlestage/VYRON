@@ -5,7 +5,7 @@
 //! (`api = "1.0"`) and in its module (the export `vyron_api`, which the
 //! SDK writes). 1.1 added the extensions written in Rythme ([`RYTHME`]);
 //! 1.2, what an extension keeps ([`STORAGE`]); 1.3, a command that runs by
-//! itself ([`MOMENTS`]). The SDK writes for [`MODULE`]
+//! itself ([`MOMENTS`]); 1.4, what it shows beside the code ([`PANELS`]). The SDK writes for [`MODULE`]
 //! unless it is told another, so that what does not need more runs on an
 //! older VYRON too. The rules:
 //!
@@ -29,7 +29,7 @@ pub struct Api {
 }
 
 /// The version of the interface this VYRON offers.
-pub const API: Api = Api { major: 1, minor: 3 };
+pub const API: Api = Api { major: 1, minor: 4 };
 
 /// The version the SDK writes for when it is told none: the first, that every
 /// VYRON of the same major version runs.
@@ -45,6 +45,10 @@ pub const STORAGE: Api = Api { major: 1, minor: 2 };
 /// The first version a command may say when it runs by itself for: `on` and
 /// `languages` in the manifest. A module exports and imports nothing more.
 pub const MOMENTS: Api = Api { major: 1, minor: 3 };
+
+/// The first version an extension may show a panel for: the permission
+/// `panel`, and what a module imports with it.
+pub const PANELS: Api = Api { major: 1, minor: 4 };
 
 /// The version an extension that does not say is made for: the first.
 pub const FIRST: Api = Api { major: 1, minor: 0 };
@@ -147,13 +151,13 @@ mod tests {
         ] {
             assert_eq!(Api::parse(bad), None, "{bad}");
         }
-        assert_eq!(API.to_string(), "1.3");
+        assert_eq!(API.to_string(), "1.4");
         let api = Api {
             major: 3,
             minor: 65_535,
         };
         assert_eq!(Api::unpacked(api.packed()), api);
-        assert_eq!(API.packed(), 0x0001_0003);
+        assert_eq!(API.packed(), 0x0001_0004);
     }
 
     #[test]
@@ -166,7 +170,7 @@ mod tests {
         assert_eq!(v(1, 3).to_update(host), Some(Side::Vyron));
         assert_eq!(v(2, 0).to_update(host), Some(Side::Vyron));
         assert_eq!(v(0, 9).to_update(host), Some(Side::Extension));
-        for known in [FIRST, MODULE, RYTHME, STORAGE] {
+        for known in [FIRST, MODULE, RYTHME, STORAGE, MOMENTS, PANELS] {
             assert!(known.runs_on(API));
         }
     }

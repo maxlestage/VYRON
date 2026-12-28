@@ -3,6 +3,7 @@
 //! running them on the document.
 
 pub mod alone;
+pub mod shown;
 
 use egui::{RichText, Ui};
 use std::collections::{HashMap, VecDeque};
@@ -55,6 +56,8 @@ pub struct Extensions {
     pub running: Option<Running>,
     /// What they do by themselves, when a file is opened or saved.
     pub alone: alone::Alone,
+    /// The panels they show beside the code.
+    pub shown: shown::Shown,
     /// What each extension logged, by its id, the last lines: shown in its
     /// card, whatever came of its commands.
     pub logs: HashMap<String, VecDeque<String>>,
@@ -69,6 +72,12 @@ pub struct Running {
     /// The document it was run on, its version then, and what its answer
     /// replaces.
     pub target: Option<(DocumentId, TextVersion, Range<usize>)>,
+    /// Whether it was run from the panel of the extension.
+    pub from_panel: bool,
+    /// Whether it only describes the panel again, for another language.
+    pub again: bool,
+    /// The project open when it was asked for: its panel speaks of it.
+    pub root: Option<std::path::PathBuf>,
     /// When it was asked for.
     pub since: std::time::Instant,
     /// Its answer and what it logged, once it ends.
@@ -128,7 +137,8 @@ impl Extensions {
             .iter()
             .filter(|e| e.enabled)
             .flat_map(|e| {
-                e.manifest.commands.iter().map(|c| ExtCommand {
+                let seen = e.manifest.commands.iter().filter(|c| c.palette);
+                seen.map(|c| ExtCommand {
                     extension: e.manifest.id.clone(),
                     command: c.id.clone(),
                     name: e.manifest.name_in(code(locale)).to_owned(),
@@ -157,6 +167,7 @@ pub fn reason(error: &RunError, t: &Strings) -> String {
         RunError::Invalid(e) => fill(t.ext_invalid, &[e]),
         RunError::Crashed(e) | RunError::Program(e) => fill(t.ext_crashed, &[e]),
         RunError::Kept(e) => fill(t.ext_run_kept, &[e]),
+        RunError::Panel(e) => fill(t.ext_run_panel, &[e]),
         RunError::Modified => t.ext_modified.to_owned(),
         RunError::Api { .. } => fill(t.ext_invalid, &[&error.to_string()]),
     }
@@ -176,6 +187,8 @@ pub enum Act {
     Erase(String),
     /// Let this extension run by itself again.
     Resume(String),
+    /// Show the panel of this extension.
+    Show(String),
     /// Clear what this extension logged.
     ClearLog(String),
     /// Read the catalog online.
@@ -314,7 +327,7 @@ pub fn describe(ui: &mut Ui, m: &Manifest, locale: &str, colors: &Palette, t: &S
     ui.add_space(4.0);
     permissions(ui, &m.permissions_sorted(), colors, t);
     ui.label(
-        RichText::new(match m.commands.len() {
+        RichText::new(match m.commands.iter().filter(|c| c.palette).count() {
             1 => t.ext_command_one.to_owned(),
             n => fill(t.ext_commands, &[&n]),
         })
@@ -338,6 +351,7 @@ pub fn permissions(ui: &mut Ui, list: &[Permission], colors: &Palette, t: &Strin
             | Permission::ProjectRead
             | Permission::OnOpen
             | Permission::OnSave => colors.warning,
+            Permission::Panel => colors.text_muted,
             _ => colors.text_muted,
         };
         ui.label(

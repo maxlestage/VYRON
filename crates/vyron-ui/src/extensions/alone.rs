@@ -94,6 +94,9 @@ impl Workbench {
                 id: call.extension.clone(),
                 name,
                 target: Some(target),
+                from_panel: false,
+                again: false,
+                root: self.root_open(),
                 since: Instant::now(),
                 answer,
             },
@@ -105,6 +108,9 @@ impl Workbench {
     /// Does what a command that ran by itself answered.
     fn did_alone(&mut self, now: &Now, reply: Reply) {
         self.app.extensions.alone.did(&now.running.id);
+        if let Some(panel) = reply.panel {
+            self.show_extension_panel(&now.running, panel, false);
+        }
         if let Some(new) = reply.replace_selection {
             self.changed_alone(now, &new);
         }

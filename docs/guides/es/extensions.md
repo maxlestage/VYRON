@@ -20,6 +20,10 @@ Una extensión puede pedir ejecutarse cuando abres un archivo, o cuando lo guard
 
 Demasiado lenta, o con tres fallos seguidos, se aparta: un mensaje lo dice, su tarjeta dice por qué, y *Recuperarla* la vuelve a ejecutar.
 
+## Su panel
+
+Una extensión puede mostrar un panel a la derecha del código: una lista, un formulario. Pide el permiso para ello, y el panel solo aparece si ejecutas uno de sus comandos, o *Ver su panel* en su tarjeta. VYRON lo dibuja, en tu tema, siempre bajo *Extensión «…»*: diga lo que diga un panel, es la extensión la que habla, nunca VYRON. La cruz lo cierra.
+
 ## Escribir una
 
 En Rust, o en Rythme, donde no hay nada que construir: bastan dos archivos en una carpeta. [Escribir una extensión](write-an-extension.md) muestra un ejemplo de cada una, lo que puede guardar, y cómo se ejecuta sola.

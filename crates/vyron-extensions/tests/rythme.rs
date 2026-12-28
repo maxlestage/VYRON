@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 use vyron_extensions::{
-    Api, InstallError, Library, Manifest, ManifestError, Outcome, Package, Permission, Request,
-    RunError, Sandbox, catalog,
+    Api, InstallError, Library, Manifest, ManifestError, Outcome, Package, Permission, Pressed,
+    Request, RunError, Sandbox, catalog, panel::Item,
 };
 
 /// One for all these tests: the interpreter is compiled once.
@@ -85,6 +85,7 @@ fn request(command: &str, selection: &str, locale: &str) -> Request {
         selection: Some(selection.into()),
         text: Some("nora@example.com\n".into()),
         path: Some("src/main.py".into()),
+        ..Request::default()
     }
 }
 
@@ -146,6 +147,61 @@ fn a_program_that_keeps_without_the_permission_is_told_where() {
         why.starts_with("main.ry:1:") && why.contains("permission storage"),
         "{why}"
     );
+}
+
+/// An extension in Rythme that shows a panel.
+fn shower(program: &str) -> Package {
+    let manifest = manifest("project.read")
+        .replace("api = \"1.1\"", "api = \"1.4\"\npanel = \"go\"")
+        .replace("[\"editor.read\"", "[\"panel\", \"editor.read\"");
+    Package::new(&SANDBOX, &manifest, program.into(), None).unwrap()
+}
+
+#[test]
+fn a_program_shows_a_panel_and_reads_what_is_typed_in_it() {
+    let program = r#"
+fn run(cx) = {
+  notify: "{cx.field("what")} {cx.pressed}."
+  panel: {
+    title: "Words"
+    items: push(
+      map(words(cx.selection) fn(word) = {row: word runs: "go" with: word})
+      {row: "a.py" opens: "a.py" line: 3}
+    )
+  }
+}
+"#;
+    let package = shower(program);
+    let ran = installed(&package, None, request("go", "tea cake", "en"));
+    assert_eq!(ran.notifies(), Some(" ."), "{}", ran.logs);
+    let panel = ran.said.unwrap().reply.panel.unwrap();
+    assert_eq!((panel.title.as_str(), panel.items.len()), ("Words", 3));
+    let Item::Row { opens, .. } = &panel.items[2] else {
+        panic!("{panel:?}");
+    };
+    assert_eq!(opens, &Some(("a.py".to_owned(), 3)));
+    let pressed = Request {
+        pressed: Some(Pressed {
+            with: "tea".into(),
+            fields: [("what".to_owned(), "milk".to_owned())].into(),
+        }),
+        ..request("go", "", "en")
+    };
+    let ran = installed(&package, None, pressed);
+    assert_eq!(ran.notifies(), Some("milk tea."));
+}
+
+#[test]
+fn a_panel_a_program_cannot_show_is_told() {
+    let why = |program: &str| run(program, "").said.unwrap_err().to_string();
+    assert_eq!(
+        why("fn run(cx) = {panel: {title: \"a\"}}"),
+        "main.ry: l'extension n'a pas la permission panel"
+    );
+    let not_one = why("fn run(cx) = {panel: \"a\"}");
+    assert!(not_one.contains("pas {panel: Text}"), "{not_one}");
+    let nothing = run("fn run(cx) = {panel: None notify: \"a\"}", "");
+    assert_eq!(nothing.notifies(), Some("a"));
 }
 
 /// Runs a program, on a selection, in French.
@@ -241,7 +297,8 @@ fn a_field_of_the_answer_is_a_text_or_nothing() {
     assert_eq!(
         run("fn run(cx) = {replace: [1 2]}", "x").said,
         Err(RunError::Program(
-            "main.ry: run(cx) donne un texte, {replace notify} ou (), pas {replace: List}".into()
+            "main.ry: run(cx) donne un texte, {replace notify panel} ou (), pas {replace: List}"
+                .into()
         ))
     );
 }
@@ -301,7 +358,7 @@ fn an_error_of_the_program_is_told_with_its_line() {
     assert_eq!(
         run("fn run(cx) = 12", "x").said,
         Err(RunError::Program(
-            "main.ry: run(cx) donne un texte, {replace notify} ou (), pas Int".into()
+            "main.ry: run(cx) donne un texte, {replace notify panel} ou (), pas Int".into()
         ))
     );
     let ran = run("fn run(cx) = {replaces: \"x\"}", "x");
@@ -358,7 +415,10 @@ fn a_program_that_never_ends_is_stopped() {
     };
     assert!(deep(590) && !deep(600));
     for language in ["en", "fr", "es"] {
-        assert!(guide(language).contains(" 600 "), "{language}");
+        assert!(
+            guide(language, "write-an-extension.md").contains(" 600 "),
+            "{language}"
+        );
     }
     let nested = format!("fn run(cx) = {}1{}", "(".repeat(3_000), ")".repeat(3_000));
     assert!(matches!(
@@ -501,13 +561,32 @@ fn only_rythme_has_what_vyron_gives_it() {
     }
 }
 
-/// The guide to write an extension, in a language.
-fn guide(language: &str) -> String {
+/// A guide, in a language.
+fn guide(language: &str, page: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../docs/guides")
         .join(language)
-        .join("write-an-extension.md");
+        .join(page);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// The extension of a guide, from its blocks: the manifest that has this, and
+/// the program.
+fn example(language: &str, page: &str, manifest: &str) -> Package {
+    let guide = guide(language, page);
+    let block = |kind: &str, has: &str| {
+        let start = format!("```{kind}\n");
+        let blocks = guide.split(&start).skip(1);
+        let mut blocks = blocks.map(|b| b.split("```").next().unwrap());
+        let block = blocks.find(|b| b.contains(has));
+        block.unwrap_or_else(|| panic!("{language}: no {kind} with {has}"))
+    };
+    let dir = folder(&format!("{page}-{language}"));
+    std::fs::write(dir.join("extension.toml"), block("toml", manifest)).unwrap();
+    std::fs::write(dir.join("main.ry"), block("rythme", "fn run(cx)")).unwrap();
+    let example = Package::from_folder(&SANDBOX, &dir).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    example
 }
 
 /// The example of the guides is copied by people: it installs and runs as it
@@ -515,21 +594,48 @@ fn guide(language: &str) -> String {
 #[test]
 fn the_example_of_the_guide_runs() {
     for language in ["en", "fr", "es"] {
-        let guide = guide(language);
-        let block = |kind: &str, has: &str| {
-            let start = format!("```{kind}\n");
-            let blocks = guide.split(&start).skip(1);
-            let mut blocks = blocks.map(|b| b.split("```").next().unwrap());
-            let block = blocks.find(|b| b.contains(has));
-            block.unwrap_or_else(|| panic!("{language}: no {kind} with {has}"))
-        };
-        let dir = folder(&format!("guide-{language}"));
-        std::fs::write(dir.join("extension.toml"), block("toml", "main.ry")).unwrap();
-        std::fs::write(dir.join("main.ry"), block("rythme", "fn run(cx)")).unwrap();
-        let example = Package::from_folder(&SANDBOX, &dir).unwrap();
-        std::fs::remove_dir_all(dir).unwrap();
+        let example = example(language, "write-an-extension.md", "main.ry");
         let go = |command| installed(&example, None, request(command, "nora petit", language));
         assert_eq!(go("capitals").replaces(), Some("Nora Petit"));
         assert!(go("count").notifies().unwrap().starts_with("2 "));
+    }
+}
+
+/// The list of the guide: written in the panel, kept, and taken off.
+#[test]
+fn the_panel_of_the_guide_works() {
+    for language in ["en", "fr", "es"] {
+        let package = example(language, "extension-panels.md", "panel = ");
+        let dir = folder(&format!("todo-{language}")).join("extensions");
+        let mut library = Library::open(&dir);
+        library.install(&package).unwrap();
+        let go = |command: &str, what: &str, with: &str| {
+            let runner = library.get("nora.todo").unwrap().runner(&SANDBOX);
+            let runner = runner.in_project(Some("p1".into()));
+            let pressed = Pressed {
+                with: with.into(),
+                fields: [("what".to_owned(), what.to_owned())].into(),
+            };
+            let request = Request {
+                pressed: Some(pressed),
+                ..request(command, "", language)
+            };
+            let (reply, logs) = runner.run_logged(None, request);
+            let panel = reply.unwrap_or_else(|e| panic!("{e} {logs:?}")).panel;
+            let panel = panel.unwrap();
+            let rows = panel.items.iter().filter_map(|item| match item {
+                Item::Row { label, .. } => Some(label.clone()),
+                _ => None,
+            });
+            (panel.title.clone(), rows.collect::<Vec<_>>().join(" "))
+        };
+        let shows = |title: &str, rows: &str| (title.to_owned(), rows.to_owned());
+        assert_eq!(go("show", "", ""), shows("0 to do", ""));
+        assert_eq!(go("add", "", ""), shows("0 to do", ""));
+        assert_eq!(go("add", "milk", ""), shows("1 to do", "milk"));
+        assert_eq!(go("add", " tea ", ""), shows("2 to do", "milk tea"));
+        assert_eq!(go("done", "", "milk"), shows("1 to do", "tea"));
+        assert_eq!(go("show", "cake", ""), shows("1 to do", "tea"));
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 }

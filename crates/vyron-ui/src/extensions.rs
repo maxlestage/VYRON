@@ -3,6 +3,9 @@
 //! running them on the document.
 
 mod alone;
+mod panel;
+
+pub(crate) use panel::panel;
 
 use crate::chrome::{self, icon_button, section_title};
 use crate::document::Document;
@@ -16,8 +19,8 @@ use vyron_core::i18n::{Strings, fill};
 use vyron_core::log::Level;
 use vyron_extensions::api::Side;
 use vyron_extensions::{
-    API, Change, Entry, Index, InstallError, Package, Permission, Reply, Request, RunError,
-    catalog, online,
+    API, Change, Entry, Index, InstallError, Package, Permission, Pressed, Reply, Request,
+    RunError, catalog, online,
 };
 use vyron_filesystem::project::Job;
 use vyron_panel::task::{Ended, Task};
@@ -202,6 +205,7 @@ impl Workbench {
         let name = m.name_in(code(self.config.settings.locale()));
         let done = library.install(package);
         self.app.extensions.alone.resume(&m.id);
+        self.app.extensions.shown.close(&m.id);
         match done {
             Ok(Change::Updated(from)) => {
                 let text = fill(
@@ -268,7 +272,10 @@ impl Workbench {
             })
             .unwrap_or_default();
         match library.uninstall(id) {
-            Ok(()) => self.say(Level::Info, fill(t.ext_done_removed, &[&name])),
+            Ok(()) => {
+                self.app.extensions.shown.close(id);
+                self.say(Level::Info, fill(t.ext_done_removed, &[&name]));
+            }
             Err(InstallError::Newer) => self.extensions_newer(),
             Err(e) => self.say(Level::Error, e.to_string()),
         }
@@ -277,6 +284,7 @@ impl Workbench {
     /// Turns an extension on or off.
     pub(crate) fn enable_extension(&mut self, id: &str, enabled: bool) {
         self.app.extensions.alone.resume(id);
+        self.app.extensions.shown.close(id);
         if let Some(library) = &mut self.app.extensions.library
             && let Err(e) = library.set_enabled(id, enabled)
         {
@@ -291,6 +299,12 @@ impl Workbench {
     /// selection, or, for one that changes it, the word at the caret when
     /// nothing is selected.
     pub(crate) fn run_extension(&mut self, id: &str, command: &str) {
+        self.run_extension_from(id, command, None);
+    }
+
+    /// Runs a command of an extension as [`Workbench::run_extension`] does,
+    /// with what was `pressed` when it is run from its panel.
+    fn run_extension_from(&mut self, id: &str, command: &str, pressed: Option<Pressed>) {
         let t = self.strings();
         let Some(installed) = self
             .app
@@ -325,17 +339,28 @@ impl Workbench {
             target = Some((doc.id, buffer.version(), range.clone()));
             given = Some((doc, range));
         }
-        let request = self.extension_request(command, given);
+        let mut request = self.extension_request(command, given);
+        let from_panel = pressed.is_some();
+        request.pressed = pressed;
         let Some((name, answer)) = self.start_extension(id, request) else {
             return;
         };
         self.app.extensions.running = Some(Running {
+            from_panel,
+            again: false,
+            root: self.root_open(),
             id: id.to_owned(),
             name,
             target,
             since: Instant::now(),
             answer,
         });
+    }
+
+    /// The folder of the project open.
+    fn root_open(&self) -> Option<std::path::PathBuf> {
+        let tree = self.explorer.tree.as_ref();
+        tree.map(|tree| tree.root().to_path_buf())
     }
 
     /// What a command is sent: a document, and the part of it to work on.
@@ -417,6 +442,8 @@ impl Workbench {
 
     /// Takes the answer of the command running, if it came.
     pub(crate) fn extensions_poll(&mut self) {
+        let root = self.root_open();
+        self.app.extensions.shown.stay_in(root.as_deref());
         self.extensions_compiled();
         self.extensions_alone();
         let Some(running) = &mut self.app.extensions.running else {
@@ -440,6 +467,9 @@ impl Workbench {
                 return;
             }
         };
+        if let Some(panel) = reply.panel {
+            self.show_extension_panel(&running, panel, true);
+        }
         if let Some(text) = reply.replace_selection {
             let doc = running.target.as_ref().and_then(|(id, version, _)| {
                 self.docs
@@ -548,8 +578,15 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                     {
                         act = Some(Act::Resume(id.clone()));
                     }
-                    // Not while it runs: it would write it again.
                     let runs = wb.app.extensions.runs(id);
+                    if e.enabled && e.manifest.panel.is_some() {
+                        ui.add_space(4.0);
+                        let show = egui::Button::new(t.ext_panel_show);
+                        if ui.add_enabled(!runs, show).clicked() {
+                            act = Some(Act::Show(id.clone()));
+                        }
+                    }
+                    // Not while it runs: it would write it again.
                     if e.kept > 0 && kept(ui, e.kept, !runs, colors, t) {
                         act = Some(Act::Erase(id.clone()));
                     }
@@ -566,6 +603,20 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                         );
                         ui.add_space(4.0);
                     }
+                    // On a line of its own when there is no room beside the switch.
+                    let button = egui::TextStyle::Button;
+                    let wide = |text: &str, ui: &mut Ui| {
+                        let text = egui::WidgetText::from(text);
+                        let endless = Some(egui::TextWrapMode::Extend);
+                        let text = text.into_galley(ui, endless, f32::INFINITY, button.clone());
+                        text.size().x + 2.0 * ui.spacing().button_padding.x
+                    };
+                    let wide = wide(t.ext_enabled, ui) + wide(t.ext_uninstall, ui) + 56.0;
+                    let beside = wide <= ui.available_width();
+                    let uninstall = |ui: &mut Ui| {
+                        let uninstall = egui::Button::new(t.ext_uninstall).small();
+                        ui.add_enabled(!runs, uninstall).clicked()
+                    };
                     ui.horizontal(|ui| {
                         if e.modified {
                             // From the catalog, it is installed again as it
@@ -605,13 +656,16 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                             // On since before: it can only be turned off.
                             return;
                         }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let uninstall = egui::Button::new(t.ext_uninstall).small();
-                            if ui.add_enabled(!runs, uninstall).clicked() {
+                        if beside {
+                            let end = egui::Layout::right_to_left(egui::Align::Center);
+                            if ui.with_layout(end, |ui| uninstall(ui)).inner {
                                 act = Some(Act::Uninstall(id.clone()));
                             }
-                        });
+                        }
                     });
+                    if !beside && !newer && !e.modified && uninstall(ui) {
+                        act = Some(Act::Uninstall(id.clone()));
+                    }
                 });
             }
             for (name, why) in &library.broken {
@@ -673,6 +727,7 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
         Some(Act::Uninstall(id)) => wb.ask_to_uninstall(&id),
         Some(Act::Erase(id)) => wb.app.extensions.erasing = Some((id, false)),
         Some(Act::Resume(id)) => wb.app.extensions.alone.resume(&id),
+        Some(Act::Show(id)) => wb.describe_extension_panel(&id),
         Some(Act::Enable(id, on)) => wb.enable_extension(&id, on),
         Some(Act::FromFolder) => wb.install_extension_from_folder(),
         Some(Act::ClearLog(id)) => {
@@ -934,6 +989,9 @@ mod tests {
             id: "nora.words".into(),
             name: "Words".into(),
             target: None,
+            from_panel: false,
+            again: false,
+            root: None,
             since: Instant::now() + Duration::from_secs(60),
             answer: Task::spawn("vyron-extension", &wb.repaint, move |_| {
                 let _ = ended.recv();

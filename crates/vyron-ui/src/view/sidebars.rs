@@ -226,19 +226,20 @@ pub(super) fn right_sidebar(
             // The panel keeps its width whichever view it shows.
             ui.set_min_width(ui.available_width());
             let room = ui.available_width();
-            let changed = tab_strip(
-                ui,
-                &mut wb.layout.right,
-                &[
-                    (RightView::Outline, icons::OUTLINE, t.outline.to_owned()),
-                    (RightView::Ai, icons::SPARKLE, t.ai.to_owned()),
-                    (RightView::Docs, icons::BOOK, t.docs.to_owned()),
-                    (RightView::Inspector, icons::INSPECT, t.inspector.to_owned()),
-                    (RightView::Tools, icons::TOOLS, t.tools.to_owned()),
-                ],
-                room,
-                colors,
-            );
+            let mut tabs = vec![
+                (RightView::Outline, icons::OUTLINE, t.outline.to_owned()),
+                (RightView::Ai, icons::SPARKLE, t.ai.to_owned()),
+                (RightView::Docs, icons::BOOK, t.docs.to_owned()),
+                (RightView::Inspector, icons::INSPECT, t.inspector.to_owned()),
+                (RightView::Tools, icons::TOOLS, t.tools.to_owned()),
+            ];
+            if !wb.app.extensions.shown.is_empty() {
+                let name = t.ext_panel.to_owned();
+                tabs.push((RightView::Extension, icons::EXTENSIONS, name));
+            } else if wb.layout.right == RightView::Extension {
+                wb.layout.right = RightView::Outline;
+            }
+            let changed = tab_strip(ui, &mut wb.layout.right, &tabs, room, colors);
             // Only the assistant takes the keyboard: the code keeps it.
             if changed && wb.layout.right != RightView::Ai {
                 wb.focus_editor = wb.active.is_some();
@@ -254,6 +255,7 @@ pub(super) fn right_sidebar(
                 }
                 RightView::Inspector => inspector(wb, ui, t, colors),
                 RightView::Outline => crate::outline::view(wb, ui, t, colors),
+                RightView::Extension => crate::extensions::panel(wb, ui, t, colors),
             }
         });
 }

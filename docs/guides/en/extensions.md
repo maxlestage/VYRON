@@ -20,6 +20,10 @@ An extension may ask to run when you open a file, or when you save it, to tidy a
 
 Too slow, or failing three times in a row, it is put aside: a message says so, its card says why, and *Take it back* lets it run again.
 
+## Its panel
+
+An extension can show a panel to the right of the code: a list, a form. It asks for the permission, and the panel comes only when you run one of its commands, or press *See its panel* in its card. VYRON draws it, in your theme, always under *Extension “…”*: whatever a panel says, it is the extension that speaks, never VYRON. The cross closes it.
+
 ## Write one
 
 In Rust, or in Rythme, where there is nothing to build: two files in a folder are enough. [Write an extension](write-an-extension.md) shows an example of each, what it can keep, and how it runs by itself.

@@ -128,6 +128,8 @@ pub enum RightView {
     Inspector,
     /// Project tools.
     Tools,
+    /// The panels of the extensions, when one is shown.
+    Extension,
 }
 
 /// The views of the bottom panel.

@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 use vyron_extensions::{
-    Change, InstallError, Library, Manifest, Package, Permission, Request, RunError, Sandbox,
-    catalog,
+    Change, InstallError, Library, Manifest, Package, Permission, Pressed, Reply, Request,
+    RunError, Sandbox, catalog,
 };
 
 /// A folder of its own for a test, empty.
@@ -30,6 +30,7 @@ fn request(command: &str, selection: &str) -> Request {
         selection: Some(selection.into()),
         text: Some(format!("let {selection} = 1;\n")),
         path: Some("src/main.rs".into()),
+        ..Request::default()
     }
 }
 
@@ -790,4 +791,113 @@ fn what_cannot_be_read_stops_the_command_and_says_why() {
     let why = runner.run(None, request("go", "")).unwrap_err();
     assert_eq!(why, RunError::Kept("a newer VYRON wrote it".into()));
     std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+
+/// A module that shows `panel`, and logs what the field `what` holds and what
+/// was clicked, `none` for neither.
+fn shower(panel: &str) -> String {
+    let len = panel.len();
+    let panel = panel.replace('"', "\\\"");
+    format!(
+        r#"(module
+          (import "vyron" "panel_show" (func $show (param i32 i32) (result i64)))
+          (import "vyron" "panel_field" (func $field (param i32 i32) (result i64)))
+          (import "vyron" "panel_pressed" (func $pressed (result i64)))
+          (import "vyron" "log" (func $log (param i32 i32)))
+          {ALLOC}
+          (data (i32.const 0) "what")
+          (data (i32.const 8) "none")
+          (data (i32.const 16) "{panel}")
+          (func $say (param $given i64)
+            (if (i64.lt_s (local.get $given) (i64.const 0))
+              (then (call $log (i32.const 8) (i32.const 4)))
+              (else
+                (call $log
+                  (i32.wrap_i64 (i64.shr_u (local.get $given) (i64.const 32)))
+                  (i32.wrap_i64 (local.get $given))))))
+          (func (export "vyron_api") (result i32) (i32.const 0x10004))
+          (func (export "vyron_run") (param i32 i32) (result i64)
+            (call $say (call $field (i32.const 0) (i32.const 4)))
+            (call $say (call $pressed))
+            (if (i64.ne (i64.const 0) (call $show (i32.const 16) (i32.const {len})))
+              (then (call $log (i32.const 8) (i32.const 4))))
+            (i64.const 0)))"#
+    )
+}
+
+/// An extension made of a module that shows a panel.
+fn showing(shows: &str, wat: &str) -> Result<Package, InstallError> {
+    let manifest = format!(
+        "id = \"nora.one\"\nname = \"One\"\nversion = \"1.0.0\"\napi = \"1.4\"\n{shows}\n\n[[commands]]\nid = \"go\"\ntitle = \"Go\"\n"
+    );
+    Package::new(
+        &Sandbox::new(),
+        &manifest,
+        wat::parse_str(wat).unwrap(),
+        None,
+    )
+}
+
+const SHOWS: &str = "permissions = [\"panel\"]\npanel = \"go\"";
+
+/// What came of an extension run once, and what it logged.
+fn shown(package: &Package, pressed: Option<Pressed>) -> (Result<Reply, RunError>, Vec<String>) {
+    let sandbox = Sandbox::new();
+    let module = sandbox
+        .compile_for(&package.wasm, &package.manifest)
+        .unwrap();
+    let request = Request {
+        pressed,
+        ..request("go", "")
+    };
+    sandbox.run_logged(&module, &package.manifest, None, request)
+}
+
+#[test]
+fn a_panel_is_shown_and_tells_what_was_typed_and_clicked() {
+    let panel = r#"{"title":"One","items":["Hello",{"button":"Go","runs":"go"}]}"#;
+    let package = showing(SHOWS, &shower(panel)).unwrap();
+    let (reply, logs) = shown(&package, None);
+    let panel = reply.unwrap().panel.unwrap();
+    assert_eq!((panel.title.as_str(), panel.items.len()), ("One", 2));
+    assert_eq!(logs, ["none", "none"]);
+    let pressed = Pressed {
+        with: "milk".into(),
+        fields: [("what".to_owned(), "tea é".to_owned())].into(),
+    };
+    assert_eq!(shown(&package, Some(pressed)).1, ["tea é", "milk"]);
+}
+
+#[test]
+fn a_panel_that_is_wrong_is_told_and_none_is_shown_without_the_permission() {
+    let wrong = showing(
+        SHOWS,
+        &shower(r#"{"items":[{"button":"Go","runs":"pay"}]}"#),
+    )
+    .unwrap();
+    let why = shown(&wrong, None).0.unwrap_err();
+    let expected = "item 1: \"pay\" is no command of the extension";
+    assert_eq!(why, RunError::Panel(expected.into()));
+    let wrong = showing(SHOWS, &shower("nothing")).unwrap();
+    let why = shown(&wrong, None).0.unwrap_err();
+    assert!(matches!(why, RunError::Panel(_)), "{why}");
+
+    let refused = showing("", &shower(r#"{"title":"One"}"#)).unwrap();
+    let pressed = Some(Pressed::default());
+    let (reply, logs) = shown(&refused, pressed);
+    assert_eq!(reply.unwrap().panel, None);
+    assert_eq!(logs, ["none", "none", "none"]);
+}
+
+#[test]
+fn a_panel_needs_an_interface_that_has_them() {
+    let older = shower("{}").replace("0x10004", "0x10003");
+    let manifest = "id = \"nora.old\"\nname = \"Old\"\nversion = \"1.0.0\"\napi = \"1.3\"\n\n[[commands]]\nid = \"go\"\ntitle = \"Go\"\n";
+    let module = wat::parse_str(older).unwrap();
+    let refused = Package::new(&Sandbox::new(), manifest, module, None);
+    let why = refused.unwrap_err().to_string();
+    assert!(
+        why.contains("is of extension API 1.4, it says 1.3"),
+        "{why}"
+    );
 }

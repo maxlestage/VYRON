@@ -35,14 +35,22 @@
 //!   i64`, the names, a line each. Each answers a negative number when it
 //!   cannot: [`KEPT_REFUSED`], [`KEPT_NOTHING`], [`KEPT_NO_PROJECT`],
 //!   [`KEPT_FULL`], [`KEPT_BAD_NAME`]. What a command changed is written once
-//!   it succeeded.
+//!   it succeeded;
+//! - since version 1.4, with the permission [`Permission::Panel`], what it
+//!   shows beside the code: `panel_show(ptr: i32, len: i32) -> i64`, its panel
+//!   in JSON ([`crate::panel`]), shown once the command succeeded, the last
+//!   one if it says several; `panel_field(ptr: i32, len: i32) -> i64`, what
+//!   the field of this name holds, and `panel_pressed() -> i64`, what was
+//!   clicked, both as `read_file` answers. Each answers a negative number when
+//!   it cannot: [`PANEL_REFUSED`], [`PANEL_NOTHING`], [`PANEL_TOO_BIG`].
 //!
 //! An extension written in Rythme has no module of its own: that of VYRON,
 //! the interpreter of the language, is given its program with each command
 //! ([`crate::rythme`]), within the same limits and with the same permissions.
 
-use crate::api::{API, Api, FIRST, STORAGE};
+use crate::api::{API, Api, FIRST, PANELS, STORAGE};
 use crate::manifest::{Manifest, Permission, api_mismatch};
+use crate::panel::{MOST_PANEL, Panel, Pressed};
 use crate::rythme;
 use crate::storage::{
     Drawer, KEPT_BAD_NAME, KEPT_FULL, KEPT_NO_PROJECT, KEPT_NOTHING, KEPT_REFUSED, MOST_KEPT,
@@ -85,10 +93,20 @@ pub const READ_NOT_FOUND: i64 = -2;
 /// `read_file` of a file larger than [`MOST_BYTES`].
 pub const READ_TOO_BIG: i64 = -3;
 
+/// `panel_show`, `panel_field`… without the permission.
+pub const PANEL_REFUSED: i64 = -1;
+/// `panel_field` of a name no field has, or `panel_pressed` when the command
+/// was not run from the panel.
+pub const PANEL_NOTHING: i64 = -2;
+/// `panel_show` of more than [`MOST_PANEL`].
+pub const PANEL_TOO_BIG: i64 = -3;
+
 /// What a module may import from `vyron`.
 const OFFERED: [&str; 2] = ["log", "read_file"];
 /// The same, since the version of the interface that keeps something.
 const KEEPS: [&str; 4] = ["kept_get", "kept_set", "kept_forget", "kept_names"];
+/// The same, since the version of the interface that shows a panel.
+const SHOWS: [&str; 3] = ["panel_show", "panel_field", "panel_pressed"];
 
 /// What a command is run on.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -110,6 +128,10 @@ pub struct Request {
     /// [`Permission::EditorRead`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// What was clicked in its panel, and what the fields hold: none when the
+    /// command was not run from it. Asked for by the module, not sent.
+    #[serde(skip)]
+    pub pressed: Option<Pressed>,
 }
 
 /// What a command answers.
@@ -120,6 +142,10 @@ pub struct Reply {
     pub replace_selection: Option<String>,
     /// A message to show.
     pub notify: Option<String>,
+    /// The panel to show, with [`Permission::Panel`]: said by `panel_show`,
+    /// not in the answer.
+    #[serde(skip)]
+    pub panel: Option<Panel>,
 }
 
 /// What a module is sent: a request, and for that of Rythme the program and
@@ -172,6 +198,8 @@ pub enum RunError {
     /// What it keeps could not be read or written: why. Nothing of what it
     /// did is taken.
     Kept(String),
+    /// The panel it describes is not one: what is wrong.
+    Panel(String),
     /// Its files changed since it was installed.
     Modified,
     /// Its module was made for a version of the interface that is not the
@@ -194,6 +222,7 @@ impl fmt::Display for RunError {
             RunError::Crashed(e) => write!(f, "it stopped: {e}"),
             RunError::Program(e) => f.write_str(e),
             RunError::Kept(e) => write!(f, "what it keeps: {e}"),
+            RunError::Panel(e) => write!(f, "its panel: {e}"),
             RunError::Modified => f.write_str("it was modified since it was installed"),
             RunError::Api { module, manifest } if module != manifest => write!(
                 f,
@@ -243,6 +272,11 @@ struct Host {
     may_keep: bool,
     /// What it keeps; none when nothing can be.
     kept: Option<Visit>,
+    may_show: bool,
+    /// What was clicked in its panel, if it was run from it.
+    pressed: Option<Pressed>,
+    /// The panel it described last, in JSON.
+    panel: Option<String>,
     logs: Vec<String>,
 }
 
@@ -263,6 +297,9 @@ impl Host {
             root: project.map(Path::to_path_buf),
             may_keep: false,
             kept: None,
+            may_show: false,
+            pressed: None,
+            panel: None,
             logs: Vec::new(),
         }
     }
@@ -309,8 +346,10 @@ impl Sandbox {
         }
         for import in module.imports() {
             let asked = (import.module(), import.name());
-            let ours =
-                asked.0 == "vyron" && (OFFERED.contains(&asked.1) || KEEPS.contains(&asked.1));
+            let ours = asked.0 == "vyron"
+                && [&OFFERED[..], &KEEPS, &SHOWS]
+                    .iter()
+                    .any(|names| names.contains(&asked.1));
             if !ours && !more.contains(&asked) {
                 return Err(RunError::Invalid(format!(
                     "unknown import {}::{}",
@@ -335,12 +374,14 @@ impl Sandbox {
             });
         }
         // An older VYRON would say it is broken, and not what to update.
-        let newer = |name: &str| KEEPS.contains(&name) && made_for < STORAGE;
-        if let Some(import) = module.imports().find(|import| newer(import.name())) {
-            return Err(RunError::Invalid(format!(
-                "vyron::{} is of extension API {STORAGE}, it says {made_for}",
-                import.name()
-            )));
+        for (names, since) in [(&KEEPS[..], STORAGE), (&SHOWS, PANELS)] {
+            let newer = |name: &str| names.contains(&name) && made_for < since;
+            if let Some(import) = module.imports().find(|import| newer(import.name())) {
+                return Err(RunError::Invalid(format!(
+                    "vyron::{} is of extension API {since}, it says {made_for}",
+                    import.name()
+                )));
+            }
         }
         Ok(module)
     }
@@ -475,9 +516,22 @@ impl Sandbox {
         let mut host = Host::confined(project, manifest.may(Permission::ProjectRead));
         host.may_keep = manifest.may(Permission::Storage);
         host.kept = drawer.filter(|_| host.may_keep).map(Visit::new);
+        host.may_show = manifest.may(Permission::Panel);
+        host.pressed = request.pressed.take();
         let mut store = Store::new(&self.engine, host);
         store.limiter(|h| &mut h.limits);
         let reply = self.answer(&mut store, code, manifest, &request);
+        // Before what it keeps is written: a command whose panel is wrong
+        // failed.
+        let panel = store.data_mut().panel.take();
+        let reply = reply.and_then(|reply| {
+            let read = |text: String| {
+                let sent = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+                Panel::read(sent, manifest)
+            };
+            let panel = panel.map(read).transpose().map_err(RunError::Panel)?;
+            Ok(Reply { panel, ..reply })
+        });
         let reply = reply.and_then(|reply| match &store.data().kept {
             Some(kept) => kept.keep().map(|()| reply).map_err(|e| RunError::Kept(e.0)),
             None => Ok(reply),
@@ -655,8 +709,61 @@ fn linker(engine: &Engine, rythme: bool) -> Result<Linker<Host>, RunError> {
             },
         )
         .map_err(|e| RunError::Invalid(first_line(&e)))?;
-    link_kept(&mut linker).map_err(|e| RunError::Invalid(first_line(&e)))?;
+    link_kept(&mut linker)
+        .and_then(|()| link_panel(&mut linker))
+        .map_err(|e| RunError::Invalid(first_line(&e)))?;
     Ok(linker)
+}
+
+/// What an extension shows, for the linker.
+fn link_panel(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
+    linker.func_wrap(
+        "vyron",
+        "panel_show",
+        |mut caller: Caller<'_, Host>, ptr: u32, len: u32| -> i64 {
+            if !caller.data().may_show {
+                return PANEL_REFUSED;
+            }
+            if len as usize > MOST_PANEL {
+                return PANEL_TOO_BIG;
+            }
+            // What is not text is no panel: the command fails, and says so.
+            let panel = text(&mut caller, ptr, len, MOST_PANEL).unwrap_or_default();
+            caller.data_mut().panel = Some(panel);
+            0
+        },
+    )?;
+    linker.func_wrap(
+        "vyron",
+        "panel_field",
+        |mut caller: Caller<'_, Host>, ptr: u32, len: u32| -> wasmtime::Result<i64> {
+            let name = text(&mut caller, ptr, len, MOST_NAME).unwrap_or_default();
+            hand_pressed(&mut caller, |pressed| pressed.fields.get(&name))
+        },
+    )?;
+    linker.func_wrap(
+        "vyron",
+        "panel_pressed",
+        |mut caller: Caller<'_, Host>| -> wasmtime::Result<i64> {
+            hand_pressed(&mut caller, |pressed| Some(&pressed.with))
+        },
+    )?;
+    Ok(())
+}
+
+/// Gives a module something of its panel, or the number that says why not.
+fn hand_pressed(
+    caller: &mut Caller<'_, Host>,
+    what: impl FnOnce(&Pressed) -> Option<&String>,
+) -> wasmtime::Result<i64> {
+    let host = caller.data();
+    if !host.may_show {
+        return Ok(PANEL_REFUSED);
+    }
+    let Some(found) = host.pressed.as_ref().and_then(what).cloned() else {
+        return Ok(PANEL_NOTHING);
+    };
+    Ok(hand(caller, found.as_bytes())?.unwrap_or(PANEL_NOTHING))
 }
 
 /// What an extension keeps, for the linker.

@@ -27,8 +27,10 @@
 //!
 //! An extension that keeps something ([`keep`]) is of a later version, that
 //! both say: `vyron_extension::extension_for!("1.2", run);` and `api = "1.2"`.
+//! One that shows a [`panel`] beside the code is of version 1.4.
 
 mod json;
+pub mod panel;
 
 /// The major version of the interface this SDK writes extensions for with
 /// [`extension!`]: it changes when something is changed or removed.
@@ -255,6 +257,30 @@ mod host {
         fn vyron_kept_forget(place: u32, ptr: *const u8, len: usize) -> i64;
         #[link_name = "kept_names"]
         fn vyron_kept_names(place: u32) -> i64;
+        #[link_name = "panel_show"]
+        fn vyron_panel_show(ptr: *const u8, len: usize) -> i64;
+        #[link_name = "panel_field"]
+        fn vyron_panel_field(ptr: *const u8, len: usize) -> i64;
+        #[link_name = "panel_pressed"]
+        fn vyron_panel_pressed() -> i64;
+    }
+
+    #[inline]
+    pub fn panel_show(json: &str) -> i64 {
+        // SAFETY: VYRON only reads `len` bytes at `ptr`.
+        unsafe { vyron_panel_show(json.as_ptr(), json.len()) }
+    }
+
+    #[inline]
+    pub fn panel_field(name: &str) -> Option<String> {
+        // SAFETY: VYRON only reads `len` bytes at `ptr`.
+        given(unsafe { vyron_panel_field(name.as_ptr(), name.len()) }).unwrap_or_default()
+    }
+
+    #[inline]
+    pub fn panel_pressed() -> Option<String> {
+        // SAFETY: nothing of the memory is read.
+        given(unsafe { vyron_panel_pressed() }).unwrap_or_default()
     }
 
     #[inline]
@@ -397,6 +423,22 @@ mod host {
                 .map(|(_, name)| name.clone())
                 .collect()
         }))
+    }
+
+    /// A test reads the panel itself: [`super::panel::Panel::to_json`].
+    #[inline]
+    pub fn panel_show(_json: &str) -> i64 {
+        0
+    }
+
+    #[inline]
+    pub fn panel_field(_name: &str) -> Option<String> {
+        None
+    }
+
+    #[inline]
+    pub fn panel_pressed() -> Option<String> {
+        None
     }
 
     pub fn log(_line: &str) {}

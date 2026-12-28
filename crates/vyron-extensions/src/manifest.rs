@@ -22,8 +22,12 @@
 //! With `api = "1.3"`, a command may run by itself: `on = ["save"]`, for the
 //! documents of `languages = ["python"]` only, or of any. The permission
 //! `on.save` is then asked for with the others.
+//!
+//! With `api = "1.4"` and the permission `panel`, `panel = "show"` names the
+//! command that describes the panel of the extension ([`crate::panel`]), and
+//! a command with `palette = false` is only run from it.
 
-use crate::api::{API, Api, FIRST, MOMENTS, RYTHME, STORAGE, Side};
+use crate::api::{API, Api, FIRST, MOMENTS, PANELS, RYTHME, STORAGE, Side};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -60,11 +64,14 @@ pub enum Permission {
     /// Run a command by itself when the person saves a file.
     #[serde(rename = "on.save")]
     OnSave,
+    /// Show a panel beside the code, under its name ([`crate::panel`]).
+    #[serde(rename = "panel")]
+    Panel,
 }
 
 impl Permission {
     /// Every permission, in the order they are shown.
-    pub const ALL: [Permission; 7] = [
+    pub const ALL: [Permission; 8] = [
         Permission::EditorRead,
         Permission::EditorWrite,
         Permission::ProjectRead,
@@ -72,6 +79,7 @@ impl Permission {
         Permission::Storage,
         Permission::OnOpen,
         Permission::OnSave,
+        Permission::Panel,
     ];
 
     /// Its name in `extension.toml`.
@@ -84,6 +92,7 @@ impl Permission {
             Permission::Storage => "storage",
             Permission::OnOpen => "on.open",
             Permission::OnSave => "on.save",
+            Permission::Panel => "panel",
         }
     }
 
@@ -132,6 +141,13 @@ pub struct Command {
     /// letters, as a command is given it: any, when empty.
     #[serde(default)]
     pub languages: Vec<String>,
+    /// Whether it is in the palette: with a panel, some are only run from it.
+    #[serde(default = "yes")]
+    pub palette: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Command {
@@ -185,6 +201,9 @@ pub struct Manifest {
     /// What it may do.
     #[serde(default)]
     pub permissions: Vec<Permission>,
+    /// The command that describes its panel, by its id: none without one.
+    #[serde(default)]
+    pub panel: Option<String>,
     /// The commands it adds.
     #[serde(default)]
     pub commands: Vec<Command>,
@@ -221,6 +240,12 @@ pub enum ManifestError {
     /// One of its commands runs by itself, or it asks for that permission,
     /// for a version of the interface that had none: which.
     NoMoments(Api),
+    /// It shows a panel, or asks for that permission, for a version of the
+    /// interface that had none: which.
+    NoPanels(Api),
+    /// It has a panel without the permission for it, or the permission and no
+    /// panel, or the command that describes it is not one of its own.
+    BadPanel,
     /// One of its commands runs by itself without the permission for it.
     Unasked(Permission),
     /// It has no command, or two with the same id, or one without a title.
@@ -248,6 +273,13 @@ impl fmt::Display for ManifestError {
             ManifestError::NoMoments(api) => write!(
                 f,
                 "extension API {api} has no command that runs by itself: write api = \"{MOMENTS}\""
+            ),
+            ManifestError::NoPanels(api) => write!(
+                f,
+                "extension API {api} has no panel: write api = \"{PANELS}\""
+            ),
+            ManifestError::BadPanel => f.write_str(
+                "a panel needs the permission \"panel\", and panel = \"…\", the command that describes it",
             ),
             ManifestError::Unasked(p) => write!(
                 f,
@@ -313,6 +345,21 @@ impl Manifest {
             .any(|p| manifest.may(*p));
         if manifest.api < MOMENTS && (asks || manifest.commands.iter().any(alone)) {
             return Err(ManifestError::NoMoments(manifest.api));
+        }
+        let panel = manifest.panel.as_deref();
+        let shows = manifest.may(Permission::Panel);
+        let hidden = manifest.commands.iter().any(|c| !c.palette);
+        // One nothing would run.
+        let lost = |c: &Command| !c.palette && !shows && c.on.is_empty();
+        if manifest.api < PANELS && (panel.is_some() || shows || hidden) {
+            return Err(ManifestError::NoPanels(manifest.api));
+        }
+        let known = |id: &str| manifest.commands.iter().any(|c| c.id == id);
+        if panel.is_some() != shows
+            || !panel.is_none_or(known)
+            || manifest.commands.iter().any(lost)
+        {
+            return Err(ManifestError::BadPanel);
         }
         let mut moments = manifest.commands.iter().flat_map(|c| &c.on);
         if let Some(moment) = moments.find(|m| !manifest.may(m.permission())) {
@@ -550,6 +597,35 @@ titles = { fr = "En snake_case" }
             let refused = with("1.2", permission, more).unwrap_err();
             assert_eq!(refused, ManifestError::NoMoments(STORAGE));
             assert!(refused.to_string().ends_with("write api = \"1.3\""));
+        }
+    }
+
+    #[test]
+    fn a_panel_is_described_by_a_command_and_asked_for() {
+        let with = |api: &str, permission: &str, panel: &str, more: &str| {
+            let text = GOOD.replace("vyron = ", &format!("api = {api:?}\n{panel}\nvyron = "));
+            let text = text.replace("\"editor.write\"", permission);
+            Manifest::parse(&format!("{text}\n{more}"))
+        };
+        let (asks, panel) = ("\"panel\"", "panel = \"snake\"");
+        let hidden = "palette = false";
+        let good = with("1.4", asks, panel, hidden).unwrap();
+        assert_eq!(good.panel.as_deref(), Some("snake"));
+        assert!(!good.commands[0].palette);
+        assert!(with("1.4", asks, panel, "").unwrap().commands[0].palette);
+
+        for (permission, panel, more) in [
+            (asks, "", ""),
+            ("\"notify\"", panel, ""),
+            (asks, "panel = \"kebab\"", ""),
+            // A command nothing could run.
+            ("\"notify\"", "", hidden),
+        ] {
+            let refused = with("1.4", permission, panel, more).unwrap_err();
+            assert_eq!(refused, ManifestError::BadPanel, "{permission} {panel}");
+            let older = with("1.3", permission, panel, more).unwrap_err();
+            assert_eq!(older, ManifestError::NoPanels(MOMENTS));
+            assert!(older.to_string().ends_with("write api = \"1.4\""));
         }
     }
 

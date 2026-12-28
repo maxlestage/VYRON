@@ -20,6 +20,10 @@ Une extension peut demander à se lancer quand vous ouvrez un fichier, ou quand 
 
 Trop lente, ou en échec trois fois de suite, elle est mise de côté : un message le dit, sa carte dit pourquoi, et *Reprendre* la relance.
 
+## Son panneau
+
+Une extension peut montrer un panneau à droite du code : une liste, un formulaire. Elle en demande la permission, et le panneau ne vient que si vous lancez une de ses commandes, ou *Voir son panneau* dans sa carte. VYRON le dessine, dans votre thème, toujours sous *Extension « … »* : quoi que dise un panneau, c'est l'extension qui parle, jamais VYRON. La croix le ferme.
+
 ## En écrire une
 
 En Rust, ou en Rythme, où il n'y a rien à construire : deux fichiers dans un dossier suffisent. [Écrire une extension](write-an-extension.md) montre un exemple de chaque, ce qu'elle peut garder, et comment elle se lance toute seule.

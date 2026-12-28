@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | `platform-names` | 4.1 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `platform-events` | 1.2 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
-| `extension-api` | 1.3 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Écrire une extension](../guides/fr/write-an-extension.md) |
+| `extension-api` | 1.4 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Écrire une extension](../guides/fr/write-an-extension.md) |
 | `extension-catalog` | 1.0 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-choices` | 1.0 | Les extensions installées, et ce que vous leur permettez | VYRON | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-data` | 1.0 | `extensions-kept/`, ce que chaque extension garde : un dossier par extension, un fichier pour tous les projets et un par projet | VYRON | [Écrire une extension](../guides/fr/write-an-extension.md#garder-des-données) |
@@ -131,3 +131,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `extension-data` | 1.0 | 28/12/2026 | Première version : des textes, chacun sous un nom (P4-02a) |
 | `extension-api` | 1.3 | 28/12/2026 | Les permissions `on.open` et `on.save`, et dans une commande `on` et `languages` : elle se lance toute seule (P4-02b). Le module et ce qu'il échange ne changent pas |
 | `platform-events` | 1.2 | 28/12/2026 | `Deed::Opened` : la personne a ouvert un fichier dans un onglet (P4-02b) |
+| `extension-api` | 1.4 | 28/12/2026 | La permission `panel`, et le panneau qu'une extension décrit : `panel_show`, `panel_field`, `panel_pressed`, et dans le manifeste `panel` et `palette` (P4-02c). Une extension faite pour 1.0 à 1.3 marche sans être touchée |

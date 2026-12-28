@@ -6456,7 +6456,7 @@ pub struct Strings {
     /// Extensions: No data folder to install in.
     pub ext_no_place: &'static str,
     /// The permissions an extension may ask for, in their order.
-    pub ext_permissions: [&'static str; 7],
+    pub ext_permissions: [&'static str; 8],
     /// Extensions: An extension that runs by itself was slow or kept failing: name, why.
     pub ext_put_aside: &'static str,
     /// Extensions: Why an extension no longer runs by itself, in its card.
@@ -6483,6 +6483,20 @@ pub struct Strings {
     pub ext_erased: &'static str,
     /// Extensions: Why a command failed: what the extension keeps, and the error.
     pub ext_run_kept: &'static str,
+    /// Why a command failed: the panel it describes is not one, and why.
+    pub ext_run_panel: &'static str,
+    /// The tab of the panels that extensions show.
+    pub ext_panel: &'static str,
+    /// Whose panel it is, always above it: the name of the extension.
+    pub ext_panel_of: &'static str,
+    /// Closes the panel of an extension.
+    pub ext_panel_close: &'static str,
+    /// Said in a panel while a command works.
+    pub ext_panel_works: &'static str,
+    /// Shows the panel of an extension, in its card.
+    pub ext_panel_show: &'static str,
+    /// A panel leads to a file that is not in the project.
+    pub ext_panel_no_file: &'static str,
     /// The instructions of the model for an edit.
     pub ai_edit_system: &'static str,
     /// Applies the change of the assistant.

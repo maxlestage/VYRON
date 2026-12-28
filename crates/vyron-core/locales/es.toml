@@ -3702,6 +3702,7 @@ ext_permissions = [
     "Guardar datos en este ordenador, aparte de los de las demás",
     "Ejecutarse sola cuando abres un archivo",
     "Ejecutarse sola cuando guardas un archivo",
+    "Mostrar un panel junto al código, con su nombre",
 ]
 ext_put_aside = "«{}» ya no se ejecutará sola: {}. Su tarjeta, en Extensiones, permite recuperarla."
 ext_aside = "Ya no se ejecuta sola: {}"
@@ -3716,6 +3717,13 @@ ext_erase_lead = "Sigue instalada y vuelve a empezar como el primer día. Lo que
 ext_erase_yes = "Borrar"
 ext_erased = "Lo que guardaba «{}» está borrado."
 ext_run_kept = "no se pudo leer o escribir lo que guarda: {}. No se ha cambiado nada."
+ext_run_panel = "el panel que describe no es válido ({})."
+ext_panel = "Extensión"
+ext_panel_of = "Extensión «{}»"
+ext_panel_close = "Cerrar este panel"
+ext_panel_works = "Está trabajando…"
+ext_panel_show = "Ver su panel"
+ext_panel_no_file = "«{}» no está en este proyecto."
 ai_edit_system = "Eres el asistente de programación de VYRON, un editor de código. Reescribes código según una indicación. Responde solo con el código nuevo, completo, en un único bloque delimitado por ```, sin explicación. Conserva la sangría y el estilo del código original."
 ai_accept = "Aceptar"
 ai_reject = "Rechazar"

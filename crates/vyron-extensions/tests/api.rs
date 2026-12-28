@@ -3,7 +3,8 @@
 //! install and at load; and the guide that tells it, held to the code.
 
 use std::path::{Path, PathBuf};
-use vyron_extensions::api::{MODULE, RYTHME};
+use vyron_extensions::api::{MODULE, PANELS, RYTHME};
+use vyron_extensions::panel::{MOST_CHARS, MOST_ITEMS, MOST_PANEL};
 use vyron_extensions::sandbox::{MEMORY, MOST_BYTES, MOST_LOGS, TIME};
 use vyron_extensions::storage::{MOST_KEPT, MOST_NAME};
 use vyron_extensions::{
@@ -213,26 +214,30 @@ fn a_module_that_never_says_its_version_is_stopped() {
     );
 }
 
-/// The guide to write an extension, in a language.
-fn guide(language: &str) -> String {
+/// A guide, in a language.
+fn guide(language: &str, page: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../docs/guides")
         .join(language)
-        .join("write-an-extension.md");
+        .join(page);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
 #[test]
 fn the_guide_tells_the_interface_as_the_code_has_it() {
     for (language, mebibytes) in [("en", "MiB"), ("fr", "Mio"), ("es", "MiB")] {
-        let text = guide(language);
+        let text = guide(language, "write-an-extension.md");
+        let panels = guide(language, "extension-panels.md");
+        assert!(
+            panels.contains(&format!("api = \"{PANELS}\"")),
+            "{language}"
+        );
         let says = |what: &str| {
             assert!(
                 text.contains(what),
                 "{language}: the guide should say {what:?}"
             )
         };
-        says(&format!("api = \"{API}\""));
         // The Rust example is of the version its SDK writes.
         says(&format!("api = \"{MODULE}\""));
         says(&format!("API {API}"));
@@ -258,6 +263,7 @@ fn the_guide_tells_the_interface_as_the_code_has_it() {
             "storage",
             "on.open",
             "on.save",
+            "panel",
         ] {
             says(&format!("`{permission}`"));
         }
@@ -277,6 +283,24 @@ fn the_guide_tells_the_interface_as_the_code_has_it() {
         ] {
             says(&format!("cx.{name}"));
         }
+        // Those of the panels are in a page of their own.
+        for name in ["panel_show", "panel_field", "panel_pressed", "panel`"] {
+            assert!(panels.contains(&format!("`{name}")), "{language}: {name}");
+        }
+        for name in ["cx.field(", "cx.pressed", "palette = false"] {
+            assert!(panels.contains(name), "{language}: {name}");
+        }
+        let grouped = |n: usize| match language {
+            "en" => format!("{},{:03} ", n / 1000, n % 1000),
+            "fr" => format!("{} {:03} ", n / 1000, n % 1000),
+            _ => format!("{}.{:03} ", n / 1000, n % 1000),
+        };
+        for n in [MOST_ITEMS, MOST_CHARS] {
+            assert!(panels.contains(&grouped(n)), "{language}: {}", grouped(n));
+        }
+        let kibibytes = mebibytes.replace('M', "K");
+        let room = format!("{} {kibibytes}", MOST_PANEL >> 10);
+        assert!(panels.contains(&room), "{language}: {room}");
         // The command that runs by itself is read as it is written there.
         let blocks = text.split("```toml\n").skip(1);
         let mut blocks = blocks.map(|b| b.split("```").next().unwrap());
