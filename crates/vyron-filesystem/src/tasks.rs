@@ -136,6 +136,11 @@ pub fn detect(root: &Path) -> (Vec<Task>, Option<String>) {
     (tasks, problem)
 }
 
+/// The tasks of one tool in the folder of a project.
+pub fn of_tool(folder: &Path, tool: Source) -> Vec<Task> {
+    tasks_of(folder, folder, tool).unwrap_or_default()
+}
+
 /// What a tool does in the folder of a project, open (`root`) or inside.
 fn tasks_of(folder: &Path, root: &Path, tool: Source) -> Result<Vec<Task>, String> {
     let read = |tool| {

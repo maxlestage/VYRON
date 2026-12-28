@@ -445,7 +445,7 @@ const TOPICS: &[Topic] = &[
         icon: icons::PASS,
         title: |t| t.tr_title,
         intro: |t| t.gi_test_radar,
-        commands: &[C::ShowTestRadar],
+        commands: &[C::ShowTestRadar, C::RunTestAtCaret],
     },
     Topic {
         icon: icons::PAINTCAN,

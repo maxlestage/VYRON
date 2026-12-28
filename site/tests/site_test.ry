@@ -1027,7 +1027,7 @@ end
 
 test "Test Radar is in VYRON, on the news and the roadmap"
   assert(client.get("/news").body.contains("Les tests lancés et lus en direct") "French")
-  assert(client.get("/en/roadmap").body.contains("Test Radar: tests run and read live, their history") "English, on the roadmap")
+  assert(client.get("/en/roadmap").body.contains("Test Radar: all the tests, one alone or those that failed, read live from some twenty tools, their history") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("los inestables y los más lentos detectados") "Spanish, among the exclusives")
   assert(client.get("/en/exclusives").body.contains("Unicode Guard") "Unicode Guard among the exclusives")
   assert(client.get("/en/exclusives").body.contains("Test Radar") "Test Radar among the exclusives")

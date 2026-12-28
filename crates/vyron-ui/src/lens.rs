@@ -1,7 +1,7 @@
 //! Code lenses: what the language server offers at the end of the line of
 //! a function — run it, its tests, its references, its implementations.
 //! They are asked when the typing pauses, for the document shown; a click
-//! does what they say. Rust, Rythme, Go, Python and Shell have those of VYRON
+//! does what they say. The languages whose tests VYRON finds have its own
 //! too ([`vyron_editor_view::runnable`]).
 
 use crate::workbench::Workbench;
@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::process::unmarked;
 use vyron_core::{Language, script};
 use vyron_editor_view::document::Document;
 pub use vyron_editor_view::lens::*;
@@ -29,7 +30,7 @@ pub(crate) fn own_lenses(doc: &Document, t: &'static vyron_core::Strings) -> Opt
         found,
         |runs| match runs {
             Runnable::Program => t.lens_run,
-            Runnable::Test(_) => t.lens_run_test,
+            Runnable::Test(_) | Runnable::Named(..) => t.lens_run_test,
             Runnable::Tests(_) => t.lens_run_tests,
             Runnable::Benchmark(_) => t.lens_run_benchmark,
         },
@@ -86,10 +87,34 @@ impl Workbench {
             script::hidden,
         );
         let Some((label, line)) = found else {
+            if matches!(runs, Runnable::Named(..)) {
+                let t = self.strings();
+                self.say(Level::Warn, t.tr_not_alone.to_owned());
+                return true;
+            }
             return false;
         };
         self.lens_start(label, line);
         true
+    }
+
+    /// Runs the test at the caret in Test Radar, whatever its language.
+    pub(crate) fn run_test_at_caret(&mut self) {
+        let t = self.strings();
+        let test = self.active.and_then(|index| {
+            let doc = &self.docs[index];
+            let root = unmarked(self.explorer.tree.as_ref()?.root());
+            let path = unmarked(doc.path.as_deref()?);
+            let file = path.strip_prefix(&root).ok()?.to_path_buf();
+            let line = doc.buffer.caret_position().0;
+            let text = doc.buffer.text();
+            let (suite, name) = runnable::test_at(doc.language, &root, &file, &text, line)?;
+            Some(Starts::Test { file, suite, name })
+        });
+        match test {
+            Some(test) => self.start_once_saved(test),
+            None => self.say(Level::Warn, t.tr_none_here.to_owned()),
+        }
     }
 
     /// Asks the lenses of the document shown when its text changed and the

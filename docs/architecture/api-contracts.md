@@ -27,7 +27,7 @@
 | `kept-copies` | 1.0 | Les copies d'avant de ce que l'agent change | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `online-project` | 3.0 | La copie d'un projet ouvert en ligne | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `remote-copy` | 1.0 | La copie d'un dossier d'une autre machine : d'où elle vient, ce qu'il y a là-bas, chaque fichier tel qu'il est arrivé, et ceux qui attendent d'être envoyés | VYRON | [Un projet sur une autre machine](remote-projects.md) |
-| `project-history` | 1.2 | Par projet : le journal, la courbe de santé, les tests passés, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
+| `project-history` | 1.3 | Par projet : le journal, la courbe de santé, les tests passés, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `ai-journal` | 1.0 | `ai-journal/`, ce que l'IA a fait et ce que vous avez répondu : une base SQLite et le repère de sa fin | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `workflow-history` | 1.3 | `workflows/`, chaque enchaînement lancé : ses étapes, comment elles ont fini et leurs dernières lignes | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `workflows-alone` | 1.0 | `workflows/`, les enchaînements que vous laissez démarrer tout seuls, tels que vous les avez vus | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
@@ -114,3 +114,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `workflow-history` | 1.3 | 28/12/2026 | `writes` et `internet` d'une étape, la fin `no_wall` (P3-07) |
 | `workflows-alone` | 1.0 | 28/12/2026 | Première version : un fichier par projet (P3-05) |
 | `state` | 1.3 | 28/12/2026 | Les projets compilés en Release, `release_folders` (P3-09) |
+| `project-history` | 1.3 | 28/12/2026 | `part_of` dans les tests passés : la commande de tous, quand quelques-uns seulement ont été relancés ; un VYRON plus ancien ignore ce champ |

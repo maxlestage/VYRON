@@ -1385,13 +1385,9 @@ pub(crate) mod tests {
                     message: String::new(),
                 })
                 .collect(),
-            at: 0,
             took_ms: 10,
             exit: Some(1),
-            stopped: false,
-            state: None,
-            tail: String::new(),
-            masked: false,
+            ..TestRun::default()
         };
         use TestOutcome::{Failed, Passed};
         let (mut run, _answered) = task(&std::env::temp_dir());

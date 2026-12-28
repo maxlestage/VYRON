@@ -158,6 +158,11 @@ impl Workbench {
     /// Runs the command line of a lens once the files are saved: what runs
     /// is what the person sees.
     pub(crate) fn lens_start(&mut self, label: String, line: String) {
+        self.start_once_saved(Starts::Terminal(label, line));
+    }
+
+    /// Starts this once the files changed are saved, if they are.
+    pub(crate) fn start_once_saved(&mut self, starts: Starts) {
         let path = self.active_document().and_then(|d| d.path.clone());
         if path.is_some_and(|p| !self.may_run_in(&p)) {
             return;
@@ -165,7 +170,7 @@ impl Workbench {
         let dirty: Vec<usize> = (0..self.docs.len())
             .filter(|i| self.docs[*i].is_dirty() && self.docs[*i].path.is_some())
             .collect();
-        self.language.lsp.lens_run = Some((label, line));
+        self.language.lsp.lens_run = Some(starts);
         if !dirty.into_iter().all(|i| self.save(i)) {
             self.language.lsp.lens_run = None;
         }
@@ -180,8 +185,15 @@ impl Workbench {
         {
             return;
         }
-        if let Some((label, line)) = self.language.lsp.lens_run.take() {
-            self.terminal_task(label, line);
+        match self.language.lsp.lens_run.take() {
+            Some(Starts::Terminal(label, line)) => {
+                self.terminal_task(label, line);
+            }
+            Some(Starts::Test { file, suite, name }) => self.with_tool(
+                |w| &mut w.understand.test_radar,
+                |radar, host| radar.run_one(host, &file, &suite, &name),
+            ),
+            None => {}
         }
     }
 

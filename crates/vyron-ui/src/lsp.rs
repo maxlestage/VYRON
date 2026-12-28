@@ -30,6 +30,7 @@ use std::sync::Arc;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
+use vyron_editor_view::lens::Starts;
 pub use vyron_editor_view::lsp::*;
 pub use vyron_editor_view::lsp::{Mark, from_lsp, severity_color, to_lsp};
 use vyron_filesystem::DocumentAt;

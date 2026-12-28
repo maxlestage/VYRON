@@ -470,6 +470,7 @@ impl Domain {
             | CommandId::ShowWorkflows
             | CommandId::ShowKnowledgeMap
             | CommandId::ShowTestRadar
+            | CommandId::RunTestAtCaret
             | CommandId::ShowChangelogWriter
             | CommandId::ShowRepoWeight
             | CommandId::ShowHotspots

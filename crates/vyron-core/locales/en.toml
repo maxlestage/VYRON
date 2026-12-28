@@ -283,6 +283,7 @@ commands = [
     "Code Playground: Try Code at Once",
     "Unicode Guard: Characters That Are Not What They Look Like",
     "Test Radar: Tests, Their History and the Flaky Ones",
+    "Test Radar: Run the Test at This Line",
     "Color Studio: the Palette of the Project and Its Contrast",
     "Changelog Writer: Write the Notes of the Next Release",
     "Repo Weight: What Makes the Git Repository Heavy",
@@ -2672,9 +2673,13 @@ ug_unsaved = "{} has unsaved changes: save it first."
 ug_cut = "Only the first 30,000 files were read."
 tr_title = "Test Radar"
 tr_summary = "Tests: {} · runs kept: {}"
-tr_intro = "The tests of the project run from here and read as they pass (Cargo, pytest, Go, Jest, Vitest, Rythme), then kept from one run to the next: what just broke, what is slow, and what passes or fails by chance."
+tr_intro = "The tests of the project, run from here with the tool of your language (Cargo, pytest, Go, Jest, Maven, .NET, PHPUnit…) and read as they pass, then kept from one run to the next: what just broke, what is slow, and what passes or fails by chance."
 tr_command = "Command"
 tr_run = "Run the tests"
+tr_run_one = "Run this test alone"
+tr_run_failed = "Run the failed ones again ({})"
+tr_not_alone = "The tool of this project cannot run this test alone: run them all from Test Radar."
+tr_none_here = "No test at this line: put the caret in a test."
 tr_stop = "Stop"
 tr_running = "Running: {} passed, {} failed, {} skipped"
 tr_no_command = "No test command found in this project: write yours above."
@@ -2697,6 +2702,7 @@ tr_last_failure = "Last failure"
 tr_never_failed = "It never failed."
 tr_flaky_why = "It passed and failed on the same code, or keeps changing: its result depends on chance (order, timing, network…)."
 tr_no_tests = "The command gave no test. The end of its output:"
+tr_rest_badly = "The tests read passed, but the command ended with an error (code {}):"
 tr_stopped = "stopped"
 tr_run_at = "{} · {} passed, {} failed · {}"
 tr_clear = "Forget the history"
@@ -3409,7 +3415,7 @@ gi_env_inspector = "Env Inspector puts the .env files of the project side by sid
 gi_work_journal = "The Work Journal keeps the diary of your days, sending nothing anywhere: each minute spent changing a file, each save, each task run, your notes, and your Git commits. It shows the last four weeks, the detail of a day, the days in a row, and makes the stand-up (what was done last time, and your notes) to paste in the channel of the team. You can stop recording, or erase it all, whenever you like."
 gi_code_playground = "The Code Playground tries a piece of code at once, without making a project or a file: Python, JavaScript, TypeScript, Rust, Go, Ruby, PHP, shell, C, C++, Java, C#, Swift, Dart or Rythme, with the program already installed on the computer. Mod+Enter runs it; the output, the errors, the exit code and the time it took show beside it, and the lines at fault are marked in the code. It can run the code again after each change, give it input to read, stop it when it runs too long. Opened with text selected, it takes that text and its language. Each language keeps its last try from one time to the next."
 gi_unicode_guard = "Unicode Guard reads the whole project for the characters that are not what they look like. Bidirectional controls (Trojan Source) are critical: they make the code shown differ from the code run. Invisible characters and Cyrillic or Greek letters slipped into a Latin word (a Cyrillic “а” in “pаssword”) are high. No-break spaces and control characters are low. Each finding shows its line, the character made visible, its name and its fix: take it out, or replace it with the right letter or a normal space. Fix one, a file, or all at once; files open with unsaved changes are left alone. A byte order mark at the start of a file and composed emoji are not reported."
-gi_test_radar = "Test Radar runs the tests of the project with the command it found (cargo test, pytest, go test, Jest, Vitest, rythme test, facile test) or yours, and reads them as they pass. Each run is kept on your computer (the last 60): a strip shows them, and each test has its history in dots. It points out the test that just broke, the flaky one (passed and failed on the same code, or keeps changing) and the slowest. Pick a test to see its last failure; a click on a file:line of the failure opens it in the editor. If the command gives no test (the project does not build), the end of its output shows."
+gi_test_radar = "Test Radar runs the tests of the project with the command it found or yours, and reads them as they pass or in the report of their tool: Cargo, pytest, Go, Jest, Vitest, Mocha, Node, Bun, Rythme, Facile, bats, Maven, Gradle, .NET, PHPUnit, RSpec, Minitest, Swift, Dart, Mix, Zig, CTest. Each run is kept on your computer (the last 60): a strip shows them, and each test has its history in dots. It points out the test that just broke, the flaky one (passed and failed on the same code, or keeps changing) and the slowest. Pick a test to see its last failure; a click on a file:line of the failure opens it in the editor. “Run this test alone” runs only it, “Run the failed ones again” only those that failed; in the editor, a command runs the test the caret is in. If the command gives no test (the project does not build), the end of its output shows."
 gi_color_studio = "Color Studio gathers in one palette every colour written in the code: #hex, rgb() and hsl() in style sheets, components and code, and from_rgb() in Rust. Pick a colour to see where it is written (a click opens the file), its value in hex, rgb and hsl to copy, and its contrast on white, on black or with another colour of the palette, graded AAA, AA or fail by the WCAG. Colours almost the same (the eye cannot tell them apart) merge in one click, and those a CSS variable already names can be written var(--name) in the style sheets. The Contrast tab lists the CSS rules that write text on a background, the hardest to read first. Files open with unsaved changes are left alone."
 gi_changelog_writer = "Changelog Writer reads the commits since the last Git tag (or the one you choose) and sorts them into the parts of a changelog: breaking changes, added, fixed, performance, changed, removed, security, documentation, dependencies. Conventional commits (feat:, fix:, feat!:, BREAKING CHANGE) are understood, the others are sorted by their first word, in English, French or Spanish; maintenance (tests, CI) is left out. Untick a commit to leave it out. The next version is worked out by SemVer and stays editable. The Markdown follows the Keep a Changelog format, with links to the commits and issues on GitHub, GitLab or Codeberg; copy it, or add it on top of CHANGELOG.md."
 gi_radar = "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line."

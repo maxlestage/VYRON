@@ -284,7 +284,7 @@ fn about(suite: &str, name: &str, focus: &Path) -> bool {
 /// run, the tests failing now, and the unstable ones (passed and failed
 /// in the last runs, on the same code or not).
 pub fn tests(runs: &[Run], focus: Option<&Path>) -> String {
-    let Some(last) = runs.last() else {
+    let Some(last) = crate::test_radar::now(runs) else {
         return "The tests were never run with Test Radar: nothing is known of them.".into();
     };
     let keep = |suite: &str, name: &str| focus.is_none_or(|f| about(suite, name, f));

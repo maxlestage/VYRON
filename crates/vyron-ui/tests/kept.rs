@@ -322,6 +322,7 @@ fn runs() -> Vec<Run> {
             took_ms: 4200,
             exit: Some(101),
             stopped: false,
+            part_of: None,
             state: Some("1f2e3d4c5b6a7988".into()),
             results: vec![
                 result("adds", Outcome::Passed, Some(12), ""),
@@ -337,6 +338,7 @@ fn runs() -> Vec<Run> {
             took_ms: 90,
             exit: None,
             stopped: true,
+            part_of: None,
             state: None,
             results: Vec::new(),
             tail: "error: could not compile `shop`".into(),

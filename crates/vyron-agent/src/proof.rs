@@ -67,6 +67,10 @@ pub fn command(root: &Path, path: Option<&str>) -> Option<String> {
             // Never the runner of another language: it would prove nothing.
             all.iter().position(|s| s.kind == kind)?
         }
+        None if !test_radar::kinds_of(rel).is_empty() => {
+            // Their report says which ones are about it: all of them run.
+            return test_radar::for_file(root, rel, &|_| true).map(|s| s.command);
+        }
         None => 0,
     };
     if all.is_empty() {
@@ -146,6 +150,7 @@ pub fn command(root: &Path, path: Option<&str>) -> Option<String> {
             let alone = tests.then(|| bats::alone(root, &quote(path))).flatten();
             alone.unwrap_or(found.command)
         }
+        Kind::Other(_) => found.command,
     })
 }
 
@@ -185,7 +190,7 @@ fn folder_of_tests<'a>(root: &Path, rel: &'a Path, kind: Kind) -> Option<&'a Pat
                 |c: std::path::Component| matches!(c.as_os_str().to_str(), Some("test" | "tests"));
             !dir.components().any(inside) && bats::is_tested(&root.join(dir))
         }),
-        Kind::Go | Kind::Rythme | Kind::Js => above().find(|dir| tests(dir)),
+        Kind::Go | Kind::Rythme | Kind::Js | Kind::Other(_) => above().find(|dir| tests(dir)),
     }
 }
 
@@ -482,11 +487,9 @@ mod tests {
             command: command.into(),
             took_ms: 1200,
             exit: Some(1),
-            stopped: false,
             state: Some(state.into()),
             results,
-            tail: String::new(),
-            masked: false,
+            ..Run::default()
         }
     }
 
@@ -717,6 +720,32 @@ mod tests {
     }
 
     /// A package without tests, in a project whose tests are above it.
+    /// Those of any language run, with its own tool or not at all.
+    #[test]
+    fn every_language_is_tested_by_its_own_tool() {
+        let dir = folder("languages");
+        let write = |file: &str, text: &str| {
+            let file = dir.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        };
+        write("Cargo.toml", "[package]\nname = \"shop\"\n");
+        write("till/pom.xml", "<project/>");
+        write("till/src/test/java/shop/TillTest.java", "");
+        write("web/composer.json", "{}");
+        write("web/phpunit.xml", "<phpunit/>");
+        let of = |path: &str| command(&dir, Some(path));
+        assert_eq!(
+            of("till/src/main/java/shop/Till.java").as_deref(),
+            Some("cd till && mvn test -fae")
+        );
+        let php = of("web/src/Cart.php").unwrap();
+        assert!(php.starts_with("cd web && php vendor/bin/phpunit"), "{php}");
+        // Never those of Rust, which would prove nothing of it.
+        assert_eq!(of("tool/main.swift"), None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn a_python_package_without_tests_is_tested_from_above() {
         let top = folder("above");

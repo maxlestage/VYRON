@@ -36,6 +36,84 @@ fn a_program_and_a_test_of_python_run_from_their_line() {
     assert_eq!(h.state().terminals().0, [title]);
 }
 
+/// Those of the languages that Test Radar reads the reports of: in a
+/// terminal from their line, or in Test Radar from the caret.
+#[test]
+fn a_test_of_java_runs_from_its_line_and_from_the_caret() {
+    let dir = temp("run-java");
+    let write = |name: &str, text: &str| {
+        let file = dir.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, text).unwrap();
+        file
+    };
+    write("build.gradle", "");
+    write(
+        "report.xml",
+        "<testsuite><testcase name=\"adds()\" classname=\"shop.CartTest\"/></testsuite>\n",
+    );
+    // It says what it was asked, and tells of a test.
+    write(
+        "gradlew",
+        "echo \"$@\" > asked\nmkdir -p build/test-results/test\n\
+         cat report.xml > build/test-results/test/a.xml\n",
+    );
+    write(
+        "gradlew.bat",
+        "@echo %*> asked\r\n@mkdir build\\test-results\\test\r\n\
+         @type report.xml > build\\test-results\\test\\a.xml\r\n",
+    );
+    let file = write(
+        "src/test/java/shop/CartTest.java",
+        "package shop;\n\nclass CartTest {\n    @Test\n    void adds() {\n        total();\n    }\n}\n",
+    );
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(file.clone());
+    settle(&mut h);
+    let start = std::time::Instant::now();
+    while h.query_by_label("Run the test").is_none() {
+        assert!(start.elapsed().as_secs() < 20, "no lens");
+        wait(&mut h, 20);
+    }
+    // Nothing is a test on the first line.
+    h.state_mut().run(CommandId::RunTestAtCaret);
+    settle(&mut h);
+    assert!(!h.state().understand.test_radar.open);
+    h.get_by_label_contains("No test at this line");
+    // From the body of the test, saved first.
+    let text = std::fs::read_to_string(&file).unwrap();
+    let at = text.find("        total();").unwrap();
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.set_caret(at, false);
+    settle(&mut h);
+    h.event(Event::Text(" ".into()));
+    settle(&mut h);
+    h.state_mut().run(CommandId::RunTestAtCaret);
+    let start = std::time::Instant::now();
+    while h.state().understand.test_radar.stats.is_empty() {
+        assert!(start.elapsed().as_secs() < 60, "no test ran");
+        wait(&mut h, 20);
+    }
+    let asked = std::fs::read_to_string(dir.join("asked")).unwrap();
+    assert_eq!(
+        asked.trim(),
+        "cleanTest test --tests shop.CartTest.adds --continue"
+    );
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(saved.contains("\n         total();"), "{saved}");
+    h.get_by_label_contains("Run this test alone");
+    h.key_press(Key::Escape);
+    settle(&mut h);
+    // The word at the end of the line runs it where one sees it.
+    h.get_by_label("Run the test").click();
+    h.run();
+    settle(&mut h);
+    let title = "adds (src/test/java/shop/CartTest.java)".to_owned();
+    assert_eq!(h.state().terminals().0, [title]);
+}
+
 /// Their servers offer it; without one, VYRON does.
 #[test]
 fn a_program_and_a_test_of_rust_and_rythme_run_without_their_server() {

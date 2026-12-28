@@ -1,6 +1,18 @@
 //! Test Radar: the tests of the project run from VYRON, read as they pass
-//! (Cargo, pytest, Go, Jest, Vitest, bats), and kept run after run, to see which
+//! (Cargo, pytest, Go, Jest, Vitest, bats…) or in the report of their tool
+//! ([`reports`]), and kept run after run, to see which
 //! ones broke, which are slow, and which pass or fail by chance (flaky).
+
+mod again;
+mod reports;
+mod spoken;
+mod tools;
+#[cfg(test)]
+mod tried;
+mod written;
+
+pub use again::{Named, again};
+pub use written::{Written, around, for_file, kinds_of, written};
 
 use crate::bats;
 use crate::lines::{self, Line};
@@ -82,6 +94,10 @@ pub struct Run {
     /// how many of those of bats did not run.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tail: String,
+    /// The command it is a part of, when it ran some of its tests only: one
+    /// alone, or those that had failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part_of: Option<String>,
     /// Whether the secrets it says are masked: see [`Run::masked`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub masked: bool,
@@ -103,6 +119,7 @@ impl Run {
         };
         hide(&mut run.command);
         hide(&mut run.tail);
+        run.part_of.iter_mut().for_each(&mut hide);
         for result in &mut run.results {
             hide(&mut result.message);
         }
@@ -110,10 +127,12 @@ impl Run {
         run
     }
 
-    /// Its command, to run it again: none when a part of it was masked.
+    /// Its command, to run it again, or that it is a part of: none when a
+    /// part of it was masked.
     pub fn command_again(&self) -> Option<&str> {
-        let whole = !self.command.is_empty() && !self.command.contains(DOTS);
-        whole.then_some(self.command.as_str())
+        let command = self.part_of.as_ref().unwrap_or(&self.command);
+        let whole = !command.is_empty() && !command.contains(DOTS);
+        whole.then_some(command.as_str())
     }
 
     /// How many tests ended this way.
@@ -137,6 +156,8 @@ pub enum Kind {
     Rythme,
     /// `bats`, for the scripts of a shell.
     Bats,
+    /// The tool of another language: Maven, CTest, PHPUnit…
+    Other(Source),
 }
 
 /// A way to run the tests of a project.
@@ -144,7 +165,8 @@ pub enum Kind {
 pub struct Suggestion {
     /// What it runs.
     pub kind: Kind,
-    /// The command; `{json}` stands for a file the runner writes.
+    /// The command; `{json}` stands for a file the runner writes, and
+    /// `{reports}` for a folder of them.
     pub command: String,
 }
 
@@ -198,6 +220,12 @@ fn with_tools(folder: &Path, top: &Path, tools: &[Source]) -> Vec<Suggestion> {
                     "npx vitest run --reporter=json --outputFile={json}"
                 } else if package.contains("\"jest\"") {
                     "npx jest --json --outputFile={json}"
+                } else if let Some(command) = tools::command(*tool, folder) {
+                    out.push(Suggestion {
+                        kind: Kind::Js,
+                        command,
+                    });
+                    continue;
                 } else {
                     continue;
                 };
@@ -217,7 +245,10 @@ fn with_tools(folder: &Path, top: &Path, tools: &[Source]) -> Vec<Suggestion> {
                 let own = python::command_in(folder, top);
                 (Kind::Pytest, format!("{own} {words}"))
             }
-            _ => continue,
+            _ => match tools::command(*tool, folder) {
+                Some(command) => (Kind::Other(*tool), command),
+                None => continue,
+            },
         };
         out.push(Suggestion { kind, command });
     }
@@ -301,6 +332,8 @@ static RYTHME_COMMAND: LazyLock<Regex> = LazyLock::new(|| {
         r#"(?:^|[;&|(])\s*(?:\w+=\S*\s+)*(?:\S*[/\\])?(rythme|facile)(?:\.exe)?["']?\s(?:[^;&|]*?\s)?test\b([^;&|]*)"#,
     )
 });
+static CARGO_COMMAND: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"\bcargo\s+(?:\S+\s+)*?(?:test|t|nextest)\b"));
 static GO_COMMAND: LazyLock<Regex> = LazyLock::new(|| crate::pattern::fixed(r"\bgo\s+test\b"));
 // A duration has the decimal sign of the language: `1.25 s` or `1,25 s`.
 static RYTHME_TEST: LazyLock<Regex> =
@@ -359,6 +392,13 @@ pub struct Reader {
     unittest_test: Option<(String, String)>,
     /// What bats writes, when it runs: other tools write the like (TAP).
     bats: Option<bats::Reader>,
+    /// What a tool that names each of its tests writes.
+    spoken: Option<spoken::Reader>,
+    /// Whether the lines are those of a tool read here: a test of theirs may
+    /// write what another tool would.
+    ours: bool,
+    /// Whether a report told the tests.
+    told: bool,
     /// The last lines, in case no test is found.
     tail: Vec<String>,
 }
@@ -433,6 +473,8 @@ impl Reader {
     pub fn of(command: &str, root: &Path) -> Reader {
         let mut reader = Reader {
             bats: bats::Reader::of(command, &folder_of(command, root)),
+            spoken: spoken::Reader::of(command, &folder_of(command, root)),
+            ours: spoken::is_read_elsewhere(command),
             ..Reader::default()
         };
         if let Some(c) = UNITTEST_COMMAND.captures(command) {
@@ -484,10 +526,24 @@ impl Reader {
     }
 
     /// Whether what `command` writes on its two outputs is read together:
-    /// the mark of a test and why it failed, in Rythme, or the name of a
-    /// package and why it does not build, in Go.
+    /// the mark of a test and why it failed, in Rythme, the name of a
+    /// package and why it does not build, in Go, or the program of the tests
+    /// and the tests themselves, in Rust.
     fn mixes_outputs(command: &str) -> bool {
-        RYTHME_COMMAND.is_match(command) || GO_COMMAND.is_match(command)
+        RYTHME_COMMAND.is_match(command)
+            || CARGO_COMMAND.is_match(command)
+            || GO_COMMAND.is_match(command)
+            || spoken::mixes_outputs(command)
+    }
+
+    /// Whether what `command` writes tells its tests nowhere: neither in its
+    /// lines, as far as is known, nor in a file it is given.
+    fn needs_reports(command: &str) -> bool {
+        !spoken::is_read_elsewhere(command)
+            && spoken::Reader::of(command, Path::new("")).is_none()
+            && !["{json}", reports::HERE]
+                .iter()
+                .any(|given| command.contains(given))
     }
 
     /// The file whose tests come next, when a line says it.
@@ -514,6 +570,15 @@ impl Reader {
         self.tail.push(line.to_owned());
         if self.tail.len() > 80 {
             self.tail.remove(0);
+        }
+        if self.spoken.is_none() && !self.ours && self.results.is_empty() {
+            self.spoken = spoken::Reader::starting(line);
+        }
+        if let Some(spoken) = &mut self.spoken {
+            spoken.line(line, &mut self.results);
+            if !self.ours {
+                return;
+            }
         }
         // Another runner may write in the same output: the rest is its own,
         // and what one of its failures says until bats starts.
@@ -952,10 +1017,27 @@ impl Reader {
         });
     }
 
+    /// Takes the tests told by reports: they say more than the lines did.
+    pub(crate) fn told(&mut self, told: Vec<TestResult>) {
+        if told.is_empty() {
+            return;
+        }
+        // XCTest writes its own in its lines only.
+        if !matches!(self.spoken, Some(spoken::Reader::Swift(_))) {
+            self.results.clear();
+            self.go_pending.clear();
+        }
+        self.results.extend(told);
+        self.told = true;
+    }
+
     /// The tests found, and the end of the output if there were none; with
     /// those of bats, what ShellCheck said after them, and how many did not
     /// run.
     pub fn finish(mut self) -> (Vec<TestResult>, String) {
+        if let Some(spoken) = self.spoken.take() {
+            spoken.finish(&mut self.results);
+        }
         name_examples(&mut self.results);
         for r in &mut self.results {
             if let Some(said) = self.go_broken.remove(&r.suite)
@@ -968,7 +1050,10 @@ impl Reader {
         }
         let bats = self.bats.map(|bats| (bats.unfinished(), bats.said));
         let (unfinished, said) = bats.unwrap_or_default();
-        let mut tail = match self.results.is_empty() {
+        // Something else than a test may have gone wrong.
+        let failed = |r: &TestResult| r.outcome == Outcome::Failed;
+        let nowhere = self.told && !self.results.iter().any(failed);
+        let mut tail = match self.results.is_empty() || nowhere {
             true => self.tail,
             false => said,
         };
@@ -1021,7 +1106,7 @@ fn name_examples(results: &mut [TestResult]) {
 }
 
 /// The folder a command runs its tests in: `cd site && …` goes there first.
-fn folder_of(command: &str, root: &Path) -> PathBuf {
+pub fn folder_of(command: &str, root: &Path) -> PathBuf {
     let c = ELSEWHERE.captures(command);
     let folder = c.as_ref().and_then(|c| c.iter().skip(1).flatten().next());
     folder.map_or_else(|| root.to_path_buf(), |folder| root.join(folder.as_str()))
@@ -1211,14 +1296,47 @@ pub fn code_state(root: &Path) -> Option<String> {
 /// A command of tests as somebody would type it to read what it prints:
 /// without the options that write the results in the file of [`run`].
 pub fn to_read(command: &str) -> String {
-    if !command.contains("{json}") {
+    if !command.contains("{json}") && !command.contains(reports::HERE) {
         return command.to_owned();
     }
     let ours = |word: &str| {
-        word.contains("{json}") || matches!(word, "--json" | "--reporter=json" | "--outputFile")
+        word.contains("{json}")
+            || word.contains(reports::HERE)
+            || matches!(word, "--json" | "--reporter=json" | "--outputFile")
     };
-    let words: Vec<&str> = command.split(' ').filter(|word| !ours(word)).collect();
-    words.join(" ")
+    // `--log-junit {reports}/phpunit.xml`, `--logger trx`.
+    let before = |word: &str| {
+        matches!(
+            word,
+            "--output-junit"
+                | "--results-directory"
+                | "--log-junit"
+                | "--out"
+                | "--xunit-output"
+                | "--reporter-option"
+                | "--logger"
+                | "--reporter"
+                | "--test-reporter=junit"
+                | "--reporter=junit"
+        )
+    };
+    let words: Vec<&str> = command.split(' ').collect();
+    let mut kept: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while let Some(word) = words.get(i) {
+        let next = words.get(i + 1).copied().unwrap_or_default();
+        let is_value = ours(next) || matches!(next, "trx" | "xunit");
+        i += 1;
+        if before(word) {
+            // Its value goes with it.
+            i += usize::from(is_value && !word.contains('='));
+        } else if *word == "--format" && matches!(next, "json" | "progress") {
+            i += 1;
+        } else if !ours(word) {
+            kept.push(word);
+        }
+    }
+    kept.join(" ")
 }
 
 /// The file where a runner writes its results. It goes with the run that
@@ -1301,6 +1419,15 @@ pub fn run_within(
     // Named after the run: another one of the same folder has its own.
     let temp = within.temp.unwrap_or_else(std::env::temp_dir);
     let json = Results(temp.join(format!("vyron-tests-{id}.json")));
+    let folder = match reports::Folder::of(command, temp.join(format!("vyron-tests-{id}"))) {
+        Ok(folder) => folder,
+        Err(e) => {
+            run.tail = e.to_string();
+            return (run, false);
+        }
+    };
+    // Those a tool leaves in the project, when nothing else tells its tests.
+    let left = Reader::needs_reports(command).then(|| reports::Before::of(root));
     let mut env = within.env;
     for (name, value) in [
         ("CARGO_TERM_COLOR", "never"),
@@ -1313,7 +1440,8 @@ pub fn run_within(
     }
     let order = Order {
         id,
-        command: command.replace("{json}", &json.0.to_string_lossy()),
+        command: reports::Folder::put(folder.as_ref(), command)
+            .replace("{json}", &quote(&json.0.to_string_lossy())),
         through: within.through,
         folder: root.to_path_buf(),
         limit: within.limit,
@@ -1366,10 +1494,20 @@ pub fn run_within(
     }
     // Code that changed meanwhile: nobody knows which one the tests saw.
     run.state = before.filter(|before| state().as_ref() == Some(before));
+    let mut told = folder.map(|folder| folder.read(root)).unwrap_or_default();
+    if let Some(left) = left {
+        told.extend(left.read_new(root));
+    }
+    let by_report = !told.is_empty();
+    reader.told(told);
     let (mut results, tail) = reader.finish();
     place_in_go(&mut results, root);
+    reports::find_files(&mut results, root);
     place_from(&mut results, command, root);
     run.tail = tail;
+    if by_report && run.exit == Some(0) {
+        run.tail.clear();
+    }
     if let Some(text) = json.text() {
         results.extend(read_js(&text, root));
         if !results.is_empty() {
@@ -1391,6 +1529,50 @@ pub struct History {
 
 /// The most runs kept.
 pub const MOST_RUNS: usize = 60;
+/// The most of them that ran a part of the tests only: running one again and
+/// again while it is repaired does not push out what all of them said.
+const MOST_PARTS: usize = 20;
+
+/// Adds a run to those kept, oldest first, and forgets what is too much.
+pub fn push(runs: &mut Vec<Run>, run: Run) {
+    runs.push(run);
+    let mut parts = runs.iter().filter(|r| r.part_of.is_some()).count();
+    runs.retain(|r| {
+        let extra = r.part_of.is_some() && parts > MOST_PARTS;
+        parts -= usize::from(extra);
+        !extra
+    });
+    runs.drain(..runs.len().saturating_sub(MOST_RUNS));
+}
+
+/// Where the tests are now: the last run of all of them, with what those that
+/// ran some of them again said since. None when nothing was run.
+pub fn now(runs: &[Run]) -> Option<Run> {
+    let whole = runs.iter().rposition(|r| r.part_of.is_none());
+    let mut now = runs.get(whole.unwrap_or(0))?.clone();
+    for later in &runs[whole.unwrap_or(0) + 1..] {
+        let mut place: HashMap<String, usize> = now
+            .results
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.key(), i))
+            .collect();
+        for r in &later.results {
+            match place.get(&r.key()) {
+                Some(i) => now.results[*i] = r.clone(),
+                None => {
+                    place.insert(r.key(), now.results.len());
+                    now.results.push(r.clone());
+                }
+            }
+        }
+        // The code changed since: the tests did not all see the same one.
+        now.state = now
+            .state
+            .filter(|state| later.state.as_ref() == Some(state));
+    }
+    Some(now)
+}
 
 impl History {
     /// The history of a project, in a folder of VYRON.
@@ -1427,6 +1609,13 @@ impl History {
             }
         }
         runs.push(Line::new(run.masked())?);
+        let is_part = |line: &Line<Run>| line.says.as_ref().is_some_and(|r| r.part_of.is_some());
+        let mut parts = runs.iter().filter(|line| is_part(line)).count();
+        runs.retain(|line| {
+            let extra = is_part(line) && parts > MOST_PARTS;
+            parts -= usize::from(extra);
+            !extra
+        });
         lines::write(&self.file, &runs, MOST_RUNS)
     }
 
@@ -1558,8 +1747,8 @@ pub fn analyse(runs: &[Run]) -> Vec<Stats> {
         s.median_ms = times.get(times.len() / 2).copied();
         out.push(s);
     }
-    // The order of the last run first.
-    if let Some(last) = runs.last() {
+    // The order of the last run of them all first.
+    if let Some(last) = now(runs) {
         let place: HashMap<String, usize> = last
             .results
             .iter()
@@ -1573,7 +1762,7 @@ pub fn analyse(runs: &[Run]) -> Vec<Stats> {
 
 static PLACE: LazyLock<Regex> = LazyLock::new(|| {
     crate::pattern::fixed(
-        r"((?:\b[A-Za-z]:[/\\])?[A-Za-z0-9_.\-/\\]+\.(?:rs|ry|py|go|js|ts|jsx|tsx|mjs|cjs|mts|cts|rb|java|kt|cs|cpp|cc|c|h|hpp|swift|dart|php|sh|bash|zsh|ksh|bats)):(\d+)",
+        r"((?:\b[A-Za-z]:[/\\])?[A-Za-z0-9_.\-/\\]+\.(?:rs|ry|py|go|js|ts|jsx|tsx|mjs|cjs|mts|cts|rb|java|kt|kts|groovy|scala|cs|fs|vb|cpp|cxx|cc|c|h|hh|hpp|hxx|m|mm|swift|dart|php|ex|exs|zig|sh|bash|zsh|ksh|bats)):(\d+)",
     )
 });
 
@@ -1585,6 +1774,17 @@ static PYTHON_PLACE: LazyLock<Regex> =
 /// project first; once each.
 pub fn places(message: &str, root: &Path) -> Vec<(PathBuf, usize)> {
     let mut out: Vec<(PathBuf, usize)> = Vec::new();
+    // A path ends at the first space, but that of the project may have some.
+    let mut message = std::borrow::Cow::Borrowed(message);
+    for root in [root.to_path_buf(), process::plain(root)] {
+        let root = root.to_string_lossy();
+        let odd = |c: char| !c.is_ascii_alphanumeric() && !"_.-/\\:?".contains(c);
+        if root.contains(odd) && message.contains(&*root) {
+            let inside = message.replace(&format!("{root}/"), "");
+            message = inside.replace(&format!("{root}\\"), "").into();
+        }
+    }
+    let message = &*message;
     let found = PLACE.captures_iter(message);
     for c in found.chain(PYTHON_PLACE.captures_iter(message)) {
         let raw = c[1].trim_start_matches("./");
@@ -2524,6 +2724,30 @@ Ran 7 tests in 0.001s
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// Cargo says which program it starts on one output, and that program its
+    /// tests on the other: each keeps its own.
+    #[test]
+    #[cfg(unix)]
+    fn the_two_outputs_of_cargo_keep_their_order() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("vyron-test-cargo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join("cargo");
+        let script = "#!/bin/sh\ni=0; while [ $i -lt 40 ]; do i=$((i+1))\n\
+            echo \"     Running tests/s$i.rs (target/debug/deps/s$i-0123456789abcdef)\" >&2\n\
+            echo \"test in_s$i ... ok\"; done\n";
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for command in ["./cargo test", "./cargo +stable -q test --no-fail-fast"] {
+            let stop = AtomicBool::new(false);
+            let run = run(&dir, command, &[], &|| true, &stop, &mut |_| {});
+            assert_eq!(run.count(Outcome::Passed), 40);
+            let own = |r: &TestResult| r.name == format!("in_{}", r.suite);
+            assert!(run.results.iter().all(own), "{:?}", run.results);
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     #[cfg(unix)]
     fn the_two_outputs_of_rythme_keep_their_order() {
@@ -2667,10 +2891,13 @@ Ran 7 tests in 0.001s
             places(&found[1].message, &dir),
             [(PathBuf::from("tests/cart.bats"), 8)]
         );
-        // From another folder, and another tool that writes the same way.
+        // From another folder, and another tool that writes the same way: they
+        // are its tests, and no file of bats is said to have them.
         let mut reader = Reader::of("cd shop && node --test", &dir);
         said.lines().for_each(|line| reader.line(line));
-        assert!(reader.finish().0.is_empty());
+        let found = reader.finish().0;
+        assert_eq!(found.len(), 4);
+        assert!(found.iter().all(|r| r.suite.is_empty()));
         std::fs::remove_dir_all(&dir).ok();
     }
 

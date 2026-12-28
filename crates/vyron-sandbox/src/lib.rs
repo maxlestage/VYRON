@@ -411,6 +411,9 @@ mod tests {
         let copy = std::env::temp_dir();
         let wall = Wall::around(&copy, &own, &person, Network::Own).unwrap();
         let own = own.canonicalize().unwrap();
+        // Its programs are given the short form, that `cmd` can go to.
+        #[cfg(windows)]
+        let own = windows::plain(&own);
         let of = |name: &str| wall.env().iter().find(|(n, _)| n == name).unwrap();
         assert_eq!(of("HOME").1, Some(own.join("home").into()));
         assert_eq!(of("TMPDIR").1, Some(own.join("tmp").into()));

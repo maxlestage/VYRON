@@ -171,31 +171,55 @@ pub fn rythme_line(
     Some((title, shell_line(app.as_deref(), &line)))
 }
 
+/// What starts once the files are saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Starts {
+    /// A command, in a terminal: its title and its line.
+    Terminal(String, String),
+    /// A test, in Test Radar.
+    Test {
+        /// Its file, from the project.
+        file: std::path::PathBuf,
+        /// Its class, or its file.
+        suite: String,
+        /// Its name.
+        name: String,
+    },
+}
+
 /// A command line for the terminal: into a folder, then the words, each
 /// quoted when it needs it, for the shell of the terminal.
 pub fn shell_line(folder: Option<&Path>, words: &[String]) -> String {
-    let quote = |w: &str| -> String {
-        let plain = !w.is_empty()
-            && w.chars()
-                .all(|c| c.is_alphanumeric() || "-_./:=+,@%".contains(c));
-        if plain {
-            w.to_owned()
-        } else if cfg!(windows) {
-            format!("'{}'", w.replace('\'', "''"))
-        } else {
-            format!("'{}'", w.replace('\'', r"'\''"))
-        }
-    };
-    let line: Vec<String> = words.iter().map(|w| quote(w)).collect();
+    let line: Vec<String> = words.iter().map(|w| quoted(w)).collect();
     let mut line = line.join(" ");
     // PowerShell only shows a quoted path, unless told to run it.
     if cfg!(windows) && line.starts_with('\'') {
         line.insert_str(0, "& ");
     }
+    line_in(folder, &line)
+}
+
+/// A word for the shell of the terminal.
+fn quoted(word: &str) -> String {
+    let plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_alphanumeric() || "-_./:=+,@%".contains(c));
+    if plain {
+        word.to_owned()
+    } else if cfg!(windows) {
+        format!("'{}'", word.replace('\'', "''"))
+    } else {
+        format!("'{}'", word.replace('\'', r"'\''"))
+    }
+}
+
+/// A command line for the terminal, into a folder first.
+pub fn line_in(folder: Option<&Path>, line: &str) -> String {
     match folder {
         // `;` goes in every shell the terminal opens.
-        Some(folder) => format!("cd {}; {line}", quote(&folder.to_string_lossy())),
-        None => line,
+        Some(folder) => format!("cd {}; {line}", quoted(&folder.to_string_lossy())),
+        None => line.to_owned(),
     }
 }
 

@@ -362,6 +362,12 @@ const KNOWN: &[Known] = &[
         why: "the results of the tests, in the temporary folder",
     },
     Known {
+        file: "vyron-understand/src/test_radar/reports.rs",
+        functions: &["of", "drop"],
+        settled: true,
+        why: "where a tool writes its report, in the temporary folder",
+    },
+    Known {
         file: "vyron-ui/src/domains/online.rs",
         functions: &["online_bring"],
         settled: true,

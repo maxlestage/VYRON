@@ -699,9 +699,8 @@ pub struct LspState {
     /// The documents waiting for their formatting before being saved, and
     /// until when.
     pub format_saves: HashMap<DocumentId, std::time::Instant>,
-    /// What a lens runs once the files are saved: the title of the
-    /// terminal, and its command line.
-    pub lens_run: Option<(String, String)>,
+    /// What a lens runs once the files are saved.
+    pub lens_run: Option<crate::lens::Starts>,
     /// The window of help about the server of a language.
     pub help: Option<Language>,
     /// Languages already said to have no server.

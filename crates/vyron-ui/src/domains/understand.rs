@@ -75,6 +75,7 @@ impl Workbench {
             CommandId::ShowWorkflows => self.show_tool(|w| &mut w.understand.workflows),
             CommandId::ShowKnowledgeMap => self.show_tool(|w| &mut w.understand.knowledge),
             CommandId::ShowTestRadar => self.show_tool(|w| &mut w.understand.test_radar),
+            CommandId::RunTestAtCaret => self.run_test_at_caret(),
             CommandId::ShowChangelogWriter => self.show_tool(|w| &mut w.understand.changelog),
             CommandId::ShowRepoWeight => self.show_tool(|w| &mut w.understand.repo_weight),
             CommandId::PinNote => self.pin_note(),

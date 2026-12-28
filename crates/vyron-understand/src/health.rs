@@ -286,8 +286,14 @@ pub fn assess(found: &Found) -> Health {
             format!("{} › {}", s.suite, s.name)
         }
     };
-    let failed_last =
-        |s: &crate::test_radar::Stats| matches!(s.outcomes.last(), Some(Some(Outcome::Failed)));
+    // In the last run, and in those of some of its tests since.
+    let now = crate::test_radar::now(&found.runs);
+    let failed = now.iter().flat_map(|now| &now.results);
+    let failed: BTreeSet<String> = failed
+        .filter(|r| r.outcome == Outcome::Failed)
+        .map(|r| r.key())
+        .collect();
+    let failed_last = |s: &crate::test_radar::Stats| failed.contains(&s.key());
     let failing: Vec<Item> = stats
         .iter()
         .filter(|s| failed_last(s))

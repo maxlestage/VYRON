@@ -129,7 +129,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 401],
+    pub commands: [&'static str; 402],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -4414,6 +4414,14 @@ pub struct Strings {
     pub tr_command: &'static str,
     /// Test Radar: run the tests.
     pub tr_run: &'static str,
+    /// Test Radar: run the test chosen alone.
+    pub tr_run_one: &'static str,
+    /// Test Radar: run those that failed again, and how many they are.
+    pub tr_run_failed: &'static str,
+    /// Test Radar: a tool cannot run this test alone.
+    pub tr_not_alone: &'static str,
+    /// Test Radar: no test at the line of the caret.
+    pub tr_none_here: &'static str,
     /// Test Radar: stop the run.
     pub tr_stop: &'static str,
     /// Test Radar: a run going: passed, failed, skipped so far.
@@ -4458,6 +4466,8 @@ pub struct Strings {
     pub tr_flaky_why: &'static str,
     /// Test Radar: the command gave no test; the end of its output follows.
     pub tr_no_tests: &'static str,
+    /// Test Radar: the tests read passed, the command did not end well.
+    pub tr_rest_badly: &'static str,
     /// Test Radar: a run that was stopped.
     pub tr_stopped: &'static str,
     /// Test Radar: a run in the strip: when, passed, failed, took.

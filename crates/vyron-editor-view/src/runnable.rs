@@ -1,6 +1,7 @@
-//! What VYRON offers to run by itself in Rust, Rythme, Go, Python and Shell,
-//! at the end of its line as the code lenses of a server: a program, a test,
-//! the tests of a class or of a module. Pyright has no lenses, and gopls keeps
+//! What VYRON offers to run by itself, at the end of its line as the code
+//! lenses of a server: in Rust, Rythme, Go, Python and Shell, a program, a
+//! test, the tests of a class or of a module; in the other languages, the
+//! tests that Test Radar knows how to run alone. Pyright has no lenses, and gopls keeps
 //! those of the tests off; those of Rust and of Rythme take the place of
 //! these. They are read from the text, so they are there without a server too.
 
@@ -11,6 +12,7 @@ use vyron_core::process::unmarked;
 use vyron_core::rust::{self, Target};
 use vyron_core::{Language, go as golang, python, rythme, script};
 use vyron_lsp::proto::{CodeLens, LensCommand, Position, Range, uri};
+use vyron_understand::test_radar;
 
 /// The command of these lenses, which no server knows.
 pub const COMMAND: &str = "vyron.run";
@@ -31,6 +33,9 @@ pub enum Runnable {
     Tests(String),
     /// One benchmark.
     Benchmark(String),
+    /// One test, as its tool names it: its class, or none for its file, and
+    /// its name, which may be a sentence.
+    Named(Option<String>, String),
 }
 
 impl Runnable {
@@ -40,6 +45,7 @@ impl Runnable {
             Runnable::Test(name) => vec![json!("test"), json!(name)],
             Runnable::Tests(name) => vec![json!("tests"), json!(name)],
             Runnable::Benchmark(name) => vec![json!("benchmark"), json!(name)],
+            Runnable::Named(suite, name) => vec![json!("named"), json!(suite), json!(name)],
         }
     }
 
@@ -52,6 +58,12 @@ impl Runnable {
         let kind = arguments.first()?.as_str()?;
         if kind == "program" {
             return Some(Runnable::Program);
+        }
+        // Any words: each is quoted for the shell with what runs it.
+        if kind == "named" {
+            let suite = arguments.get(1)?.as_str().map(str::to_owned);
+            let name = arguments.get(2)?.as_str()?.to_owned();
+            return Some(Runnable::Named(suite, name));
         }
         let name = arguments.get(1)?.as_str()?;
         if !name.split("::").all(is_name) {
@@ -82,7 +94,24 @@ fn name_of(text: &str) -> &str {
 /// Whether VYRON finds by itself what a file of this language runs.
 pub fn reads(language: Language) -> bool {
     offered_by_server(language)
-        || matches!(language, Language::Go | Language::Python | Language::Shell)
+        || matches!(
+            language,
+            Language::Go
+                | Language::Python
+                | Language::Shell
+                | Language::Java
+                | Language::Kotlin
+                | Language::Groovy
+                | Language::Scala
+                | Language::CSharp
+                | Language::Php
+                | Language::Ruby
+                | Language::Swift
+                | Language::JavaScript
+                | Language::TypeScript
+                | Language::Dart
+                | Language::Elixir
+        )
 }
 
 /// Whether the server of a language offers the same: once it answers, its
@@ -110,10 +139,50 @@ pub fn found(language: Language, file: &Path, text: &str) -> Vec<(usize, Runnabl
         // One without this line is read by another one: nothing runs it.
         Language::Shell => match shell_runner(text) {
             Some(_) => vec![(0, Runnable::Program)],
-            None => Vec::new(),
+            None => named(file, text),
         },
-        _ => Vec::new(),
+        _ => named(file, text),
     }
+}
+
+/// The tests that Test Radar finds in a file.
+fn named(file: &Path, text: &str) -> Vec<(usize, Runnable)> {
+    let tests = test_radar::written(file, text).into_iter();
+    tests
+        .map(|test| (test.line, Runnable::Named(test.suite, test.name)))
+        .collect()
+}
+
+/// The test at a line of `file`, a path from the project `root`: its suite
+/// and its name, as [`test_radar::again`] takes them.
+pub fn test_at(
+    language: Language,
+    root: &Path,
+    file: &Path,
+    text: &str,
+    line: usize,
+) -> Option<(String, String)> {
+    let whole = root.join(file);
+    let mut tests = found(language, &whole, text);
+    tests.retain(|(_, runs)| matches!(runs, Runnable::Test(_) | Runnable::Named(..)));
+    let lines: Vec<usize> = tests.iter().map(|(at, _)| *at).collect();
+    let (_, runs) = tests.swap_remove(test_radar::around(text, &lines, line)?);
+    let slashed = |path: &Path| path.to_string_lossy().replace('\\', "/");
+    Some(match runs {
+        Runnable::Named(suite, name) => (suite.unwrap_or_else(|| slashed(file)), name),
+        Runnable::Test(name) => match language {
+            Language::Rust => {
+                let place = rust::place(&whole, Some(root))?;
+                let mut inside = place.module;
+                inside.push(name);
+                (place.package, inside.join("::"))
+            }
+            // Its package, by its folder.
+            Language::Go => (slashed(file.parent()?), name),
+            _ => (slashed(file), name),
+        },
+        _ => return None,
+    })
 }
 
 /// What a script of a shell says runs it.
@@ -398,6 +467,22 @@ pub fn line(
     let shown = slashed(file.strip_prefix(&project).unwrap_or(&file));
     let here = file.file_name()?.to_string_lossy().into_owned();
     let own = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+    if let Runnable::Named(suite, name) = runs {
+        let rel = file.strip_prefix(&project).ok()?;
+        let suite = suite.as_deref().unwrap_or(&shown);
+        let tool = test_radar::for_file(&project, rel, &|_| true)?;
+        let again = test_radar::again(&tool.command, &project, &[(suite, name)])?;
+        let title = format!("{name} ({shown})");
+        // It goes to the folder of its own project by itself.
+        let from = test_radar::folder_of(&tool.command, &project);
+        let line = match again.starts_with("cd ") {
+            true => again.split_once(" && ")?.1,
+            false => &again,
+        };
+        let line = test_radar::to_read(line);
+        let from = Some(from).filter(|from| open.map(unmarked).as_deref() != Some(from.as_path()));
+        return Some((title, crate::lens::line_in(from.as_deref(), &line)));
+    }
     let (from, words) = match language {
         Language::Rust => {
             let place = rust::place(&file, None)?;
@@ -428,6 +513,7 @@ pub fn line(
                     words.extend(own(&[&inside(name), "--", "--exact", "--include-ignored"]));
                 }
                 Runnable::Tests(name) => words.push(format!("{}::", inside(name))),
+                Runnable::Named(..) => return None,
             }
             // Of this package alone, whatever the project holds.
             (place.folder, words)
@@ -450,6 +536,7 @@ pub fn line(
                 Runnable::Benchmark(name) => {
                     own(&["test", "-run", "^$", "-bench", &format!("^{name}$"), what])
                 }
+                Runnable::Named(..) => return None,
             });
             (folder.to_path_buf(), words)
         }
@@ -467,6 +554,7 @@ pub fn line(
                 None => python::command_for(folder, &base),
             }];
             words.extend(match runs {
+                Runnable::Named(..) => return None,
                 Runnable::Program => own(&[&shown]),
                 Runnable::Test(name) | Runnable::Tests(name) | Runnable::Benchmark(name) => {
                     let shown = slashed(file.strip_prefix(&base).unwrap_or(&file));
@@ -502,9 +590,10 @@ pub fn line(
     // Two files never share a terminal: running one would stop the other.
     let title = match runs {
         Runnable::Program => shown,
-        Runnable::Test(name) | Runnable::Tests(name) | Runnable::Benchmark(name) => {
-            format!("{name} ({shown})")
-        }
+        Runnable::Test(name)
+        | Runnable::Tests(name)
+        | Runnable::Benchmark(name)
+        | Runnable::Named(_, name) => format!("{name} ({shown})"),
     };
     let from = Some(from).filter(|from| open.map(unmarked).as_deref() != Some(from.as_path()));
     Some((title, shell_line(from.as_deref(), &words)))
@@ -568,7 +657,7 @@ mod tests {
         assert_eq!(of("cart.py", tests), [(31, Runnable::Program)]);
         assert!(offered_by_server(Language::Rust), "its server has them too");
         assert!(!offered_by_server(Language::Python));
-        assert!(!reads(Language::Ruby));
+        assert!(!reads(Language::Css));
     }
 
     #[test]
@@ -976,5 +1065,116 @@ fn alone() {}
         for bad in ["a; rm", "a\rb", "", "a::", "-x"] {
             assert_eq!(Runnable::of(COMMAND, &[json!("test"), json!(bad)]), None);
         }
+    }
+
+    fn shop(name: &str, files: &[(&str, &str)]) -> PathBuf {
+        let top = std::env::temp_dir().join(format!("vyron-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        for (file, text) in files {
+            let file = top.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        top
+    }
+
+    /// The languages whose tests Test Radar runs have them at their line too.
+    #[test]
+    fn a_test_of_any_language_runs_from_its_line() {
+        let java = "package shop;\n\nclass CartTest {\n    @Test\n    void adds() {\n    }\n}\n";
+        let js = "describe(\"cart\", () => {\n  it(\"has a (b)\", () => {});\n});\n";
+        let top = shop(
+            "runnable-named",
+            &[
+                ("till/pom.xml", "<project/>"),
+                ("till/src/test/java/shop/CartTest.java", java),
+                ("package.json", "{\"devDependencies\": {\"jest\": \"30\"}}"),
+                ("test/cart.test.js", js),
+            ],
+        );
+        let run = |language, file: &str, text: &str| {
+            let file = top.join(file);
+            let found = found(language, &file, text);
+            let [(at, runs)] = &found[..] else {
+                panic!("{found:?}");
+            };
+            // What the lens holds is what it runs.
+            let list = lenses(language, &file, found.clone(), |_| "Run the test");
+            let command = list[0].command.clone().unwrap();
+            let back = Runnable::of(&command.command, &command.arguments).unwrap();
+            assert_eq!(&back, runs);
+            let line = line(&back, language, &file, text, &top, Some(&top), |_| None);
+            (*at, line.unwrap())
+        };
+        let (at, (title, line)) = run(
+            Language::Java,
+            "till/src/test/java/shop/CartTest.java",
+            java,
+        );
+        assert_eq!(at, 4);
+        assert_eq!(title, "adds (till/src/test/java/shop/CartTest.java)");
+        let till = top.join("till");
+        let from = unmarked(&till);
+        assert!(
+            line.starts_with("cd ") && line.contains(&*from.to_string_lossy()),
+            "{line}"
+        );
+        let words =
+            "; mvn test -fae \"-Dtest=shop.CartTest#adds\" -Dsurefire.failIfNoSpecifiedTests=false";
+        assert!(line.ends_with(words), "{line}");
+        let (at, (_, line)) = run(Language::JavaScript, "test/cart.test.js", js);
+        assert_eq!(at, 1);
+        let name = script::quote(r"^(cart has a \(b\))$");
+        assert_eq!(
+            line,
+            format!("npx jest -t {name} --runTestsByPath test/cart.test.js")
+        );
+        // Nothing runs one of a language that the project does not test.
+        let other = Runnable::Named(None, "adds".into());
+        let swift = top.join("a.swift");
+        let none = super::line(
+            &other,
+            Language::Swift,
+            &swift,
+            "",
+            &top,
+            Some(&top),
+            |_| None,
+        );
+        assert_eq!(none, None);
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[test]
+    fn the_test_at_a_line_is_named_as_its_tool_does() {
+        let rust = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn adds() {\n        assert!(true);\n    }\n}\n";
+        let go = "package cart\n\nfunc TestAdds(t *testing.T) {\n\tt.Log()\n}\n";
+        let python = "class TestCart:\n    def test_adds(self):\n        assert True\n";
+        let top = shop(
+            "runnable-at",
+            &[
+                ("Cargo.toml", "[package]\nname = \"shop\"\n"),
+                ("src/lib.rs", ""),
+                ("src/cart.rs", rust),
+            ],
+        );
+        let at =
+            |language, file: &str, text, line| test_at(language, &top, Path::new(file), text, line);
+        let is = |suite: &str, name: &str| Some((suite.to_owned(), name.to_owned()));
+        // From its mark, its name and its body.
+        for line in 2..=5 {
+            let test = at(Language::Rust, "src/cart.rs", rust, line);
+            assert_eq!(test, is("shop", "cart::tests::adds"), "{line}");
+        }
+        assert_eq!(at(Language::Rust, "src/cart.rs", rust, 0), None);
+        assert_eq!(
+            at(Language::Go, "cart/a_test.go", go, 3),
+            is("cart", "TestAdds")
+        );
+        assert_eq!(
+            at(Language::Python, "tests/test_cart.py", python, 2),
+            is("tests/test_cart.py", "TestCart::test_adds")
+        );
+        std::fs::remove_dir_all(&top).unwrap();
     }
 }
