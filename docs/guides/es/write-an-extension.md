@@ -2,7 +2,7 @@
 
 [English](../en/write-an-extension.md) · [Français](../fr/write-an-extension.md) · **Español** · [Todas las guías](../../../README.es.md#guías)
 
-Para instalarlas y ajustarlas: [Las extensiones](extensions.md).
+Para empezar: [Tu primera extensión](first-extension.md). Para instalarlas y ajustarlas: [Las extensiones](extensions.md).
 
 ## En Rust
 

@@ -53,6 +53,7 @@ One short guide per task.
 - [Databases](docs/guides/en/databases.md)
 - [Check security](docs/guides/en/security.md)
 - [Extensions](docs/guides/en/extensions.md)
+- [Your first extension](docs/guides/en/first-extension.md)
 - [Write an extension](docs/guides/en/write-an-extension.md)
 - [Show a panel from an extension](docs/guides/en/extension-panels.md)
 - [An extension as a step of a workflow](docs/guides/en/extension-checks.md)

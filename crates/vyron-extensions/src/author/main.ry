@@ -1,0 +1,10 @@
+# What the commands of extension.toml do. A text answered takes the place of
+# the selection, and notify shows a message.
+fn capitals(line) = words(line) |> map(capitalize) |> join(" ")
+
+fn run(cx) = match cx.command
+  "count" -> {notify: "{len(words(cx.selection))} words"}
+  _ -> lines(cx.selection) |> map(capitals) |> join("\n")
+end
+
+test "a capital to each word" = assert_eq(capitals("nora petit") "Nora Petit")

@@ -1,0 +1,13 @@
+# Your name, then that of the extension: nobody else should use it.
+id = "{id}"
+name = "{name}"
+version = "0.1.0"
+author = "Your name"
+description = "Puts the selection in capitals."
+api = "{api}"
+# Only what it needs: each one is told to the person who installs it.
+permissions = ["editor.read", "editor.write"]
+
+[[commands]]
+id = "upper"
+title = "To upper case"

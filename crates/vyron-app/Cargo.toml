@@ -22,6 +22,7 @@ rehearsal = ["dep:serde_json", "dep:vyron-update"]
 [dependencies]
 vyron-core.workspace = true
 vyron-extensions.workspace = true
+vyron-platform-core.workspace = true
 vyron-sandbox.workspace = true
 vyron-settings.workspace = true
 vyron-ssh.workspace = true

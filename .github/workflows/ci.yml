@@ -319,6 +319,8 @@ jobs:
           cargo test --manifest-path extensions/Cargo.toml --locked
       - name: Their WebAssembly is the build of their source
         run: scripts/build-extensions.sh --check
+      - name: A first extension in Rust is written, built and tried
+        run: cargo test --locked -p vyron-app --test author -- --ignored
       - name: The notes of a release can be written
         run: cargo run -q --locked -p vyron-understand --example release_notes -- v0.0.0 --date 2026-01-01
       # A tag vX.Y.Z makes a release (the release job): its number must be

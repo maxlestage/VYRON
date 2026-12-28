@@ -1,0 +1,18 @@
+[package]
+name = "{crate}"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+vyron-extension-sdk = { git = "https://github.com/maxlestage/VYRON" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+
+# A project of its own, wherever its folder is.
+[workspace]

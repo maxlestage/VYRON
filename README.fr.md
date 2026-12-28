@@ -53,6 +53,7 @@ Un guide court par tâche.
 - [Bases de données](docs/guides/fr/databases.md)
 - [Vérifier la sécurité](docs/guides/fr/security.md)
 - [Les extensions](docs/guides/fr/extensions.md)
+- [Votre première extension](docs/guides/fr/first-extension.md)
 - [Écrire une extension](docs/guides/fr/write-an-extension.md)
 - [Montrer un panneau depuis une extension](docs/guides/fr/extension-panels.md)
 - [Une extension comme étape d'un enchaînement](docs/guides/fr/extension-checks.md)

@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use vyron_extensions::author::Kind;
 
 /// What the command line asks.
 #[derive(Debug, PartialEq, Eq)]
@@ -12,6 +13,19 @@ pub enum Action {
     Help,
     /// Prints the version and its commit.
     Version,
+    /// Writes a first extension in this folder.
+    NewExtension(PathBuf, Kind),
+    /// Runs a command of the extension of a folder on the text of a file.
+    Try {
+        /// The folder of the extension.
+        folder: PathBuf,
+        /// The command, by its id; none asks which there are.
+        command: Option<OsString>,
+        /// The file.
+        file: Option<PathBuf>,
+    },
+    /// Builds the extension of a folder, and looks at it.
+    Build(PathBuf),
     /// Makes the key of an author of extensions, in this file.
     NewKey(PathBuf),
     /// Signs the extension of a folder, with the key of a file.
@@ -28,6 +42,9 @@ pub const HELP: &str = "\
 VYRON — The IDE that understands your code.
 
 Usage: vyron [PATH]...
+       vyron --new-extension FOLDER
+       vyron --try-extension FOLDER [COMMAND [FILE]]
+       vyron --build-extension FOLDER
        vyron --new-extension-key FILE
        vyron --sign-extension FOLDER FILE
 
@@ -35,6 +52,13 @@ Usage: vyron [PATH]...
   -h, --help      print this help
   -V, --version   print the version, its commit and the date
 
+  --new-extension FOLDER        write a first extension in a new folder, in
+                                Rythme; --new-rust-extension, in Rust
+  --try-extension FOLDER COMMAND FILE
+                                run a command of it on the text of a file, all
+                                selected: its answer is printed, the file is
+                                not changed; without a command, say which it has
+  --build-extension FOLDER      build it, and check it as when it is installed
   --new-extension-key FILE      make your key as an author of extensions: keep
                                 this file, and never give it to anyone
   --sign-extension FOLDER FILE  sign the extension of a folder with your key
@@ -56,6 +80,35 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Action, String>
                 "-h" | "--help" => return Ok(Action::Help),
                 "-V" | "--version" => return Ok(Action::Version),
                 "--" => only_paths = true,
+                "--new-extension" | "--new-rust-extension" => {
+                    let [folder] = exactly(flag, args)?;
+                    let kind = match flag {
+                        "--new-extension" => Kind::Rythme,
+                        _ => Kind::Rust,
+                    };
+                    return Ok(Action::NewExtension(folder, kind));
+                }
+                "--build-extension" => {
+                    let [folder] = exactly(flag, args)?;
+                    return Ok(Action::Build(folder));
+                }
+                "--try-extension" => {
+                    let mut rest: Vec<OsString> = args.collect();
+                    if !(1..=3).contains(&rest.len()) {
+                        let given = rest.len();
+                        return Err(format!(
+                            "{flag} takes a folder, a command and a file, {given} given\n\n{HELP}"
+                        ));
+                    }
+                    rest.resize(3, OsString::new());
+                    let mut rest = rest.into_iter().map(|a| Some(a).filter(|a| !a.is_empty()));
+                    let mut next = || rest.next().flatten();
+                    return Ok(Action::Try {
+                        folder: next().unwrap_or_default().into(),
+                        command: next(),
+                        file: next().map(PathBuf::from),
+                    });
+                }
                 "--new-extension-key" => {
                     let [file] = exactly(flag, args)?;
                     return Ok(Action::NewKey(file));
@@ -136,6 +189,35 @@ mod tests {
             (&["--new-extension-key", "a", "b"][..], "1 path(s), 2 given"),
         ] {
             assert!(args(wrong).unwrap_err().contains(given), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn an_author_starts_tries_and_builds() {
+        let new = |kind| Ok(Action::NewExtension("sort".into(), kind));
+        assert_eq!(args(&["--new-extension", "sort"]), new(Kind::Rythme));
+        assert_eq!(args(&["--new-rust-extension", "sort"]), new(Kind::Rust));
+        let built = Ok(Action::Build("sort".into()));
+        assert_eq!(args(&["--build-extension", "sort"]), built);
+        let tried = |command: Option<&str>, file: Option<&str>| {
+            Ok(Action::Try {
+                folder: "sort".into(),
+                command: command.map(OsString::from),
+                file: file.map(PathBuf::from),
+            })
+        };
+        assert_eq!(args(&["--try-extension", "sort"]), tried(None, None));
+        let one = args(&["--try-extension", "sort", "up"]);
+        assert_eq!(one, tried(Some("up"), None));
+        let all = args(&["--try-extension", "sort", "up", "a.txt"]);
+        assert_eq!(all, tried(Some("up"), Some("a.txt")));
+        for wrong in [
+            &["--try-extension"][..],
+            &["--try-extension", "a", "b", "c", "d"],
+            &["--build-extension"],
+            &["--new-extension", "a", "b"],
+        ] {
+            assert!(args(wrong).unwrap_err().contains(" given"), "{wrong:?}");
         }
     }
 

@@ -146,6 +146,12 @@ const KNOWN: &[Known] = &[
         why: "chooses the debugger and builds what is debugged: `start_debugging_file` asks",
     },
     Known {
+        file: "vyron-app/src/author.rs",
+        functions: &["cargo"],
+        settled: true,
+        why: "a person typed `vyron --build-extension` for this folder, in a terminal",
+    },
+    Known {
         file: "vyron-filesystem/src/toolchain/here.rs",
         functions: &["answer"],
         settled: false,

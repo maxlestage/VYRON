@@ -93,6 +93,12 @@ impl Files {
         list
     }
 
+    /// The same, without its signature.
+    pub(crate) fn unsigned(mut self) -> Files {
+        self.signature = None;
+        self
+    }
+
     /// The extension, checked, with the one who signed it.
     pub(crate) fn into_package(self, sandbox: &Sandbox) -> Result<Package, InstallError> {
         // Whose it is comes first: what changed on the way is not looked at.
@@ -294,6 +300,30 @@ pub struct Runner {
 }
 
 impl Runner {
+    /// What runs the commands of an extension that is not installed, from its
+    /// own folder; what it keeps goes under `scratch`.
+    pub(crate) fn to_try(
+        sandbox: &Sandbox,
+        folder: &Path,
+        package: &Package,
+        scratch: &Path,
+    ) -> Runner {
+        let id = &package.manifest.id;
+        let extensions = scratch.join("extensions");
+        Runner {
+            sandbox: sandbox.clone(),
+            manifest: package.manifest.clone(),
+            wasm: folder.join(&package.manifest.main),
+            module: Arc::default(),
+            fingerprint: Some(fingerprint(&package.wasm)),
+            drawer: Some(Drawer::of(&extensions, folder, id)),
+            talk: None,
+            looks: false,
+            alone: None,
+            ledger: None,
+        }
+    }
+
     /// The same, with a project open: the name what VYRON keeps of it has.
     /// Without one, it keeps nothing for the project.
     pub fn in_project(mut self, project: Option<String>) -> Runner {

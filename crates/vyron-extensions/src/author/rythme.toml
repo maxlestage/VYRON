@@ -1,0 +1,18 @@
+# Your name, then that of the extension: nobody else should use it.
+id = "{id}"
+name = "{name}"
+version = "0.1.0"
+author = "Your name"
+description = "Puts a capital to each word."
+api = "{api}"
+main = "main.ry"
+# Only what it needs: each one is told to the person who installs it.
+permissions = ["editor.read", "editor.write", "notify"]
+
+[[commands]]
+id = "capitals"
+title = "A capital to each word"
+
+[[commands]]
+id = "count"
+title = "Count the words"

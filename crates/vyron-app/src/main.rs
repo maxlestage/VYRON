@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod args;
+mod author;
 mod dialogs;
 mod icon;
 mod logging;
@@ -124,6 +125,23 @@ fn main() -> ExitCode {
         Ok(args::Action::Version) => {
             println!("{} {}", vyron_core::NAME, origin::version());
             return ExitCode::SUCCESS;
+        }
+        Ok(args::Action::NewExtension(folder, kind)) => {
+            return done(author::create(&folder, kind));
+        }
+        Ok(args::Action::Build(folder)) => return done(author::build(&folder)),
+        Ok(args::Action::Try {
+            folder,
+            command,
+            file,
+        }) => {
+            return match author::try_out(&folder, command.as_deref(), file.as_deref()) {
+                Ok(text) => {
+                    print!("{text}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => done(Err(e)),
+            };
         }
         Ok(args::Action::NewKey(file)) => {
             return done(signature::new_key(&file).map(|key| {

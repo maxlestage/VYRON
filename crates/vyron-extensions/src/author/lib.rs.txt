@@ -1,0 +1,11 @@
+use vyron_extension::{Context, Reply};
+
+/// What the commands of extension.toml do.
+fn run(cx: Context) -> Reply {
+    match cx.command.as_str() {
+        "upper" => Reply::replace(cx.selection().to_uppercase()),
+        _ => Reply::nothing(),
+    }
+}
+
+vyron_extension::extension!(run);

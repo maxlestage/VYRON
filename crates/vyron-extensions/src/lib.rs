@@ -11,6 +11,7 @@
 //! when asked for.
 
 pub mod api;
+pub mod author;
 pub mod catalog;
 mod kept;
 pub mod library;
