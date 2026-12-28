@@ -19,7 +19,7 @@ Une exigence tenue l'est par un test. Une exigence qui attend dit quel point de 
 | Intégrité | Mises à jour et catalogue signés, fichiers comparés à leur empreinte | Tenue : M-21 à M-23 | La signature de Windows et de macOS, à l'achat des certificats |
 | Audit | Un journal des décisions sensibles, où une modification se voit | Tenue pour l'IA : M-37, [le journal de l'IA](../architecture/storage-architecture.md#le-journal-de-lia) | Les décisions d'une équipe : phase 5 |
 | Récupération | Ce qu'un agent change se retrouve, même après une fermeture | Tenue : M-14 | |
-| Récupération | Une mise à jour ratée laisse un VYRON qui marche | Tenue : M-24 | |
+| Récupération | Une mise à jour ratée laisse un VYRON, ou une extension, qui marche | Tenue : M-24, M-66 | |
 | Confidentialité | Votre code reste chez vous ; aucune mesure d'usage | Tenue : M-08, M-09, M-29 | La synchronisation, sur demande : phase 5 |
 
 ## Avant d'ajouter quelque chose

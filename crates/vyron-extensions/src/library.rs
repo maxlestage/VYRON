@@ -25,6 +25,11 @@ use std::sync::{Arc, OnceLock};
 const STATE: &str = "state.toml";
 /// The README an extension may come with.
 const README: &str = "README.md";
+/// What the names of the folders beside that of an extension end with, while
+/// it changes: the new version being written, then the one before, until the
+/// new one is in its place and known. No id has a `+`.
+const NEW: &str = "+new";
+const BEFORE: &str = "+before";
 
 /// An extension ready to be installed.
 #[derive(Debug, Clone, PartialEq)]
@@ -253,6 +258,12 @@ impl Installed {
     fn look(&mut self, extensions: &Path) {
         self.kept = storage::size(extensions, &self.manifest.id);
         self.used = used::read(extensions, &self.manifest.id);
+    }
+
+    /// Whether a package may take its place: it is of the same author, or
+    /// VYRON answers for it as it does for this one.
+    pub fn may_become(&self, package: &Package) -> bool {
+        package.signer.may_replace(package.vouched, &self.signer)
     }
 
     /// What runs its commands, on another thread if need be.
@@ -500,6 +511,14 @@ impl Fingerprints {
         }
     }
 
+    /// Those of the extension in a folder, if there is one.
+    fn in_folder(folder: &Path) -> Option<Fingerprints> {
+        let text = std::fs::read_to_string(folder.join(MANIFEST)).ok()?;
+        let manifest = Manifest::parse(&text).ok()?;
+        let main = std::fs::read(folder.join(&manifest.main)).ok()?;
+        Some(Fingerprints::of(text.as_bytes(), &main))
+    }
+
     /// Whether the files are the same.
     fn is_of(&self, other: &Fingerprints) -> bool {
         self.manifest == other.manifest && self.module == other.module
@@ -535,6 +554,33 @@ pub struct Library {
     installed: BTreeMap<String, Fingerprints>,
 }
 
+/// Ends what VYRON was doing when it stopped in the middle of an update: the
+/// version that is known is the one in place, the other goes. Returns those it
+/// could not put back, and why.
+fn put_back(folder: &Path, installed: &BTreeMap<String, Fingerprints>) -> Vec<(String, String)> {
+    let mut left = Vec::new();
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let (before, name) = (entry.path(), entry.file_name());
+        let Some(id) = name.to_str().and_then(|name| name.strip_suffix(BEFORE)) else {
+            continue;
+        };
+        let place = folder.join(id);
+        let known = |dir: &Path| {
+            let there = Fingerprints::in_folder(dir);
+            there.is_some_and(|there| installed.get(id).is_some_and(|kept| kept.is_of(&there)))
+        };
+        if known(&place) || (place.exists() && !known(&before)) {
+            let _ = std::fs::remove_dir_all(&before);
+            continue;
+        }
+        let _ = std::fs::remove_dir_all(&place);
+        if let Err(e) = kept::rename(&before, &place) {
+            left.push((id.to_owned(), e.to_string()));
+        }
+    }
+    left
+}
+
 /// Reads the file of what is turned off.
 fn parse(bytes: &[u8]) -> Option<State> {
     toml::from_slice(bytes).ok()
@@ -567,16 +613,20 @@ impl Library {
             }
             Found::Missing | Found::Damaged | Found::Unreadable(_) => State::default(),
         };
+        // Without the lock, another window is at it.
+        if library.newer.is_none() && held.as_ref().is_none_or(Option::is_some) {
+            library.broken = put_back(folder, &state.installed);
+        }
         drop(held);
         let Ok(entries) = std::fs::read_dir(folder) else {
             return library;
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            if !path.is_dir() || path.extension().is_some_and(|e| e == "partial") {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !path.is_dir() || name.ends_with(NEW) || name.ends_with(BEFORE) {
                 continue;
             }
-            let name = entry.file_name().to_string_lossy().into_owned();
             let text = std::fs::read_to_string(path.join(MANIFEST));
             let manifest = text
                 .as_ref()
@@ -610,6 +660,8 @@ impl Library {
                         module: Arc::default(),
                     });
                 }
+                // Half written by a VYRON that called it so.
+                Ok(manifest) if name.strip_suffix(".partial") == Some(&manifest.id) => {}
                 Ok(manifest) => library
                     .broken
                     .push((name, format!("its id is {}", manifest.id))),
@@ -641,8 +693,9 @@ impl Library {
         self.list.iter().find(|e| e.manifest.id == id)
     }
 
-    /// Installs an extension, in place of another version of it: written
-    /// beside, then put in place, so that a failure leaves the old one.
+    /// Installs an extension, in place of another version of it. Written
+    /// beside, then put in place: whatever fails, and whenever VYRON stops,
+    /// the one before is there, whole, with what it keeps.
     pub fn install(&mut self, package: &Package) -> Result<Change, InstallError> {
         self.may_change()?;
         self.may_install(package)?;
@@ -652,7 +705,7 @@ impl Library {
         }
         let id = &package.manifest.id;
         let disk = |e: std::io::Error| InstallError::Disk(e.to_string());
-        let partial = self.folder.join(format!("{id}.partial"));
+        let partial = self.folder.join(format!("{id}{NEW}"));
         let _ = std::fs::remove_dir_all(&partial);
         std::fs::create_dir_all(&partial).map_err(disk)?;
         let written = (|| {
@@ -681,14 +734,39 @@ impl Library {
             Some(old) if old.manifest.version == package.manifest.version => Change::Reinstalled,
             Some(old) => Change::Updated(old.manifest.version.clone()),
         };
-        if folder.exists() {
-            std::fs::remove_dir_all(&folder).map_err(disk)?;
-        }
-        std::fs::rename(&partial, &folder).map_err(disk)?;
         // What was turned off stays off; what was modified is put back on.
         let enabled = self.get(id).is_none_or(|e| e.enabled || e.modified);
         let mut prints = Fingerprints::of(package.manifest_text.as_bytes(), &package.wasm);
         prints.signer = package.signer.kept();
+        let before = self.folder.join(format!("{id}{BEFORE}"));
+        // No other window opens this folder meanwhile.
+        let held = Held::lock(&self.folder.join(STATE));
+        let mut moved = false;
+        let there = folder.exists();
+        let placed = (|| {
+            if there {
+                let _ = std::fs::remove_dir_all(&before);
+                kept::rename(&folder, &before).map_err(disk)?;
+                moved = true;
+            }
+            kept::rename(&partial, &folder).map_err(disk)?;
+            self.write_state(|state| {
+                state.put(id, prints.clone());
+                state.turn(id, enabled);
+            })
+        })();
+        if let Err(e) = placed {
+            if moved || !there {
+                let _ = std::fs::remove_dir_all(&folder);
+            }
+            if moved {
+                let _ = kept::rename(&before, &folder);
+            }
+            let _ = std::fs::remove_dir_all(&partial);
+            return Err(e);
+        }
+        let _ = std::fs::remove_dir_all(&before);
+        drop(held);
         self.list.retain(|e| &e.manifest.id != id);
         self.list.push(Installed {
             manifest: package.manifest.clone(),
@@ -702,13 +780,9 @@ impl Library {
             module: Arc::default(),
             fingerprint: prints.module.clone(),
         });
-        self.installed.insert(id.clone(), prints.clone());
+        self.installed.insert(id.clone(), prints);
         self.broken.retain(|(name, _)| name != id);
         self.sort();
-        self.save_state(|state| {
-            state.put(id, prints);
-            state.turn(id, enabled);
-        })?;
         Ok(change)
     }
 
@@ -823,9 +897,15 @@ impl Library {
     fn save_state(&self, change: impl FnOnce(&mut State)) -> Result<(), InstallError> {
         let disk = |e: std::io::Error| InstallError::Disk(e.to_string());
         std::fs::create_dir_all(&self.folder).map_err(disk)?;
-        let file = self.folder.join(STATE);
         // Worth keeping even if another window is stuck.
-        let _held = Held::lock(&file);
+        let _held = Held::lock(&self.folder.join(STATE));
+        self.write_state(change)
+    }
+
+    /// [`Library::save_state`], by who has the lock.
+    fn write_state(&self, change: impl FnOnce(&mut State)) -> Result<(), InstallError> {
+        let disk = |e: std::io::Error| InstallError::Disk(e.to_string());
+        let file = self.folder.join(STATE);
         let mut state = match kept::read(&file, parse) {
             Found::Good(state) | Found::Previous(state) => state,
             Found::Unreadable(e) => return Err(disk(e)),

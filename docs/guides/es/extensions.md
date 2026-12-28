@@ -6,9 +6,15 @@
 
 La pieza de puzle (o *Herramientas › Extensiones*) lista las extensiones instaladas, con sus permisos, un interruptor y un botón para quitarlas, y luego el catálogo que trae VYRON, instalado con un clic. *Instalar desde una carpeta…* toma un `extension.toml` y su `.wasm`, o su `main.ry`.
 
-En *En línea*, *Buscar en línea* lee el catálogo publicado con la web de VYRON, solo cuando haces clic: no se envía nada más que las peticiones de sus archivos. Ofrece lo que aún no está aquí; el catálogo está firmado por VYRON, y cada archivo se compara con el SHA-256 que da antes de instalar nada, y una extensión hecha para otra API dice que actualices VYRON o la extensión. Un catálogo propio: abre VYRON con `VYRON_CATALOG=https://…/index.json` (su firma se comprueba si la tiene).
+En *En línea*, *Buscar en línea* lee el catálogo publicado con la web de VYRON: no se envía nada más que las peticiones de sus archivos. Ofrece lo que aún no está aquí; el catálogo está firmado por VYRON, y cada archivo se compara con el SHA-256 que da antes de instalar nada, y una extensión hecha para otra API dice que actualices VYRON o la extensión. Un catálogo propio: abre VYRON con `VYRON_CATALOG=https://…/index.json` (su firma se comprueba si la tiene).
 
 Sus comandos están en la paleta; actúan sobre la selección o la palabra del cursor.
+
+## Mantenerlas al día
+
+Si tienes extensiones, VYRON lee este catálogo al arrancar y luego una vez al día, a la vez que busca su propia actualización (Preferencias › Actualizaciones detiene las dos cosas). Cuando una tiene una versión nueva, un mensaje lo dice una vez, un punto marca la pieza de puzle y su ficha la ofrece. No se instala nada sin tu clic.
+
+Si la versión nueva pide más, una ventana muestra aparte lo que es nuevo y lo que ya habías permitido. Una actualización que falla, o que el ordenador corta a medias al apagarse, deja la versión anterior en su sitio, con lo que guarda.
 
 ## Seguras por diseño
 

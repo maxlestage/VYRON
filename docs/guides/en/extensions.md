@@ -6,9 +6,15 @@
 
 The puzzle piece (or *Tools › Extensions*) lists the extensions installed, with their permissions, a switch and a button to remove them, then the catalog that comes with VYRON, installed in one click. *Install from a folder* takes an `extension.toml` and its `.wasm`, or its `main.ry`.
 
-Under *Online*, *Look online* reads the catalog published with the website of VYRON, only when you click: nothing is sent but the requests for its files. It offers what is not here yet; the catalog is signed by VYRON, and each file is checked against the SHA-256 it gives before anything is installed, and an extension made for another API says to update VYRON or the extension. A catalog of your own: start VYRON with `VYRON_CATALOG=https://…/index.json` (its signature is checked if it has one).
+Under *Online*, *Look online* reads the catalog published with the website of VYRON: nothing is sent but the requests for its files. It offers what is not here yet; the catalog is signed by VYRON, and each file is checked against the SHA-256 it gives before anything is installed, and an extension made for another API says to update VYRON or the extension. A catalog of your own: start VYRON with `VYRON_CATALOG=https://…/index.json` (its signature is checked if it has one).
 
 Their commands are in the palette; they work on the selection or the word at the caret.
+
+## Keeping them up to date
+
+If you have extensions, VYRON reads this catalog when it starts, then once a day, along with looking for its own update (Preferences › Updates stops both). When one has a newer version, a message says it once, a dot marks the puzzle piece, and its card offers it. Nothing is installed without your click.
+
+If the newer version asks for more, a window shows apart what is new and what you had already allowed. An update that fails, or that the computer cuts in the middle by stopping, leaves the version before in place, with what it keeps.
 
 ## Safe by design
 

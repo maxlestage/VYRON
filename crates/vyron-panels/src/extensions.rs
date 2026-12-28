@@ -10,6 +10,7 @@ use egui::{RichText, Ui};
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use vyron_core::i18n::{Locale, Strings, fill};
+use vyron_extensions::api::{API, Api, Side};
 use vyron_extensions::{
     BadSignature, Category, Entry, Index, InstallError, Installed, Library, Manifest, OnlineError,
     Package, Permission, Reply, RunError, Service, Signer, Unmet, Use,
@@ -55,6 +56,12 @@ pub struct Extensions {
     /// The catalog online, once asked for: its index, or why it could not
     /// be read.
     pub online: Option<Result<Index, String>>,
+    /// When to look there by itself next, for what is installed.
+    pub next_look: Option<std::time::Instant>,
+    /// Whether it is read so: a failure is not shown.
+    pub by_itself: bool,
+    /// The newer versions that were told of, by extension.
+    pub told: HashMap<String, String>,
     /// The catalog online being read, beside the interface.
     pub online_job: Option<Job<Result<Index, String>>>,
     /// An extension of the catalog online being downloaded and checked,
@@ -94,6 +101,42 @@ pub struct Missing {
     pub package: Package,
     /// What it misses.
     pub list: Vec<Unmet>,
+}
+
+/// A newer version of an extension that is installed.
+#[derive(Clone, Copy)]
+pub enum Newer<'a> {
+    /// It comes with VYRON.
+    Here(&'a Package),
+    /// It is in the catalog online.
+    Online(&'a Entry),
+}
+
+impl Newer<'_> {
+    /// Which version it is.
+    pub fn version(&self) -> String {
+        match self {
+            Newer::Here(p) => p.manifest.version.to_string(),
+            Newer::Online(e) => e.version.clone(),
+        }
+    }
+
+    /// What installs it.
+    pub fn act(&self) -> Act {
+        match *self {
+            Newer::Here(p) => Act::Install(Box::new(p.clone())),
+            Newer::Online(e) => Act::Download(Box::new(e.clone())),
+        }
+    }
+
+    /// What must be updated before this VYRON runs it: that, and the
+    /// interface it was made for.
+    pub fn waits(&self) -> Option<(Side, Api)> {
+        match self {
+            Newer::Here(_) => None,
+            Newer::Online(e) => e.api.to_update(API).map(|side| (side, e.api)),
+        }
+    }
 }
 
 /// The versions that do, for a person: “1” for what a manifest reads as “^1”.
@@ -173,6 +216,49 @@ impl Extensions {
                 .clone()
                 .find(|e| e.id == id)
                 .map_or_else(|| id.to_owned(), |e| e.name_in(locale).to_owned()),
+        }
+    }
+
+    /// The newest version the catalogs read here have of one that is
+    /// installed; one this VYRON runs first. None of one modified on the disk,
+    /// that is installed again, nor one of somebody else.
+    pub fn newer(&self, there: &Installed) -> Option<Newer<'_>> {
+        if there.modified {
+            return None;
+        }
+        let version = &there.manifest.version;
+        let here = self.catalog.iter().flatten().find(|p| {
+            let m = &p.manifest;
+            m.id == there.manifest.id && &m.version > version && there.may_become(p)
+        });
+        let index = self.online.iter().flatten();
+        let mut online = index.flat_map(|i| &i.extensions).filter(|e| {
+            e.id == there.manifest.id
+                && e.semver().is_some_and(|v| &v > version)
+                && e.may_replace(there)
+        });
+        let least = here.map_or(version, |p| &p.manifest.version);
+        let runs = |e: &&Entry| e.runs_here() && e.semver().is_some_and(|v| &v > least);
+        let better = online.clone().find(runs).map(Newer::Online);
+        let better = better.or(here.map(Newer::Here));
+        better.or_else(|| online.next().map(Newer::Online))
+    }
+
+    /// The extensions turned on that can be updated, and to what.
+    pub fn updates(&self) -> impl Iterator<Item = (&Installed, String)> {
+        let list = self.library.iter().flat_map(|l| &l.list);
+        list.filter(|e| e.enabled).filter_map(|e| {
+            let newer = self.newer(e).filter(|n| n.waits().is_none())?;
+            Some((e, newer.version()))
+        })
+    }
+
+    /// The name of their view, which says how many can be updated.
+    pub fn title(&self, t: &Strings) -> String {
+        match self.updates().count() {
+            0 => t.extensions.to_owned(),
+            1 => t.ext_badge_one.to_owned(),
+            many => fill(t.ext_badge_many, &[&many]),
         }
     }
 

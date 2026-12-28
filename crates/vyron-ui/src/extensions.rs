@@ -19,10 +19,11 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 use vyron_core::i18n::{Strings, fill};
 use vyron_core::log::Level;
-use vyron_extensions::api::Side;
+use vyron_extensions::api::{Api, Side};
 use vyron_extensions::{
-    API, Change, Entry, Index, InstallError, Library, Manifest, Moment, OnlineError, Package,
-    Permission, Pressed, Problem, Reply, Request, RunError, Signer, Unmet, catalog, online,
+    API, Change, Entry, Index, InstallError, Installed, Library, Manifest, Moment, OnlineError,
+    Package, Permission, Pressed, Problem, Reply, Request, RunError, Signer, Unmet, catalog,
+    online,
 };
 use vyron_filesystem::project::Job;
 use vyron_panel::task::{Ended, Task};
@@ -80,9 +81,74 @@ impl Workbench {
         ));
     }
 
-    /// Reads the catalog online beside the interface: asked for by a
-    /// click, never on its own.
+    /// Looks for newer versions of what is installed when VYRON looks for one
+    /// of its own, if the settings allow it: nothing is asked for when there
+    /// is no extension, and nothing is downloaded without a click.
+    pub(crate) fn extensions_look(&mut self) {
+        let Some(first) = self.app.updates.first_check() else {
+            return;
+        };
+        let view = &mut self.app.extensions;
+        let library = view.library.as_ref();
+        let Some(library) = library.filter(|l| l.list.iter().any(|e| !e.modified)) else {
+            return;
+        };
+        if !self.config.settings.updates.check || view.online_job.is_some() {
+            return;
+        }
+        let next = *view.next_look.get_or_insert_with(|| Instant::now() + first);
+        let wait = next.saturating_duration_since(Instant::now());
+        if !wait.is_zero() {
+            if let Some(ctx) = self.repaint.get() {
+                ctx.request_repaint_after(wait);
+            }
+            return;
+        }
+        view.next_look = Some(Instant::now() + crate::updates::EVERY);
+        // Those that come with VYRON are made ready only when one is newer.
+        let here = vyron_extensions::catalog::is_newer(library);
+        view.by_itself = true;
+        if here {
+            self.read_catalog();
+        }
+        self.read_online();
+    }
+
+    /// Says once that extensions have a newer version.
+    fn tell_newer_extensions(&mut self) {
+        let locale = code(self.config.settings.locale());
+        let view = &mut self.app.extensions;
+        let found: Vec<(String, String, String)> = view
+            .updates()
+            .map(|(e, version)| {
+                let name = e.manifest.name_in(locale).to_owned();
+                (e.manifest.id.clone(), name, version)
+            })
+            .collect();
+        let new = |(id, _, version): &(String, String, String)| view.told.get(id) != Some(version);
+        if !found.iter().any(new) {
+            return;
+        }
+        view.told = found
+            .iter()
+            .map(|(id, _, version)| (id.clone(), version.clone()))
+            .collect();
+        let t = self.strings();
+        let text = match found.as_slice() {
+            [(_, name, version)] => fill(t.ext_newer_one, &[name, version]),
+            several => fill(t.ext_newer_many, &[&several.len()]),
+        };
+        self.say(Level::Info, text);
+    }
+
+    /// Reads the catalog online at the wish of the person.
     pub(crate) fn look_online(&mut self) {
+        self.app.extensions.by_itself = false;
+        self.read_online();
+    }
+
+    /// Reads the catalog online, beside the interface.
+    fn read_online(&mut self) {
         if self.app.extensions.online_job.is_some() {
             return;
         }
@@ -126,23 +192,27 @@ impl Workbench {
             if let Err(e) = &index {
                 tracing::warn!("catalog online: {e}");
             }
-            self.app.extensions.online = Some(index);
+            // Looked for by itself, a network that fails says nothing.
+            if index.is_ok() || !self.app.extensions.by_itself {
+                self.app.extensions.online = Some(index);
+            }
+            if self.app.extensions.by_itself {
+                self.tell_newer_extensions();
+            }
         }
         if let Some(downloaded) = self
             .app
             .extensions
             .downloading
             .as_ref()
-            .and_then(|(_, job)| job.answer())
+            .and_then(|(id, job)| Some((id.clone(), job.answer()?)))
         {
             self.app.extensions.downloading = None;
+            let (id, downloaded) = downloaded;
             match downloaded {
                 Ok(package) => self.offer_extension(package),
-                Err(OnlineError::Install(e)) => self.not_installed(&e),
-                Err(e) => {
-                    let t = self.strings();
-                    self.say(Level::Error, fill(t.ext_install_error, &[&e]));
-                }
+                Err(OnlineError::Install(e)) => self.not_installed(Some(&id), &e),
+                Err(e) => self.not_brought(Some(&id), &e.to_string()),
             }
         }
         if let Some(list) = self
@@ -154,21 +224,41 @@ impl Workbench {
         {
             self.app.extensions.catalog = Some(list);
             self.app.extensions.catalog_job = None;
+            if self.app.extensions.by_itself {
+                self.tell_newer_extensions();
+            }
         }
         if let Some(checked) = self.app.extensions.checking.as_ref().and_then(Job::answer) {
             self.app.extensions.checking = None;
             match checked {
                 Ok(package) => self.offer_extension(package),
-                Err(e) => self.not_installed(&e),
+                Err(e) => self.not_installed(None, &e),
             }
         }
     }
 
-    /// Says why an extension was not installed.
-    fn not_installed(&mut self, why: &InstallError) {
+    /// Says why an extension was not installed: which, if it is known.
+    fn not_installed(&mut self, id: Option<&str>, why: &InstallError) {
+        let why = install_reason(why, self.strings());
+        self.not_brought(id, &why);
+    }
+
+    /// Says it with the reason in words; and, when another version of it is
+    /// there, that this one stays.
+    fn not_brought(&mut self, id: Option<&str>, why: &str) {
         let t = self.strings();
-        let why = install_reason(why, t);
-        self.say(Level::Error, fill(t.ext_install_error, &[&why]));
+        let locale = code(self.config.settings.locale());
+        let library = self.app.extensions.library.as_ref();
+        let there = library.zip(id).and_then(|(library, id)| library.get(id));
+        let text = match there {
+            Some(e) => {
+                let (name, version) = (e.manifest.name_in(locale), &e.manifest.version);
+                let why = why.trim_end_matches('.');
+                fill(t.ext_update_error, &[&name, &why, version])
+            }
+            None => fill(t.ext_install_error, &[&why]),
+        };
+        self.say(Level::Error, text);
     }
 
     /// Says that an extension was refused, for the one installed is from
@@ -181,14 +271,22 @@ impl Workbench {
         self.app.extensions.refused = Some(Refused { name, there, new });
     }
 
+    /// What was not done with an extension that misses others.
+    fn need_title(&self, package: &Package) -> &'static str {
+        let library = self.app.extensions.library.as_ref();
+        let there = library.and_then(|library| library.get(&package.manifest.id));
+        match there {
+            Some(_) => self.strings().ext_need_update,
+            None => self.strings().ext_need_title,
+        }
+    }
+
     /// Says what an extension misses of the others, in a window that installs
     /// what a catalog has of it.
     fn misses(&mut self, package: Package, list: Vec<Unmet>) {
         let locale = code(self.config.settings.locale());
-        let title = fill(
-            self.strings().ext_need_title,
-            &[&package.manifest.name_in(locale)],
-        );
+        let title = self.need_title(&package);
+        let title = fill(title, &[&package.manifest.name_in(locale)]);
         self.say(Level::Warn, title);
         self.app.extensions.missing = Some(Missing { package, list });
     }
@@ -267,7 +365,7 @@ impl Workbench {
                 return self.refuse_extension(package, there, new);
             }
             Err(InstallError::Needs(list)) => return self.misses(package.clone(), list),
-            Err(e) => return self.not_installed(&e),
+            Err(e) => return self.not_installed(Some(&m.id), &e),
         }
         self.key_of_installed(before.as_ref(), m);
         // The one that was waiting for it, unless it was not this one.
@@ -663,7 +761,10 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             if library.list.is_empty() {
                 ui.label(RichText::new(t.ext_none).color(colors.text_muted));
             }
-            for e in &library.list {
+            // Those to update first: one does not look for them.
+            let mut list: Vec<&Installed> = library.list.iter().collect();
+            list.sort_by_key(|e| wb.app.extensions.newer(e).is_none());
+            for e in list {
                 let id = &e.manifest.id;
                 card(ui, colors, ("vyron-ext", id), |ui| {
                     header(ui, &e.manifest, locale, colors, t);
@@ -704,6 +805,22 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                         let text = wb.app.extensions.told(&unmet, locale, t);
                         let text = format!("{} {text}", icons::WARNING);
                         ui.label(RichText::new(text).color(colors.warning).small());
+                    }
+                    if library.newer.is_none()
+                        && let Some(new) = wb.app.extensions.newer(e)
+                    {
+                        ui.add_space(6.0);
+                        let get = Get {
+                            id,
+                            name: e.manifest.name_in(locale),
+                            label: fill(t.ext_update, &[&new.version()]),
+                            waits: new.waits(),
+                            // Not under a command that runs.
+                            may: !runs,
+                        };
+                        if get.button(ui, wb, colors, t) {
+                            act = Some(new.act());
+                        }
                     }
                     let newer = library.newer.is_some();
                     if newer && !e.enabled {
@@ -804,7 +921,10 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             let mut last = None;
             for p in catalog {
                 let installed = library.get(&p.manifest.id);
-                if installed.is_some_and(|e| e.manifest.version >= p.manifest.version) {
+                // A newer version of one that is there is offered in its card.
+                if installed
+                    .is_some_and(|e| !e.modified || e.manifest.version >= p.manifest.version)
+                {
                     continue;
                 }
                 offered += 1;
@@ -934,9 +1054,9 @@ fn online_section(
             continue;
         };
         let installed = library.and_then(|l| l.get(&e.id));
-        // What is installed, or comes with VYRON, at this version or a
-        // later one, is not offered again.
-        let here = installed.is_some_and(|i| i.manifest.version >= version)
+        // What is installed is updated from its card; what comes with VYRON,
+        // at this version or a later one, is not offered again.
+        let here = installed.is_some_and(|i| !i.modified || i.manifest.version >= version)
             || wb
                 .app
                 .extensions
@@ -952,46 +1072,18 @@ fn online_section(
         card(ui, colors, ("vyron-ext-online", &e.id), |ui| {
             entry(ui, e, locale, colors, t);
             ui.add_space(6.0);
-            match e.api.to_update(API) {
-                Some(side) => {
-                    let text = match side {
-                        Side::Vyron => t.ext_online_update_vyron,
-                        Side::Extension => t.ext_online_too_old,
-                    };
-                    ui.label(
-                        RichText::new(format!("{} {}", icons::WARNING, fill(text, &[&e.api])))
-                            .color(colors.warning)
-                            .small(),
-                    );
-                }
-                None if wb
-                    .app
-                    .extensions
-                    .downloading
-                    .as_ref()
-                    .is_some_and(|(id, _)| id == &e.id) =>
-                {
-                    busy(ui, t.ext_online_downloading, colors);
-                }
-                None => {
-                    let label = match installed {
-                        Some(_) => fill(t.ext_update, &[&e.version]),
-                        None => t.ext_install.to_owned(),
-                    };
-                    let button = egui::Button::new(RichText::new(label).strong()).fill(mix(
-                        colors.surface_alt,
-                        colors.accent,
-                        0.35,
-                    ));
-                    let enabled = wb.app.extensions.downloading.is_none();
-                    if ui
-                        .add_enabled(enabled, button)
-                        .on_hover_text(e.name_in(locale))
-                        .clicked()
-                    {
-                        act = Some(Act::Download(Box::new(e.clone())));
-                    }
-                }
+            let get = Get {
+                id: &e.id,
+                name: e.name_in(locale),
+                label: match installed {
+                    Some(_) => fill(t.ext_update, &[&e.version]),
+                    None => t.ext_install.to_owned(),
+                },
+                waits: e.api.to_update(API).map(|side| (side, e.api)),
+                may: true,
+            };
+            if get.button(ui, wb, colors, t) {
+                act = Some(Act::Download(Box::new(e.clone())));
             }
         });
     }
@@ -999,6 +1091,42 @@ fn online_section(
         ui.label(RichText::new(t.ext_online_none).color(colors.text_muted));
     }
     act
+}
+
+/// What brings an extension from a catalog.
+struct Get<'a> {
+    id: &'a str,
+    name: &'a str,
+    /// What the button says.
+    label: String,
+    /// What must be updated first, and the interface it was made for.
+    waits: Option<(Side, Api)>,
+    /// Whether it can be done now.
+    may: bool,
+}
+
+impl Get<'_> {
+    /// Its button, or what it waits for; whether it was clicked.
+    fn button(&self, ui: &mut Ui, wb: &Workbench, colors: &Palette, t: &Strings) -> bool {
+        if let Some((side, api)) = &self.waits {
+            let text = match side {
+                Side::Vyron => t.ext_online_update_vyron,
+                Side::Extension => t.ext_online_too_old,
+            };
+            let text = format!("{} {}", icons::WARNING, fill(text, &[api]));
+            ui.label(RichText::new(text).color(colors.warning).small());
+            return false;
+        }
+        let downloading = wb.app.extensions.downloading.as_ref();
+        if downloading.is_some_and(|(id, _)| id == self.id) {
+            busy(ui, t.ext_online_downloading, colors);
+            return false;
+        }
+        let text = RichText::new(&self.label).strong();
+        let button = egui::Button::new(text).fill(mix(colors.surface_alt, colors.accent, 0.35));
+        let r = ui.add_enabled(self.may && downloading.is_none(), button);
+        r.on_hover_text(self.name).clicked()
+    }
 }
 
 /// The question before an extension that asks for permissions is
@@ -1021,15 +1149,28 @@ pub(crate) fn windows(
     };
     let m = &package.manifest;
     let locale = code(wb.config.settings.locale());
+    // The one it takes the place of; one modified is not believed.
+    let library = wb.app.extensions.library.as_ref();
+    let there = library.and_then(|l| l.get(&m.id)).filter(|e| !e.modified);
+    let there = there.map(|e| &e.manifest);
+    let all = m.permissions_sorted();
+    // Another address is agreed to again.
+    let same = there.is_some_and(|there| there.service == m.service);
+    let (had, more): (Vec<Permission>, Vec<Permission>) = all.iter().partition(|p| {
+        there.is_some_and(|there| there.may(**p)) && (same || **p != Permission::Service)
+    });
     let mut answer = None;
     let modal = crate::modal::ask(ctx, Id::unique("vyron-extension-ask"), |ui| {
         ui.set_max_width(420.0);
-        crate::modal::is_title(&ui.heading(fill(t.ext_ask_title, &[&m.name_in(locale)])));
-        ui.label(
-            RichText::new(format!("{} · {}", m.id, m.version))
-                .color(colors.text_muted)
-                .small(),
-        );
+        let update = there.filter(|there| there.version < m.version);
+        let title = update.map_or(t.ext_ask_title, |_| t.ext_ask_update);
+        crate::modal::is_title(&ui.heading(fill(title, &[&m.name_in(locale)])));
+        let version = match update {
+            Some(there) => fill(t.ext_ask_versions, &[&there.version, &m.version]),
+            None => m.version.to_string(),
+        };
+        let who = format!("{} · {version}", m.id);
+        ui.label(RichText::new(who).color(colors.text_muted).small());
         ui.add_space(6.0);
         if !m.description_in(locale).is_empty() {
             ui.label(m.description_in(locale));
@@ -1042,7 +1183,18 @@ pub(crate) fn windows(
             None => t.ext_ask_lead,
         });
         ui.add_space(4.0);
-        permissions(ui, &m.permissions_sorted(), m.service.as_ref(), colors, t);
+        // What is new first, apart from what was agreed to already.
+        if !had.is_empty() && !more.is_empty() {
+            ui.label(RichText::new(t.ext_ask_more).strong());
+            let service = m.service.as_ref().filter(|_| !same);
+            permissions(ui, &more, service, colors, t);
+            ui.add_space(4.0);
+            ui.label(t.ext_ask_had);
+            permissions(ui, &had, None, colors, t);
+        } else {
+            ui.label(t.ext_ask_all);
+            permissions(ui, &all, m.service.as_ref(), colors, t);
+        }
         if m.may(Permission::OnSave) && m.may(Permission::EditorWrite) {
             ui.add_space(4.0);
             ui.label(RichText::new(t.ext_saves_alone).color(colors.text));
@@ -1100,7 +1252,7 @@ fn tell_missing(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
     let modal = crate::modal::ask(ctx, Id::unique("vyron-extension-missing"), |ui| {
         ui.set_max_width(420.0);
         let name = why.package.manifest.name_in(locale);
-        crate::modal::is_title(&ui.heading(fill(t.ext_need_title, &[&name])));
+        crate::modal::is_title(&ui.heading(fill(wb.need_title(&why.package), &[&name])));
         ui.add_space(6.0);
         act = missing(ui, view, why, locale, colors, t);
     });

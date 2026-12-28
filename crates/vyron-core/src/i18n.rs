@@ -6419,6 +6419,26 @@ pub struct Strings {
     pub ext_other_new: &'static str,
     /// Extensions: How to take it all the same.
     pub ext_other_how: &'static str,
+    /// Extensions: One of them has a newer version: its name, the version.
+    pub ext_newer_one: &'static str,
+    /// Extensions: Several of them have a newer version: how many.
+    pub ext_newer_many: &'static str,
+    /// Extensions: The name of their view, when one has a newer version.
+    pub ext_badge_one: &'static str,
+    /// Extensions: The name of their view, when several do: how many.
+    pub ext_badge_many: &'static str,
+    /// Extensions: One was not updated: its name, why, the version that stays.
+    pub ext_update_error: &'static str,
+    /// Extensions: Asks before an update: the name.
+    pub ext_ask_update: &'static str,
+    /// Extensions: The version there, and the new one.
+    pub ext_ask_versions: &'static str,
+    /// Extensions: Above the permissions of one that is installed.
+    pub ext_ask_all: &'static str,
+    /// Extensions: Before the permissions a newer version asks for besides.
+    pub ext_ask_more: &'static str,
+    /// Extensions: Before those it was given already.
+    pub ext_ask_had: &'static str,
     /// Extensions: The categories of the catalog: what is seen, what works on the text, what joins VYRON to something else.
     pub ext_categories: [&'static str; 3],
     /// Extensions: The other extensions an extension needs: a list, as in “nora.lists >=1.2”.
@@ -6433,6 +6453,8 @@ pub struct Strings {
     pub ext_need_loop: &'static str,
     /// Extensions: The window that says an extension was not installed for what it needs: name.
     pub ext_need_title: &'static str,
+    /// Extensions: The same, of one that is there in another version: name.
+    pub ext_need_update: &'static str,
     /// Extensions: What it says first.
     pub ext_need_lead: &'static str,
     /// Extensions: What to do, when none of them is in a catalog read here.
@@ -6481,8 +6503,7 @@ pub struct Strings {
     pub ext_online: &'static str,
     /// Extensions: The button that reads the catalog online.
     pub ext_online_look: &'static str,
-    /// Extensions: Where the catalog online is, its host, and that it is
-    /// read only on a click.
+    /// Extensions: Where the catalog online is, its host, and what is sent.
     pub ext_online_hint: &'static str,
     /// Extensions: The catalog online being read.
     pub ext_online_reading: &'static str,

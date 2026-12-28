@@ -18,11 +18,13 @@ pub(super) fn activity_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings,
         .frame(Frame::new().inner_margin(Margin::symmetric(0, 2)))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
+            let extensions = wb.app.extensions.title(t);
+            let updates = extensions != t.extensions;
             let views = [
                 (LeftView::Explorer, icons::FILES, t.explorer),
                 (LeftView::Search, icons::SEARCH, t.search),
                 (LeftView::Git, icons::SOURCE_CONTROL, t.git),
-                (LeftView::Extensions, icons::EXTENSIONS, t.extensions),
+                (LeftView::Extensions, icons::EXTENSIONS, &extensions),
                 (LeftView::Projects, icons::PROJECTS, t.projects),
             ];
             let activity = |ui: &mut Ui, icon: &str, name: &str, selected: bool| {
@@ -54,7 +56,12 @@ pub(super) fn activity_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings,
             };
             for (view, icon, name) in views {
                 let selected = wb.layout.left == view && wb.config.settings.layout.left_sidebar;
-                if activity(ui, icon, name, selected).clicked() {
+                let r = activity(ui, icon, name, selected);
+                if view == LeftView::Extensions && updates {
+                    let at = r.rect.center() + vec2(11.0, -10.0);
+                    ui.painter().circle_filled(at, 4.0, colors.accent);
+                }
+                if r.clicked() {
                     if selected {
                         wb.queue.push(CommandId::ToggleLeftSidebar);
                     } else {

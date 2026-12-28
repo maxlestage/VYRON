@@ -138,7 +138,7 @@ pub(crate) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 /// Renames, with a little patience on Windows, where another program can
 /// hold a file for a moment.
-fn rename(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
     let mut left = if cfg!(windows) { 4 } else { 0 };
     loop {
         match std::fs::rename(from, to) {

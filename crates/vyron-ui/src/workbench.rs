@@ -2423,6 +2423,7 @@ impl Workbench {
         self.count_frame(&ctx);
         self.poll();
         self.updates_poll();
+        self.extensions_look();
         self.nvim_poll();
         self.terminal_poll(&ctx);
         self.lsp_tick(&ctx);

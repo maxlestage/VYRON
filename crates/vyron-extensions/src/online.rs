@@ -1,5 +1,6 @@
 //! The catalog online: more extensions than come with VYRON, published
-//! with its website, read only when someone asks for it.
+//! with its website, read when someone asks for it, or when VYRON looks for
+//! newer versions of what is installed.
 //!
 //! The catalog is an index, `index.json`, and beside it each extension in
 //! a folder of its own: its `extension.toml`, its module and its README.
@@ -14,10 +15,10 @@
 //! fingerprints, is refused before anything is downloaded from it.
 
 use crate::api::{API, Api};
-use crate::library::{Files, InstallError, Package, fingerprint};
+use crate::library::{Files, InstallError, Installed, Package, fingerprint};
 use crate::manifest::{Category, MANIFEST, Manifest};
 use crate::sandbox::Sandbox;
-use crate::signature::{MOST_SIGNATURE, SIGNATURE};
+use crate::signature::{MOST_SIGNATURE, SIGNATURE, Signer};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -298,6 +299,16 @@ impl Entry {
     /// Its version, if it is one.
     pub fn semver(&self) -> Option<semver::Version> {
         semver::Version::parse(&self.version).ok()
+    }
+
+    /// Whether it may be of whoever answers for this one: read before it is
+    /// downloaded, which says it for sure.
+    pub fn may_replace(&self, there: &Installed) -> bool {
+        match there.signer {
+            Signer::Nobody => true,
+            Signer::Vyron => self.vouched,
+            Signer::Author(_) => self.signature.is_some(),
+        }
     }
 
     /// Whether this VYRON runs it.

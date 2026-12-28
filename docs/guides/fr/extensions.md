@@ -6,9 +6,15 @@
 
 La pièce de puzzle (ou *Outils › Extensions*) liste les extensions installées, avec leurs permissions, un interrupteur et un bouton pour les retirer, puis le catalogue livré avec VYRON, installé en un clic. *Installer depuis un dossier…* prend un `extension.toml` et son `.wasm`, ou son `main.ry`.
 
-Sous *En ligne*, *Chercher en ligne* lit le catalogue publié avec le site de VYRON, seulement quand vous cliquez : rien n'est envoyé que les demandes de ses fichiers. Il propose ce qui n'est pas encore là ; le catalogue est signé par VYRON, et chaque fichier est comparé au SHA-256 qu'il donne avant toute installation, et une extension faite pour une autre API dit de mettre à jour VYRON ou l'extension. Un catalogue à vous : lancez VYRON avec `VYRON_CATALOG=https://…/index.json` (sa signature est vérifiée s'il en a une).
+Sous *En ligne*, *Chercher en ligne* lit le catalogue publié avec le site de VYRON : rien n'est envoyé que les demandes de ses fichiers. Il propose ce qui n'est pas encore là ; le catalogue est signé par VYRON, et chaque fichier est comparé au SHA-256 qu'il donne avant toute installation, et une extension faite pour une autre API dit de mettre à jour VYRON ou l'extension. Un catalogue à vous : lancez VYRON avec `VYRON_CATALOG=https://…/index.json` (sa signature est vérifiée s'il en a une).
 
 Leurs commandes sont dans la palette ; elles agissent sur la sélection ou le mot du curseur.
+
+## Les tenir à jour
+
+Si vous avez des extensions, VYRON lit ce catalogue au démarrage, puis une fois par jour, en même temps qu'il cherche sa propre mise à jour (Préférences › Mises à jour arrête les deux). Quand l'une a une nouvelle version, un message le dit une fois, un point marque la pièce de puzzle, et sa carte la propose. Rien n'est installé sans votre clic.
+
+Si la nouvelle version demande plus, une fenêtre montre à part ce qui est nouveau et ce que vous aviez déjà permis. Une mise à jour qui échoue, ou que l'arrêt de l'ordinateur coupe au milieu, laisse l'ancienne version en place, avec ce qu'elle garde.
 
 ## Sûres par construction
 

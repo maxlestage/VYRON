@@ -139,6 +139,12 @@ impl UpdatesState {
         }
     }
 
+    /// How long after it starts VYRON looks by itself, if it can update itself
+    /// here.
+    pub(crate) fn first_check(&self) -> Option<Duration> {
+        self.config.as_ref().map(|c| c.first_check)
+    }
+
     /// Whether something is being looked for or downloaded.
     pub fn busy(&self) -> bool {
         self.news.is_some()

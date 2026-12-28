@@ -15,6 +15,7 @@ mod kept;
 mod kits;
 mod markdown;
 mod needs;
+mod newer;
 mod online;
 mod online_accounts;
 mod online_folders;

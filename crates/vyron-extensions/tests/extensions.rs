@@ -165,6 +165,127 @@ fn installing_again_updates_and_keeps_it_off() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Every file under a folder, but what the state and its lock hold.
+fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if path.is_dir() {
+            found.extend(files(&path));
+        } else if !name.starts_with("state.") {
+            let bytes = std::fs::read(&path).unwrap();
+            found.push((path, bytes));
+        }
+    }
+    found.sort();
+    found
+}
+
+/// The disk refuses the last step, once the new version is in its place: the
+/// one before is there again, and runs.
+#[test]
+fn an_update_that_fails_leaves_the_one_before() {
+    let dir = folder("update-fails");
+    let mut library = Library::open(&dir);
+    let first = package("vyron.case");
+    library.install(&first).unwrap();
+    let there = files(&dir);
+
+    let mut newer = first.clone();
+    newer.manifest_text = (newer.manifest_text).replace("\"1.0.0\"", "\"1.1.0\"");
+    newer.manifest = Manifest::parse(&newer.manifest_text).unwrap();
+    // What says which extensions are known cannot be written.
+    let state = dir.join("state.toml");
+    let known = std::fs::read(&state).unwrap();
+    std::fs::remove_file(&state).unwrap();
+    std::fs::create_dir(&state).unwrap();
+    let refused = library.install(&newer);
+    assert!(matches!(refused, Err(InstallError::Disk(_))), "{refused:?}");
+    // So can another, that was not there: nothing of it stays.
+    let refused = library.install(&package("vyron.encode"));
+    assert!(matches!(refused, Err(InstallError::Disk(_))), "{refused:?}");
+    std::fs::remove_dir(&state).unwrap();
+    std::fs::write(&state, &known).unwrap();
+
+    assert_eq!(files(&dir), there, "nothing changed, nothing is left");
+    let case = library.get("vyron.case").unwrap();
+    assert_eq!(case.manifest.version, semver_of("1.0.0"));
+    assert!(library.get("vyron.encode").is_none());
+    let library = Library::open(&dir);
+    let case = library.get("vyron.case").unwrap();
+    assert!(case.enabled && !case.modified);
+    let done = case.runner(&library.sandbox);
+    done.run(None, request("upper", "total")).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The computer stops at each moment of an update: what is found again is one
+/// of the two versions, whole, and nothing beside.
+#[test]
+fn an_update_cut_anywhere_leaves_a_whole_version() {
+    let dir = folder("update-cut");
+    let mut library = Library::open(&dir);
+    let first = package("vyron.case");
+    library.install(&first).unwrap();
+    let (place, state) = (dir.join("vyron.case"), dir.join("state.toml"));
+    let before = dir.join("vyron.case+before");
+    let new = dir.join("vyron.case+new");
+    let old = std::fs::read(&state).unwrap();
+    let mut newer = first.clone();
+    newer.manifest_text = (newer.manifest_text).replace("\"1.0.0\"", "\"1.1.0\"");
+    newer.manifest = Manifest::parse(&newer.manifest_text).unwrap();
+    let put = |at: &Path, package: &Package| {
+        std::fs::create_dir_all(at).unwrap();
+        std::fs::write(at.join("extension.toml"), &package.manifest_text).unwrap();
+        std::fs::write(at.join("extension.wasm"), &package.wasm).unwrap();
+    };
+    let clear = || {
+        for folder in [&place, &before, &new] {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    };
+    let found = |what: &str, version: &str| {
+        let library = Library::open(&dir);
+        assert!(library.broken.is_empty(), "{what}: {:?}", library.broken);
+        assert_eq!(library.list.len(), 1, "{what}");
+        let case = &library.list[0];
+        assert_eq!(case.manifest.version, semver_of(version), "{what}");
+        assert!(case.enabled && !case.modified, "{what}");
+        assert!(place.exists() && !before.exists(), "{what}");
+    };
+
+    clear();
+    put(&place, &first);
+    std::fs::create_dir(&new).unwrap();
+    std::fs::write(new.join("extension.toml"), "id = ").unwrap();
+    found("the new one half written", "1.0.0");
+
+    clear();
+    put(&before, &first);
+    put(&new, &newer);
+    found("the place empty", "1.0.0");
+
+    clear();
+    put(&before, &first);
+    put(&place, &newer);
+    found("the new one in place, not known yet", "1.0.0");
+
+    library.install(&newer).unwrap();
+    assert_ne!(std::fs::read(&state).unwrap(), old);
+    clear();
+    put(&before, &first);
+    put(&place, &newer);
+    found("known, the one before not removed yet", "1.1.0");
+
+    clear();
+    put(&place, &newer);
+    std::fs::create_dir(&before).unwrap();
+    std::fs::write(before.join("extension.toml"), &first.manifest_text).unwrap();
+    found("the one before half removed", "1.1.0");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 fn semver_of(v: &str) -> semver::Version {
     semver::Version::parse(v).unwrap()
 }

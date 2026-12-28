@@ -7,8 +7,7 @@
 //! permissions allow, and a budget of work and memory. The extensions
 //! installed are kept in a [`Library`]; some come with VYRON in its
 //! [`catalog`]. Which extensions this VYRON runs is said by the version of
-//! their interface, [`API`]. More are in the catalog [`online`], read only
-//! when asked for.
+//! their interface, [`API`]. More are in the catalog [`online`].
 
 pub mod api;
 pub mod author;

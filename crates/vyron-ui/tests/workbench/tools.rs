@@ -4847,7 +4847,7 @@ pub(crate) fn extension_of(guide: &str, name: &str) -> PathBuf {
 }
 
 /// Until the panel of an extension says this.
-fn until_shown(h: &mut Harness<Workbench>, says: &str) {
+pub(crate) fn until_shown(h: &mut Harness<Workbench>, says: &str) {
     let start = Instant::now();
     while h.query_by_label(says).is_none() {
         assert!(start.elapsed() < Duration::from_secs(30), "no {says:?}");
