@@ -12,6 +12,7 @@
 //! the `fake` modules): it runs without the test harness, so that what it
 //! writes, when it is one of them, is only the protocol.
 
+mod apart;
 #[path = "../../vyron-dap/tests/fake/mod.rs"]
 mod fake_dap;
 #[path = "../../vyron-lsp/tests/fake/mod.rs"]
@@ -457,7 +458,7 @@ fn main() {
             continue;
         }
         let start = Instant::now();
-        match std::panic::catch_unwind(test) {
+        match apart::run(test) {
             Ok(()) => {
                 println!(
                     "test {name} ... ok ({:.1} s)",

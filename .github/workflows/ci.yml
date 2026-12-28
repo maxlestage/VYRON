@@ -244,15 +244,28 @@ jobs:
           scripts/ssh-server.sh "$RUNNER_TEMP/ssh" >> "$GITHUB_ENV"
       - name: The tests pass
         run: cargo test --workspace --locked
+      # The registry the tests name counts what a whole range of computers
+      # takes, the runners among them. Docker Hub does not count theirs.
+      - name: The image of the containers of the tests
+        run: |
+          docker compose version && docker buildx version
+          docker pull -q "docker.io/library/$TAG"
+          docker tag "docker.io/library/$TAG" "$NAMED/$TAG"
+        env:
+          TAG: debian:stable-slim
+          NAMED: public.ecr.aws/docker/library
       - name: A real container of a project, with the Docker of the runner
         run: cargo test -p vyron-container --test docker --locked -- --ignored
       # Without the rights of the administrator: it counts people another way.
       - name: The same, with Podman
         env:
           VYRON_TEST_DOCKER: podman
+          TAG: debian:stable-slim
+          NAMED: public.ecr.aws/docker/library
         run: |
           command -v podman || sudo apt-get install -y -q podman
           podman --version
+          docker save "$NAMED/$TAG" | podman load
           podman system service --time=0 &
           cargo test -p vyron-container --test docker --locked -- --ignored --test-threads=1
       # What scripts/rehearsal.sh builds to try a release (rehearsal.yml): the

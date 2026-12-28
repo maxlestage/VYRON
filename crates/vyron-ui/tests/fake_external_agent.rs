@@ -5,6 +5,7 @@
 //! This test program is also the agent (see `fake`): it runs without the
 //! test harness, so that what it writes is only the protocol.
 
+mod apart;
 #[path = "../../vyron-agent/tests/fake/mod.rs"]
 mod fake;
 #[path = "../../vyron-agent/tests/fake_server/mod.rs"]
@@ -3343,7 +3344,7 @@ fn main() {
             continue;
         }
         let start = Instant::now();
-        match std::panic::catch_unwind(test) {
+        match apart::run(*test) {
             Ok(()) => {
                 println!(
                     "test {name} ... ok ({:.1} s)",

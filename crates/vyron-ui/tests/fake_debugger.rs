@@ -16,6 +16,7 @@
 //! This test program is also the debugger: it runs without the test
 //! harness, so that what it writes is only the protocol.
 
+mod apart;
 #[path = "../../vyron-dap/tests/fake/mod.rs"]
 mod fake;
 
@@ -830,7 +831,7 @@ fn main() {
             continue;
         }
         let start = Instant::now();
-        match std::panic::catch_unwind(test) {
+        match apart::run(test) {
             Ok(()) => {
                 println!(
                     "test {name} ... ok ({:.1} s)",

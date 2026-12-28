@@ -1211,8 +1211,13 @@ fn of_files<'a>(
     }
     args.extend(words(more));
     let theirs = ["COMPOSE_FILE", "COMPOSE_PROFILES", "COMPOSE_PROJECT_NAME"];
+    let mut env = Vec::from(theirs.map(|name| (name.to_owned(), None)));
+    // Built this way, some versions refuse `network: host`, that the person
+    // agreed to, with no word of how to allow it. The recent ones know better
+    // and do not read this.
+    env.push(("COMPOSE_BAKE".to_owned(), Some("false".to_owned())));
     Asked {
-        env: theirs.map(|name| (name.to_owned(), None)).into(),
+        env,
         ..Asked::new(args)
     }
 }
