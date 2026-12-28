@@ -1,0 +1,51 @@
+version 1.0
+End.at: i64
+End.cut: bool
+End.how: HowKept
+End.id: Option<String>
+End.said: Vec<String>
+End.step: usize
+End.took: Duration
+End.tries: u32
+FoundKept.file: PathBuf
+FoundKept.line: usize
+FoundKept.rule: String
+Head.at: i64
+Head.v: u32
+Head.workflow: WorkflowKept
+HowKept::Elsewhere 
+HowKept::Failed (Option<i32>)
+HowKept::Found {first:Vec<FoundKept>,all:usize}
+HowKept::Lost 
+HowKept::NoFailure 
+HowKept::NotAll 
+HowKept::NotStarted (String)
+HowKept::Passed 
+HowKept::Skipped (usize)
+HowKept::Stopped 
+HowKept::TimedOut (Duration)
+Line::Ends (Box<End>)
+Line::Over {at:i64,took:u64}
+Line::Resumes {at:i64}
+Line::Run (Head)
+Line::Starts {step:usize,at:i64}
+StepKept.check: Option<String>
+StepKept.id: String
+StepKept.limit: Option<Duration>
+StepKept.name: String
+StepKept.needs: Vec<usize>
+StepKept.on: Vec<String>
+StepKept.run: Option<String>
+StepKept.tries: u32
+StepKept.when: String
+WorkflowKept.at_once: Option<usize>
+WorkflowKept.id: String
+WorkflowKept.name: String
+WorkflowKept.steps: Vec<StepKept>
+enum HowKept #[serde(rename_all="snake_case")]
+enum Line #[serde(rename_all="snake_case")]
+struct End
+struct FoundKept
+struct Head
+struct StepKept
+struct WorkflowKept

@@ -51,6 +51,7 @@ run = "cargo build --release"
 - Steps that do not wait for the same ones run at the same time. `limit = "10m"` stops a command that lasts too long, `tries = 3` gives it three tries, `when = "failed"` or `"always"` runs it after a failure, `on = ["linux"]` keeps it for one system.
 - A step in the list shows what it wrote; a secret that was found leads to its line.
 - A file with a mistake, or whose steps wait for each other in a circle, runs nothing: each mistake is shown with its line, and a click leads there.
+- VYRON closed in the middle, or the run stopped by you: *Resume* goes on from the step that was cut, without running again what was over. If a file of the project changed since, VYRON says so. *History* shows the last fifty, with what their steps wrote; the secrets that are recognised are masked.
 - If the file changed since you saw it, VYRON shows the new one and waits for you to run it again.
 
 ## Debug

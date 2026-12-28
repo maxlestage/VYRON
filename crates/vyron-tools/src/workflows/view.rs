@@ -1,6 +1,7 @@
 //! What the window of the workflows shows.
 
-use super::{Going, LINES, Page, Shown, WorkflowsState};
+use super::past::{Seen, when};
+use super::{Going, Page, Shown, WorkflowsState};
 use crate::measured;
 use crate::security_scanner::texts;
 use egui::{Align, Button, Color32, Frame, Label, Layout, Margin, RichText, ScrollArea, Sense, Ui};
@@ -15,7 +16,9 @@ use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::{modal, spinner};
 use vyron_understand::observatory::duration;
-use vyron_workflow::{Act, Aside, Check, FILE, Fault, Found, How, Step, When, Workflow};
+use vyron_workflow::{
+    Act, Aside, Check, FILE, Fault, Found, How, Past, Stands, Step, When, Workflow,
+};
 
 /// The height of a line of an output: all the same, so that only those in
 /// sight are drawn.
@@ -28,6 +31,15 @@ enum Asked {
     Stop,
     Choose(String),
     Step(usize),
+    /// Goes on with the run that was cut.
+    Resume,
+    /// The runs that were kept, or the workflows of the file.
+    History(bool),
+    /// One of these runs.
+    Past(usize),
+    /// Whether to forget them all: asks, or not any more.
+    Ask(bool),
+    Forget,
     /// A file of the project, at this line, from 1.
     Open(PathBuf, usize),
 }
@@ -50,8 +62,14 @@ pub(super) fn window(
     let told = me
         .going
         .as_ref()
-        .filter(|g| g.running() || me.workflow().is_some_and(|w| *w == g.workflow));
-    let subtitle = told.map(|going| state(going, t));
+        .filter(|g| g.running() || me.workflow().is_some_and(|w| *w == g.workflow))
+        .or_else(|| me.kept.left_at(me.workflow()?));
+    let subtitle = match &me.kept.seen {
+        _ if me.running() => told.map(|going| state(going, t)),
+        Seen::Now => told.map(|going| state(going, t)),
+        Seen::List => Some(t.wf_history.to_owned()),
+        Seen::One(past, _) => Some(state(past, t)),
+    };
     let mut asked = None;
     let header = modal::show(
         ctx,
@@ -66,7 +84,23 @@ pub(super) fn window(
     let mut close = header.close;
     match asked {
         Some(Asked::Create) => me.create(host),
-        Some(Asked::Run) => me.start(host),
+        Some(Asked::Run) => me.start(host, false),
+        Some(Asked::Resume) => me.start(host, true),
+        Some(Asked::History(list)) => {
+            me.kept.seen = if list { Seen::List } else { Seen::Now };
+            (me.step, me.kept.asks) = (None, false);
+        }
+        Some(Asked::Past(at)) => {
+            me.kept.look(at, t);
+            me.step = None;
+        }
+        Some(Asked::Ask(asks)) => me.kept.asks = asks,
+        Some(Asked::Forget) => {
+            me.kept.asks = false;
+            if let Some(root) = &me.root {
+                me.kept.forget(root, host);
+            }
+        }
         Some(Asked::Stop) => {
             if let Some(task) = me.going.as_ref().and_then(|g| g.task.as_ref()) {
                 task.stop();
@@ -101,7 +135,10 @@ fn state(going: &Going, t: &Strings) -> String {
         return fill(t.wf_going, &[name, &over.count(), &all, &took]);
     }
     let Some((over, _)) = &going.over else {
-        return name.clone();
+        let cut = going.steps.iter().position(|step| step.interrupted);
+        return cut.map_or(name.clone(), |at| {
+            fill(t.wf_interrupted, &[name, &going.workflow.steps[at].name])
+        });
     };
     match over.broken {
         None => fill(t.wf_done, &[name, &duration(t, over.took)]),
@@ -118,6 +155,11 @@ fn contents(ui: &mut Ui, me: &WorkflowsState, t: &Strings, colors: &Palette) -> 
     if let Some(going) = me.going.as_ref().filter(|g| g.running()) {
         return chain(ui, me, &going.workflow, Some(going), t, colors);
     }
+    match &me.kept.seen {
+        Seen::Now => {}
+        Seen::List => return history(ui, me, t, colors),
+        Seen::One(past, _) => return chain(ui, me, &past.workflow, Some(past), t, colors),
+    }
     match &me.page {
         Page::NoFolder => {
             ui.label(RichText::new(t.wf_no_folder).color(colors.text_muted));
@@ -130,6 +172,7 @@ fn contents(ui: &mut Ui, me: &WorkflowsState, t: &Strings, colors: &Palette) -> 
             let workflow = me.workflow()?;
             // What is left of a run is that of these steps, or of none.
             let same = me.going.as_ref().filter(|g| g.workflow == *workflow);
+            let same = same.or_else(|| me.kept.left_at(workflow));
             chain(ui, me, workflow, same, t, colors)
         }
     }
@@ -213,7 +256,19 @@ fn chain(
     let running = me.running();
     let looked = me.step.or(going.map(Going::at)).unwrap_or_default();
     let looked = looked.min(workflow.steps.len().saturating_sub(1));
+    let past = match &me.kept.seen {
+        Seen::One(_, when) => Some(when),
+        _ => None,
+    };
+    let kept = !running && !me.kept.runs.is_empty();
     ui.horizontal(|ui| {
+        if let Some(when) = past {
+            if back(ui, t) {
+                asked = Some(Asked::History(true));
+            }
+            ui.label(RichText::new(when).size(12.5).color(colors.text_muted));
+            return;
+        }
         let (icon, text, fill, ask) = if running {
             (icons::STOP, t.po_stop, colors.error, Asked::Stop)
         } else {
@@ -235,8 +290,14 @@ fn chain(
                 let line = workflow.steps.get(looked).map_or(1, |step| step.line);
                 asked = Some(Asked::Open(FILE.into(), line));
             }
+            if kept && ui.button(t.wf_history).clicked() {
+                asked = Some(Asked::History(true));
+            }
         });
     });
+    if !running && past.is_none() && cut(ui, me, workflow, t, colors) {
+        asked = Some(Asked::Resume);
+    }
     let beside = going.and_then(|g| g.over.as_ref());
     let beside = beside.and_then(|(_, beside)| t.ran_beside(beside));
     let beside = beside.map(|text| (Level::Warn, text));
@@ -286,6 +347,143 @@ fn chain(
         });
     });
     asked
+}
+
+/// Goes back to the page before.
+fn back(ui: &mut Ui, t: &Strings) -> bool {
+    let text = format!("{}  {}", icons::CHEVRON_LEFT, t.ac_back);
+    ui.button(text).clicked()
+}
+
+/// Says that the last run of this workflow was cut; whether to go on with it.
+fn cut(
+    ui: &mut Ui,
+    me: &WorkflowsState,
+    workflow: &Workflow,
+    t: &Strings,
+    colors: &Palette,
+) -> bool {
+    let Some(past) = me.kept.cut(workflow) else {
+        return false;
+    };
+    let Some(step) = past.cut_at().and_then(|at| workflow.steps.get(at)) else {
+        return false;
+    };
+    let mut resumed = false;
+    ui.add_space(6.0);
+    Frame::new()
+        .fill(mix(colors.surface, colors.warning, 0.10))
+        .corner_radius(8)
+        .inner_margin(Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                let text = ui.available_width() - 120.0;
+                ui.vertical(|ui| {
+                    ui.set_width(text.max(120.0));
+                    let when = when(past.last, t);
+                    let said = fill(t.wf_was_cut, &[&step.name, &when]);
+                    ui.add(Label::new(RichText::new(said).size(12.5)).wrap());
+                    if let Some(file) = me.kept.changed(past) {
+                        let said = fill(t.wf_cut_changed, &[&file.display()]);
+                        let said = RichText::new(said).size(12.0).color(colors.warning);
+                        ui.add(Label::new(said).wrap());
+                    }
+                });
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                    resumed = ui.button(t.wf_resume).clicked();
+                });
+            });
+        });
+    resumed
+}
+
+/// The runs that were kept, the last first.
+fn history(ui: &mut Ui, me: &WorkflowsState, t: &Strings, colors: &Palette) -> Option<Asked> {
+    let mut asked = None;
+    ui.horizontal(|ui| {
+        if back(ui, t) {
+            asked = Some(Asked::History(false));
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if me.kept.asks {
+                if ui.button(t.cancel).clicked() {
+                    asked = Some(Asked::Ask(false));
+                }
+                if ui.button(t.aj_erase).clicked() {
+                    asked = Some(Asked::Forget);
+                }
+                ui.label(RichText::new(t.wf_forget_sure).color(colors.warning));
+            } else if !me.kept.runs.is_empty() && ui.button(t.wf_forget).clicked() {
+                asked = Some(Asked::Ask(true));
+            }
+        });
+    });
+    ui.add_space(8.0);
+    if me.kept.runs.is_empty() {
+        ui.label(RichText::new(t.wf_no_history).color(colors.text_muted));
+    }
+    ScrollArea::vertical()
+        .id_salt("wf-history")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for (at, past) in me.kept.runs.iter().enumerate() {
+                if past_row(ui, past, t, colors) {
+                    asked = Some(Asked::Past(at));
+                }
+                ui.add_space(4.0);
+            }
+        });
+    asked
+}
+
+/// A run in the list; whether it was clicked.
+fn past_row(ui: &mut Ui, past: &Past, t: &Strings, colors: &Palette) -> bool {
+    let step = |at: usize| past.workflow.steps.get(at).map_or("", |step| &*step.name);
+    let took = duration(t, past.took);
+    let (icon, said, color) = match (past.stands, past.broken) {
+        (Stands::Runs, _) => (icons::PLAY, t.wf_elsewhere.to_owned(), colors.accent),
+        (Stands::Interrupted, _) => (
+            icons::STOP,
+            fill(
+                t.wf_p_interrupted,
+                &[&step(past.cut_at().unwrap_or_default())],
+            ),
+            colors.warning,
+        ),
+        (Stands::Over, None) => (icons::CHECK, fill(t.wf_p_passed, &[&took]), colors.success),
+        (Stands::Over, Some(at)) if past.can_resume() => (
+            icons::STOP,
+            fill(t.wf_p_stopped, &[&step(at)]),
+            colors.warning,
+        ),
+        (Stands::Over, Some(at)) => (
+            icons::ERROR,
+            fill(t.wf_p_broken, &[&step(at), &took]),
+            colors.error,
+        ),
+    };
+    let title = format!("{} · {}", past.workflow.name, when(past.at, t));
+    let drawn = Frame::new()
+        .fill(colors.background)
+        .corner_radius(8)
+        .inner_margin(Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                mark(ui, |ui| ui.label(RichText::new(icon).color(color)));
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.add(Label::new(RichText::new(&title).size(13.0)).truncate());
+                    ui.add(Label::new(RichText::new(said).size(11.5).color(color)).truncate());
+                });
+            });
+        });
+    let id = ui.scope_id().with(("wf-past", past.file()));
+    let click = ui.interact(drawn.response.rect, id, Sense::click());
+    click
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, false, &title));
+    click.clicked()
 }
 
 fn framed(ui: &mut Ui, colors: &Palette, add: impl FnOnce(&mut Ui)) {
@@ -425,6 +623,11 @@ fn row(
                             color,
                         ))
                     }
+                    _ if shown.is_some_and(|s| s.interrupted) => {
+                        let stop = RichText::new(icons::STOP).color(colors.warning);
+                        mark(ui, |ui| ui.label(stop));
+                        Some((t.wf_h_interrupted.to_owned(), colors.warning))
+                    }
                     (None, Some(started)) => {
                         mark(ui, spinner::spinner);
                         let took = duration(t, started.elapsed());
@@ -481,13 +684,13 @@ fn said(
         return places(ui, found, *all, t, colors);
     }
     if shown.output.is_empty() {
-        if shown.left.as_ref().is_some_and(|left| left.id.is_some()) {
+        if shown.left.as_ref().is_some_and(|left| left.tries > 0) {
             ui.label(RichText::new(t.wf_no_output).color(colors.text_muted));
         }
         return None;
     }
     if shown.cut {
-        let cut = fill(t.wf_cut, &[&t.count(LINES)]);
+        let cut = fill(t.wf_cut, &[&t.count(shown.output.len())]);
         ui.label(RichText::new(cut).size(11.5).color(colors.text_muted));
     }
     ui.spacing_mut().item_spacing.y = 0.0;

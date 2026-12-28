@@ -320,3 +320,207 @@ fn what_is_tried_again_and_what_is_left_aside_are_said() {
         "passed · ",
     ]);
 }
+
+/// Three steps that each leave a line in `ran.txt`, one after the other.
+const THREE: &str = "\
+format = 1
+
+[[workflow]]
+id = \"w\"
+name = \"Three\"
+
+[[workflow.step]]
+id = \"a\"
+name = \"First\"
+run = \"echo a>> ran.txt&& echo told by a\"
+
+[[workflow.step]]
+id = \"b\"
+name = \"Second\"
+run = \"echo b>> ran.txt\"
+
+[[workflow.step]]
+id = \"c\"
+name = \"Third\"
+run = \"echo c>> ran.txt\"
+";
+
+/// A window that keeps the runs in `kept`.
+fn keeping(kept: &Folder, folder: &Folder) -> Stage<WorkflowsState> {
+    let mut host = Fake::on(&folder.0);
+    host.kept = Some(kept.0.clone());
+    let mut stage = Stage::<WorkflowsState>::open(host);
+    stage.wait(|p| p.view.kept.book().is_some());
+    stage
+}
+
+/// Leaves what a VYRON killed during the second step had written: the first
+/// one had passed.
+fn killed_in_the_second(kept: &Folder, folder: &Folder) {
+    let project = vyron_panel::fake::project_in(&kept.0, &folder.0);
+    let book = Book::new(project.file(&kept.0.join("workflows"), ""));
+    let all = read(&std::fs::read_to_string(folder.0.join(FILE)).unwrap(), &[]).unwrap();
+    let mut pen = book.start(&all[0]).unwrap();
+    pen.hear(&Said::Starts(0));
+    pen.hear(&Said::Line(0, "told before the end".into()));
+    let left = Left {
+        how: How::Passed,
+        id: None,
+        took: Duration::from_secs(2),
+        tries: 1,
+    };
+    pen.hear(&Said::Ends(0, left));
+    pen.hear(&Said::Starts(1));
+    drop(pen);
+}
+
+fn ran(folder: &Folder) -> Vec<String> {
+    let ran = std::fs::read_to_string(folder.0.join("ran.txt")).unwrap_or_default();
+    ran.split_whitespace().map(str::to_owned).collect()
+}
+
+#[test]
+fn a_run_that_was_cut_goes_on_from_the_step_it_was_at() {
+    let (kept, folder) = (Folder::with(&[]), Folder::with(&[(FILE, THREE)]));
+    killed_in_the_second(&kept, &folder);
+    let mut stage = keeping(&kept, &folder);
+    stage.assert_shows(&["Stopped during “Second”, ", "What was over will not"]);
+    stage.assert_hides(&["Files changed since"]);
+    // Where it was, step by step, and the steps right under the message.
+    stage.assert_shows(&["Three: cut during “Second”", "passed · 2.0 s", "cut"]);
+    let placed = stage.placed();
+    let top = |text: &str| {
+        let found = placed.iter().find(|(said, _)| said.starts_with(text));
+        found
+            .unwrap_or_else(|| panic!("{text}: {placed:?}"))
+            .1
+            .top()
+    };
+    let gap = top("Third") - top("Stopped during");
+    assert!((20.0..300.0).contains(&gap), "{gap}");
+    stage.click("Resume");
+    stage.wait(|p| p.view.over().is_some() && p.view.kept.runs[0].broken.is_none());
+    assert!(stage.view().over().unwrap().passed());
+    assert_eq!(ran(&folder), ["b", "c"], "the first one is not run again");
+    stage.assert_shows(&["Three: everything passed ("]);
+    stage.assert_hides(&["Stopped during", "Resume"]);
+    // What the first one said before is still there.
+    stage.click("First");
+    stage.draw();
+    stage.assert_shows(&["told before the end"]);
+    // It is one run, not two.
+    assert_eq!(stage.view().kept.runs.len(), 1);
+}
+
+#[test]
+fn a_run_goes_on_only_for_the_same_steps_and_says_what_changed() {
+    let (kept, folder) = (Folder::with(&[]), Folder::with(&[(FILE, THREE)]));
+    killed_in_the_second(&kept, &folder);
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(folder.0.join("later.txt"), "changed").unwrap();
+    let mut stage = keeping(&kept, &folder);
+    stage.assert_shows(&["Files changed since, later.txt among them"]);
+    // Another command is another workflow.
+    let other = THREE.replace("echo c>>", "echo d>>");
+    std::fs::write(folder.0.join(FILE), other).unwrap();
+    stage.click("Resume");
+    stage.assert_shows(&["The file changed: here is what it says now."]);
+    stage.assert_hides(&["Resume", "Stopped during"]);
+    assert_eq!(ran(&folder), [""; 0]);
+}
+
+#[test]
+fn a_folder_not_trusted_goes_on_with_nothing() {
+    let (kept, folder) = (Folder::with(&[]), Folder::with(&[(FILE, THREE)]));
+    killed_in_the_second(&kept, &folder);
+    let mut stage = keeping(&kept, &folder);
+    stage.host().held = vec![folder.0.clone()];
+    stage.click("Resume");
+    assert!(!stage.view().running());
+    assert_eq!(ran(&folder), [""; 0]);
+}
+
+#[test]
+fn what_the_person_stopped_can_go_on_too() {
+    let text = one(stage::ticking());
+    let (kept, folder) = (Folder::with(&[]), Folder::with(&[(FILE, &text)]));
+    let mut stage = keeping(&kept, &folder);
+    run(&mut stage);
+    stage::ticks(&folder.0);
+    stage.click(&format!("{}  Stop", vyron_panel::icons::STOP));
+    stage.wait(|p| p.view.over().is_some() && !p.view.kept.runs.is_empty());
+    stage::ticks_no_more(&folder.0);
+    stage.draw();
+    stage.click("Resume");
+    stage::ticks_again(&folder.0);
+    stage.click(&format!("{}  Stop", vyron_panel::icons::STOP));
+    stage.wait(|p| p.view.over().is_some());
+    stage::ticks_no_more(&folder.0);
+}
+
+#[test]
+fn the_runs_are_found_again_and_forgotten_once_agreed() {
+    let (kept, folder) = (Folder::with(&[]), Folder::with(&[(FILE, TWO)]));
+    let mut stage = keeping(&kept, &folder);
+    stage.assert_hides(&["History"]);
+    run(&mut stage);
+    stage.wait(|p| p.view.kept.runs.len() == 1);
+    stage.draw();
+    stage.click("Half way");
+    stage.draw();
+    run(&mut stage);
+    stage.wait(|p| p.view.kept.runs.len() == 2);
+    drop(stage);
+    // By another VYRON.
+    let mut stage = keeping(&kept, &folder);
+    stage.click("History");
+    stage.draw();
+    stage.assert_shows(&["everything passed · ", "stopped at “two” · "]);
+    let title = |stage: &mut Stage<WorkflowsState>, name: &str| {
+        let texts = stage.texts();
+        let found = texts.iter().find(|text| text.starts_with(name));
+        found.unwrap_or_else(|| panic!("{texts:?}")).clone()
+    };
+    let half = title(&mut stage, "Half way · ");
+    stage.click(&half);
+    stage.draw();
+    stage.assert_shows(&[
+        "wrong here",
+        "failed (code 4)",
+        "Half way: stopped at “two”",
+    ]);
+    stage.assert_hides(&["Run", "Resume"]);
+    stage.click(&format!("{}  Back", vyron_panel::icons::CHEVRON_LEFT));
+    stage.draw();
+    stage.click("Erase the history");
+    stage.draw();
+    stage.assert_shows(&["Erase all the runs kept for this project?"]);
+    stage.click("Cancel");
+    stage.draw();
+    assert_eq!(stage.view().kept.runs.len(), 2);
+    stage.click("Erase the history");
+    stage.draw();
+    stage.click("Erase all");
+    stage.wait(|p| p.view.kept.runs.is_empty());
+    stage.draw();
+    stage.assert_shows(&["No run kept for this project."]);
+    assert_eq!(stage.host().said[0].1, "History erased: 2");
+}
+
+#[test]
+fn without_a_place_to_keep_it_a_run_goes_on_all_the_same() {
+    let kept = Folder::with(&[("taken", "a file where the folder should be")]);
+    let folder = Folder::with(&[(FILE, THREE)]);
+    let mut host = Fake::on(&folder.0);
+    host.kept = Some(kept.0.clone());
+    std::fs::write(kept.0.join("workflows"), "in the way").unwrap();
+    let mut stage = Stage::<WorkflowsState>::open(host);
+    run(&mut stage);
+    stage.wait(|p| p.view.over().is_some());
+    assert_eq!(ran(&folder), ["a", "b", "c"]);
+    let said = &stage.host().said;
+    assert!(
+        said[0].1.starts_with("The run cannot be kept: "),
+        "{said:?}"
+    );
+}

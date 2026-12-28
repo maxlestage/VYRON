@@ -1,6 +1,6 @@
 # VYRON : ce qui est gardé, et où
 
-*Où VYRON range ce qu'il garde, dans quel format, et comment le journal de l'IA montre qu'on y a touché (P1-08, 27/12/2026). Les formats, un par un, sont dans [les contrats](api-contracts.md).*
+*Où VYRON range ce qu'il garde, dans quel format, et comment le journal de l'IA montre qu'on y a touché (P1-08), et les enchaînements reprennent après une coupure (P3-03, 28/12/2026). Les formats, un par un, sont dans [les contrats](api-contracts.md).*
 
 ## Deux façons de garder
 
@@ -8,6 +8,7 @@
 |---|---|---|
 | Vos réglages, un thème, les tâches et la mémoire d'un projet | des fichiers de texte | vous les lisez, les changez et les partagez vous-même |
 | Ce que VYRON retient pour lui : session, conversations, copies, historique | des fichiers, un par sujet, dans son dossier de données | petits, lus en entier, réparables à la main |
+| Les enchaînements lancés | un fichier par exécution, dans `workflows/`, une ligne par événement | on y ajoute seulement, et les cinquante derniers suffisent |
 | Le journal de l'IA | une base SQLite, `ai-journal/journal.sqlite` | il grandit sans fin : on y ajoute, on y cherche, on n'en lit qu'un morceau |
 
 Une base ne sert que là où un fichier ne va plus. Vos réglages restent des fichiers lisibles, et une base abîmée n'y change rien : elle est dans un autre dossier.
@@ -47,6 +48,18 @@ C'est votre décision du 27 décembre 2026. *Tout effacer* vide la base, récup�
 - **VYRON se ferme** : il attend jusqu'à dix secondes que les dernières lignes soient sur le disque. Tué d'un coup, il peut perdre celles de la dernière seconde.
 
 Deux fenêtres écrivent dans le même journal, chacune à son tour. Le travail se fait dans un fil à part : l'agent et la fenêtre n'attendent jamais le disque.
+
+## Les enchaînements lancés
+
+Chaque exécution a son fichier, `workflows/<projet>/<heure>-<hasard>.jsonl`. Une ligne dit un fait : l'exécution commence (et ses étapes, telles qu'elles étaient), une étape part, une étape finit, l'exécution reprend, elle est finie.
+
+**Chaque fait est sur le disque avant que la suite ne parte.** VYRON tué, le fichier s'arrête au dernier fait écrit : une étape partie et jamais finie est celle qui a été coupée. Une dernière ligne coupée en deux est laissée de côté. *Reprendre*, c'est relire ces faits dans l'ordre et repartir de là : le rejeu ne lance rien, il ne fait que retrouver l'état.
+
+**Pourquoi des fichiers et pas la base** : une exécution s'écrit au fil de l'eau, se lit en entier et s'oublie en entier. Un fichier fait les trois, et un fichier abîmé ne perd que lui.
+
+**Ce qui y est** : les étapes et leurs commandes, comment chacune a fini, en combien de temps, et ses 200 dernières lignes de sortie, de 1 000 caractères au plus, passées par le masque des secrets. Vos seuls droits. Les cinquante dernières exécutions de chaque projet sont gardées ; *Effacer l'historique* les retire toutes.
+
+**Deux fenêtres** : celle qui exécute tient un verrou que le système relâche si elle meurt. L'autre voit que l'exécution avance ailleurs, et ne peut ni la reprendre ni l'effacer.
 
 ## Ajouter quelque chose à garder
 

@@ -51,6 +51,7 @@ run = "cargo build --release"
 - Los pasos que no esperan a los mismos avanzan a la vez. `limit = "10m"` detiene un comando demasiado largo, `tries = 3` le da tres intentos, `when = "failed"` o `"always"` lo lanza después de un fallo, `on = ["linux"]` lo reserva a un sistema.
 - Un paso de la lista muestra lo que ha escrito; un secreto encontrado lleva a su línea.
 - Un archivo con errores, o cuyos pasos se esperan en círculo, no lanza nada: cada error se muestra con su línea, y un clic lleva allí.
+- Si VYRON se cierra a la mitad, o lo detienes tú: *Reanudar* sigue desde el paso cortado, sin repetir lo que ya había terminado. Si un archivo del proyecto ha cambiado desde entonces, VYRON lo dice. *Historial* muestra los cincuenta últimos, con lo que escribieron sus pasos; los secretos reconocidos se ocultan.
 - Si el archivo ha cambiado desde que lo viste, VYRON muestra el nuevo y espera a que lo lances otra vez.
 
 ## Depurar

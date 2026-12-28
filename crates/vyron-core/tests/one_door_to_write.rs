@@ -308,6 +308,12 @@ const KNOWN: &[Known] = &[
         why: "the journal of the AI, and the mark of its last line",
     },
     Known {
+        file: "vyron-workflow/src/history.rs",
+        functions: &["start", "write", "over", "forget"],
+        settled: true,
+        why: "the runs of the workflows, kept in the folder of VYRON",
+    },
+    Known {
         file: "vyron-ssh/src/mirror.rs",
         functions: &["open", "private_folder", "keep_list", "write"],
         settled: true,

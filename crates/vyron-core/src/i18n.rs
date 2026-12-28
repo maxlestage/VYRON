@@ -9255,6 +9255,42 @@ pub struct Strings {
     /// A text of the workflows.
     pub wf_cut: &'static str,
     /// A text of the workflows.
+    pub wf_history: &'static str,
+    /// A text of the workflows.
+    pub wf_no_history: &'static str,
+    /// A text of the workflows.
+    pub wf_was_cut: &'static str,
+    /// A text of the workflows.
+    pub wf_cut_changed: &'static str,
+    /// A text of the workflows.
+    pub wf_resume: &'static str,
+    /// A text of the workflows.
+    pub wf_taken: &'static str,
+    /// A text of the workflows.
+    pub wf_unkept: &'static str,
+    /// A text of the workflows.
+    pub wf_interrupted: &'static str,
+    /// A text of the workflows.
+    pub wf_h_interrupted: &'static str,
+    /// A text of the workflows.
+    pub wf_elsewhere: &'static str,
+    /// A text of the workflows.
+    pub wf_p_interrupted: &'static str,
+    /// A text of the workflows.
+    pub wf_p_passed: &'static str,
+    /// A text of the workflows.
+    pub wf_p_stopped: &'static str,
+    /// A text of the workflows.
+    pub wf_p_broken: &'static str,
+    /// A text of the workflows.
+    pub wf_forget: &'static str,
+    /// A text of the workflows.
+    pub wf_forget_sure: &'static str,
+    /// A text of the workflows.
+    pub wf_forgotten: &'static str,
+    /// A text of the workflows.
+    pub wf_unforgotten: &'static str,
+    /// A text of the workflows.
     pub wf_h_timed_out: &'static str,
     /// A text of the workflows.
     pub wf_h_elsewhere: &'static str,

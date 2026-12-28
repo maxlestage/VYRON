@@ -29,6 +29,7 @@
 | `remote-copy` | 1.0 | La copie d'un dossier d'une autre machine : d'où elle vient, ce qu'il y a là-bas, chaque fichier tel qu'il est arrivé, et ceux qui attendent d'être envoyés | VYRON | [Un projet sur une autre machine](remote-projects.md) |
 | `project-history` | 1.2 | Par projet : le journal, la courbe de santé, les tests passés, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `ai-journal` | 1.0 | `ai-journal/`, ce que l'IA a fait et ce que vous avez répondu : une base SQLite et le repère de sa fin | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
+| `workflow-history` | 1.0 | `workflows/`, chaque enchaînement lancé : ses étapes, comment elles ont fini et leurs dernières lignes | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 
 ## Changer un contrat
 
@@ -101,3 +102,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `platform-names` | 4.0 | 27/12/2026 | Trois rôles de plus dans `Specialty` : performance, documentation, version ; `Kind` dit ce qu'est un fichier, et `held_back` le prend à la place de `test` ; les refus `NotADocument` et `NotOfARelease` |
 | `settings` | 1.5 | 27/12/2026 | Combien d'agents travaillent en même temps, `ai.mission.agents` |
 | `conversations` | 2.3 | 27/12/2026 | `beside` : les conversations des autres agents du projet ; un VYRON plus ancien les ignore |
+| `workflow-history` | 1.0 | 28/12/2026 | Première version : un fichier par exécution, une ligne par événement (P3-03) |

@@ -78,7 +78,7 @@ pub enum Aside {
 
 impl How {
     /// Whether the steps after it may run.
-    fn is_fine(&self) -> bool {
+    pub(crate) fn is_fine(&self) -> bool {
         match self {
             How::Passed | How::Aside(_) => true,
             How::Failed(_)
@@ -166,13 +166,51 @@ const WAITING: usize = 256;
 /// already run go to their end, for what they say is worth it. Set `stop` to
 /// stop all the commands that run: nothing starts after them.
 pub fn run(workflow: &Workflow, with: &With, stop: &AtomicBool, say: &mut dyn FnMut(Said)) -> Over {
+    go_on(workflow, with, Before::default(), stop, say)
+}
+
+/// Where a run was when it was cut.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Before {
+    /// One for each step; those that are not there did not start.
+    pub steps: Vec<Was>,
+    /// The first step, in time, that did not pass.
+    pub broken: Option<usize>,
+}
+
+/// Where a step was when its run was cut.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Was {
+    /// Its turn had not come.
+    Waiting,
+    /// It ran: it has to run again.
+    Cut,
+    /// It was over, and stays so.
+    Over(Left),
+}
+
+/// Does what [`run`] does, from where a run was cut: what was over is not
+/// done again, and what is left ends as if nothing had cut it.
+pub fn go_on(
+    workflow: &Workflow,
+    with: &With,
+    before: Before,
+    stop: &AtomicBool,
+    say: &mut dyn FnMut(Said),
+) -> Over {
     let start = Instant::now();
+    let mut was = before.steps.into_iter();
+    let states = workflow.steps.iter().map(|_| match was.next() {
+        None | Some(Was::Waiting) => State::Waits,
+        Some(Was::Cut) => State::Cut,
+        Some(Was::Over(left)) => State::Over(left),
+    });
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     let at_once = workflow.at_once.unwrap_or(cores.clamp(1, AT_ONCE));
     let mut way = Way {
         steps: &workflow.steps,
-        states: workflow.steps.iter().map(|_| State::Waits).collect(),
-        broken: None,
+        states: states.collect(),
+        broken: before.broken,
     };
     std::thread::scope(|scope| {
         let (tell, heard) = sync_channel(WAITING);
@@ -219,7 +257,7 @@ pub fn run(workflow: &Workflow, with: &With, stop: &AtomicBool, say: &mut dyn Fn
     });
     let steps = way.states.into_iter().map(|state| match state {
         State::Over(left) => left,
-        State::Waits | State::Runs => Left::nothing(How::Lost),
+        State::Waits | State::Cut | State::Runs => Left::nothing(How::Lost),
     });
     Over {
         steps: steps.collect(),
@@ -238,6 +276,8 @@ struct Way<'a> {
 
 enum State {
     Waits,
+    /// It waits, and its turn came already, before its run was cut.
+    Cut,
     Runs,
     Over(Left),
 }
@@ -260,7 +300,8 @@ impl Way<'_> {
         let running = running.filter(|s| matches!(s, State::Runs)).count();
         let ready = (0..self.steps.len()).filter(|at| {
             let over = |need: &usize| matches!(self.states[*need], State::Over(_));
-            matches!(self.states[*at], State::Waits) && self.steps[*at].needs.iter().all(over)
+            let waits = matches!(self.states[*at], State::Waits | State::Cut);
+            waits && self.steps[*at].needs.iter().all(over)
         });
         let mut all = ready.map(|at| (at, self.turn(at, stopped)));
         // One that is left takes no room.
@@ -282,9 +323,13 @@ impl Way<'_> {
         if stopped {
             return Next::Leave(How::Skipped(broken));
         }
+        // It ran already when the other failed.
+        if matches!(self.states[at], State::Cut) {
+            return Next::Run;
+        }
         let failed = |need: &usize| match &self.states[*need] {
             State::Over(left) => !left.how.is_fine(),
-            State::Waits | State::Runs => false,
+            State::Waits | State::Cut | State::Runs => false,
         };
         match step.when {
             When::Always => Next::Run,

@@ -3,11 +3,14 @@
 //!
 //! What is wrong in the file is shown with its line, and nothing starts. A
 //! workflow going on is not stopped when the person goes to another project:
-//! it is found again with what it said.
+//! it is found again with what it said. The runs are kept, and one that was
+//! cut goes on from where it was.
 
+mod past;
 mod view;
 
 use crate::measured::{AWAY, Away};
+use past::{Kept, Seen};
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -17,13 +20,16 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::process::{Place, Who};
+use vyron_filesystem::projects::Known;
 use vyron_filesystem::{Exclude, tasks};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::task::{Ended, Repaint, Task};
 use vyron_panel::tool::Tool;
 use vyron_understand::observatory::{duration, shown};
-use vyron_workflow::{FILE, Fault, How, Left, Over, Said, With, Workflow, read, starter};
+use vyron_workflow::{
+    Before, Book, FILE, Fault, How, Left, Over, Pen, Said, Was, With, Workflow, read, starter,
+};
 
 /// How many lines of a step are kept: the last ones say why it failed.
 const LINES: usize = 5_000;
@@ -58,6 +64,8 @@ struct Shown {
     output: VecDeque<String>,
     /// Whether its first lines are not kept.
     cut: bool,
+    /// Whether the end of VYRON cut it.
+    interrupted: bool,
 }
 
 impl Shown {
@@ -70,9 +78,25 @@ impl Shown {
     }
 }
 
-/// What a workflow gives at its end: what is left of its steps, and who ran
-/// something meanwhile.
-type Given = (Over, Vec<Who>);
+/// What a workflow gives at its end.
+#[derive(Debug)]
+struct Given {
+    /// What is left of its steps.
+    over: Over,
+    /// Who ran something meanwhile.
+    beside: Vec<Who>,
+    /// Why it could not be kept.
+    unkept: Option<String>,
+}
+
+/// Where a run is kept.
+enum Record {
+    /// With those of this project, once it is known; nowhere without a
+    /// folder.
+    New(Option<PathBuf>, Known),
+    /// Where it was before it was cut.
+    On(Pen, Before),
+}
 
 /// A workflow that runs, or that ran.
 struct Going {
@@ -81,7 +105,7 @@ struct Going {
     started: Instant,
     /// Until it is over.
     task: Option<Task<Given, Vec<Said>>>,
-    over: Option<Given>,
+    over: Option<(Over, Vec<Who>)>,
     /// Since when its project is left.
     left: Option<Instant>,
 }
@@ -101,6 +125,7 @@ pub struct WorkflowsState {
     note: Option<(Level, String)>,
     root: Option<PathBuf>,
     going: Option<Going>,
+    kept: Kept,
     /// Those of the projects left.
     elsewhere: HashMap<PathBuf, Going>,
 }
@@ -139,6 +164,7 @@ impl WorkflowsState {
         if self.root.as_ref().is_some_and(unsaved) {
             self.note = Some((Level::Warn, t.wf_unsaved.to_owned()));
         }
+        self.kept.seen = Seen::Now;
     }
 
     /// Writes the first file of the project, the one that is shown.
@@ -165,8 +191,9 @@ impl WorkflowsState {
         }
     }
 
-    /// Runs the workflow chosen.
-    fn start(&mut self, host: &mut dyn Host) {
+    /// Runs the workflow chosen: from its start, or what is left of its last
+    /// run when that one was cut.
+    fn start(&mut self, host: &mut dyn Host, from_cut: bool) {
         let t = host.strings();
         let Some(root) = self.root.clone().filter(|_| !self.running()) else {
             return;
@@ -189,10 +216,42 @@ impl WorkflowsState {
             self.note = Some((Level::Error, why));
             return;
         }
+        let mut steps: Vec<Shown> = workflow.steps.iter().map(|_| Shown::default()).collect();
+        let record = if from_cut {
+            let (Some(book), Some(past)) = (self.kept.book(), self.kept.cut(&workflow)) else {
+                return;
+            };
+            match book.resume(past) {
+                Ok((pen, before)) => {
+                    for (at, step) in Going::of(past).steps.into_iter().enumerate() {
+                        if matches!(before.steps.get(at), Some(Was::Over(_))) {
+                            steps[at] = step;
+                        }
+                    }
+                    Record::On(pen, before)
+                }
+                Err(e) => {
+                    let why = match e.kind() {
+                        std::io::ErrorKind::WouldBlock => t.wf_taken.to_owned(),
+                        _ => fill(t.wf_unkept, &[&t.plain(&e.to_string())]),
+                    };
+                    self.kept.read(&root, host);
+                    self.note = Some((Level::Warn, why));
+                    return;
+                }
+            }
+        } else {
+            Record::New(host.kept_file("workflows"), host.project_now(&root))
+        };
         let place = host.runs().enter(Who::Workflow, &root);
         let exclude = Exclude::clone(&host.exclude());
-        let steps = workflow.steps.iter().map(|_| Shown::default()).collect();
-        let task = go(workflow.clone(), root, exclude, place, &host.repaint());
+        let task = go(
+            workflow.clone(),
+            root,
+            exclude,
+            (place, record),
+            &host.repaint(),
+        );
         self.step = None;
         self.going = Some(Going {
             workflow,
@@ -243,7 +302,7 @@ fn go(
     workflow: Workflow,
     root: PathBuf,
     exclude: Exclude,
-    place: Place,
+    (place, record): (Place, Record),
     repaint: &Repaint,
 ) -> Task<Given, Vec<Said>> {
     Task::spawn("vyron-workflow", repaint, move |w| {
@@ -252,22 +311,44 @@ fn go(
             exclude: &exclude,
             may: &|| !place.told_to_stop(),
         };
+        let (pen, before) = match record {
+            Record::On(pen, before) => (Ok(Some(pen)), before),
+            Record::New(dir, project) => {
+                let project = dir.and_then(|dir| Some(project.wait()?.file(&dir, "")));
+                let pen = project.map(|dir| Book::new(dir).start(&workflow));
+                (pen.transpose(), Before::default())
+            }
+        };
+        let (mut pen, unkept) = match pen {
+            Ok(pen) => (pen, None),
+            Err(e) => (None, Some(e)),
+        };
         let mut all = Vec::new();
         let mut given = Instant::now();
-        let over = vyron_workflow::run(&workflow, &with, w.stop_flag(), &mut |said| {
-            if place.told_to_stop() {
-                w.stop_flag().store(true, Ordering::Relaxed);
-            }
-            if !matches!(said, Said::Goes(_)) {
-                all.push(said);
-            }
-            if !all.is_empty() && given.elapsed() >= EVERY {
-                w.send(std::mem::take(&mut all));
-                given = Instant::now();
-            }
-        });
+        let mut over =
+            vyron_workflow::go_on(&workflow, &with, before, w.stop_flag(), &mut |said| {
+                // Before anything else starts.
+                if let Some(pen) = &mut pen {
+                    pen.hear(&said);
+                }
+                if place.told_to_stop() {
+                    w.stop_flag().store(true, Ordering::Relaxed);
+                }
+                if !matches!(said, Said::Goes(_)) {
+                    all.push(said);
+                }
+                if !all.is_empty() && given.elapsed() >= EVERY {
+                    w.send(std::mem::take(&mut all));
+                    given = Instant::now();
+                }
+            });
         w.send(all);
-        (over, place.beside())
+        let kept = pen.map_or(Ok(()), |pen| pen.over(&mut over));
+        Given {
+            over,
+            beside: place.beside(),
+            unkept: unkept.or(kept.err()).map(|e| e.to_string()),
+        }
     })
 }
 
@@ -314,7 +395,14 @@ impl Going {
         self.task = None;
         let name = &self.workflow.name;
         let said = match ended {
-            Ended::Done((over, beside)) => {
+            Ended::Done(Given {
+                over,
+                beside,
+                unkept,
+            }) => {
+                if let Some(why) = unkept {
+                    host.say(Level::Warn, fill(t.wf_unkept, &[&t.plain(&why)]));
+                }
                 for (step, left) in self.steps.iter_mut().zip(&over.steps) {
                     step.left = Some(left.clone());
                 }
@@ -383,6 +471,9 @@ impl Tool for WorkflowsState {
             self.root = root;
         }
         self.look(host);
+        if let Some(root) = &self.root {
+            self.kept.read(root, host);
+        }
     }
 
     fn at_work(&self, _t: &'static Strings) -> Option<String> {
@@ -408,8 +499,13 @@ impl Tool for WorkflowsState {
 
     fn poll(&mut self, host: &mut dyn Host) {
         if let (Some(root), Some(going)) = (&self.root, &mut self.going) {
+            let ran = going.running();
             going.listen(root, host);
+            if ran && !going.running() {
+                self.kept.read(root, host);
+            }
         }
+        self.kept.poll(host);
         self.poll_away(host, AWAY);
     }
 
@@ -438,6 +534,7 @@ impl WorkflowsState {
         self.chosen = None;
         self.step = None;
         self.note = None;
+        self.kept = Kept::default();
     }
 }
 

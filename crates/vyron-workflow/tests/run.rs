@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use vyron_filesystem::Exclude;
-use vyron_workflow::{Act, Aside, Check, How, Over, Said, Step, System, When, With, Workflow, run};
+use vyron_workflow::{
+    Act, Aside, Before, Check, How, Left, Over, Said, Step, System, Was, When, With, Workflow,
+    go_on, run,
+};
 
 struct Folder(PathBuf);
 
@@ -427,4 +430,33 @@ fn a_step_for_another_system_is_left_aside_and_stops_nobody() {
     assert_eq!(hows(&over), wanted);
     assert!(over.passed());
     assert!(!folder.0.join("never.txt").exists());
+}
+
+/// It ran beside the one that failed: without the cut, it would have gone to
+/// its end.
+#[test]
+fn a_step_that_was_cut_runs_again_even_after_a_failure() {
+    let folder = Folder::new("cut");
+    let all = of(vec![
+        after(&[], "exit 1"),
+        after(&[], "echo again"),
+        after(&[1], "echo never"),
+    ]);
+    let failed = Left {
+        tries: 1,
+        ..Left::nothing(How::Failed(Some(1)))
+    };
+    let before = Before {
+        steps: vec![Was::Over(failed.clone()), Was::Cut, Was::Waiting],
+        broken: Some(0),
+    };
+    let with = With {
+        root: &folder.0,
+        exclude: &Exclude::default(),
+        may: &|| true,
+    };
+    let over = go_on(&all, &with, before, &AtomicBool::new(false), &mut |_| {});
+    assert_eq!(over.steps[0], failed);
+    assert_eq!(hows(&over)[1..], [&How::Passed, &How::Skipped(0)]);
+    assert_eq!(over.broken, Some(0));
 }

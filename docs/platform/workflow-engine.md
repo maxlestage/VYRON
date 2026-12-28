@@ -1,6 +1,6 @@
 # VYRON — les enchaînements
 
-*P3-01 et P3-02 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 27/12/2026. Le code : `crates/vyron-workflow` (le fichier et son exécution) et `crates/vyron-tools/src/workflows.rs` (la fenêtre).*
+*P3-01 à P3-03 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre).*
 
 ## Ce que cela change
 Mise en forme, analyse, recherche de secrets, tests, construction : chacun se lançait à part, et c'était à vous de penser à tous. Un geste les lance maintenant dans l'ordre, et s'arrête au premier qui échoue ; ce qui n'attend personne avance en même temps. Le projet le décrit dans un fichier, que toute l'équipe partage.
@@ -70,6 +70,13 @@ Le fichier est lu en entier d'abord. **Toutes** ses erreurs sont montrées, chac
 - **La confiance** : rien ne part d'un dossier que vous n'avez pas approuvé.
 - Un enchaînement continue pendant un court passage dans un autre projet, comme Build Flow : trente minutes au plus. Une commande de l'agent attend qu'il ait fini.
 
+## Reprendre, et retrouver
+- Chaque étape partie ou finie est notée aussitôt [sur le disque](../architecture/storage-architecture.md), avant que la suivante parte.
+- **VYRON fermé ou tué au milieu** : à l'ouverture suivante, la fenêtre dit à quelle étape et propose *Reprendre*. Ce qui était fini n'est pas refait ; une étape coupée repart de son début. Il en va de même de ce que vous avez arrêté vous-même.
+- **Reprendre n'est offert que pour les mêmes étapes** : si elles ont changé dans le fichier, il faut relancer. Si un autre fichier du projet a changé depuis, VYRON le nomme, car ce qui était « réussi » ne l'est peut-être plus. C'est à vous de choisir.
+- *Historique* garde les cinquante dernières exécutions du projet, avec les dernières lignes de chaque étape.
+- **Une limite** : une commande en cours quand VYRON est tué n'est pas toujours arrêtée avec lui. Le plus souvent, elle finit en écrivant dans une sortie fermée ; une commande muette peut tourner encore quand vous reprenez.
+
 ## VYRON se construit ainsi
 Le dépôt a son propre `vyron.workflow.toml` : mise en forme, analyse, secrets, tests, tests des scripts, programme. Sans la fenêtre :
 
@@ -78,6 +85,5 @@ cargo run -p vyron-workflow --example run -- .
 ```
 
 ## Ce qui n'y est pas encore
-- Reprendre après une fermeture, et garder l'historique : P3-03. Une exécution s'oublie quand vous fermez VYRON.
 - Donner une clé à une étape, et demander un accord en chemin : P3-04. Une étape reçoit aujourd'hui les mêmes variables que VYRON.
 - Partir tout seul : P3-05. Rien ne se lance sans un clic.

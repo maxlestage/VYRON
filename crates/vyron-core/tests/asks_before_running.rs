@@ -51,6 +51,7 @@ const STARTS: &[&str] = &[
     "observatory::observe",
     "measured::measure(",
     "vyron_workflow::run(",
+    "vyron_workflow::go_on(",
     "= go(workflow",
     "ssh.commands(",
     "Connecting::for_commands(",
