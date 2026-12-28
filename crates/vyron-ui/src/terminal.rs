@@ -11,9 +11,10 @@ use egui::{
     CursorIcon, Event, EventFilter, FontFamily, FontId, Frame, Id, Key, Margin, Modifiers,
     PointerButton, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+use vyron_container::Run as Inside;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -31,7 +32,7 @@ use vyron_understand::journal::{End, How};
 use vyron_understand::observatory::duration;
 
 impl Workbench {
-    fn terminal_folder(&self) -> Option<PathBuf> {
+    pub(crate) fn terminal_folder(&self) -> Option<PathBuf> {
         self.explorer
             .tree
             .as_ref()
@@ -91,11 +92,12 @@ impl Workbench {
     pub(crate) fn terminal_session(&self) -> Vec<vyron_settings::OpenTerminal> {
         let t = &self.running.terminal;
         let default = self.default_shell();
-        // Those of another computer start again when the person asks.
+        // Those of another computer, or of a container, start again when the
+        // person asks.
         t.tabs
             .iter()
             .enumerate()
-            .filter(|(_, tab)| tab.task.is_none() && tab.there.is_none())
+            .filter(|(_, tab)| tab.task.is_none() && tab.there.is_none() && tab.inside.is_none())
             .map(|(i, tab)| {
                 let shell = tab.shell.as_ref().filter(|s| Some(*s) != default.as_ref());
                 vyron_settings::OpenTerminal {
@@ -173,7 +175,29 @@ impl Workbench {
         };
         self.terminal_open(folder);
         if let Some(tab) = self.running.terminal.tabs.last_mut() {
+            // One the person picks is of this computer.
+            tab.inside = None;
             tab.shell = Some(shell);
+        }
+    }
+
+    /// What runs in the container of the project, when this folder is of one
+    /// that was joined.
+    fn in_container(&self, folder: Option<&Path>) -> Option<Inside> {
+        Inside::new(self.running.rooms.of(folder?)?, folder?)
+    }
+
+    /// The container may have been made again since: the terminal shown goes
+    /// in the one there is.
+    fn terminal_joins_again(&mut self) {
+        let t = &self.running.terminal;
+        let Some(tab) = t.tabs.get(t.active).filter(|tab| tab.inside.is_some()) else {
+            return;
+        };
+        let run = self.in_container(tab.directory.as_deref());
+        let t = &mut self.running.terminal;
+        if let (Some(run), Some(tab)) = (run, t.tabs.get_mut(t.active)) {
+            tab.goes_in(run, false);
         }
     }
 
@@ -191,9 +215,13 @@ impl Workbench {
             terminal.closed = terminal.tabs.is_empty();
             return;
         }
+        let inside = self.in_container(folder.as_deref().filter(|_| there.is_none()));
         let mut tab = Tab::new(folder);
         tab.shell = self.default_shell().filter(|_| there.is_none());
         tab.there = there;
+        if let Some(run) = inside {
+            tab.goes_in(run, false);
+        }
         self.running.terminal.tabs.push(tab);
         self.running.terminal.active = self.running.terminal.tabs.len() - 1;
         self.running.terminal.closed = false;
@@ -219,11 +247,36 @@ impl Workbench {
         title: String,
         commands: &[&str],
     ) -> bool {
+        let inside = self.in_container(folder.as_deref());
+        self.task_in_a_tab(folder, title, commands, inside)
+    }
+
+    /// The same, on this computer whatever container the project has: what
+    /// installs its tools.
+    pub(crate) fn terminal_task_here(
+        &mut self,
+        folder: Option<PathBuf>,
+        title: String,
+        commands: &[&str],
+    ) -> bool {
+        self.task_in_a_tab(folder, title, commands, None)
+    }
+
+    fn task_in_a_tab(
+        &mut self,
+        folder: Option<PathBuf>,
+        title: String,
+        commands: &[&str],
+        inside: Option<Inside>,
+    ) -> bool {
         if folder.as_ref().is_some_and(|f| !self.may_run_in(f)) {
             return false;
         }
         let mut tab = Tab::new(folder);
         tab.shell = self.default_shell();
+        if let Some(run) = inside {
+            tab.goes_in(run, true);
+        }
         if let Some(why) = self.why_elsewhere(&tab) {
             self.say(Level::Warn, why);
             return false;
@@ -337,12 +390,15 @@ impl Workbench {
             .clone()
             .or_else(|| self.terminal_folder());
         let shell = self.running.terminal.tabs[beside].shell.clone();
+        let in_container = self.running.terminal.tabs[beside].inside.is_some();
         let before = self.running.terminal.tabs.len();
         self.terminal_open(folder);
         if self.running.terminal.tabs.len() == before {
             return;
         }
-        if let Some(tab) = self.running.terminal.tabs.last_mut() {
+        // In a container, it has the shell of the person there already.
+        if !in_container && let Some(tab) = self.running.terminal.tabs.last_mut() {
+            tab.inside = None;
             tab.shell = shell;
         }
         self.running.terminal.split = Some(beside);
@@ -586,7 +642,11 @@ impl Workbench {
                 if let Some(((task, root), exit)) = tab.builds.take().zip(exit)
                     && let Some(session) = &tab.session
                 {
-                    built.push((task, root, session.all_text(), (exit, took)));
+                    let mut text = session.all_text();
+                    if let Some(run) = &tab.inside {
+                        text = run.of().text_here(&text);
+                    }
+                    built.push((task, root, text, (exit, took)));
                 }
                 over.extend(tab.directory.clone().map(|folder| (folder, said, line)));
             }
@@ -877,7 +937,11 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
         }
         let r = match &end {
             Some((.., said)) => r.on_hover_text(format!("{said}\n{}", t.term_tab_hint)),
-            None => r.on_hover_text(t.term_tab_hint),
+            None => {
+                let run = wb.running.terminal.tabs[i].inside.as_ref();
+                let of = run.map(|run| vyron_core::i18n::fill(t.cn_tab, &[&run.of().name]) + "\n");
+                r.on_hover_text(of.unwrap_or_default() + t.term_tab_hint)
+            }
         };
         if r.clicked() {
             wb.running.terminal.active = i;
@@ -1147,6 +1211,7 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         if let Some(tab) = t.tabs.get_mut(t.active) {
             tab.restart();
         }
+        wb.terminal_joins_again();
         ui.ctx().request_repaint();
         return;
     }
@@ -1795,7 +1860,19 @@ fn open_link(wb: &mut Workbench, ui: &Ui, link: Link, t: &Strings) {
                 }
                 return;
             }
-            let given = PathBuf::from(&path);
+            let run = shown.and_then(|tab| tab.inside.as_ref());
+            // Named as the container names it: never a file of this computer
+            // that has the same name.
+            let given = match run.filter(|_| path.starts_with('/')) {
+                Some(run) => match run.of().here(&path) {
+                    Some(here) => here,
+                    None => {
+                        wb.say(Level::Warn, fill(t.term_not_found, &[&path]));
+                        return;
+                    }
+                },
+                None => PathBuf::from(&path),
+            };
             let tab_dir = wb
                 .running
                 .terminal

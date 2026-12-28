@@ -9,7 +9,7 @@ use super::{Output, Tie, closing};
 use crate::process;
 use std::ffi::OsString;
 use std::io::{PipeReader, pipe};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -39,10 +39,12 @@ const MOST_WAITING: usize = 256 * 1024;
 pub struct Order<'a> {
     /// Which run it is.
     pub id: TaskId,
-    /// The command, as a person would type it.
+    /// The command, as a person would type it. Empty: what is in `through`
+    /// runs alone, its arguments as they are, without a shell.
     pub command: String,
     /// A program and its first arguments, that starts the shell in its turn:
-    /// one that puts up a wall around it. None: the shell is started here.
+    /// one that puts up a wall around it, or the program itself without a
+    /// command. None: the shell is started here.
     pub through: Vec<OsString>,
     /// Where it runs.
     pub folder: PathBuf,
@@ -174,6 +176,15 @@ pub fn run(order: Order, stop: &AtomicBool, say: &mut dyn FnMut(Step)) -> Done {
     }
 }
 
+/// A program without a shell: no character of its arguments is read.
+fn alone(program: &OsString, args: &[OsString], folder: &Path) -> Command {
+    let mut command = Command::new(program);
+    process::no_window(&mut command)
+        .args(args)
+        .current_dir(process::plain(folder));
+    command
+}
+
 /// The same program, started by another one, in the same folder.
 fn started_by(program: &OsString, args: &[OsString], of: &Command) -> Command {
     let mut command = Command::new(program);
@@ -190,10 +201,16 @@ fn started_by(program: &OsString, args: &[OsString], of: &Command) -> Command {
 /// Starts the program, or says why nothing started.
 fn begin(order: &Order, stop: &AtomicBool) -> Result<Program, Ended> {
     let why = |e: std::io::Error| Ended::NotStarted(e.to_string());
-    let mut shell = process::shell(&order.command, &order.folder).map_err(why)?;
-    if let Some((program, args)) = order.through.split_first() {
-        shell = started_by(program, args, &shell);
-    }
+    let mut shell = match order.through.split_first() {
+        Some((program, args)) if order.command.is_empty() => alone(program, args, &order.folder),
+        through => {
+            let shell = process::shell(&order.command, &order.folder).map_err(why)?;
+            match through {
+                Some((program, args)) => started_by(program, args, &shell),
+                None => shell,
+            }
+        }
+    };
     shell.stdin(Stdio::null());
     // Opened from the desktop, VYRON may not know the folders of Cargo or of
     // Rythme.

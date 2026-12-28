@@ -1,0 +1,45 @@
+# Trabajar en el contenedor del proyecto
+
+[English](../en/dev-container.md) · [Français](../fr/dev-container.md) · **Español** · [Todas las guías](../../../README.es.md#guías)
+
+Muchos proyectos describen su entorno en un archivo `.devcontainer/devcontainer.json`: qué herramientas y en qué versiones. VYRON arranca ese entorno con Docker. No hay nada más que instalar, y tus archivos se quedan en tu ordenador.
+
+**Es un comienzo.** Los terminales y las tareas se ejecutan en él. Los servidores de lenguaje, el depurador, Test Radar, Build Center, los flujos y el agente siguen usando las herramientas de tu ordenador. Se ha probado con un Docker real en Linux; todavía no en Windows ni en macOS.
+
+## Arrancarlo
+
+1. Hace falta Docker, en marcha.
+2. Abre el proyecto. Si describe un contenedor, *Contenedor* aparece en la barra de estado: haz clic, o pasa por *Herramientas › Contenedor de desarrollo*.
+3. Lee lo que pide y pulsa *Arrancar*. La primera vez, la imagen se descarga o se construye: puede tardar varios minutos, y puedes seguir trabajando.
+
+Nada arranca sin ese clic, ni en una carpeta que no hayas aprobado.
+
+## Leer lo que pide
+
+La ventana muestra primero lo que toca tu ordenador:
+
+- un comando ejecutado en tu ordenador, fuera del contenedor;
+- una carpeta tuya que el contenedor podría leer y cambiar;
+- una de tus variables, de la que solo se muestra el nombre;
+- un puerto abierto, y un derecho que los contenedores no suelen tener.
+
+Un triángulo marca lo que merece una lectura atenta. Si la imagen pide más que la descripción, no lo recibe, y la ventana lo dice.
+
+## Trabajar en él
+
+- *Nuevo terminal* y las tareas se abren en el contenedor. Su nombre está en la pestaña, y en verde en la barra de estado.
+- Para un terminal de tu ordenador, elige su shell en el menú junto a *+*.
+- Un archivo nombrado por un programa del contenedor se abre con un clic, en su sitio aquí.
+- Lo que creas en el contenedor también es tuyo aquí.
+
+## Detener, rehacer, eliminar
+
+- *Detener* conserva lo que se instaló en el contenedor. Al cerrar VYRON también se detiene, salvo que el proyecto pida lo contrario.
+- *Rehacer* sigue una descripción que cambió. Lo que habías instalado a mano se pierde.
+- *Eliminar* quita el contenedor y la imagen hecha para él. Ninguno de los tres toca los archivos del proyecto.
+
+## Lo que todavía no se sigue
+
+- Los proyectos hechos de varios contenedores con Compose: VYRON lo dice y no arranca nada.
+- Las *features*, herramientas que añade la descripción: la ventana las nombra, y el contenedor arranca sin ellas.
+- Podman, y un proyecto que está en otro ordenador.

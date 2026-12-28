@@ -43,6 +43,8 @@ const STARTS: &[&str] = &[
     "Session::start",
     "Session::start_for",
     "Neovim::start",
+    // The container a project describes, with what it runs.
+    "docker.start(",
     "Kernel::start",
     "adapters::prepare",
     "adapters::debugpy",
@@ -417,9 +419,16 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-core/src/process/run.rs",
-        functions: &["begin", "started_by"],
+        functions: &["begin", "started_by", "alone"],
         settled: false,
         why: "starts the command of a run, and follows it to its end: those that call it ask",
+    },
+    Known {
+        file: "vyron-container/src/engine.rs",
+        functions: &["follow", "stop_behind"],
+        settled: true,
+        why: "asks Docker about its containers, by its own words; only `docker.start`, in \
+              STARTS, runs what a project says",
     },
     Known {
         file: "vyron-core/src/ruff.rs",

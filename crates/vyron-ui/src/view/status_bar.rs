@@ -270,6 +270,9 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                         crate::lsp::show_problems(wb);
                     }
                 }
+                if room(ui, later) > 16.0 {
+                    container(wb, ui, t, colors, room(ui, later));
+                }
                 // Its programs are not those one steps through.
                 if wb.is_release() && room(ui, later) > 60.0 {
                     let text = small("Release".to_owned(), colors.accent);
@@ -393,6 +396,26 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
     }
     if let Some(l) = asked.chosen_locale {
         wb.change_settings(|s| s.appearance.locale = Some(l));
+    }
+}
+
+/// The development container the project describes: a click shows it.
+fn container(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette, room: f32) {
+    let Some(root) = wb.open_root() else {
+        return;
+    };
+    let joined = wb.running.rooms.of(&root);
+    if joined.is_none() && !wb.understand.dev_container.describes(&root) {
+        return;
+    }
+    let icon = icons::CONTAINER;
+    let (text, color) = match &joined {
+        Some(joined) => (format!("{icon}  {}", joined.name), colors.success),
+        None => (format!("{icon}  {}", t.cn_chip), colors.text_muted),
+    };
+    let r = fitted(ui, room, icon, &text, color).on_hover_text(t.cn_title);
+    if r.clicked() {
+        wb.queue.push(CommandId::ShowDevContainer);
     }
 }
 

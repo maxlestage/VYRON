@@ -49,6 +49,16 @@ Un [enchaînement](../platform/workflow-engine.md), une construction de Build Ce
 - **Trente minutes au plus** loin de son projet (`measured::AWAY`) : un serveur observé tournerait sinon pour toujours. L'arrêt est dit, et redit au retour.
 - Test Radar s'arrête toujours avec son projet, et garde les tests arrêtés.
 
+## Dans le conteneur du projet
+Un projet peut décrire son environnement dans `.devcontainer/devcontainer.json`. `vyron-container` le démarre avec Docker ; une fois rejoint, il est dans une liste (`Rooms`), prêtée aux outils par `Host::rooms`.
+
+- **Rien ne démarre sans un clic**, après que la fenêtre a montré chaque demande faite à l'ordinateur. Une commande du projet y passe alors par `process::run`, comme ici.
+- **Un ordre sans commande** lance `through` tel quel, sans shell : `docker` et ses mots ne sont jamais recollés dans une ligne.
+- **Aucune valeur n'est dans les mots** : `docker` reçoit les variables qui peuvent porter un secret par son environnement, et la ligne n'a que leur nom.
+- **Finir `docker exec` ne finit pas ce qu'il a lancé.** Chaque terminal porte donc une marque dans l'environnement du conteneur, et VYRON y arrête tout ce qui la porte.
+- Ce qui a été démarré pendant la séance s'arrête quand VYRON se ferme, sans l'attendre, sauf si le projet dit `"shutdownAction": "none"`.
+- **Pas encore dans le conteneur** : les serveurs de langage, le débogueur, Test Radar, Build Center, les enchaînements et l'agent. La fenêtre le dit.
+
 ## Une seule fin
 Quand un outil finit, il le dit par `Host::run_over` : tout le dossier est annoncé comme changé ([les événements](event-system.md)), et la barre du bas dit la fin, avec le nom du projet si un autre est affiché. Un arrêt demandé ne dit rien : vous le savez.
 

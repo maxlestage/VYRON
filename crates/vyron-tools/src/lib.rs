@@ -23,6 +23,7 @@ pub mod color_studio;
 pub mod data;
 pub mod data_viewer;
 pub mod decoder;
+pub mod dev_container;
 pub mod env;
 pub mod env_inspector;
 pub mod guardian;

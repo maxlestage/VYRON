@@ -480,6 +480,7 @@ fn tools_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
         CommandId::ShowObservatory,
         CommandId::ShowBuildFlow,
         CommandId::ShowBuildCenter,
+        CommandId::ShowDevContainer,
         CommandId::ShowWorkflows,
         CommandId::ShowWorkspaces,
         CommandId::ShowLogLens,

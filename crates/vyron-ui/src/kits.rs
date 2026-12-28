@@ -351,7 +351,7 @@ pub(crate) fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static String
         Some(Answer::Install(folder, title, command)) => {
             let shown = wb.running.kits.shown.take();
             // What the person asked for is what is run again afterwards.
-            if wb.terminal_task_in(Some(folder), title, &[&command])
+            if wb.terminal_task_here(Some(folder), title, &[&command])
                 && let Some(Shown {
                     purpose: For::Task(task),
                     ..

@@ -6,6 +6,8 @@ mod ai;
 mod ai_journal;
 mod ai_secrets;
 mod common;
+#[cfg(unix)]
+mod container;
 mod door;
 mod editing;
 mod files;

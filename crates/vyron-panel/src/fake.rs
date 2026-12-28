@@ -59,6 +59,8 @@ pub struct Fake {
     pub git: bool,
     /// The folder of the copies of what the agent changes.
     pub copies: Option<PathBuf>,
+    /// The development containers.
+    pub rooms: Option<vyron_container::Rooms>,
     /// The folder of the journal of what the AI did.
     pub ai_journal: Option<PathBuf>,
     /// The folder of the local history, when files are kept in it.
@@ -163,6 +165,9 @@ impl Host for Fake {
     }
     fn goes_on(&self, _: &Path) -> bool {
         self.goes_on
+    }
+    fn rooms(&self) -> Option<vyron_container::Rooms> {
+        self.rooms.clone()
     }
     fn runs(&self) -> Runs {
         self.runs.clone()

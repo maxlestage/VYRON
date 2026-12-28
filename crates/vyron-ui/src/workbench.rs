@@ -87,6 +87,9 @@ pub struct Options {
     /// What asks the desktop whether it is dark or light, where the system
     /// does not tell the window: the app gives it on Linux.
     pub desktop: Option<crate::AskDesktop>,
+    /// The `docker` that runs the development containers: the one of this
+    /// computer when none; a made-up one in the tests.
+    pub docker: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -104,6 +107,7 @@ impl Default for Options {
             trust_folders: false,
             wall: None,
             desktop: None,
+            docker: None,
         }
     }
 }
@@ -401,7 +405,12 @@ impl Workbench {
             wheel_points: 0.0,
             wheel_pass: None,
             git: Default::default(),
-            running: Default::default(),
+            running: crate::domains::running::Running {
+                rooms: options.docker.map_or_else(Default::default, |docker| {
+                    vyron_container::Rooms::of_docker(vyron_container::Docker::at(docker))
+                }),
+                ..Default::default()
+            },
             navigation: Default::default(),
             online: Default::default(),
             ssh: Default::default(),
@@ -626,6 +635,10 @@ impl Workbench {
                 self.understand.health.is_busy(),
             ),
             ("Project Graph", self.understand.project_graph.is_busy()),
+            (
+                "the development container",
+                self.understand.dev_container.is_busy(),
+            ),
             (
                 "the secrets of the history",
                 self.security.secret_history.reading(),

@@ -1,0 +1,45 @@
+# Work in the container of the project
+
+**English** · [Français](../fr/dev-container.md) · [Español](../es/dev-container.md) · [All guides](../../../README.md#guides)
+
+Many projects describe their environment in a file, `.devcontainer/devcontainer.json`: which tools, in which versions. VYRON starts that environment with Docker. There is nothing else to install, and your files stay on your computer.
+
+**This is a beginning.** Terminals and tasks run in it. Language servers, the debugger, Test Radar, Build Center, workflows and the agent still use the tools of your computer. It has been tried with a real Docker on Linux; not yet on Windows nor macOS.
+
+## Start it
+
+1. You need Docker, started.
+2. Open the project. If it describes a container, *Container* appears in the status bar: click it, or go through *Tools › Development container*.
+3. Read what it asks, then *Start*. The first time, the image is downloaded or built: it can take several minutes, and you can go on working.
+
+Nothing starts without that click, nor in a folder you have not trusted.
+
+## Read what it asks
+
+The window first shows what touches your computer:
+
+- a command run on your side, outside the container;
+- a folder of your computer that the container could read and change;
+- one of your variables, of which only the name is shown;
+- an open port, and a right that containers do not usually have.
+
+A triangle marks what deserves a real reading. If the image asks for more than the description, it does not get it, and the window says so.
+
+## Work in it
+
+- *New terminal* and the tasks open in the container. Its name is on the tab, and in green in the status bar.
+- For a terminal of your computer, choose its shell in the menu beside *+*.
+- A file named by a program of the container opens with a click, at its place here.
+- What you create in the container is yours here too.
+
+## Stop, make again, delete
+
+- *Stop* keeps what was installed in the container. When you close VYRON it stops too, unless the project asks otherwise.
+- *Make again* follows a description that changed. What you had installed in it by hand is lost.
+- *Delete* removes the container and the image made for it. None of the three touches the files of the project.
+
+## What is not followed yet
+
+- Projects made of several containers with Compose: VYRON says so, and starts nothing.
+- *Features*, the tools a description adds: the window names them, the container starts without them.
+- Podman, and a project that is on another computer.

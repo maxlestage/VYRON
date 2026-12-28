@@ -30,6 +30,8 @@ pub enum Who {
     BuildCenter,
     /// A workflow of the project.
     Workflow,
+    /// The development container of the project, being started.
+    DevContainer,
     /// The agent.
     Agent,
 }
@@ -43,6 +45,7 @@ impl Who {
             Who::BuildFlow => t.bf_title,
             Who::BuildCenter => t.bc_title,
             Who::Workflow => t.wf_title,
+            Who::DevContainer => t.cn_title,
             Who::Agent => t.agent,
         }
     }
@@ -55,6 +58,7 @@ impl Who {
             Who::BuildFlow => "Build Flow",
             Who::BuildCenter => "Build Center",
             Who::Workflow => "a workflow of the project",
+            Who::DevContainer => "the development container of the project",
             Who::Agent => "another command of the agent",
         }
     }

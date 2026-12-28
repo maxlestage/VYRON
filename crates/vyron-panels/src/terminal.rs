@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+use vyron_container::Run as Inside;
 use vyron_core::process::{Ended, plain, shell_starts_in};
 use vyron_panel::look::{Palette, mix};
 use vyron_terminal::engine::index::{Column, Line, Point, Side};
@@ -116,6 +117,8 @@ pub struct Tab {
     pub shell: Option<Shell>,
     /// The other computer its shell runs on; this one when none.
     pub there: Option<There>,
+    /// The container its shell runs in; none when it runs on the computer.
+    pub inside: Option<Inside>,
 }
 
 impl Tab {
@@ -139,7 +142,24 @@ impl Tab {
             label: None,
             shell: None,
             there: None,
+            inside: None,
         }
+    }
+
+    /// Puts it in a container, with the shell of the person there. A task
+    /// wants one whose end is known: `sh` when that one is not.
+    pub fn goes_in(&mut self, run: Inside, for_a_task: bool) {
+        let shell = |program: &str| Shell {
+            name: shells::program_name(program),
+            program: program.to_owned(),
+            args: vec!["-l".to_owned()],
+        };
+        let mut own = shell(&run.of().inside.shell);
+        if for_a_task && shells::to_run(Some(&own), "").is_none() {
+            own = shell("/bin/sh");
+        }
+        self.shell = Some(own);
+        self.inside = Some(run);
     }
 
     /// Whether `ssh` still makes the connection: nothing typed is for the
@@ -168,7 +188,12 @@ impl Tab {
     pub fn started(&mut self, session: std::io::Result<Session>) {
         self.since = Instant::now();
         match session {
-            Ok(session) => self.session = Some(session),
+            Ok(session) => {
+                self.session = Some(session);
+                if let Some(run) = &self.inside {
+                    run.began();
+                }
+            }
             Err(e) => self.error = Some(e.to_string()),
         }
     }
@@ -278,6 +303,10 @@ impl Tab {
         if let Some(there) = &mut self.there {
             (there.ssh, there.began) = Default::default();
         }
+        // What the first one left there ends with it.
+        if let Some(again) = self.inside.as_ref().and_then(Inside::again) {
+            self.inside = Some(again);
+        }
     }
 
     /// The name of the tab: the one it was given, its task, the title of
@@ -291,6 +320,9 @@ impl Tab {
         }
         if let Some(t) = self.title.as_ref().filter(|t| !t.trim().is_empty()) {
             return t.clone();
+        }
+        if let (Some(run), Some(shell)) = (&self.inside, &self.shell) {
+            return format!("{} · {}", shell.name, run.of().name);
         }
         match (&self.there, &self.shell) {
             (Some(there), _) => there.computer.clone(),
@@ -309,6 +341,16 @@ impl Tab {
             (None, Some(shell)) => Some((shell.program.clone(), shell.args.clone())),
             (None, None) => None,
         };
+        if let (Some(run), Some((program, args))) = (&self.inside, &shell) {
+            let (docker, args, variables) = run.start(program, args);
+            return Start {
+                directory: self.directory.as_deref().map(plain),
+                shell: Some((docker, args)),
+                verbatim: false,
+                history: HISTORY,
+                variables,
+            };
+        }
         Start {
             directory: self.directory.as_deref().map(plain),
             shell,

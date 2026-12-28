@@ -12,6 +12,7 @@ repository.workspace = true
 [dependencies]
 sha2.workspace = true
 vyron-core.workspace = true
+vyron-container.workspace = true
 vyron-filesystem.workspace = true
 vyron-forge.workspace = true
 vyron-git.workspace = true

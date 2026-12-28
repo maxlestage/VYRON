@@ -44,6 +44,7 @@ Un guide court par tâche.
 - [Les tests](docs/guides/fr/tests.md)
 - [Travailler avec Git](docs/guides/fr/git.md)
 - [Travailler sur une autre machine](docs/guides/fr/another-computer.md) (essai)
+- [Travailler dans le conteneur du projet](docs/guides/fr/dev-container.md) (début)
 - [Travailler avec l'IA](docs/guides/fr/ai.md)
 
 **Aller plus loin**

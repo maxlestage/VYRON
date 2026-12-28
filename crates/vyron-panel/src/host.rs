@@ -6,6 +6,7 @@ use crate::servers::Server;
 use crate::unread::Unread;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
+use vyron_container::Rooms;
 use vyron_core::checks::Checks;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -60,6 +61,9 @@ pub enum Window {
     },
     /// Files that a step made, by the id of their version.
     Kept(String),
+    /// The terminal of the project, not a tool: one is opened when there is
+    /// none where the project is.
+    Terminal,
     /// A job of the CI.
     Job {
         /// The file it is written in, from the root.
@@ -223,6 +227,9 @@ pub trait Host {
     /// What the window runs at this moment. A tool that runs a program for the
     /// project takes its place in it, and keeps it until the end.
     fn runs(&self) -> Runs;
+    /// The development containers that were joined. None where they cannot see
+    /// the project open: it is not whole on this computer.
+    fn rooms(&self) -> Option<Rooms>;
     /// A task as the person chose to build the project: in Release, or not.
     fn as_built(&self, task: &vyron_filesystem::tasks::Task) -> vyron_filesystem::tasks::Task {
         task.clone()

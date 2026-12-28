@@ -44,6 +44,7 @@ One short guide per task.
 - [Tests](docs/guides/en/tests.md)
 - [Work with Git](docs/guides/en/git.md)
 - [Work on another computer](docs/guides/en/another-computer.md) (trial)
+- [Work in the container of the project](docs/guides/en/dev-container.md) (beginning)
 - [Work with AI](docs/guides/en/ai.md)
 
 **Look deeper**

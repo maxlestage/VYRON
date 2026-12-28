@@ -18,6 +18,8 @@ pub struct Running {
     pub(crate) debug: crate::debug::Debugger,
     /// The programs that run already, to debug one.
     pub(crate) programs: crate::attach::Programs,
+    /// The development containers that were joined.
+    pub(crate) rooms: vyron_container::Rooms,
     /// The HTTP client.
     pub http: crate::http::HttpState,
 }

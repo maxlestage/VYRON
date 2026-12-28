@@ -150,10 +150,15 @@ impl Workbench {
     }
 
     /// Whether a terminal is where the project open is: there, for that one
-    /// folder of another computer, or else here.
+    /// folder of another computer, in the container that was joined, or else
+    /// here.
     pub(crate) fn is_where_we_are(&self, tab: &Tab) -> bool {
         let place = self.ssh.project().map(|p| p.address().to_string());
+        let folder = self.terminal_folder().filter(|_| place.is_none());
+        let room = folder.and_then(|folder| self.running.rooms.of(&folder));
         tab.there.as_ref().map(|there| &there.address) == place.as_ref()
+            && tab.inside.as_ref().map(|run| &run.of().inside.id)
+                == room.as_ref().map(|room| &room.inside.id)
     }
 
     /// Runs a line of the person in a terminal of the folder there; before

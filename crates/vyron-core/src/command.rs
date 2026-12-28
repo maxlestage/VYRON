@@ -579,6 +579,8 @@ pub enum CommandId {
     ShowBuildFlow,
     /// Opens Build Center: the builds in any language, their errors and their history.
     ShowBuildCenter,
+    /// Opens the development container of the project: what it asks, its start, its stop.
+    ShowDevContainer,
     /// Opens the workflows of the project: its steps, run in one gesture.
     ShowWorkflows,
     /// Opens Parallel Workspaces: branches checked out side by side, each with its tabs.
@@ -900,7 +902,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 409] = [
+    pub const ALL: [CommandId; 410] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1166,6 +1168,7 @@ impl CommandId {
         CommandId::ShowObservatory,
         CommandId::ShowBuildFlow,
         CommandId::ShowBuildCenter,
+        CommandId::ShowDevContainer,
         CommandId::ShowWorkflows,
         CommandId::ShowWorkspaces,
         CommandId::ShowKnowledgeMap,
@@ -1595,6 +1598,7 @@ impl CommandId {
             CommandId::ShowObservatory => "tools.observatory",
             CommandId::ShowBuildFlow => "tools.build_flow",
             CommandId::ShowBuildCenter => "tools.build_center",
+            CommandId::ShowDevContainer => "tools.dev_container",
             CommandId::ShowWorkflows => "tools.workflows",
             CommandId::ShowWorkspaces => "tools.workspaces",
             CommandId::ShowKnowledgeMap => "tools.knowledge_map",

@@ -1,0 +1,78 @@
+#!/bin/sh
+# A made-up `docker` for the tests of the window. Its one container is a folder
+# beside it; what runs "in" it runs here, in the folder of the project, with
+# IN_THE_CONTAINER=yes. The file `root` beside it names that folder, and each
+# file `no-<command>` makes that command fail with what it holds.
+here=$(dirname "$0")
+said=$1
+echo "$*" >>"$here/asked"
+if [ -e "$here/no-$said" ]; then
+    cat "$here/no-$said" >&2
+    exit 1
+fi
+config='{"Env":["PATH=/usr/bin:/bin"],"Labels":null,"User":"nora"}'
+case $said in
+version) echo 1 ;;
+ps) [ ! -e "$here/state" ] || echo "vyron abc $(cat "$here/state") $(cat "$here/of")" ;;
+image)
+    case "$2 $3" in
+    "inspect --format") echo "$config" ;;
+    inspect*) [ -e "$here/image" ] ;;
+    esac
+    ;;
+container) echo "$config" ;;
+pull)
+    echo "Pulling $2"
+    : >"$here/image"
+    ;;
+build) echo "Step 1" ;;
+run)
+    rm -f "$here/ready"
+    for word in "$@"; do
+        case $word in
+        dev.vyron.description=*) print=${word#*=} ;;
+        dev.vyron.file=*) file=${word#*=} ;;
+        esac
+    done
+    echo "$print $file" >"$here/of"
+    echo running >"$here/state"
+    echo abc
+    ;;
+start) echo running >"$here/state" ;;
+stop) echo exited >"$here/state" ;;
+rm) rm -f "$here/state" ;;
+exec)
+    shift
+    folder=''
+    user=''
+    while [ "$1" != abc ]; do
+        case $1 in
+        -u) user=$2 && shift ;;
+        -w) folder=$2 && shift ;;
+        -e)
+            case $2 in *=*) export "${2?}" ;; esac
+            shift
+            ;;
+        esac
+        shift
+    done
+    shift
+    if [ "$user" = 0 ]; then
+        case "$*" in
+        *"-e /.vyron-ready"*) [ -e "$here/ready" ] ;;
+        */.vyron-ready*) : >"$here/ready" ;;
+        esac
+        exit
+    fi
+    if [ -z "$folder" ]; then
+        echo "vyron /bin/sh"
+        exit
+    fi
+    rest=${folder#/workspaces/}
+    case $rest in */*) rest=/${rest#*/} ;; *) rest= ;; esac
+    cd "$(cat "$here/root")$rest" || exit 1
+    IN_THE_CONTAINER=yes
+    export IN_THE_CONTAINER
+    exec "$@"
+    ;;
+esac

@@ -473,6 +473,7 @@ impl Domain {
             | CommandId::ShowObservatory
             | CommandId::ShowBuildFlow
             | CommandId::ShowBuildCenter
+            | CommandId::ShowDevContainer
             | CommandId::ShowWorkflows
             | CommandId::ShowKnowledgeMap
             | CommandId::ShowTestRadar

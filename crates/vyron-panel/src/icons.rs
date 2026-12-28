@@ -56,6 +56,7 @@ pub const PULSE: &str = "\u{EB31}";
 pub const BUILD_FLOW: &str = "\u{EA86}";
 /// A screwdriver and a key (`tools`): Build Center.
 pub const BUILD_CENTER: &str = "\u{EB6D}";
+pub const CONTAINER: &str = "\u{EB29}";
 /// A list with its ticks (`checklist`): the workflows.
 pub const WORKFLOW: &str = "\u{EAB3}";
 /// A worktree (`worktree`): Parallel Workspaces.

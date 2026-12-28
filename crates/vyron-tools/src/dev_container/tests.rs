@@ -1,0 +1,226 @@
+use super::*;
+use crate::stage::{Folder, Stage};
+use vyron_container::Rooms;
+use vyron_panel::fake::Fake;
+
+const DESCRIBED: &str = r#"{
+    "name": "Shop",
+    "image": "shop:1",
+    "workspaceFolder": "/workspaces/shop",
+    "initializeCommand": "echo from here",
+    "postCreateCommand": "echo inside=$IN_THE_CONTAINER",
+    "runArgs": ["--cap-add=SYS_PTRACE"],
+    "remoteEnv": { "TOKEN": "${localEnv:VYRON_TEST_NO_TOKEN}" },
+    "forwardPorts": [3000],
+    "features": { "ghcr.io/devcontainers/features/node:1": {} }
+}"#;
+
+const FILE: &str = ".devcontainer/devcontainer.json";
+
+/// The window on this project, with this `docker`.
+fn open(folder: &Folder, docker: PathBuf) -> Stage<DevContainerState> {
+    let host = Fake {
+        rooms: Some(Rooms::of_docker(Docker::at(docker))),
+        ..Fake::on(&folder.0)
+    };
+    let mut stage = Stage::<DevContainerState>::open(host);
+    stage.tall(1200.0);
+    stage.wait(|p| !p.view.is_busy());
+    stage
+}
+
+#[test]
+fn what_it_asks_is_shown_before_anything_runs() {
+    let folder = Folder::with(&[(FILE, DESCRIBED)]);
+    // Docker is not on this computer.
+    let mut stage = open(&folder, folder.0.join("no-docker"));
+    stage.assert_shows(&[
+        "Shop",
+        "From the image shop:1 · the project is in /workspaces/shop there",
+        "Docker does not answer. Start it, then try again.",
+        "Run on your computer, outside the container: echo from here",
+        "Option given to Docker: --cap-add=SYS_PTRACE",
+        "Read your variable VYRON_TEST_NO_TOKEN",
+        "Open this port: 3000",
+        "echo inside=$IN_THE_CONTAINER",
+        "features",
+    ]);
+    stage.assert_hides(&["  Start", "Open a terminal in it"]);
+    stage.click("See the description");
+    let opened = &stage.host().opened;
+    assert_eq!(opened, &[folder.0.join(FILE)]);
+}
+
+#[test]
+fn a_project_without_one_says_so_and_a_wrong_one_why() {
+    let folder = Folder::with(&[("till.py", "")]);
+    let stage = open(&folder, folder.0.join("no-docker"));
+    stage.assert_shows(&["This project describes no container."]);
+
+    let folder = Folder::with(&[(FILE, "{\n  \"image\" 1\n}")]);
+    let stage = open(&folder, folder.0.join("no-docker"));
+    stage.assert_shows(&["The description is not valid JSON: see line 2."]);
+
+    let folder = Folder::with(&[(FILE, r#"{ "dockerComposeFile": "a.yml" }"#)]);
+    let stage = open(&folder, folder.0.join("no-docker"));
+    stage.assert_shows(&["with Compose: VYRON cannot start them yet."]);
+}
+
+#[test]
+fn a_project_that_is_not_whole_here_has_none() {
+    let folder = Folder::with(&[(FILE, DESCRIBED)]);
+    let mut stage = Stage::<DevContainerState>::open(Fake::on(&folder.0));
+    stage.draw();
+    stage.assert_shows(&["This project is not whole on this computer"]);
+    assert!(!stage.view().describes(&folder.0));
+}
+
+#[cfg(unix)]
+mod run {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// A project, and the `docker` made up for it.
+    struct Bench {
+        project: Folder,
+        docker: Folder,
+    }
+
+    impl Bench {
+        fn new(files: &[(&str, &str)]) -> Bench {
+            let script = include_str!("../../../vyron-container/tests/fake-docker.sh");
+            let project = Folder::with(files);
+            let root = project.0.display().to_string();
+            let docker = Folder::with(&[("docker", script), ("root", &root)]);
+            let runs = std::fs::Permissions::from_mode(0o755);
+            std::fs::set_permissions(docker.0.join("docker"), runs).unwrap();
+            Bench { project, docker }
+        }
+
+        fn open(&self) -> Stage<DevContainerState> {
+            open(&self.project, self.docker.0.join("docker"))
+        }
+
+        fn asked(&self) -> String {
+            std::fs::read_to_string(self.docker.0.join("asked")).unwrap()
+        }
+
+        fn fails(&self, command: &str, said: &str) {
+            let file = self.docker.0.join(format!("no-{command}"));
+            std::fs::write(file, said).unwrap();
+        }
+    }
+
+    fn room(stage: &mut Stage<DevContainerState>, root: &Path) -> Option<std::sync::Arc<Joined>> {
+        stage.host().rooms.clone().unwrap().of(root)
+    }
+
+    #[test]
+    fn it_starts_stops_and_goes() {
+        let bench = Bench::new(&[(FILE, DESCRIBED)]);
+        let root = &bench.project.0;
+        let mut stage = bench.open();
+        assert!(stage.view().describes(root));
+        stage.assert_shows(&["Not made yet"]);
+        // Nothing of the project ran, nor anything that changes Docker.
+        assert!(!bench.asked().contains("run "));
+        stage.click("  Start");
+        stage.wait(|p| !p.view.is_busy());
+        let said = std::mem::take(&mut stage.host().said);
+        assert_eq!(said, [(Level::Info, "Container ready: Shop".to_owned())]);
+        stage.assert_shows(&["Running", "The terminals and the tasks of the project run"]);
+        let joined = room(&mut stage, root).unwrap();
+        assert_eq!(joined.inside.user, "nora");
+        assert_eq!(joined.name, "Shop");
+        stage.click("Open a terminal in it");
+        assert_eq!(stage.host().windows, [Window::Terminal]);
+        assert!(stage.closed());
+
+        let mut stage = bench.open();
+        stage.assert_shows(&["Running, not joined yet", "  Join"]);
+        stage.click("  Join");
+        stage.wait(|p| !p.view.is_busy());
+        assert!(room(&mut stage, root).is_some());
+        // What runs once does not run again.
+        assert_eq!(bench.asked().matches("echo inside=").count(), 1);
+        stage.click("Stop");
+        assert!(room(&mut stage, root).is_none());
+        stage.wait(|p| !p.view.is_busy());
+        stage.assert_shows(&["Stopped", "  Start"]);
+
+        // What is lost is asked twice.
+        stage.click("Delete");
+        assert!(!bench.asked().contains("rm "));
+        stage.assert_shows(&["Deletes the container and what was installed in it."]);
+        stage.click("Delete : Really?");
+        stage.wait(|p| !p.view.is_busy());
+        stage.assert_shows(&["Not made yet"]);
+    }
+
+    #[test]
+    fn a_failure_says_at_which_moment_and_what_was_written() {
+        let bench = Bench::new(&[(FILE, DESCRIBED)]);
+        bench.fails("pull", "manifest for shop:1 is unknown\n");
+        let mut stage = bench.open();
+        stage.click("  Start");
+        stage.wait(|p| !p.view.is_busy());
+        stage.assert_shows(&[
+            "Failed: The image is being downloaded (code 1)",
+            "manifest for shop:1 is unknown",
+            "Not made yet",
+        ]);
+        assert!(room(&mut stage, &bench.project.0).is_none());
+    }
+
+    #[test]
+    fn a_folder_that_is_not_trusted_starts_nothing() {
+        let bench = Bench::new(&[(FILE, DESCRIBED)]);
+        let mut stage = bench.open();
+        stage.host().held = vec![bench.project.0.clone()];
+        stage.click("  Start");
+        assert!(!stage.view().is_busy());
+        assert!(!bench.asked().contains("pull"));
+    }
+
+    #[test]
+    fn a_description_that_changed_is_said() {
+        let bench = Bench::new(&[(FILE, DESCRIBED), ("made/till.txt", "")]);
+        let mut stage = bench.open();
+        stage.click("  Start");
+        stage.wait(|p| !p.view.is_busy());
+        let file = bench.project.0.join(FILE);
+        std::fs::write(file, DESCRIBED.replace("shop:1", "shop:2")).unwrap();
+        let mut stage = bench.open();
+        stage.assert_shows(&["The description changed since this container was made."]);
+        stage.click("Make again");
+        stage.click("Make again : Really?");
+        stage.wait(|p| !p.view.is_busy());
+        stage.assert_hides(&["The description changed"]);
+        assert!(bench.asked().contains("pull shop:2"));
+    }
+
+    #[test]
+    fn a_start_is_stopped_and_one_left_behind_goes_on() {
+        let slow = DESCRIBED.replace("echo inside=$IN_THE_CONTAINER", "sleep 60");
+        let bench = Bench::new(&[(FILE, &slow)]);
+        let mut stage = bench.open();
+        stage.click("  Start");
+        stage.wait(|p| {
+            let mut going = p.view.going.values();
+            going.any(|g| g.command.as_deref() == Some("sleep 60"))
+        });
+        stage.assert_shows(&["The container is getting ready (postCreateCommand)"]);
+        let other = Folder::with(&[]);
+        stage.host().goes_on = true;
+        stage.goes_to(Some(&other.0));
+        let left = stage.view().away(&bench.project.0);
+        assert_eq!(left.as_deref(), Some("sleep 60"));
+        stage.goes_to(Some(&bench.project.0));
+        stage.wait(|p| p.view.looked.is_some());
+        stage.click("Stop");
+        stage.wait(|p| !p.view.is_busy());
+        // Never ready, it is taken away.
+        stage.assert_shows(&["Not made yet"]);
+        assert!(stage.host().said.is_empty());
+    }
+}

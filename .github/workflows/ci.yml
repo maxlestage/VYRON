@@ -244,6 +244,8 @@ jobs:
           scripts/ssh-server.sh "$RUNNER_TEMP/ssh" >> "$GITHUB_ENV"
       - name: The tests pass
         run: cargo test --workspace --locked
+      - name: A real container of a project, with the Docker of the runner
+        run: cargo test -p vyron-container --test docker --locked -- --ignored
       # What scripts/rehearsal.sh builds to try a release (rehearsal.yml): the
       # workspace has it without its feature. Not on a tag, where the feature
       # is refused (crates/vyron-app/build.rs).

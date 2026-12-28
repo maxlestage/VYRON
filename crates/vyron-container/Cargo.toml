@@ -1,0 +1,19 @@
+[package]
+name = "vyron-container"
+description = "The development container of a project: what it asks for, and Docker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+sha2.workspace = true
+vyron-core.workspace = true
+vyron-platform-core.workspace = true
+
+[lints]
+workspace = true

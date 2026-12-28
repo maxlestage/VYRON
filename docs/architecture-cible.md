@@ -68,6 +68,8 @@ Pour chacune : son rôle, sa taille (code, et tests à part quand il y en a), ce
 
 **`vyron-ssh`** · un projet sur une autre machine · depuis le 27/12/2026 (P1-11 de la 4.0). Elle lance le `ssh` du système et parle SFTP à travers lui : aucune cryptographie ici, rien à installer là-bas. Ce que répond un serveur est borné, et un serveur qui ment n'est plus écouté. Elle garde aussi ici, avec la porte de `vyron-filesystem`, la copie des fichiers ouverts, et y envoie ce que vous changez (`mirror`). Elle apporte aussi à la fenêtre les questions de `ssh` (`ask`). En dépendent `vyron-ui`, qui ouvre ces dossiers, et `vyron-app`, que `ssh` relance pour poser une question. Voir [un projet sur une autre machine](architecture/remote-projects.md).
 
+**`vyron-container`** · le conteneur de développement que décrit un projet · depuis le 28/12/2026 (vu par l'audit de la 4.0). Elle lit `devcontainer.json` en entier, dit tout ce qu'il demande à l'ordinateur, puis fait, démarre, arrête et supprime le conteneur avec le `docker` du système. Elle sait aussi comment y lancer un programme et finir ce qu'il a lancé, et garde la liste des conteneurs rejoints (`Rooms`). Elle ne connaît ni la fenêtre ni la confiance : `vyron-tools`, qui montre la fenêtre, demande avant. Voir [lancer un programme](architecture/runs.md).
+
 ### Les services (couche 1)
 
 **`vyron-settings`** · réglages en couches, thèmes, raccourcis · 2 585 lignes, 27 tests. Va bien : la couche projet ne peut plus toucher aux raccourcis ni aux mises à jour (A-01). Depuis le 23/12/2026 (P0-06 de la 4.0), un fichier d'état abîmé est repris depuis sa copie d'avant, sauf les droits retirés entre-temps, et la fenêtre le dit. Cible : inchangée.
@@ -139,6 +141,7 @@ Cinq couches. Une crate ne dépend que de crates de sa couche ou des couches en 
 1  services     vyron-understand · vyron-security · vyron-agent · vyron-lsp · vyron-dap
                 vyron-acp · vyron-extensions · vyron-deps · vyron-filesystem · vyron-settings · vyron-highlight
                 vyron-forge · vyron-journal · vyron-ssh · vyron-workflow · vyron-artifacts
+                vyron-container
                    │
 0  socle        vyron-core · vyron-editor · vyron-git · vyron-db · vyron-ai · vyron-update
                 vyron-terminal · vyron-nvim · vyron-extension-sdk · vyron-net (B-02)

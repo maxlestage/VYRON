@@ -425,6 +425,21 @@ fn two_runs_at_once_do_not_hear_each_other() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Without a command, what is asked for runs alone: no shell reads its words.
+#[test]
+#[cfg(unix)]
+fn a_program_runs_without_a_shell() {
+    let dir = folder("alone").canonicalize().unwrap();
+    let mut order = order("", &dir);
+    order.through = ["/usr/bin/printf", "%s\\n", "$HOME; `id`"]
+        .map(Into::into)
+        .into();
+    let (ended, said) = done(order);
+    assert_eq!(ended, Ended::Succeeded);
+    assert_eq!(said.lines, ["$HOME; `id`"]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A program that starts the shell of a run in its turn gets it whole: its
 /// folder, its words, its code.
 #[test]

@@ -234,6 +234,8 @@ fn main() -> ExitCode {
                 trust_folders: true,
                 wall: wall(),
                 desktop: desktop(),
+                // The one of this computer.
+                docker: None,
             });
             Ok(Box::new(App {
                 workbench,

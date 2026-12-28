@@ -114,7 +114,9 @@ impl Workbench {
     /// for were looked at.
     pub(crate) fn run_task(&mut self, task: Task) {
         let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root.is_none_or(|root| !self.kits_hold(&root, &task)) {
+        // In its container, the versions are those the project chose.
+        let here = root.filter(|root| self.running.rooms.of(root).is_none());
+        if here.is_none_or(|root| !self.kits_hold(&root, &task)) {
             self.start_task(task);
         }
     }

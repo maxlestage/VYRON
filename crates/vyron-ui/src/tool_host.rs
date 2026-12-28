@@ -5,6 +5,7 @@ use crate::look::Palette;
 use crate::workbench::Workbench;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
+use vyron_container::Rooms;
 use vyron_core::log::Level;
 use vyron_core::process::Runs;
 use vyron_core::{CommandId, Language, Strings};
@@ -73,7 +74,14 @@ impl Host for Workbench {
                 |w| &mut w.understand.pipeline,
                 |tool, host| tool.show_job(host, &file, &job),
             ),
+            Window::Terminal => self.show_terminal_of_the_project(),
         }
+    }
+
+    fn rooms(&self) -> Option<Rooms> {
+        // Only a part of the project would be seen.
+        let whole = !self.is_ssh() && !self.is_online();
+        whole.then(|| self.running.rooms.clone())
     }
 
     fn runs(&self) -> Runs {

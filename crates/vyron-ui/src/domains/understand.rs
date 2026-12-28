@@ -43,6 +43,8 @@ pub struct Understand {
     pub build_flow: crate::build_flow::BuildFlowState,
     /// The Build Center window.
     pub build_center: crate::build_center::BuildCenterState,
+    /// The development container of the project.
+    pub dev_container: crate::dev_container::DevContainerState,
     /// The workflows of the project.
     pub workflows: vyron_tools::workflows::WorkflowsState,
     /// The Knowledge Map.
@@ -75,6 +77,7 @@ impl Workbench {
             CommandId::ShowObservatory => self.show_tool(|w| &mut w.understand.observatory),
             CommandId::ShowBuildFlow => self.show_tool(|w| &mut w.understand.build_flow),
             CommandId::ShowBuildCenter => self.show_tool(|w| &mut w.understand.build_center),
+            CommandId::ShowDevContainer => self.show_tool(|w| &mut w.understand.dev_container),
             CommandId::ShowWorkflows => self.show_tool(|w| &mut w.understand.workflows),
             CommandId::ShowKnowledgeMap => self.show_tool(|w| &mut w.understand.knowledge),
             CommandId::ShowTestRadar => self.show_tool(|w| &mut w.understand.test_radar),
@@ -197,6 +200,9 @@ pub(crate) fn tools(wb: &mut Workbench, each: &mut impl Each) {
     });
     each.tool(wb, Id::ShowBuildCenter, Files, |w| {
         &mut w.understand.build_center
+    });
+    each.tool(wb, Id::ShowDevContainer, Files, |w| {
+        &mut w.understand.dev_container
     });
     each.tool(wb, Id::ShowWorkflows, Files, |w| {
         &mut w.understand.workflows

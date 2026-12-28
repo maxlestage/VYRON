@@ -399,6 +399,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowBuildCenter],
     },
     Topic {
+        icon: icons::CONTAINER,
+        title: |t| t.cn_title,
+        intro: |t| t.gi_container,
+        commands: &[C::ShowDevContainer],
+    },
+    Topic {
         icon: icons::WORKFLOW,
         title: |t| t.wf_title,
         intro: |t| t.gi_workflows,

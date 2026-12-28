@@ -129,7 +129,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 409],
+    pub commands: [&'static str; 410],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -4234,6 +4234,114 @@ pub struct Strings {
     pub bc_nothing: &'static str,
     /// Above the last lines of a build that said no place.
     pub bc_no_place: &'static str,
+    /// Development container: title of the window of the development container.
+    pub cn_title: &'static str,
+    /// Development container: what it is.
+    pub cn_intro: &'static str,
+    /// Development container: the project is not whole on this computer.
+    pub cn_elsewhere: &'static str,
+    /// Development container: the project describes none.
+    pub cn_none: &'static str,
+    /// Development container: name of the list of descriptions.
+    pub cn_which: &'static str,
+    /// Development container: opens the description.
+    pub cn_open: &'static str,
+    /// Development container: where it comes from: the image.
+    pub cn_from_image: &'static str,
+    /// Development container: where it comes from: a file of the project.
+    pub cn_from_file: &'static str,
+    /// Development container: the folder of the project in it.
+    pub cn_folder: &'static str,
+    /// Development container: above what it asks of the computer.
+    pub cn_asks: &'static str,
+    /// Development container: it asks nothing.
+    pub cn_asks_nothing: &'static str,
+    /// Development container: asked: a command here.
+    pub cn_runs_here: &'static str,
+    /// Development container: asked: all the rights.
+    pub cn_all_rights: &'static str,
+    /// Development container: asked: a folder.
+    pub cn_mount: &'static str,
+    /// Development container: asked: an option for Docker.
+    pub cn_option: &'static str,
+    /// Development container: asked: a right of the container.
+    pub cn_right: &'static str,
+    /// Development container: asked: a variable of the computer.
+    pub cn_variable: &'static str,
+    /// Development container: asked: a port.
+    pub cn_port: &'static str,
+    /// Development container: asked: a port that other computers can reach.
+    pub cn_port_network: &'static str,
+    /// Development container: above what runs in it.
+    pub cn_inside: &'static str,
+    /// Development container: above what VYRON does not do.
+    pub cn_left_out: &'static str,
+    /// Development container: what the image asks for by itself.
+    pub cn_image_asks: &'static str,
+    /// Development container: button.
+    pub cn_start: &'static str,
+    /// Development container: button: it runs already.
+    pub cn_join: &'static str,
+    /// Development container: button.
+    pub cn_anew: &'static str,
+    /// Development container: what it does.
+    pub cn_anew_hint: &'static str,
+    /// Development container: button.
+    pub cn_stop: &'static str,
+    /// Development container: button.
+    pub cn_remove: &'static str,
+    /// Development container: what it does.
+    pub cn_remove_hint: &'static str,
+    /// Development container: the same button, once more.
+    pub cn_sure: &'static str,
+    /// Development container: button.
+    pub cn_terminal: &'static str,
+    /// Development container: docker is asked.
+    pub cn_looking: &'static str,
+    /// Development container: state: not made.
+    pub cn_absent: &'static str,
+    /// Development container: state: stopped.
+    pub cn_stopped: &'static str,
+    /// Development container: state: runs, not joined.
+    pub cn_running: &'static str,
+    /// Development container: state: runs, joined.
+    pub cn_joined: &'static str,
+    /// Development container: what runs in it.
+    pub cn_used_by: &'static str,
+    /// Development container: the description is no longer the same.
+    pub cn_changed: &'static str,
+    /// Development container: docker is not there.
+    pub cn_no_docker: &'static str,
+    /// Development container: docker does not answer.
+    pub cn_silent: &'static str,
+    /// Development container: going on: the command here.
+    pub cn_p_here: &'static str,
+    /// Development container: going on: the image comes.
+    pub cn_p_getting: &'static str,
+    /// Development container: going on: the image is made.
+    pub cn_p_building: &'static str,
+    /// Development container: going on: it starts.
+    pub cn_p_starting: &'static str,
+    /// Development container: going on: a command in it.
+    pub cn_p_inside: &'static str,
+    /// Development container: it failed: at which moment, and the code.
+    pub cn_failed: &'static str,
+    /// Development container: it is ready.
+    pub cn_ready: &'static str,
+    /// Development container: the description cannot be read.
+    pub cn_w_unreadable: &'static str,
+    /// Development container: it is not JSON.
+    pub cn_w_json: &'static str,
+    /// Development container: it needs Compose.
+    pub cn_w_compose: &'static str,
+    /// Development container: it names no image.
+    pub cn_w_no_image: &'static str,
+    /// Development container: a value has another shape.
+    pub cn_w_shape: &'static str,
+    /// Development container: in the status bar: the project describes one, not started.
+    pub cn_chip: &'static str,
+    /// Development container: over the tab of a terminal in it.
+    pub cn_tab: &'static str,
     /// Title of the Parallel Workspaces window.
     pub pw_title: &'static str,
     /// Subtitle: one workspace.
@@ -6217,6 +6325,8 @@ pub struct Strings {
     pub gi_build_flow: &'static str,
     /// Guide: Build Center.
     pub gi_build_center: &'static str,
+    /// Guide: the development container.
+    pub gi_container: &'static str,
     /// Guide: Parallel Workspaces.
     pub gi_workspaces: &'static str,
     /// Guide: Knowledge Map.
