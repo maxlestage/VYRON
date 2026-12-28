@@ -580,7 +580,7 @@ pub(crate) fn http_server(
     let port = server.local_addr().unwrap().port();
     let seen = std::thread::spawn(move || {
         let mut seen = Vec::new();
-        for stream in visitors(server).take(answers) {
+        for stream in visitors(server) {
             let mut reader = BufReader::new(stream);
             let mut head = String::new();
             let mut length = 0;
@@ -598,6 +598,15 @@ pub(crate) fn http_server(
             let mut body = vec![0; length];
             reader.read_exact(&mut body).unwrap();
             let body = String::from_utf8(body).unwrap();
+            // The program of another test, which asks again a server that is
+            // gone, can find this one at its place.
+            let path = head.split(' ').nth(1).unwrap_or_default();
+            if !["/login", "/me", "/x"]
+                .iter()
+                .any(|at| path.starts_with(at))
+            {
+                continue;
+            }
             let reply = answer(&head, &body);
             write!(
                 reader.get_mut(),
@@ -606,6 +615,9 @@ pub(crate) fn http_server(
             )
             .unwrap();
             seen.push(head);
+            if seen.len() == answers {
+                break;
+            }
         }
         seen
     });
@@ -613,7 +625,7 @@ pub(crate) fn http_server(
 }
 
 /// Port Monitor of another test gave up before it said a word: its visit does
-/// not take the place of the one awaited.
+/// not take the place of the one awaited, nor does that of another program.
 #[test]
 fn a_visit_that_says_nothing_is_not_answered() {
     use std::io::{Read, Write};
@@ -622,6 +634,8 @@ fn a_visit_that_says_nothing_is_not_answered() {
     for _ in 0..3 {
         drop(come());
     }
+    let mut other = come();
+    other.write_all(b"GET /api/tags HTTP/1.1\r\n\r\n").unwrap();
     let mut stream = come();
     stream.write_all(b"GET /me HTTP/1.1\r\n\r\n").unwrap();
     let mut answer = String::new();

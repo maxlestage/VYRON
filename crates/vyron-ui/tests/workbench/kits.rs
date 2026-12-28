@@ -9,7 +9,8 @@ use vyron_ui::{Options, Workbench};
 
 /// A project of these files, open and trusted.
 fn opened(name: &str, files: &[(&str, &str)]) -> (Harness<'static, Workbench>, PathBuf) {
-    let dir = temp(name);
+    // As VYRON writes it: Windows has a short name for the folder of its tests.
+    let dir = temp(name).canonicalize().unwrap();
     for (path, text) in files {
         let path = dir.join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
