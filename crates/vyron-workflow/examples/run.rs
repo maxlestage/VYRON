@@ -54,6 +54,8 @@ fn go() -> Result<(), String> {
         passed: None,
         shelf: Some(&shelf),
         wall: wall.as_deref(),
+        // Nor extensions.
+        checks: None,
     };
     let over = run(
         chosen,

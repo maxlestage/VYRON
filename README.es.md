@@ -55,6 +55,7 @@ Una guía corta por tarea.
 - [Las extensiones](docs/guides/es/extensions.md)
 - [Escribir una extensión](docs/guides/es/write-an-extension.md)
 - [Mostrar un panel desde una extensión](docs/guides/es/extension-panels.md)
+- [Una extensión como paso de un flujo](docs/guides/es/extension-checks.md)
 
 **Ayuda y participación**
 

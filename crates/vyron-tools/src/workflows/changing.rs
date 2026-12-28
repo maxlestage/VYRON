@@ -30,6 +30,7 @@ enum Kind {
     Run,
     Task,
     Check,
+    Extension,
 }
 
 /// A step that is being changed.
@@ -37,6 +38,8 @@ pub(super) struct Form {
     /// The file as it was when the person started.
     pub(super) text: String,
     tasks: Vec<Task>,
+    /// The commands of the extensions, each with its title.
+    commands: Vec<(String, String)>,
     workflow: Workflow,
     /// The id of the step; none for one more.
     step: Option<String>,
@@ -48,6 +51,7 @@ pub(super) struct Form {
     run: String,
     task: String,
     check: Check,
+    extension: String,
     sheltered: bool,
     /// The lists, one thing per line.
     files: String,
@@ -89,8 +93,7 @@ impl Form {
     /// The form of a step of this workflow; or, `more`, of one that comes
     /// after it. Nothing when the file does not say it any more.
     pub(super) fn new(
-        text: String,
-        tasks: Vec<Task>,
+        (text, tasks, commands): (String, Vec<Task>, Vec<(String, String)>),
         workflow: Workflow,
         step: usize,
         more: bool,
@@ -118,6 +121,7 @@ impl Form {
             Work::Run(_) => Kind::Run,
             Work::Task(_) => Kind::Task,
             Work::Check(_) => Kind::Check,
+            Work::Extension(_) => Kind::Extension,
         };
         let mut form = Form {
             kind: own(&before.work),
@@ -132,6 +136,10 @@ impl Form {
             check: match before.work {
                 Work::Check(check) => check,
                 _ => Check::Secrets,
+            },
+            extension: match &before.work {
+                Work::Extension(command) => command.clone(),
+                _ => commands.first().map(|c| c.0.clone()).unwrap_or_default(),
             },
             sheltered: before.writes.is_some(),
             files: lines(&before.files),
@@ -149,6 +157,7 @@ impl Form {
             after,
             text,
             tasks,
+            commands,
             workflow,
         };
         form.follow(t);
@@ -162,6 +171,7 @@ impl Form {
                 Kind::Run => Work::Run(self.run.clone()),
                 Kind::Task => Work::Task(self.task.clone()),
                 Kind::Check => Work::Check(self.check),
+                Kind::Extension => Work::Extension(self.extension.clone()),
             },
             files: list(&self.files),
             makes: list(&self.makes),
@@ -171,7 +181,8 @@ impl Form {
             internet: self.sheltered && self.sheet.internet,
             ..self.sheet.clone()
         };
-        if self.kind == Kind::Check {
+        if matches!(self.kind, Kind::Check | Kind::Extension) {
+            let looks_at = self.kind == Kind::Extension;
             // These words are for a command.
             sheet = Sheet {
                 name: sheet.name,
@@ -180,6 +191,7 @@ impl Form {
                 when: sheet.when,
                 on: sheet.on,
                 ask: sheet.ask,
+                files: if looks_at { sheet.files } else { Vec::new() },
                 ..Sheet::default()
             };
         }
@@ -388,8 +400,14 @@ fn settings(ui: &mut Ui, form: &mut Form, t: &Strings, colors: &Palette) {
     setting(ui, t.wf_c_ask, colors, |ui, name| {
         field(ui, &mut form.sheet.ask, t.wf_c_ask_hint, 420.0, name);
     });
-    if form.kind == Kind::Check {
-        return;
+    match form.kind {
+        Kind::Check => return,
+        Kind::Extension => {
+            return setting(ui, t.wf_c_looks_at, colors, |ui, name| {
+                many(ui, &mut form.files, "src/*.py", name);
+            });
+        }
+        Kind::Run | Kind::Task => {}
     }
     setting(ui, t.wf_c_limit, colors, |ui, name| {
         field(ui, &mut form.sheet.limit, "30s, 10m, 2h…", 120.0, name);
@@ -415,18 +433,28 @@ fn settings(ui: &mut Ui, form: &mut Form, t: &Strings, colors: &Palette) {
     });
 }
 
-/// What the step does: a command, a task or a check.
+/// What the step does: a command, a task, a check or a command of an
+/// extension.
 fn does(ui: &mut Ui, form: &mut Form, name: egui::Id, t: &Strings) {
     ui.horizontal_wrapped(|ui| {
         for (kind, said) in [
             (Kind::Run, t.wf_c_run),
             (Kind::Task, t.wf_c_task),
             (Kind::Check, t.wf_c_check),
+            (Kind::Extension, t.wf_c_extension),
         ] {
-            // A project without tasks has none to give.
-            let some = kind != Kind::Task || !form.tasks.is_empty();
+            // A project without tasks has none to give, nor who has no
+            // extension.
+            let some = match kind {
+                Kind::Task => !form.tasks.is_empty(),
+                Kind::Extension => !form.commands.is_empty() || form.kind == kind,
+                Kind::Run | Kind::Check => true,
+            };
             ui.add_enabled_ui(some, |ui| {
-                ui.radio_value(&mut form.kind, kind, said);
+                let radio = ui.radio_value(&mut form.kind, kind, said);
+                if kind == Kind::Extension {
+                    radio.on_disabled_hover_text(t.wf_c_no_extension);
+                }
             });
         }
     });
@@ -464,6 +492,24 @@ fn does(ui: &mut Ui, form: &mut Form, name: egui::Id, t: &Strings) {
             for check in Check::ALL {
                 ui.radio_value(&mut form.check, check, said(check));
             }
+        }
+        Kind::Extension => {
+            let title = form.commands.iter().find(|c| c.0 == form.extension);
+            // One that is not installed here is shown by its name.
+            let title = title.map_or(form.extension.as_str(), |c| c.1.as_str());
+            ComboBox::from_id_salt("wf-c-extension")
+                .selected_text(title)
+                .width(320.0)
+                .show_ui(ui, |ui| {
+                    for (command, title) in &form.commands {
+                        let is = *command == form.extension;
+                        if ui.selectable_label(is, title).clicked() {
+                            form.extension.clone_from(command);
+                        }
+                    }
+                })
+                .response
+                .labelled_by(name);
         }
     }
 }

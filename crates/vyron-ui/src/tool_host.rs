@@ -210,6 +210,10 @@ impl Host for Workbench {
         self.app.wall.clone()
     }
 
+    fn checks(&mut self, root: &Path) -> Option<std::sync::Arc<dyn vyron_core::checks::Checks>> {
+        crate::extensions::step::checks(self, root)
+    }
+
     fn project(&self, root: &Path) -> vyron_filesystem::projects::Known {
         self.identity_of(root)
     }

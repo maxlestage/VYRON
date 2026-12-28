@@ -2,6 +2,7 @@
 //!
 //! Every other crate builds on these pieces:
 //!
+//! - [`checks`]: what a step of a workflow asks of an extension;
 //! - [`command`]: the commands of the application and their identifiers;
 //! - [`shortcut`]: keyboard shortcuts, parsed from text such as `Mod+Shift+P`;
 //! - [`i18n`]: the languages of the interface (French, English, Spanish);
@@ -22,6 +23,7 @@
 //! - [`safe_file`]: the files VYRON keeps for itself, written so that a cut
 //!   never loses them.
 
+pub mod checks;
 pub mod command;
 pub mod crash;
 pub mod csv;

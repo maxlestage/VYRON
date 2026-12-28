@@ -6485,6 +6485,8 @@ pub struct Strings {
     pub ext_run_kept: &'static str,
     /// Why a command failed: the panel it describes is not one, and why.
     pub ext_run_panel: &'static str,
+    /// A command found something wrong: its name, how many, the first one.
+    pub ext_found: &'static str,
     /// The tab of the panels that extensions show.
     pub ext_panel: &'static str,
     /// Whose panel it is, always above it: the name of the extension.
@@ -9587,6 +9589,8 @@ pub struct Strings {
     pub wf_no_task: &'static str,
     /// A text of the workflows.
     pub wf_no_check: &'static str,
+    /// A step names what cannot be a command of an extension.
+    pub wf_bad_extension: &'static str,
     /// A text of the workflows.
     pub wf_no_need: &'static str,
     /// A text of the workflows.
@@ -9707,6 +9711,34 @@ pub struct Strings {
     pub wf_h_refused: &'static str,
     /// A text of the workflows.
     pub wf_h_no_key: &'static str,
+    /// The extension of a step says nothing: why.
+    pub wf_h_unable: &'static str,
+    /// No extension can run here.
+    pub wf_x_nobody: &'static str,
+    /// A step gives too many files to an extension.
+    pub wf_x_too_many: &'static str,
+    /// The extension of a step is not installed.
+    pub wf_x_absent: &'static str,
+    /// The extension of a step is turned off.
+    pub wf_x_off: &'static str,
+    /// The extension does not have this command.
+    pub wf_x_no_command: &'static str,
+    /// No file of the step could be given to the extension.
+    pub wf_x_nothing: &'static str,
+    /// A file is not given to an extension: it keeps secrets.
+    pub wf_x_private: &'static str,
+    /// A file is not given to an extension: it is not text.
+    pub wf_x_not_text: &'static str,
+    /// A file is not given to an extension: it is too large.
+    pub wf_x_too_big: &'static str,
+    /// An extension found so much that the other files are not looked at.
+    pub wf_x_enough: &'static str,
+    /// What a command would write, which a step never does.
+    pub wf_x_changes: &'static str,
+    /// What a step does: the extension, its command.
+    pub wf_x_does: &'static str,
+    /// What an extension found that is not shown.
+    pub wf_x_more: &'static str,
     /// A text of the workflows.
     pub wf_h_asks: &'static str,
     /// A text of the workflows.
@@ -9855,6 +9887,10 @@ pub struct Strings {
     pub wf_c_task: &'static str,
     /// It is a check that VYRON does.
     pub wf_c_check: &'static str,
+    /// It is a command of an extension.
+    pub wf_c_extension: &'static str,
+    /// No extension has a command to give.
+    pub wf_c_no_extension: &'static str,
     /// Setting of a step: those it waits for.
     pub wf_c_waits: &'static str,
     /// How to link the steps.
@@ -9877,6 +9913,8 @@ pub struct Strings {
     pub wf_c_ask_hint: &'static str,
     /// Setting of a step: the files it reads.
     pub wf_c_files: &'static str,
+    /// Setting of a step: the files an extension looks at.
+    pub wf_c_looks_at: &'static str,
     /// Setting of a step: what it makes.
     pub wf_c_makes: &'static str,
     /// Setting of a step: what is kept.

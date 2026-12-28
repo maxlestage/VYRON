@@ -297,7 +297,7 @@ fn a_field_of_the_answer_is_a_text_or_nothing() {
     assert_eq!(
         run("fn run(cx) = {replace: [1 2]}", "x").said,
         Err(RunError::Program(
-            "main.ry: run(cx) donne un texte, {replace notify panel} ou (), pas {replace: List}"
+            "main.ry: run(cx) donne un texte, {replace notify panel problems} ou (), pas {replace: List}"
                 .into()
         ))
     );
@@ -358,7 +358,8 @@ fn an_error_of_the_program_is_told_with_its_line() {
     assert_eq!(
         run("fn run(cx) = 12", "x").said,
         Err(RunError::Program(
-            "main.ry: run(cx) donne un texte, {replace notify panel} ou (), pas Int".into()
+            "main.ry: run(cx) donne un texte, {replace notify panel problems} ou (), pas Int"
+                .into()
         ))
     );
     let ran = run("fn run(cx) = {replaces: \"x\"}", "x");
@@ -636,6 +637,34 @@ fn the_panel_of_the_guide_works() {
         assert_eq!(go("add", " tea ", ""), shows("2 to do", "milk tea"));
         assert_eq!(go("done", "", "milk"), shows("1 to do", "tea"));
         assert_eq!(go("show", "cake", ""), shows("1 to do", "tea"));
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+}
+
+/// The check of the guide « An extension as a step of a workflow », as it is
+/// written there: it finds the line of the TODO that names nobody.
+#[test]
+fn the_check_of_the_guide_finds_the_line() {
+    for language in ["en", "fr", "es"] {
+        let package = example(language, "extension-checks.md", "main.ry");
+        assert_eq!(package.manifest.id, "nora.todos");
+        let dir = folder(&format!("check-{language}")).join("extensions");
+        let mut library = Library::open(&dir);
+        library.install(&package).unwrap();
+        let runner = library.get("nora.todos").unwrap().runner(&SANDBOX);
+        assert!(runner.print().is_some());
+        let found = |text: &str| {
+            let request = Request {
+                text: Some(text.into()),
+                ..request("check", text, language)
+            };
+            let (reply, logs) = runner.run_logged(None, request);
+            let reply = reply.unwrap_or_else(|e| panic!("{e} {logs:?}"));
+            (reply.problems.iter()).map(|p| p.line).collect::<Vec<_>>()
+        };
+        let text = "a = 1\n# TODO later\n# TODO(Nora) soon\n# one more TODO\n";
+        assert_eq!(found(text), [2, 4], "{language}");
+        assert_eq!(found("a = 1\n"), [0; 0], "{language}");
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 }

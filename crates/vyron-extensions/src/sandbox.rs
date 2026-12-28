@@ -42,13 +42,16 @@
 //!   one if it says several; `panel_field(ptr: i32, len: i32) -> i64`, what
 //!   the field of this name holds, and `panel_pressed() -> i64`, what was
 //!   clicked, both as `read_file` answers. Each answers a negative number when
-//!   it cannot: [`PANEL_REFUSED`], [`PANEL_NOTHING`], [`PANEL_TOO_BIG`].
+//!   it cannot: [`PANEL_REFUSED`], [`PANEL_NOTHING`], [`PANEL_TOO_BIG`];
+//! - since version 1.5, `problem(path: i32, path_len: i32, line: i32, ptr: i32,
+//!   len: i32)`: something wrong at this line, from 1, of this file of the
+//!   project, or of the document when the path is empty ([`Problem`]).
 //!
 //! An extension written in Rythme has no module of its own: that of VYRON,
 //! the interpreter of the language, is given its program with each command
 //! ([`crate::rythme`]), within the same limits and with the same permissions.
 
-use crate::api::{API, Api, FIRST, PANELS, STORAGE};
+use crate::api::{API, Api, FIRST, PANELS, PROBLEMS, STORAGE};
 use crate::manifest::{Manifest, Permission, api_mismatch};
 use crate::panel::{MOST_PANEL, Panel, Pressed};
 use crate::rythme;
@@ -81,6 +84,11 @@ pub const MEMORY: usize = 64 << 20;
 /// The most elements its tables may hold: a table grows outside the
 /// memory counted above.
 pub const TABLE_ELEMENTS: usize = 10_000;
+/// The most problems a command may say, and the longest text of one, in bytes:
+/// what comes after is left out.
+pub const MOST_PROBLEMS: usize = 200;
+/// See [`MOST_PROBLEMS`].
+pub const MOST_PROBLEM: usize = 1_000;
 /// The most a command may answer, and a file it may read.
 pub const MOST_BYTES: usize = 8 << 20;
 /// The most lines a command may log.
@@ -107,6 +115,8 @@ const OFFERED: [&str; 2] = ["log", "read_file"];
 const KEEPS: [&str; 4] = ["kept_get", "kept_set", "kept_forget", "kept_names"];
 /// The same, since the version of the interface that shows a panel.
 const SHOWS: [&str; 3] = ["panel_show", "panel_field", "panel_pressed"];
+/// The same, since the version of the interface that finds something wrong.
+const FINDS: [&str; 1] = ["problem"];
 
 /// What a command is run on.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -146,6 +156,21 @@ pub struct Reply {
     /// not in the answer.
     #[serde(skip)]
     pub panel: Option<Panel>,
+    /// What it found wrong: said by `problem`, not in the answer.
+    #[serde(skip)]
+    pub problems: Vec<Problem>,
+}
+
+/// Something a command found wrong.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    /// The file, as the extension says it: that of the document when it is
+    /// empty.
+    pub path: String,
+    /// The line, from 1.
+    pub line: usize,
+    /// What is wrong.
+    pub what: String,
 }
 
 /// What a module is sent: a request, and for that of Rythme the program and
@@ -277,6 +302,7 @@ struct Host {
     pressed: Option<Pressed>,
     /// The panel it described last, in JSON.
     panel: Option<String>,
+    problems: Vec<Problem>,
     logs: Vec<String>,
 }
 
@@ -300,6 +326,7 @@ impl Host {
             may_show: false,
             pressed: None,
             panel: None,
+            problems: Vec::new(),
             logs: Vec::new(),
         }
     }
@@ -347,7 +374,7 @@ impl Sandbox {
         for import in module.imports() {
             let asked = (import.module(), import.name());
             let ours = asked.0 == "vyron"
-                && [&OFFERED[..], &KEEPS, &SHOWS]
+                && [&OFFERED[..], &KEEPS, &SHOWS, &FINDS]
                     .iter()
                     .any(|names| names.contains(&asked.1));
             if !ours && !more.contains(&asked) {
@@ -374,7 +401,8 @@ impl Sandbox {
             });
         }
         // An older VYRON would say it is broken, and not what to update.
-        for (names, since) in [(&KEEPS[..], STORAGE), (&SHOWS, PANELS)] {
+        let since = [(&KEEPS[..], STORAGE), (&SHOWS, PANELS), (&FINDS, PROBLEMS)];
+        for (names, since) in since {
             let newer = |name: &str| names.contains(&name) && made_for < since;
             if let Some(import) = module.imports().find(|import| newer(import.name())) {
                 return Err(RunError::Invalid(format!(
@@ -530,7 +558,20 @@ impl Sandbox {
                 Panel::read(sent, manifest)
             };
             let panel = panel.map(read).transpose().map_err(RunError::Panel)?;
-            Ok(Reply { panel, ..reply })
+            let problems = std::mem::take(&mut store.data_mut().problems);
+            // The module of Rythme is that of this VYRON, whatever its program
+            // was made for: an older one would refuse it.
+            if !problems.is_empty() && manifest.api < PROBLEMS {
+                return Err(RunError::Invalid(format!(
+                    "a problem is of extension API {PROBLEMS}, it says {}",
+                    manifest.api
+                )));
+            }
+            Ok(Reply {
+                panel,
+                problems,
+                ..reply
+            })
         });
         let reply = reply.and_then(|reply| match &store.data().kept {
             Some(kept) => kept.keep().map(|()| reply).map_err(|e| RunError::Kept(e.0)),
@@ -711,8 +752,43 @@ fn linker(engine: &Engine, rythme: bool) -> Result<Linker<Host>, RunError> {
         .map_err(|e| RunError::Invalid(first_line(&e)))?;
     link_kept(&mut linker)
         .and_then(|()| link_panel(&mut linker))
+        .and_then(|()| link_problem(&mut linker))
         .map_err(|e| RunError::Invalid(first_line(&e)))?;
     Ok(linker)
+}
+
+/// What an extension finds wrong, for the linker.
+fn link_problem(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
+    linker.func_wrap(
+        "vyron",
+        "problem",
+        |mut caller: Caller<'_, Host>, path: u32, path_len: u32, line: u32, ptr: u32, len: u32| {
+            if caller.data().problems.len() == MOST_PROBLEMS {
+                return;
+            }
+            let Some(path) = text(&mut caller, path, path_len, 4096) else {
+                return;
+            };
+            let what = some_text(&mut caller, ptr, len, MOST_PROBLEM);
+            caller.data_mut().problems.push(Problem {
+                path,
+                line: (line as usize).max(1),
+                what: what.trim().to_owned(),
+            });
+        },
+    )?;
+    Ok(())
+}
+
+/// The start of a text of the memory of a module, `most` bytes of it.
+fn some_text(caller: &mut Caller<'_, Host>, ptr: u32, len: u32, most: usize) -> String {
+    let mut bytes = vec![0; (len as usize).min(most)];
+    match caller.get_export("memory") {
+        Some(Extern::Memory(memory)) if memory.read(&*caller, ptr as usize, &mut bytes).is_ok() => {
+            String::from_utf8_lossy(&bytes).into_owned()
+        }
+        _ => String::new(),
+    }
 }
 
 /// What an extension shows, for the linker.

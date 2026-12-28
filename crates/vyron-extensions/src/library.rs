@@ -7,7 +7,7 @@
 //! turned off and runs no more until it is installed again.
 
 use crate::kept::{self, Found, Held};
-use crate::manifest::{MANIFEST, Manifest, ManifestError};
+use crate::manifest::{MANIFEST, Manifest, ManifestError, Permission};
 use crate::sandbox::{Code, Outcome, Reply, Request, RunError, Sandbox};
 use crate::storage::{self, Drawer};
 use serde::{Deserialize, Serialize};
@@ -201,6 +201,26 @@ impl Runner {
             }
             Err(e) => (Err(e.clone()), Vec::new()),
         }
+    }
+
+    /// One text that changes with the module and its rights. None when what it
+    /// answers may change without it: it reads the project or what it keeps,
+    /// or its files were modified.
+    pub fn print(&self) -> Option<String> {
+        let may = |permission| self.manifest.may(permission);
+        if may(Permission::ProjectRead) || may(Permission::Storage) {
+            return None;
+        }
+        let module = self.fingerprint.as_ref()?;
+        let rights = self.manifest.permissions_sorted();
+        let rights: Vec<&str> = rights.into_iter().map(Permission::key).collect();
+        let Manifest { id, version, .. } = &self.manifest;
+        Some(format!("{id} {version} {module} {}", rights.join(",")))
+    }
+
+    /// Whether its files are those that were installed: it runs only then.
+    pub fn is_whole(&self) -> bool {
+        self.fingerprint.is_some()
     }
 
     /// The extension it runs.

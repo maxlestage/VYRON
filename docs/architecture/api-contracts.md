@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | `platform-names` | 4.1 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `platform-events` | 1.2 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
-| `extension-api` | 1.4 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Écrire une extension](../guides/fr/write-an-extension.md) |
+| `extension-api` | 1.5 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Écrire une extension](../guides/fr/write-an-extension.md) |
 | `extension-catalog` | 1.0 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-choices` | 1.0 | Les extensions installées, et ce que vous leur permettez | VYRON | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-data` | 1.0 | `extensions-kept/`, ce que chaque extension garde : un dossier par extension, un fichier pour tous les projets et un par projet | VYRON | [Écrire une extension](../guides/fr/write-an-extension.md#garder-des-données) |
@@ -16,7 +16,7 @@
 | `settings` | 1.6 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
 | `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
-| `project-workflows` | 1.6 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
+| `project-workflows` | 1.7 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
 | `project-memory` | 1.0 | `.vyron/memory.json`, les notes d'un projet | vos projets, et votre équipe | [Comprendre un projet](../guides/fr/understand-a-project.md) |
 | `state` | 1.3 | `state.toml` : dossiers récents, session, dossiers approuvés | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `api-keys` | 1.0 | Les clés des fournisseurs, quand le trousseau du système manque | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
@@ -30,7 +30,7 @@
 | `remote-copy` | 1.0 | La copie d'un dossier d'une autre machine : d'où elle vient, ce qu'il y a là-bas, chaque fichier tel qu'il est arrivé, et ceux qui attendent d'être envoyés | VYRON | [Un projet sur une autre machine](remote-projects.md) |
 | `project-history` | 1.7 | Par projet : le journal, la courbe de santé, les tests passés avec leurs images, les lignes qu'ils essaient, les constructions, ce que les commandes ont pris, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `ai-journal` | 1.0 | `ai-journal/`, ce que l'IA a fait et ce que vous avez répondu : une base SQLite et le repère de sa fin | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
-| `workflow-history` | 1.4 | `workflows/`, chaque enchaînement lancé : ses étapes, comment elles ont fini et leurs dernières lignes | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
+| `workflow-history` | 1.5 | `workflows/`, chaque enchaînement lancé : ses étapes, comment elles ont fini et leurs dernières lignes | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `workflows-alone` | 1.0 | `workflows/`, les enchaînements que vous laissez démarrer tout seuls, tels que vous les avez vus | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `kept-artifacts` | 1.1 | `artifacts/`, ce que les étapes ont fabriqué : une fiche par version, qui dit d'où elle vient, et le contenu de chaque fichier | VYRON | [Les fichiers gardés](../platform/artifacts.md) |
 
@@ -132,3 +132,6 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `extension-api` | 1.3 | 28/12/2026 | Les permissions `on.open` et `on.save`, et dans une commande `on` et `languages` : elle se lance toute seule (P4-02b). Le module et ce qu'il échange ne changent pas |
 | `platform-events` | 1.2 | 28/12/2026 | `Deed::Opened` : la personne a ouvert un fichier dans un onglet (P4-02b) |
 | `extension-api` | 1.4 | 28/12/2026 | La permission `panel`, et le panneau qu'une extension décrit : `panel_show`, `panel_field`, `panel_pressed`, et dans le manifeste `panel` et `palette` (P4-02c). Une extension faite pour 1.0 à 1.3 marche sans être touchée |
+| `extension-api` | 1.5 | 28/12/2026 | Ce qu'une commande trouve : `problem`, et `problems` dans la réponse en Rythme (P4-02d). Une extension faite pour 1.0 à 1.4 marche sans être touchée |
+| `project-workflows` | 1.7 | 28/12/2026 | `extension` d'une étape, avec ses `files` (P4-02d). `FORMAT` reste à 1, pour la même raison |
+| `workflow-history` | 1.5 | 28/12/2026 | `extension` d'une étape, `said` d'un endroit trouvé et la fin `unable` (P4-02d) |

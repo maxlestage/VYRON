@@ -59,7 +59,7 @@ id = "build"
 run = "cargo build --release"
 ```
 
-- Une étape porte `run` (une commande), `task` (une tâche du projet) ou `check` (un contrôle de VYRON : `secrets` ou `security`). Avec `needs = ["tests"]`, elle attend l'étape nommée plutôt que celle du dessus.
+- Une étape porte `run` (une commande), `task` (une tâche du projet), `check` (un contrôle de VYRON : `secrets` ou `security`) ou [`extension`](extension-checks.md) (une vérification d'une extension). Avec `needs = ["tests"]`, elle attend l'étape nommée plutôt que celle du dessus.
 - Des étapes qui n'attendent pas les mêmes avancent en même temps. `limit = "10m"` arrête une commande trop longue, `tries = 3` lui donne trois essais, `when = "failed"` ou `"always"` la lance après un échec, `on = ["linux"]` la garde pour un système.
 - Une étape avec `ask = "Publier ?"` attend votre accord, et seul votre clic le donne. Avec `keys = ["SHOP_TOKEN"]`, sa commande reçoit une clé que vous collez une fois : elle reste dans le trousseau de votre système, pour ce projet, et elle est masquée dans tout ce que les étapes écrivent. Si la commande change, VYRON vous la montre avant de lui donner la clé.
 - Avec `start = ["save", "commit"]` dans l'enchaînement, une case *Démarrer tout seul* apparaît. Cochée, il part quand vous enregistrez ou quand vous faites un commit dans VYRON ; jamais pour ce qu'un agent ou lui-même écrit, ni dans un dossier non approuvé. Si ses étapes changent, VYRON attend que vous cochiez de nouveau.

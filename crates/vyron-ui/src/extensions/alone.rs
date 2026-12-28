@@ -114,6 +114,7 @@ impl Workbench {
         if let Some(new) = reply.replace_selection {
             self.changed_alone(now, &new);
         }
+        self.say_found(&now.running.name, &reply.problems);
         if let Some(message) = reply.notify {
             self.say(Level::Info, format!("{} · {message}", now.running.name));
         }

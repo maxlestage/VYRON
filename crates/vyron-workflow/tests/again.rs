@@ -92,6 +92,7 @@ impl Shop {
             passed: None,
             shelf: Some(&self.shelf()),
             wall: None,
+            checks: None,
         };
         let go = AtomicBool::new(false);
         let over = run(&workflow, &with, &go, &mut |said| {

@@ -108,6 +108,7 @@ fn goes(
         passed: None,
         shelf: None,
         wall: None,
+        checks: None,
     };
     let mut over = go_on(workflow, &with, before, stop, &mut |said| {
         let kept = matches!(said, Said::Starts(_) | Said::Ends(..));

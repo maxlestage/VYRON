@@ -45,6 +45,7 @@ Ici, `tests` et `notes` n'attendent que `secrets` : elles avancent en même temp
 | `run` | une commande, lancée à la racine du projet |
 | `task` | une tâche du projet, par le nom que montre *Lancer une tâche…* |
 | `check` | un contrôle de VYRON : `secrets`, ou `security` (les secrets et les problèmes graves). Rien n'est lancé, les fichiers de tests sont laissés de côté |
+| `extension` | une commande d'une de vos extensions, `nora.todos/check` : elle regarde les fichiers de `files`, un par un, et chaque remarque fait échouer l'étape. [Le guide](../guides/fr/extension-checks.md) |
 | `needs` | les étapes à finir avant. Sans lui, l'étape juste au-dessus ; avec `[]`, aucune |
 | `when` | `passed` : si rien n'a échoué, c'est la règle sans lui. `failed` : si une étape qu'elle attend, de près ou de loin, n'a pas réussi. `always` : dans tous les cas |
 | `on` | les systèmes où elle se lance : `linux`, `macos`, `windows`. Ailleurs, elle est laissée de côté |
@@ -60,7 +61,7 @@ Ici, `tests` et `notes` n'attendent que `secrets` : elles avancent en même temp
 | `at_once` | dans l'enchaînement : combien d'étapes en même temps, de 1 à 16. Sans lui, quatre, ou moins sur un petit ordinateur |
 | `start` | dans l'enchaînement : ce qui peut le démarrer tout seul, `save` (vous enregistrez un fichier du projet) ou `commit` (vous faites un commit). Sans lui, votre clic seulement |
 
-Une étape porte `run`, `task` ou `check`, un seul des trois. Un fichier tient au plus cent enchaînements de cent étapes.
+Une étape porte `run`, `task`, `check` ou `extension`, un seul des quatre. Un fichier tient au plus cent enchaînements de cent étapes.
 
 ## Refusé avant de commencer
 Le fichier est lu en entier d'abord. **Toutes** ses erreurs sont montrées, chacune avec sa ligne, et rien ne se lance : un mot inconnu (un `needs` mal écrit changerait l'ordre sans le dire), une étape sans travail ou avec deux, un nom donné deux fois, une tâche ou un contrôle qui n'existe pas, une valeur qui ne convient pas, un délai sur un contrôle, un fichier hors du projet, une étape qui attend un échec sans attendre d'étape, et des étapes qui s'attendent l'une l'autre, montrées dans l'ordre où elles tournent.
@@ -121,6 +122,7 @@ makes = ["dist"]
 - **Tout compte, sauf ce qui est écarté** : un fichier de plus, de moins, renommé, devenu exécutable, ou que Git ignore. La date d'un fichier ne compte pas, son contenu oui.
 - **Au moindre doute, elle est refaite**, et la fenêtre dit pourquoi : un nom qui ne mène à rien, un fichier illisible, un lien, des fichiers qui changent pendant qu'elle tourne, plus de 100 000 fichiers ou de 4 Go.
 - Elle est refaite aussi si sa commande, ses mots `files`, `makes` et `keep` ou le chemin des programmes (`PATH`) ont changé, si la dernière fois a échoué, si l'historique est effacé, et au bout de sept jours.
+- **Une extension** suit la même règle : elle n'est pas refaite quand ni ces fichiers, ni elle, ni ses permissions n'ont changé. Celle qui lit le projet elle-même, ou qui garde des données, l'est chaque fois.
 - **Refusé** avec `ask`, `keys`, `check` et `when` : publier, prévenir ou contrôler se fait chaque fois.
 - **Les limites** : VYRON croit ce que dit `files`. Une étape qui lit autre chose (un fichier oublié, le résultat d'une étape d'avant, un serveur, une variable, un outil mis à jour) ne sera pas refaite pour cela avant sept jours. Nommez aussi ce que les étapes d'avant fabriquent pour elle.
 

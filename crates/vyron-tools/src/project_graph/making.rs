@@ -192,7 +192,7 @@ impl Sources {
                     .collect(),
                 abouts: match &step.act {
                     Act::Command(command) => of_commands(command, ""),
-                    Act::Check(_) => Vec::new(),
+                    Act::Check(_) | Act::Extension(_) => Vec::new(),
                 },
                 makes: !step.keep.is_empty(),
             };

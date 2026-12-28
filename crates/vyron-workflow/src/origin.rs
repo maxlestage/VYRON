@@ -49,7 +49,7 @@ pub(crate) fn origin(
                 step: step.id.clone(),
                 command: command.clone(),
             }),
-            Act::Check(_) => None,
+            Act::Check(_) | Act::Extension(_) => None,
         })
         .collect();
     let (commit, unsaved) = before.map_or_else(Default::default, |ground| {

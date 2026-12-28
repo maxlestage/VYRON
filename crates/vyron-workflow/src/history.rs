@@ -8,7 +8,7 @@
 
 use crate::file::{Act, Check, Inside, Step, System, When, Workflow};
 use crate::print::{Files, Print};
-use crate::run::{Aside, Before, Found, How, Left, Over, Said, Seen, Unkept, Was};
+use crate::run::{Aside, Before, Found, How, Left, Over, Said, Seen, Unable, Unkept, Was, Why};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -75,6 +75,9 @@ struct StepKept {
     run: Option<String>,
     /// … its check.
     check: Option<String>,
+    /// … or its command of an extension.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    extension: Option<String>,
     needs: Vec<usize>,
     when: String,
     on: Vec<String>,
@@ -141,6 +144,7 @@ enum HowKept {
     NoKey(String),
     NoWall(LackKept),
     Unkept(UnkeptKept),
+    Unable(UnableKept),
     NotStarted(String),
     Lost,
     Skipped(usize),
@@ -167,24 +171,40 @@ enum UnkeptKept {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum UnableKept {
+    Nobody,
+    Nothing(String),
+    Unread(PathBuf),
+    TooMuch(usize),
+    Said(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct FoundKept {
     file: PathBuf,
     line: usize,
+    /// The rule that found it, or nothing:
     rule: String,
+    /// … what an extension said, its secrets masked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    said: Option<String>,
 }
 
 impl From<&Workflow> for WorkflowKept {
     fn from(w: &Workflow) -> WorkflowKept {
         let step = |step: &Step| {
-            let (run, check) = match &step.act {
-                Act::Command(command) => (Some(command.clone()), None),
-                Act::Check(check) => (None, Some(check.word().to_owned())),
+            let (run, check, extension) = match &step.act {
+                Act::Command(command) => (Some(command.clone()), None, None),
+                Act::Check(check) => (None, Some(check.word().to_owned()), None),
+                Act::Extension(command) => (None, None, Some(command.clone())),
             };
             StepKept {
                 id: step.id.clone(),
                 name: step.name.clone(),
                 run,
                 check,
+                extension,
                 needs: step.needs.clone(),
                 when: step.when.word().to_owned(),
                 on: step.on.iter().map(|on| on.word().to_owned()).collect(),
@@ -213,11 +233,12 @@ impl WorkflowKept {
     fn read(self) -> Option<Workflow> {
         let all = self.steps.len();
         let step = |(at, step): (usize, StepKept)| {
-            let act = match (step.run, step.check) {
-                (Some(command), None) => Act::Command(command),
-                (None, Some(word)) => {
+            let act = match (step.run, step.check, step.extension) {
+                (Some(command), None, None) => Act::Command(command),
+                (None, Some(word), None) => {
                     Act::Check(Check::ALL.into_iter().find(|c| c.word() == word)?)
                 }
+                (None, None, Some(command)) => Act::Extension(command),
                 _ => return None,
             };
             let on = |word: &String| System::ALL.into_iter().find(|on| on.word() == word);
@@ -265,10 +286,17 @@ impl WorkflowKept {
 
 impl From<&How> for HowKept {
     fn from(how: &How) -> HowKept {
-        let found = |found: &Found| FoundKept {
-            file: found.file.clone(),
-            line: found.line,
-            rule: found.rule.to_owned(),
+        let found = |found: &Found| {
+            let (rule, said) = match &found.why {
+                Why::Rule(rule) => ((*rule).to_owned(), None),
+                Why::Said(said) => (String::new(), Some(secrets::mask_text(said))),
+            };
+            FoundKept {
+                file: found.file.clone(),
+                line: found.line,
+                rule,
+                said,
+            }
         };
         match how {
             How::Passed => HowKept::Passed,
@@ -293,6 +321,13 @@ impl From<&How> for HowKept {
                 Unkept::NoPlace => UnkeptKept::NoPlace,
                 Unkept::Disk(why) => UnkeptKept::Disk(why),
             }),
+            How::Unable(why) => HowKept::Unable(match why.clone() {
+                Unable::Nobody => UnableKept::Nobody,
+                Unable::Nothing(name) => UnableKept::Nothing(name),
+                Unable::Unread(path) => UnableKept::Unread(path),
+                Unable::TooMuch(files) => UnableKept::TooMuch(files),
+                Unable::Said(why) => UnableKept::Said(secrets::mask_text(&why)),
+            }),
             How::NotStarted(why) => HowKept::NotStarted(why.clone()),
             How::Lost => HowKept::Lost,
             How::Skipped(at) => HowKept::Skipped(*at),
@@ -309,7 +344,10 @@ impl HowKept {
             Some(Found {
                 file: found.file,
                 line: found.line,
-                rule: security::rule(&found.rule)?.id,
+                why: match found.said {
+                    Some(said) => Why::Said(said),
+                    None => Why::Rule(security::rule(&found.rule)?.id),
+                },
             })
         };
         match self {
@@ -334,6 +372,13 @@ impl HowKept {
                 UnkeptKept::Disk(why) => Unkept::Disk(why),
             }),
             HowKept::NoWall(LackKept::Kernel) => How::NoWall(Lack::Kernel),
+            HowKept::Unable(why) => How::Unable(match why {
+                UnableKept::Nobody => Unable::Nobody,
+                UnableKept::Nothing(name) => Unable::Nothing(name),
+                UnableKept::Unread(path) => Unable::Unread(path),
+                UnableKept::TooMuch(files) => Unable::TooMuch(files),
+                UnableKept::Said(why) => Unable::Said(why),
+            }),
             HowKept::NotStarted(why) => How::NotStarted(why),
             HowKept::Lost => How::Lost,
             HowKept::Skipped(at) => How::Skipped(at),
@@ -405,11 +450,14 @@ impl Past {
 
     /// Whether what is left of it can be done: it was cut by the end of
     /// VYRON or by the person, who can also agree now to what they refused,
-    /// and give the key that was not there.
+    /// give the key that was not there, and install the extension.
     pub fn can_resume(&self) -> bool {
         let stopped = |step: &PastStep| {
             let how = step.left.as_ref().map(|left| &left.how);
-            matches!(how, Some(How::Stopped | How::Refused | How::NoKey(_)))
+            matches!(
+                how,
+                Some(How::Stopped | How::Refused | How::NoKey(_) | How::Unable(_))
+            )
         };
         match self.stands {
             Stands::Runs => false,
@@ -439,8 +487,8 @@ impl Past {
                 How::Stopped => Was::Cut,
                 // Looked at again: it depends on the others only.
                 How::Skipped(_) | How::Aside(_) => Was::Waiting,
-                // Neither started.
-                How::Refused | How::NoKey(_) => Was::Waiting,
+                // None started, or not to its end.
+                How::Refused | How::NoKey(_) | How::Unable(_) => Was::Waiting,
                 How::Passed
                 | How::Unchanged(_)
                 | How::Failed(_)

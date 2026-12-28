@@ -55,6 +55,7 @@ Un guide court par tâche.
 - [Les extensions](docs/guides/fr/extensions.md)
 - [Écrire une extension](docs/guides/fr/write-an-extension.md)
 - [Montrer un panneau depuis une extension](docs/guides/fr/extension-panels.md)
+- [Une extension comme étape d'un enchaînement](docs/guides/fr/extension-checks.md)
 
 **Aide et participation**
 

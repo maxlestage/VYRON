@@ -366,3 +366,18 @@ fn a_thousand_changes_lose_no_comment_and_no_step() {
         "{done} done, {refused} refused"
     );
 }
+
+#[test]
+fn a_command_of_an_extension_is_written_with_its_files() {
+    let step = Sheet {
+        work: Work::Extension("nora.names/check".to_owned()),
+        files: vec!["src/*.py".to_owned()],
+        needs: vec!["build".to_owned()],
+        ..Sheet::default()
+    };
+    let text = changed(SHOP, Change::Put("look".to_owned(), step.clone()));
+    let (_, new) = differs(SHOP, &text);
+    assert!(new.contains(&"extension = \"nora.names/check\""), "{new:?}");
+    let read = sheet(&text, "shop", "look").unwrap();
+    assert_eq!((read.work, read.files), (step.work, step.files));
+}

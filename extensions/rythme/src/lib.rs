@@ -9,8 +9,9 @@
 //! project open, `cx.kept_here`, `cx.keep_here` and `cx.names_here`; run from
 //! its panel, `cx.field(name)`, what a field holds, and `cx.pressed`, what was
 //! clicked, empty otherwise. It gives a text, put in place of the selection; or
-//! a record with `replace`, `notify`, `panel`, the panel to show, or several of
-//! them; or `()` for nothing. Each may be in `Ok` or `Some`, and `None` is
+//! a record with `replace`, `notify`, `panel`, the panel to show, `problems`, a
+//! list of `{line text}`, with `file` for another than the document, or several
+//! of them; or `()` for nothing. Each may be in `Ok` or `Some`, and `None` is
 //! nothing; `Err(message)` tells the person why not.
 //!
 //! Sent without a command, the program is only checked: it is read, and must
@@ -368,6 +369,10 @@ fn reply(it: &Interp, given: &Value) -> Result<Reply, String> {
                         reply.panel = panel(it, value)?;
                         continue;
                     }
+                    "problems" => {
+                        problems(it, value)?;
+                        continue;
+                    }
                     _ => return Err(not_a_reply(&format!("{{{name}}}"))),
                 };
                 if let Some(text) = field(it, name, value)? {
@@ -390,6 +395,44 @@ fn field(it: &Interp, name: &str, value: &Value) -> Result<Option<Value>, String
         (_, Value::Text(_)) => Ok(Some(value.clone())),
         _ => Err(not_a_reply(&format!("{{{name}: {}}}", value.type_name()))),
     }
+}
+
+/// Says each problem of the reply.
+fn problems(it: &Interp, value: &Value) -> Result<(), String> {
+    let all = match (it.wrap(value), value) {
+        (Wrap::Err, _) => return Err(Interp::payload(value).display()),
+        (Wrap::Ok | Wrap::Some, _) => return problems(it, &Interp::payload(value)),
+        (Wrap::None, _) | (_, Value::Unit) => return Ok(()),
+        (_, Value::List(all)) => all,
+        _ => {
+            let what = format!("{{problems: {}}}", value.type_name());
+            return Err(not_a_reply(&what));
+        }
+    };
+    for one in all.iter() {
+        let Value::Record(one) = one else {
+            let what = format!("{{problems: [{}]}}", one.type_name());
+            return Err(not_a_reply(&what));
+        };
+        let (mut file, mut line, mut text) = (None, 1, None);
+        for (name, value) in one.iter() {
+            match (&**name, value) {
+                ("file", _) => file = field(it, name, value)?,
+                ("text", _) => text = field(it, name, value)?,
+                ("line", Value::Int(at)) => line = u32::try_from(*at).unwrap_or(1),
+                _ => {
+                    let what = format!("{{problems: [{{{name}: {}}}]}}", value.type_name());
+                    return Err(not_a_reply(&what));
+                }
+            }
+        }
+        let said = |text: &Option<Value>| match text {
+            Some(Value::Text(text)) => text.as_str().to_owned(),
+            _ => String::new(),
+        };
+        sdk::problem_in(&said(&file), line, &said(&text));
+    }
+    Ok(())
 }
 
 /// The panel of the reply, none for nothing.
@@ -430,9 +473,9 @@ fn show(driver: &mut Driver, to_json: Option<Value>, panel: Value) -> Result<(),
 /// `run` gave something VYRON can do nothing with.
 fn not_a_reply(what: &str) -> String {
     let why = said([
-        "run(cx) gives a text, {replace notify panel} or (), not",
-        "run(cx) donne un texte, {replace notify panel} ou (), pas",
-        "run(cx) da un texto, {replace notify panel} o (), no",
+        "run(cx) gives a text, {replace notify panel problems} or (), not",
+        "run(cx) donne un texte, {replace notify panel problems} ou (), pas",
+        "run(cx) da un texto, {replace notify panel problems} o (), no",
     ]);
     format!("{}: {why} {what}", program())
 }

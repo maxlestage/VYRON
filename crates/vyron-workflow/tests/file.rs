@@ -162,8 +162,24 @@ fn a_word_that_is_not_known_is_a_fault_not_a_silence() {
     // A misspelt `needs` would run steps in an order nobody asked for.
     let text = chain(&[("a", None)]) + "need = [\"b\"]\n";
     let known = [
-        "id", "name", "run", "task", "check", "needs", "when", "on", "limit", "tries", "ask",
-        "keys", "files", "makes", "keep", "writes", "internet",
+        "id",
+        "name",
+        "run",
+        "task",
+        "check",
+        "extension",
+        "needs",
+        "when",
+        "on",
+        "limit",
+        "tries",
+        "ask",
+        "keys",
+        "files",
+        "makes",
+        "keep",
+        "writes",
+        "internet",
     ];
     let known = known.map(str::to_owned).to_vec();
     assert_eq!(wrong(&text), [(9, Wrong::NoWord(word("need"), known))]);
@@ -394,4 +410,31 @@ fn a_check_has_no_wall() {
     let text = "format = 1\n[[workflow]]\nid = \"w\"\n[[workflow.step]]\nid = \"a\"\n\
                 check = \"secrets\"\nwrites = []\n";
     assert_eq!(wrong(text), [(7, Wrong::OnlyCommand("writes"))]);
+}
+
+#[test]
+fn a_step_can_be_a_command_of_an_extension() {
+    let step = |rest: &str| {
+        format!("format = 1\n[[workflow]]\nid = \"w\"\n[[workflow.step]]\nid = \"a\"\n{rest}")
+    };
+    let text = step("extension = \"nora.names/check\"\nfiles = [\"src/*.py\"]\n");
+    let read_it = read(&text, &[]).unwrap();
+    let its = &read_it[0].steps[0];
+    assert_eq!(its.act, Act::Extension("nora.names/check".into()));
+    assert_eq!(its.files.written(), ["src/*.py"]);
+
+    let word = str::to_owned;
+    let bad = step("extension = \"names\"\n");
+    assert_eq!(wrong(&bad), [(6, Wrong::BadExtension(word("names")))]);
+    let two = step("extension = \"nora.names/check\"\nrun = \"true\"\n");
+    assert_eq!(wrong(&two), [(5, Wrong::NotOneAct(word("a")))]);
+    // Neither a key, nor what a command makes, nor a wall: it has none of it.
+    for only in ["keys", "keep", "writes"] {
+        let text = step(&format!(
+            "extension = \"nora.names/check\"\n{only} = [\"A\"]\n"
+        ));
+        assert_eq!(wrong(&text), [(7, Wrong::OnlyCommand(only))]);
+    }
+    let makes = "extension = \"nora.names/check\"\nfiles = [\"a\"]\nmakes = [\"b\"]\n";
+    assert_eq!(wrong(&step(makes)), [(8, Wrong::OnlyCommand("makes"))]);
 }

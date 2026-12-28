@@ -59,6 +59,7 @@ impl Shop {
             passed: passed.as_ref(),
             shelf: None,
             wall: None,
+            checks: None,
         };
         let mut over = run(&workflow, &with, &AtomicBool::new(false), &mut |said| {
             pen.hear(&said)

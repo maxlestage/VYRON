@@ -13,9 +13,25 @@ use toml_edit::{Array, Document, Item, Table};
 use vyron_filesystem::tasks::Task;
 
 /// The words of a step, in the order they are written.
-const WORDS: [&str; 17] = [
-    "id", "name", "needs", "when", "on", "run", "task", "check", "limit", "tries", "ask", "keys",
-    "files", "makes", "writes", "internet", "keep",
+const WORDS: [&str; 18] = [
+    "id",
+    "name",
+    "needs",
+    "when",
+    "on",
+    "run",
+    "task",
+    "check",
+    "extension",
+    "limit",
+    "tries",
+    "ask",
+    "keys",
+    "files",
+    "makes",
+    "writes",
+    "internet",
+    "keep",
 ];
 
 /// A step as its file says it, to be shown and changed.
@@ -60,6 +76,8 @@ pub enum Work {
     Task(String),
     /// This check.
     Check(Check),
+    /// This command of an extension.
+    Extension(String),
 }
 
 impl Default for Sheet {
@@ -327,6 +345,8 @@ impl Written<'_> {
         } else if let Some(word) = text("check") {
             let check = Check::ALL.into_iter().find(|check| check.word() == word);
             Work::Check(check.unwrap_or(Check::Secrets))
+        } else if let Some(command) = text("extension") {
+            Work::Extension(command.to_owned())
         } else {
             Work::Run(owned("run"))
         };
@@ -384,6 +404,7 @@ fn words(sheet: &Sheet, id: &str) -> Vec<(&'static str, Option<String>)> {
         Work::Run(command) => ("run", quoted(command.trim())),
         Work::Task(task) => ("task", quoted(task)),
         Work::Check(check) => ("check", quoted(check.word())),
+        Work::Extension(command) => ("extension", quoted(command)),
     };
     let on: Vec<String> = sheet.on.iter().map(|one| one.word().to_owned()).collect();
     let of = |word: &'static str| {
@@ -543,7 +564,8 @@ impl<'a> Edits<'a> {
         let (was, is) = (words(old, id), words(new, id));
         let work = |all: &[(&'static str, Option<String>)]| {
             let word = |(word, value): &(&'static str, Option<String>)| {
-                (["run", "task", "check"].contains(word) && value.is_some()).then_some(*word)
+                (["run", "task", "check", "extension"].contains(word) && value.is_some())
+                    .then_some(*word)
             };
             all.iter().find_map(word)
         };

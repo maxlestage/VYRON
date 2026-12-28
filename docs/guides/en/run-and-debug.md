@@ -59,7 +59,7 @@ id = "build"
 run = "cargo build --release"
 ```
 
-- A step has `run` (a command), `task` (a task of the project) or `check` (a check of VYRON: `secrets` or `security`). With `needs = ["tests"]`, it waits for the step named rather than for the one above.
+- A step has `run` (a command), `task` (a task of the project), `check` (a check of VYRON: `secrets` or `security`) or [`extension`](extension-checks.md) (a check of an extension). With `needs = ["tests"]`, it waits for the step named rather than for the one above.
 - Steps that do not wait for the same ones run at the same time. `limit = "10m"` stops a command that lasts too long, `tries = 3` gives it three tries, `when = "failed"` or `"always"` runs it after a failure, `on = ["linux"]` keeps it for one system.
 - A step with `ask = "Publish?"` waits for your agreement, and only your click gives it. With `keys = ["SHOP_TOKEN"]`, its command is given a key that you paste once: it stays in the keychain of your system, for this project, and it is masked in all that the steps write. If the command changes, VYRON shows it to you before giving it the key.
 - With `start = ["save", "commit"]` in the workflow, a *Start by itself* box appears. Once checked, it starts when you save or when you commit in VYRON; never for what an agent or the workflow itself writes, nor in a folder that is not trusted. If its steps change, VYRON waits for you to check the box again.

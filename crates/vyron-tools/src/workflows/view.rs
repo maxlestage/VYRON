@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use vyron_artifacts::ArtifactId;
 use vyron_core::Strings;
+use vyron_core::checks;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::paths::readable;
@@ -24,7 +25,7 @@ use vyron_panel::{modal, spinner};
 use vyron_understand::observatory::duration;
 use vyron_workflow::{
     Act, Alone, Aside, Check, Doubt, FILE, Fault, Found, How, Inside, Lack, Past, Stands, Start,
-    Step, Unkept, When, Workflow,
+    Step, Unable, Unkept, When, Why, Workflow,
 };
 
 /// The height of a line of an output: all the same, so that only those in
@@ -723,6 +724,10 @@ fn does(step: &Step, t: &Strings) -> String {
         Act::Command(command) => command.clone(),
         Act::Check(Check::Secrets) => t.wf_check_secrets.to_owned(),
         Act::Check(Check::Security) => t.wf_check_security.to_owned(),
+        Act::Extension(command) => match checks::named(command) {
+            Some((extension, command)) => fill(t.wf_x_does, &[&extension, &command]),
+            None => command.clone(),
+        },
     }
 }
 
@@ -741,6 +746,7 @@ fn how(how: &How, t: &Strings, colors: &Palette) -> (&'static str, String, Color
         | How::NotStarted(_)
         | How::Lost
         | How::TimedOut(_)
+        | How::Unable(_)
         | How::NoKey(_) => (icons::ERROR, colors.error),
     };
     (icon, ended(how, t), color)
@@ -765,9 +771,21 @@ pub(crate) fn ended(how: &How, t: &Strings) -> String {
         How::Stopped => t.wf_h_stopped.to_owned(),
         How::Refused => t.wf_h_refused.to_owned(),
         How::NoKey(name) => fill(t.wf_h_no_key, &[name]),
+        How::Unable(why) => fill(t.wf_h_unable, &[&unable(why, t)]),
         How::Skipped(_) => t.wf_h_skipped.to_owned(),
         How::Aside(Aside::Elsewhere) => t.wf_h_elsewhere.to_owned(),
         How::Aside(Aside::NoFailure) => t.wf_h_no_failure.to_owned(),
+    }
+}
+
+/// Why an extension says nothing of the files of a step.
+fn unable(why: &Unable, t: &Strings) -> String {
+    match why {
+        Unable::Nobody => t.wf_x_nobody.to_owned(),
+        Unable::Nothing(name) => fill(t.kf_nothing, &[name]),
+        Unable::Unread(path) => fill(t.kf_unread, &[&readable(path)]),
+        Unable::TooMuch(most) => fill(t.wf_x_too_many, &[&t.count(*most)]),
+        Unable::Said(why) => why.clone(),
     }
 }
 
@@ -1169,16 +1187,28 @@ fn places(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             for place in found {
-                let (title, _) = texts(t, place.rule);
+                let title = match &place.why {
+                    Why::Rule(rule) => texts(t, rule).0,
+                    Why::Said(what) => what,
+                };
                 ui.add(Label::new(RichText::new(title).size(12.5)).wrap());
-                let at = format!("{}:{}", place.file.display(), place.line);
-                if ui.link(RichText::new(at).monospace().size(11.5)).clicked() {
-                    asked = Some(Asked::Open(place.file.clone(), place.line));
+                // What is said of the project as a whole leads nowhere.
+                if !place.file.as_os_str().is_empty() {
+                    let at = checks::place(&place.file, place.line);
+                    if ui.link(RichText::new(at).monospace().size(11.5)).clicked() {
+                        asked = Some(Asked::Open(place.file.clone(), place.line));
+                    }
                 }
                 ui.add_space(6.0);
             }
             if all > found.len() {
-                let more = fill(t.wf_found_more, &[&t.count(all - found.len())]);
+                let scanner = found.iter().any(|f| matches!(f.why, Why::Rule(_)));
+                let more = if scanner {
+                    t.wf_found_more
+                } else {
+                    t.wf_x_more
+                };
+                let more = fill(more, &[&t.count(all - found.len())]);
                 ui.add(Label::new(RichText::new(more).color(colors.text_muted)).wrap());
             }
         });

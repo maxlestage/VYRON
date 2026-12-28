@@ -13,6 +13,7 @@ use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use vyron_artifacts::{ArtifactId, MOST_FILES, MOST_ONE, Made, Making, Origin, Shelf, Trouble};
+use vyron_core::checks::{Checked, Checks};
 use vyron_core::process::{self, Ended, Order, Outputs};
 use vyron_filesystem::Exclude;
 use vyron_platform_core::TaskId;
@@ -21,6 +22,9 @@ use vyron_security::security::{self, Severity};
 
 /// The most places a check names: past that, its window says the rest.
 const MOST_FOUND: usize = 50;
+
+/// The most files a command of an extension is given: it is run on each.
+const MOST_GIVEN: usize = 5_000;
 
 /// What a run needs besides the workflow.
 pub struct With<'a> {
@@ -44,6 +48,9 @@ pub struct With<'a> {
     /// The program of VYRON, that puts up the wall around a step; none where
     /// there is no wall, and such a step is not run.
     pub wall: Option<&'a Path>,
+    /// The extensions of the person; none where there are none, and a step
+    /// that needs one does not pass.
+    pub checks: Option<&'a dyn Checks>,
 }
 
 /// What the person answers to the steps that wait for an agreement. A clone
@@ -114,6 +121,8 @@ pub enum How {
     NoWall(Lack),
     /// Its command passed, but what it made could not be kept, and why.
     Unkept(Unkept),
+    /// The extension it needs did not run, or not to its end, and why.
+    Unable(Unable),
     /// Its command did not start, and why.
     NotStarted(String),
     /// The system lost its command from sight: nobody knows how it ended.
@@ -142,6 +151,21 @@ pub enum Unkept {
     Disk(String),
 }
 
+/// Why the command of an extension says nothing of the files of a step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unable {
+    /// There are no extensions here.
+    Nobody,
+    /// The step names files, and none has this name.
+    Nothing(String),
+    /// This cannot be read, or is a link.
+    Unread(PathBuf),
+    /// They are more than this.
+    TooMuch(usize),
+    /// What VYRON says of it, in the language of the person.
+    Said(String),
+}
+
 /// Why a step is left aside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Aside {
@@ -165,6 +189,7 @@ impl How {
             | How::NoKey(_)
             | How::NoWall(_)
             | How::Unkept(_)
+            | How::Unable(_)
             | How::NotStarted(_)
             | How::Lost
             | How::Skipped(_) => false,
@@ -179,8 +204,17 @@ pub struct Found {
     pub file: PathBuf,
     /// The line, from 1.
     pub line: usize,
-    /// The rule that found it: `vyron_security::security::rule`.
-    pub rule: &'static str,
+    /// What is wrong there.
+    pub why: Why,
+}
+
+/// What is wrong at a place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Why {
+    /// What this rule says: `vyron_security::security::rule`.
+    Rule(&'static str),
+    /// What an extension said.
+    Said(String),
 }
 
 /// What is left of a step.
@@ -593,7 +627,7 @@ impl Drop for StopsIfItFails<'_> {
 /// One step, unless nothing changed since it passed.
 fn one(at: usize, step: &Step, with: &With, stop: &AtomicBool, say: &mut dyn FnMut(Said)) -> Left {
     let start = Instant::now();
-    let before = print::read(step, with.root, stop);
+    let before = print::read(step, with.root, with.checks, stop);
     if stop.load(Ordering::Relaxed) {
         return Left::nothing(How::Stopped);
     }
@@ -615,7 +649,8 @@ fn one(at: usize, step: &Step, with: &With, stop: &AtomicBool, say: &mut dyn FnM
         None => Seen::Nothing,
         Some(Err(doubt)) => Seen::Doubt(doubt),
         Some(Ok(read)) if left.how == How::Passed => {
-            match print::read(step, with.root, stop).zip(print::made(step, with.root, stop)) {
+            let after = print::read(step, with.root, with.checks, stop);
+            match after.zip(print::made(step, with.root, stop)) {
                 // It is being stopped: nothing is kept of it.
                 None => Seen::Nothing,
                 Some((Ok(after), _)) if after != read => Seen::Doubt(Doubt::Moved),
@@ -711,8 +746,16 @@ fn tried(
     let start = Instant::now();
     let command = match &step.act {
         Act::Command(command) => command,
-        Act::Check(check) => {
-            let how = look(*check, with, stop);
+        Act::Check(_) | Act::Extension(_) => {
+            let how = match &step.act {
+                Act::Extension(command) => asked(command, step, with, stop, &mut |text| {
+                    for line in text.lines() {
+                        say(Said::Line(at, line.to_owned()));
+                    }
+                }),
+                Act::Check(check) => look(*check, with, stop),
+                Act::Command(_) => How::Lost,
+            };
             return Left {
                 took: start.elapsed(),
                 ..Left::nothing(how)
@@ -860,7 +903,7 @@ fn look(check: Check, with: &With, stop: &AtomicBool) -> How {
         .map(|f| Found {
             file: f.file.clone(),
             line: f.line + 1,
-            rule: f.rule.id,
+            why: Why::Rule(f.rule.id),
         })
         .collect();
     let all = found.len();
@@ -868,6 +911,52 @@ fn look(check: Check, with: &With, stop: &AtomicBool) -> How {
         return if report.cut { How::NotAll } else { How::Passed };
     }
     How::Found(found.into_iter().take(MOST_FOUND).collect(), all)
+}
+
+/// Asks an extension what is wrong in the files a step names.
+fn asked(
+    command: &str,
+    step: &Step,
+    with: &With,
+    stop: &AtomicBool,
+    say: &mut dyn FnMut(String),
+) -> How {
+    let Some(checks) = with.checks else {
+        return How::Unable(Unable::Nobody);
+    };
+    let files = match step.files.is_empty() {
+        true => None,
+        false => match print::given(step, with.root, stop) {
+            None => return How::Stopped,
+            Some(Ok(files)) if files.len() > MOST_GIVEN => {
+                return How::Unable(Unable::TooMuch(MOST_GIVEN));
+            }
+            Some(Ok(files)) => Some(files),
+            Some(Err(Doubt::Nothing(name))) => return How::Unable(Unable::Nothing(name)),
+            Some(Err(Doubt::Unread(path))) => return How::Unable(Unable::Unread(path)),
+            Some(Err(Doubt::TooMuch | Doubt::Moved)) => {
+                return How::Unable(Unable::TooMuch(MOST_GIVEN));
+            }
+        },
+    };
+    // The project may be another's since: asked as before each command.
+    if !(with.may)() {
+        return How::Stopped;
+    }
+    match checks.check(command, files.as_deref(), stop, say) {
+        Checked::Stopped => How::Stopped,
+        Checked::Unable(why) => How::Unable(Unable::Said(why)),
+        Checked::Over(found) if found.is_empty() => How::Passed,
+        Checked::Over(found) => {
+            let all = found.len();
+            let first = found.into_iter().take(MOST_FOUND).map(|problem| Found {
+                file: problem.file,
+                line: problem.line,
+                why: Why::Said(problem.what),
+            });
+            How::Found(first.collect(), all)
+        }
+    }
 }
 
 /// The rule of the keys and passwords written in the code.

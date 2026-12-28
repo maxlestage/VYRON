@@ -113,6 +113,7 @@ impl Shop {
             passed: None,
             shelf: None,
             wall: wall.as_deref(),
+            checks: None,
         };
         let mut all = String::new();
         let over = run(&workflow, &with, &AtomicBool::new(false), &mut |said| {

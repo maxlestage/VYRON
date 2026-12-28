@@ -27,7 +27,8 @@
 //!
 //! An extension that keeps something ([`keep`]) is of a later version, that
 //! both say: `vyron_extension::extension_for!("1.2", run);` and `api = "1.2"`.
-//! One that shows a [`panel`] beside the code is of version 1.4.
+//! One that shows a [`panel`] beside the code is of version 1.4, and one that
+//! says what is wrong in a file ([`problem`]), of version 1.5.
 
 mod json;
 pub mod panel;
@@ -169,6 +170,20 @@ pub enum ReadError {
     TooBig,
 }
 
+/// Says what is wrong in the file the command was given, at a line counted
+/// from 1: a step of a workflow that runs the command does not pass, and shows
+/// it. 200 at most for a command. Of version 1.5.
+#[inline]
+pub fn problem(line: u32, what: &str) {
+    problem_in("", line, what);
+}
+
+/// The same, in another file of the project, by its path in it.
+#[inline]
+pub fn problem_in(path: &str, line: u32, what: &str) {
+    host::problem(path, line, what);
+}
+
 /// Writes a line in the log of VYRON.
 pub fn log(line: &str) {
     host::log(line);
@@ -263,6 +278,14 @@ mod host {
         fn vyron_panel_field(ptr: *const u8, len: usize) -> i64;
         #[link_name = "panel_pressed"]
         fn vyron_panel_pressed() -> i64;
+        #[link_name = "problem"]
+        fn vyron_problem(path: *const u8, path_len: usize, line: u32, ptr: *const u8, len: usize);
+    }
+
+    #[inline]
+    pub fn problem(path: &str, line: u32, what: &str) {
+        // SAFETY: VYRON reads the bytes of the two texts before it returns.
+        unsafe { vyron_problem(path.as_ptr(), path.len(), line, what.as_ptr(), what.len()) }
     }
 
     #[inline]
@@ -440,6 +463,9 @@ mod host {
     pub fn panel_pressed() -> Option<String> {
         None
     }
+
+    #[inline]
+    pub fn problem(_path: &str, _line: u32, _what: &str) {}
 
     pub fn log(_line: &str) {}
 

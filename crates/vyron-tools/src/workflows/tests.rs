@@ -4,6 +4,7 @@ use super::*;
 use crate::stage::{self, Folder, Stage};
 use vyron_panel::fake::Fake;
 
+mod by_extension;
 mod changed;
 mod drawn;
 mod kept_files;

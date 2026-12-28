@@ -9,6 +9,7 @@ use std::fs::{DirEntry, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use vyron_core::checks::Checks;
 
 /// The most files looked at for a step, and the most bytes: past that, to do
 /// it again costs less.
@@ -177,13 +178,21 @@ pub struct Print {
 /// What a step will read: its files, its command, and where that one looks
 /// for its programs. None for a step that names no files, or once `stop` is
 /// set.
-pub(crate) fn read(step: &Step, root: &Path, stop: &AtomicBool) -> Option<Result<String, Doubt>> {
-    let Act::Command(command) = &step.act else {
-        return None;
-    };
+pub(crate) fn read(
+    step: &Step,
+    root: &Path,
+    checks: Option<&dyn Checks>,
+    stop: &AtomicBool,
+) -> Option<Result<String, Doubt>> {
     if step.files.is_empty() {
         return None;
     }
+    let (command, extension) = match &step.act {
+        Act::Command(command) => (command, None),
+        // As it is now: another version may find more.
+        Act::Extension(command) => (command, Some(checks?.print(command)?)),
+        Act::Check(_) => return None,
+    };
     let mut sum = Sum::new("read");
     sum.adds(std::env::consts::OS.as_bytes());
     sum.adds(std::env::consts::ARCH.as_bytes());
@@ -193,6 +202,10 @@ pub(crate) fn read(step: &Step, root: &Path, stop: &AtomicBool) -> Option<Result
             .as_encoded_bytes(),
     );
     sum.adds(command.as_bytes());
+    if let Some(extension) = extension {
+        sum.adds(b"extension");
+        sum.adds(extension.as_bytes());
+    }
     for text in step.files.written.iter().chain(&step.makes.written) {
         sum.adds(text.as_bytes());
     }
@@ -229,6 +242,16 @@ pub(crate) fn made(step: &Step, root: &Path, stop: &AtomicBool) -> Option<Result
         }
     }
     Some(Ok(all))
+}
+
+/// The files a step gives to an extension, in their order. None once `stop` is
+/// set.
+pub(crate) fn given(
+    step: &Step,
+    root: &Path,
+    stop: &AtomicBool,
+) -> Option<Result<Vec<PathBuf>, Doubt>> {
+    found(&step.files.names(), &step.files, root, stop).transpose()
 }
 
 /// The files a step keeps, in their order. None once `stop` is set.

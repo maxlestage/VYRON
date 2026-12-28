@@ -59,7 +59,7 @@ id = "build"
 run = "cargo build --release"
 ```
 
-- Un paso lleva `run` (un comando), `task` (una tarea del proyecto) o `check` (una comprobación de VYRON: `secrets` o `security`). Con `needs = ["tests"]`, espera al paso nombrado y no al de arriba.
+- Un paso lleva `run` (un comando), `task` (una tarea del proyecto), `check` (una comprobación de VYRON: `secrets` o `security`) o [`extension`](extension-checks.md) (una comprobación de una extensión). Con `needs = ["tests"]`, espera al paso nombrado y no al de arriba.
 - Los pasos que no esperan a los mismos avanzan a la vez. `limit = "10m"` detiene un comando demasiado largo, `tries = 3` le da tres intentos, `when = "failed"` o `"always"` lo lanza después de un fallo, `on = ["linux"]` lo reserva a un sistema.
 - Un paso con `ask = "¿Publicar?"` espera tu acuerdo, y solo lo da tu clic. Con `keys = ["SHOP_TOKEN"]`, su comando recibe una clave que pegas una vez: se queda en el llavero de tu sistema, para este proyecto, y se oculta en todo lo que escriben los pasos. Si el comando cambia, VYRON te lo enseña antes de darle la clave.
 - Con `start = ["save", "commit"]` en el flujo, aparece la casilla *Empezar solo*. Si la marcas, empieza cuando guardas o cuando haces un commit en VYRON; nunca por lo que escribe un agente o el propio flujo, ni en una carpeta sin confianza. Si sus pasos cambian, VYRON espera a que vuelvas a marcarla.

@@ -55,6 +55,7 @@ One short guide per task.
 - [Extensions](docs/guides/en/extensions.md)
 - [Write an extension](docs/guides/en/write-an-extension.md)
 - [Show a panel from an extension](docs/guides/en/extension-panels.md)
+- [An extension as a step of a workflow](docs/guides/en/extension-checks.md)
 
 **Help and take part**
 

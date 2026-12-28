@@ -24,9 +24,11 @@ use past::{Kept, Seen};
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
+use vyron_core::checks::Checks;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::process::{Place, Who};
@@ -252,9 +254,11 @@ impl WorkflowsState {
         let text = text_in(&root.join(FILE)).unwrap_or_default();
         // What is changed is what the person sees.
         let same = read(&text, &tasks).is_ok_and(|all| self.page == Page::Read(all));
+        let commands = host.checks(root).map(|checks| checks.all());
+        let commands = commands.unwrap_or_default();
         let form = same.then(|| {
             let workflow = workflow.clone();
-            changing::Form::new(text, tasks, workflow, step, more, t)
+            changing::Form::new((text, tasks, commands), workflow, step, more, t)
         });
         match form.flatten() {
             Some(form) => self.changing = Some(form),
@@ -463,13 +467,14 @@ impl WorkflowsState {
         let place = host.runs().enter(Who::Workflow, &root);
         let exclude = Exclude::clone(&host.exclude());
         let answers = Answers::default();
+        let checks = host.checks(&root);
         let task = go(
             workflow.clone(),
             root,
             exclude,
             (place, record, part),
             (keys, answers.clone(), shelf),
-            host.wall(),
+            (host.wall(), checks),
             &host.repaint(),
         );
         self.step = None;
@@ -606,7 +611,7 @@ fn go(
     exclude: Exclude,
     (place, record, part): (Place, Record, Part),
     (keys, answers, shelf): (Keys, Answers, Option<shelf::Place>),
-    wall: Option<PathBuf>,
+    (wall, checks): (Option<PathBuf>, Option<Arc<dyn Checks>>),
     repaint: &Repaint,
 ) -> Task<Given, Vec<Said>> {
     Task::spawn("vyron-workflow", repaint, move |w| {
@@ -633,6 +638,7 @@ fn go(
             passed: passed.as_ref(),
             shelf: shelf.as_ref(),
             wall: wall.as_deref(),
+            checks: checks.as_deref(),
         };
         let mut all = Vec::new();
         let mut given = Instant::now();

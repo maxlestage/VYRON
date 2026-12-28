@@ -3,9 +3,9 @@
 //! install and at load; and the guide that tells it, held to the code.
 
 use std::path::{Path, PathBuf};
-use vyron_extensions::api::{MODULE, PANELS, RYTHME};
+use vyron_extensions::api::{MODULE, PANELS, PROBLEMS, RYTHME};
 use vyron_extensions::panel::{MOST_CHARS, MOST_ITEMS, MOST_PANEL};
-use vyron_extensions::sandbox::{MEMORY, MOST_BYTES, MOST_LOGS, TIME};
+use vyron_extensions::sandbox::{MEMORY, MOST_BYTES, MOST_LOGS, MOST_PROBLEM, MOST_PROBLEMS, TIME};
 use vyron_extensions::storage::{MOST_KEPT, MOST_NAME};
 use vyron_extensions::{
     API, Api, InstallError, Library, Manifest, Moment, Package, RunError, Sandbox, catalog,
@@ -295,6 +295,15 @@ fn the_guide_tells_the_interface_as_the_code_has_it() {
             "fr" => format!("{} {:03} ", n / 1000, n % 1000),
             _ => format!("{}.{:03} ", n / 1000, n % 1000),
         };
+        let checks = guide(language, "extension-checks.md");
+        assert!(checks.contains(&format!("api = \"{PROBLEMS}\"")));
+        for name in ["problem(", "problems", "replace", "Err("] {
+            assert!(checks.contains(&format!("`{name}")), "{language}: {name}");
+        }
+        let limits = [format!(" {MOST_PROBLEMS} "), grouped(MOST_PROBLEM)];
+        for limit in limits {
+            assert!(checks.contains(&limit), "{language}: {limit}");
+        }
         for n in [MOST_ITEMS, MOST_CHARS] {
             assert!(panels.contains(&grouped(n)), "{language}: {}", grouped(n));
         }

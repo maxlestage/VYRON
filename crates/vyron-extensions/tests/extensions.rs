@@ -1,6 +1,7 @@
 //! Extensions installed, run and confined, with real modules.
 
 use std::path::{Path, PathBuf};
+use vyron_extensions::sandbox::{MOST_PROBLEM, MOST_PROBLEMS};
 use vyron_extensions::{
     Change, InstallError, Library, Manifest, Package, Permission, Pressed, Reply, Request,
     RunError, Sandbox, catalog,
@@ -900,4 +901,66 @@ fn a_panel_needs_an_interface_that_has_them() {
         why.contains("is of extension API 1.4, it says 1.3"),
         "{why}"
     );
+}
+
+/// A module that says this problem as many times.
+fn finder(path: &str, line: i32, what: &str, times: u32) -> String {
+    let (path_len, len) = (path.len(), what.len());
+    format!(
+        r#"(module
+          (import "vyron" "problem" (func $problem (param i32 i32 i32 i32 i32)))
+          {ALLOC}
+          (data (i32.const 0) "{path}")
+          (data (i32.const 2048) "{what}")
+          (func (export "vyron_api") (result i32) (i32.const 0x10005))
+          (func (export "vyron_run") (param i32 i32) (result i64)
+            (local $i i32)
+            (loop $again
+              (call $problem (i32.const 0) (i32.const {path_len}) (i32.const {line})
+                (i32.const 2048) (i32.const {len}))
+              (local.set $i (i32.add (local.get $i) (i32.const 1)))
+              (br_if $again (i32.lt_u (local.get $i) (i32.const {times}))))
+            (i64.const 0)))"#
+    )
+}
+
+fn finding(api: &str, wat: &str) -> Result<Package, InstallError> {
+    let manifest = format!(
+        "id = \"nora.one\"\nname = \"One\"\nversion = \"1.0.0\"\napi = \"{api}\"\n\n[[commands]]\nid = \"go\"\ntitle = \"Go\"\n"
+    );
+    let module = wat::parse_str(wat).unwrap();
+    Package::new(&Sandbox::new(), &manifest, module, None)
+}
+
+#[test]
+fn what_is_found_is_told_with_its_place_and_has_a_limit() {
+    let found = |wat: &str| {
+        let package = finding("1.5", wat).unwrap();
+        shown(&package, None).0.unwrap().problems
+    };
+    let one = found(&finder("a/b.py", 4, " wrong here ", 1));
+    assert_eq!(one.len(), 1);
+    let one = (one[0].path.as_str(), one[0].line, one[0].what.as_str());
+    assert_eq!(one, ("a/b.py", 4, "wrong here"));
+
+    let long = "x".repeat(MOST_PROBLEM + 200);
+    let many = found(&finder("", 0, &long, 5_000));
+    assert_eq!(many.len(), MOST_PROBLEMS);
+    assert_eq!((many[0].path.as_str(), many[0].line), ("", 1));
+    assert_eq!(many[0].what.len(), MOST_PROBLEM);
+
+    // Read outside of its memory: nothing is made up.
+    let outside = finder("a", 1, "b", 1).replace(
+        "(i32.const 2048) (i32.const 1)",
+        "(i32.const -9) (i32.const 1)",
+    );
+    assert!(found(&outside).iter().all(|p| p.what.is_empty()));
+}
+
+#[test]
+fn what_is_found_needs_an_interface_that_has_it() {
+    let older = finder("", 1, "a", 1).replace("0x10005", "0x10004");
+    let why = finding("1.4", &older).unwrap_err().to_string();
+    let expected = "is of extension API 1.5, it says 1.4";
+    assert!(why.contains(expected), "{why}");
 }

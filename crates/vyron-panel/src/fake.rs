@@ -8,6 +8,7 @@ use crate::servers::Server;
 use crate::unread::Unread;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
+use vyron_core::checks::Checks;
 use vyron_core::log::Level;
 use vyron_core::process::Runs;
 use vyron_core::{Language, Locale, Strings};
@@ -43,6 +44,8 @@ pub struct Fake {
     pub kept: Option<PathBuf>,
     /// What puts up a wall around a command, if this computer has one.
     pub wall: Option<PathBuf>,
+    /// The commands of the extensions, if there are some.
+    pub checks: Option<Arc<dyn Checks>>,
     /// The keychain of the system, if there is one.
     pub vault: Option<Arc<vyron_settings::MemoryVault>>,
     /// The server the project is on.
@@ -191,6 +194,9 @@ impl Host for Fake {
     }
     fn wall(&self) -> Option<PathBuf> {
         self.wall.clone()
+    }
+    fn checks(&mut self, _: &Path) -> Option<Arc<dyn Checks>> {
+        self.checks.clone()
     }
     fn kept_file(&self, name: &str) -> Option<PathBuf> {
         Some(self.kept.as_ref()?.join(name))

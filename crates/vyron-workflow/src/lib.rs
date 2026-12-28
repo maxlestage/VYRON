@@ -53,7 +53,8 @@ pub use history::{Book, Passed, Past, PastStep, Pen, Stands};
 pub use keys::Keys;
 pub use print::{Doubt, Files, Print};
 pub use run::{
-    Answers, Aside, Before, Found, How, Left, Over, Said, Seen, Unkept, Was, With, go_on, run,
+    Answers, Aside, Before, Found, How, Left, Over, Said, Seen, Unable, Unkept, Was, Why, With,
+    go_on, run,
 };
 pub use start::starter;
 pub use vyron_sandbox::Lack;

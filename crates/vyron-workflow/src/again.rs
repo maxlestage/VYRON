@@ -279,6 +279,8 @@ fn goes(
         passed: None,
         shelf: Some(&shelf),
         wall: what.wall,
+        // Only commands make something.
+        checks: None,
     };
     let over = run(workflow, &with, stop, &mut |said| match said {
         Said::Starts(at) => tell(Doing::Step(workflow.steps[at].name.clone())),

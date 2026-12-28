@@ -78,7 +78,7 @@ end
 test "a capital to each word" = assert_eq(capitals("nora petit") "Nora Petit")
 ```
 
-VYRON calls `run(cx)`. `cx` has the texts `command`, `language`, `locale`, `selection`, `text` and `path`, empty without the permission, and `cx.file("notes.txt")`, a file of the project (`Ok(text)` or `Err(why)`). `run` gives a text, put in place of the selection; or a record with `replace`, `notify`, [`panel`](extension-panels.md) or several of them; or `()` for nothing. In both, `Ok(text)` and `Some(text)` stand for their text, `None` for nothing, and `Err("why")` changes nothing and shows why.
+VYRON calls `run(cx)`. `cx` has the texts `command`, `language`, `locale`, `selection`, `text` and `path`, empty without the permission, and `cx.file("notes.txt")`, a file of the project (`Ok(text)` or `Err(why)`). `run` gives a text, put in place of the selection; or a record with `replace`, `notify`, [`panel`](extension-panels.md), [`problems`](extension-checks.md) or several of them; or `()` for nothing. In both, `Ok(text)` and `Some(text)` stand for their text, `None` for nothing, and `Err("why")` changes nothing and shows why.
 
 - An error is told with its line, like `main.ry:4:3`: at install when the program cannot be read or a name does not exist, else when the command runs. What it prints, and the code around an error, are in its card and in the *Output* panel.
 - With Rythme installed, `rythme check main.ry` finds errors before VYRON does, and `rythme test main.ry` runs its tests; there, `cx` is a record you write, with `file: fn(path) = Ok("text")` when `run` reads a file.
@@ -111,18 +111,18 @@ languages = ["python", "markdown"]
 - **Never** for automatic saving, an agent or the tabs of the last time, nor on a private file (`.env`, keys), nor in a folder that is not trusted. An answer that comes after some typing is left out.
 - **Put aside**: the first time it goes over its time or its memory, or after three failures in a row, it no longer runs by itself in this window. The bottom of the window says so, and its card takes it back.
 
-## The interface, API 1.4
+## The interface, API 1.5
 
-What the SDK writes for you, for those who write a module in another language:
+What the SDK writes for you, for those who write a module in another language ([the panel](extension-panels.md#in-rust-and-in-another-language), since 1.4, and [the checks](extension-checks.md#in-rust-and-in-another-language), since 1.5, have their own page):
 
 - the module exports `memory`, `vyron_alloc(len) -> ptr` (room for what VYRON sends), `vyron_run(ptr, len) -> i64` and `vyron_api() -> i32`, the version it was made for (major in the 16 high bits, minor in the 16 low bits);
 - `vyron_run` gets the command in JSON (`command`, `language`, `locale`, and with `editor.read`: `selection`, `text`, `path`) and answers JSON (`replace_selection`, `notify`): its address in the 32 high bits, its length in the 32 low bits, 0 for nothing;
-- it may import from `vyron` only `log(ptr, len)` and `read_file(ptr, len) -> i64`, which answers like `vyron_run`, or −1 without the permission, −2 for no such file, −3 for a file too large; and since 1.2 `kept_get(place, ptr, len) -> i64`, `kept_set(place, ptr, len, text, len) -> i64`, `kept_forget(place, ptr, len) -> i64` and `kept_names(place) -> i64` (a name a line), `place` being 0 everywhere and 1 for the project: −1 without the permission, −2 for nothing, −4 without a project, −5 without room, −6 for a bad name; since 1.4, [a panel](extension-panels.md#in-rust-and-in-another-language);
+- it may import from `vyron` only `log(ptr, len)` and `read_file(ptr, len) -> i64`, which answers like `vyron_run`, or −1 without the permission, −2 for no such file, −3 for a file too large; and since 1.2 `kept_get(place, ptr, len) -> i64`, `kept_set(place, ptr, len, text, len) -> i64`, `kept_forget(place, ptr, len) -> i64` and `kept_names(place) -> i64` (a name a line), `place` being 0 everywhere and 1 for the project: −1 without the permission, −2 for nothing, −4 without a project, −5 without room, −6 for a bad name;
 - each command, in Rythme too, gets a fresh instance and at most about a tenth of a second of work, 3 s in all, 64 MiB of memory, 8 MiB answered or read, 200 lines of log.
 
 ## Compatibility
 
-API 1.1 added the extensions in Rythme, 1.2 what an extension keeps, 1.3 the commands that run by themselves, 1.4 the panels. The SDK writes for 1.0 with `extension!`. The manifest (`api = "1.0"`, 1.0 when absent) and the module (`vyron_api`) say the same version; VYRON checks it at install and at each start, and the card shows it, as in *1.0.0 · API 1.0*. An extension runs when its major version is that of VYRON and its minor version is not later:
+API 1.1 added the extensions in Rythme, 1.2 what an extension keeps, 1.3 the commands that run by themselves, 1.4 the panels, 1.5 [the problems found](extension-checks.md). The SDK writes for 1.0 with `extension!`. The manifest (`api = "1.0"`, 1.0 when absent) and the module (`vyron_api`) say the same version; VYRON checks it at install and at each start, and the card shows it, as in *1.0.0 · API 1.0*. An extension runs when its major version is that of VYRON and its minor version is not later:
 
 - a minor version only adds: an optional field, a new import. An extension made for 1.0 runs on every VYRON of API 1.x;
 - a major version may change or remove anything: an extension made for another major version is refused, and the message says what to update, VYRON or the extension, which is rebuilt with the SDK of that version.

@@ -6,6 +6,7 @@ use crate::servers::Server;
 use crate::unread::Unread;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
+use vyron_core::checks::Checks;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::paths::{name_of, real};
@@ -101,6 +102,9 @@ pub trait Host {
     /// The program of VYRON that puts up a wall around a command; `None`
     /// where this computer has none.
     fn wall(&self) -> Option<PathBuf>;
+    /// The commands of the extensions that a step of a workflow can run on
+    /// the project at `root`.
+    fn checks(&mut self, root: &Path) -> Option<Arc<dyn Checks>>;
     /// Which project a folder is: what is kept of it is named after its
     /// identity. It is looked for on a thread, and may be known later.
     fn project(&self, root: &Path) -> Known;

@@ -299,3 +299,60 @@ fn the_graph_leads_to_what_makes_a_file_and_to_the_file() {
     let runs = h.query_all_by_value("cargo build --release");
     assert!(runs.count() > 0, "the job is not the one shown");
 }
+
+/// The extension of the guide « An extension as a step of a workflow », and
+/// its workflow, from the file that is wrong to the one repaired.
+#[test]
+fn a_step_done_by_an_extension_fails_leads_to_the_line_and_passes_once_repaired() {
+    let dir = temp("wf-extension");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/till.py"), "a = 1\n# TODO later\n").unwrap();
+    let text = "format = 1\n[[workflow]]\nid = \"ready\"\nname = \"Ready\"\n\
+                [[workflow.step]]\nid = \"todos\"\nextension = \"nora.todos/check\"\n\
+                files = [\"src\"]\n";
+    std::fs::write(dir.join("vyron.workflow.toml"), text).unwrap();
+    let dir = std::fs::canonicalize(dir).unwrap();
+    let extension = crate::tools::extension_of("extension-checks.md", "wf-todos");
+    let mut h = harness(with_a_place(), vec![Some(dir.clone()), Some(extension)]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let until = |h: &mut Window, says: &str| {
+        let start = Instant::now();
+        while h.query_all_by_label_contains(says).next().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(60), "no {says:?}");
+            h.step();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        settle(h);
+    };
+    let run = format!("{}  Run", vyron_panel::icons::PLAY);
+    h.state_mut().run(CommandId::ShowWorkflows);
+    until(&mut h, &run);
+    h.get_by_label(&run).click();
+    h.run();
+    until(&mut h, "the extension “nora.todos” is not installed");
+
+    h.state_mut().understand.workflows.open = false;
+    h.state_mut().run(CommandId::InstallExtension);
+    settle(&mut h);
+    h.get_by_label("Allow and install").click();
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowWorkflows);
+    until(&mut h, "Resume");
+    h.get_by_label_contains("Resume").click();
+    h.run();
+    until(&mut h, "This TODO names nobody");
+    let at = format!("{}:2", Path::new("src").join("till.py").display());
+    h.get_by_label(&at).click();
+    h.run();
+    settle(&mut h);
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.buffer.caret_position().0, 1);
+
+    std::fs::write(dir.join("src/till.py"), "a = 1\n# TODO(Nora) later\n").unwrap();
+    h.state_mut().run(CommandId::ShowWorkflows);
+    until(&mut h, &run);
+    h.get_by_label(&run).click();
+    h.run();
+    until(&mut h, "Ready: everything passed");
+}

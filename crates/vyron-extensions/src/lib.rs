@@ -27,4 +27,4 @@ pub use library::{Change, InstallError, Installed, Library, Package, Runner};
 pub use manifest::{Command, MANIFEST, Manifest, ManifestError, Moment, Permission, VYRON_VERSION};
 pub use online::{CATALOG_URL, Entry, Index, OnlineError};
 pub use panel::{Panel, Pressed};
-pub use sandbox::{Outcome, Reply, Request, RunError, Sandbox, TABLE_ELEMENTS, TIME};
+pub use sandbox::{Outcome, Problem, Reply, Request, RunError, Sandbox, TABLE_ELEMENTS, TIME};

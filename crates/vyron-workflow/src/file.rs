@@ -8,6 +8,7 @@ use std::ops::Range;
 use std::time::Duration;
 use toml::Spanned;
 use vyron_core::Strings;
+use vyron_core::checks;
 use vyron_core::i18n::fill;
 use vyron_filesystem::tasks::Task;
 
@@ -146,6 +147,10 @@ pub enum Act {
     Command(String),
     /// Looks at the files, without running anything.
     Check(Check),
+    /// Runs this command of an extension of the person, that finds what is
+    /// wrong: `nora.names/check`. On each of the files the step names, or once
+    /// on none.
+    Extension(String),
 }
 
 impl Step {
@@ -288,12 +293,15 @@ pub enum Wrong {
     BadId(String),
     /// An id given twice.
     SameId(String),
-    /// A step that says neither `run`, `task` nor `check`, or several.
+    /// A step that says neither `run`, `task`, `check` nor `extension`, or
+    /// several.
     NotOneAct(String),
     /// A task the project does not have.
     NoTask(String),
     /// A check VYRON does not know.
     NoCheck(String),
+    /// What cannot be the name of a command of an extension.
+    BadExtension(String),
     /// A step needs one that is not there.
     NoNeed(String),
     /// A value that a word cannot have: the word, the value, and what it can
@@ -338,6 +346,7 @@ impl Wrong {
                 let all = Check::ALL.map(Check::word).join(", ");
                 fill(t.wf_no_check, &[word, &all])
             }
+            Wrong::BadExtension(name) => fill(t.wf_bad_extension, &[name]),
             Wrong::NoNeed(id) => fill(t.wf_no_need, &[id]),
             Wrong::BadValue(word, value, can) => fill(t.wf_bad_value, &[value, word, can]),
             Wrong::OnlyCommand(word) => fill(t.wf_only_command, &[word]),
@@ -385,6 +394,7 @@ struct WrittenStep {
     run: Option<Spanned<String>>,
     task: Option<Spanned<String>>,
     check: Option<Spanned<String>>,
+    extension: Option<Spanned<String>>,
     /// Without it, the step just before; with an empty list, none.
     needs: Option<Vec<Spanned<String>>>,
     when: Option<Spanned<String>>,
@@ -482,6 +492,9 @@ impl Place<'_> {
         before.iter().filter(|b| **b == b'\n').count() + 1
     }
 }
+
+/// No text.
+const NONE: &Vec<Spanned<String>> = &Vec::new();
 
 struct Reader<'a> {
     place: Place<'a>,
@@ -682,12 +695,19 @@ impl Reader<'_> {
             limit
         });
         let tries = self.number("tries", written.tries.as_ref(), MOST_TRIES);
-        if written.check.is_some() {
+        if written.check.is_some() || written.extension.is_some() {
             let limit = written.limit.as_ref().map(|said| ("limit", said.span()));
             let tries = written.tries.as_ref().map(|said| ("tries", said.span()));
             let lists = [
                 ("keys", &written.keys),
-                ("files", &written.files),
+                // Those a command of an extension looks at.
+                (
+                    "files",
+                    match &written.extension {
+                        Some(_) => NONE,
+                        None => &written.files,
+                    },
+                ),
                 ("makes", &written.makes),
                 ("keep", &written.keep),
             ];
@@ -750,11 +770,11 @@ impl Reader<'_> {
             keys.push(name.clone());
         }
         // Each fault of the step is told, not the first one only.
-        let act = match (written.run, written.task, written.check) {
-            (Some(run), None, None) if !run.get_ref().trim().is_empty() => {
+        let act = match (written.run, written.task, written.check, written.extension) {
+            (Some(run), None, None, None) if !run.get_ref().trim().is_empty() => {
                 Some(Act::Command(run.into_inner()))
             }
-            (None, Some(task), None) => {
+            (None, Some(task), None, None) => {
                 let title = task.get_ref();
                 let known = self.tasks.iter().find(|t| t.title() == *title);
                 if known.is_none() {
@@ -762,13 +782,22 @@ impl Reader<'_> {
                 }
                 known.map(|t| Act::Command(t.line()))
             }
-            (None, None, Some(check)) => {
+            (None, None, Some(check), None) => {
                 let word = check.get_ref();
                 let known = Check::ALL.into_iter().find(|c| c.word() == word);
                 if known.is_none() {
                     self.fault(&check.span(), Wrong::NoCheck(word.clone()));
                 }
                 known.map(Act::Check)
+            }
+            (None, None, None, Some(extension)) => {
+                let name = extension.get_ref();
+                if checks::named(name).is_none() {
+                    self.fault(&extension.span(), Wrong::BadExtension(name.clone()));
+                }
+                // Whether it is there is said when it runs: it depends on the
+                // person, not on the project.
+                Some(Act::Extension(name.clone()))
             }
             _ => {
                 self.fault(&written.id.span(), Wrong::NotOneAct(id.clone()));

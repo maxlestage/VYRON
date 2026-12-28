@@ -4,6 +4,7 @@
 
 mod alone;
 mod panel;
+pub(crate) mod step;
 
 pub(crate) use panel::panel;
 
@@ -19,7 +20,7 @@ use vyron_core::i18n::{Strings, fill};
 use vyron_core::log::Level;
 use vyron_extensions::api::Side;
 use vyron_extensions::{
-    API, Change, Entry, Index, InstallError, Package, Permission, Pressed, Reply, Request,
+    API, Change, Entry, Index, InstallError, Package, Permission, Pressed, Problem, Reply, Request,
     RunError, catalog, online,
 };
 use vyron_filesystem::project::Job;
@@ -489,9 +490,27 @@ impl Workbench {
                 }
             }
         }
+        self.say_found(&running.name, &reply.problems);
         if let Some(message) = reply.notify {
             self.say(Level::Info, format!("{} · {message}", running.name));
         }
+    }
+
+    /// Says what a command run outside a workflow found wrong: the first of
+    /// it, and how many there are.
+    fn say_found(&mut self, name: &str, problems: &[Problem]) {
+        let Some(first) = problems.first() else {
+            return;
+        };
+        let first = match first.path.as_str() {
+            "" => format!("{} (l. {})", first.what, first.line),
+            path => format!("{path}:{} {}", first.line, first.what),
+        };
+        let text = match problems.len() {
+            1 => format!("{name} · {first}"),
+            all => fill(self.strings().ext_found, &[&name, &all, &first]),
+        };
+        self.say(Level::Warn, text);
     }
 }
 

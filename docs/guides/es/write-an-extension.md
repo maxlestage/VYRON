@@ -78,7 +78,7 @@ end
 test "a capital to each word" = assert_eq(capitals("nora petit") "Nora Petit")
 ```
 
-VYRON llama a `run(cx)`. `cx` tiene los textos `command`, `language`, `locale`, `selection`, `text` y `path`, vacíos sin el permiso, y `cx.file("notes.txt")`, un archivo del proyecto (`Ok(texto)` o `Err(razón)`). `run` da un texto, que se pone en lugar de la selección; o un registro con `replace`, `notify`, [`panel`](extension-panels.md) o varios; o `()` para nada. En los dos, `Ok(texto)` y `Some(texto)` valen su texto, `None` nada, y `Err("razón")` no cambia nada y muestra por qué.
+VYRON llama a `run(cx)`. `cx` tiene los textos `command`, `language`, `locale`, `selection`, `text` y `path`, vacíos sin el permiso, y `cx.file("notes.txt")`, un archivo del proyecto (`Ok(texto)` o `Err(razón)`). `run` da un texto, que se pone en lugar de la selección; o un registro con `replace`, `notify`, [`panel`](extension-panels.md), [`problems`](extension-checks.md) o varios; o `()` para nada. En los dos, `Ok(texto)` y `Some(texto)` valen su texto, `None` nada, y `Err("razón")` no cambia nada y muestra por qué.
 
 - Un error se dice con su línea, como `main.ry:4:3`: al instalar cuando el programa no se puede leer o un nombre no existe, si no cuando se ejecuta el comando. Lo que muestra el programa, y el código alrededor de un error, están en su tarjeta y en el panel *Salida*. Los errores del lenguaje están en inglés.
 - Con Rythme instalado, `rythme check main.ry` encuentra los errores antes que VYRON, y `rythme test main.ry` ejecuta sus pruebas; ahí, `cx` es un registro que escribes tú, con `file: fn(path) = Ok("texto")` cuando `run` lee un archivo.
@@ -111,18 +111,18 @@ languages = ["python", "markdown"]
 - **Nunca** por el guardado automático, un agente o las pestañas de la última vez, ni en un archivo privado (`.env`, claves), ni en una carpeta que no es de confianza. Una respuesta que llega después de escribir algo se descarta.
 - **Apartada**: la primera vez que se pasa de tiempo o de memoria, o tras tres fallos seguidos, ya no se ejecuta sola en esta ventana. La parte de abajo de la ventana lo dice, y su tarjeta permite recuperarla.
 
-## La interfaz, API 1.4
+## La interfaz, API 1.5
 
-Lo que el SDK escribe por ti, para quien escribe un módulo en otro lenguaje:
+Lo que el SDK escribe por ti, para quien escribe un módulo en otro lenguaje ([el panel](extension-panels.md#en-rust-y-en-otro-lenguaje), desde la 1.4, y [las comprobaciones](extension-checks.md#en-rust-y-en-otro-lenguaje), desde la 1.5, tienen su página):
 
 - el módulo exporta `memory`, `vyron_alloc(len) -> ptr` (el sitio de lo que VYRON envía), `vyron_run(ptr, len) -> i64` y `vyron_api() -> i32`, la versión para la que se hizo (mayor en los 16 bits altos, menor en los 16 bits bajos);
 - `vyron_run` recibe el comando en JSON (`command`, `language`, `locale`, y con `editor.read`: `selection`, `text`, `path`) y responde en JSON (`replace_selection`, `notify`): su dirección en los 32 bits altos, su longitud en los 32 bits bajos, 0 para nada;
-- solo puede importar de `vyron` `log(ptr, len)` y `read_file(ptr, len) -> i64`, que responde como `vyron_run`, o −1 sin el permiso, −2 si el archivo no existe, −3 si es demasiado grande; y desde la 1.2 `kept_get(place, ptr, len) -> i64`, `kept_set(place, ptr, len, texto, len) -> i64`, `kept_forget(place, ptr, len) -> i64` y `kept_names(place) -> i64` (un nombre por línea), `place` siendo 0 en todas partes y 1 para el proyecto: −1 sin el permiso, −2 si no hay nada, −4 sin proyecto, −5 sin sitio, −6 si el nombre no vale; desde la 1.4, [un panel](extension-panels.md#en-rust-y-en-otro-lenguaje);
+- solo puede importar de `vyron` `log(ptr, len)` y `read_file(ptr, len) -> i64`, que responde como `vyron_run`, o −1 sin el permiso, −2 si el archivo no existe, −3 si es demasiado grande; y desde la 1.2 `kept_get(place, ptr, len) -> i64`, `kept_set(place, ptr, len, texto, len) -> i64`, `kept_forget(place, ptr, len) -> i64` y `kept_names(place) -> i64` (un nombre por línea), `place` siendo 0 en todas partes y 1 para el proyecto: −1 sin el permiso, −2 si no hay nada, −4 sin proyecto, −5 sin sitio, −6 si el nombre no vale;
 - cada comando, en Rythme también, tiene una instancia nueva y como mucho una décima de segundo de trabajo, más o menos, 3 s en total, 64 MiB de memoria, 8 MiB respondidos o leídos, 200 líneas de registro.
 
 ## Compatibilidad
 
-La API 1.1 añadió las extensiones en Rythme, la 1.2 lo que una extensión guarda, la 1.3 los comandos que se ejecutan solos, la 1.4 los paneles. El SDK escribe para 1.0 con `extension!`. El manifiesto (`api = "1.0"`, 1.0 si falta) y el módulo (`vyron_api`) dicen la misma versión; VYRON la comprueba al instalar y en cada arranque, y la tarjeta la muestra, como en *1.0.0 · API 1.0*. Una extensión funciona cuando su versión mayor es la de VYRON y su versión menor no es posterior:
+La API 1.1 añadió las extensiones en Rythme, la 1.2 lo que una extensión guarda, la 1.3 los comandos que se ejecutan solos, la 1.4 los paneles, la 1.5 [los problemas encontrados](extension-checks.md). El SDK escribe para 1.0 con `extension!`. El manifiesto (`api = "1.0"`, 1.0 si falta) y el módulo (`vyron_api`) dicen la misma versión; VYRON la comprueba al instalar y en cada arranque, y la tarjeta la muestra, como en *1.0.0 · API 1.0*. Una extensión funciona cuando su versión mayor es la de VYRON y su versión menor no es posterior:
 
 - una versión menor solo añade: un campo opcional, una nueva importación. Una extensión hecha para 1.0 funciona en todo VYRON de API 1.x;
 - una versión mayor puede cambiar o quitar cualquier cosa: una extensión hecha para otra versión mayor se rechaza, y el mensaje dice qué actualizar, VYRON o la extensión, que se reconstruye con el SDK de esa versión.

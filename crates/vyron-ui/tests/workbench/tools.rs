@@ -4828,9 +4828,13 @@ fn an_extension_tidies_what_the_person_saves_once_they_agreed() {
 
 /// The extension of the guide « Show a panel from an extension », in a folder.
 fn todo_of_the_guide(name: &str) -> PathBuf {
-    let guide =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guides/en/extension-panels.md");
-    let guide = std::fs::read_to_string(guide).unwrap();
+    extension_of("extension-panels.md", name)
+}
+
+/// The extension written in a guide, in a folder.
+pub(crate) fn extension_of(guide: &str, name: &str) -> PathBuf {
+    let guides = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guides/en");
+    let guide = std::fs::read_to_string(guides.join(guide)).unwrap();
     let block = |kind: &str| {
         let start = format!("```{kind}\n");
         let block = guide.split(&start).nth(1).unwrap();
