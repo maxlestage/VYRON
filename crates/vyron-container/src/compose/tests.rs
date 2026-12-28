@@ -316,3 +316,41 @@ fn the_description_completes_its_container_alone() {
     assert_eq!(web["entrypoint"][2], "/start $$1\nWAIT");
     assert_eq!(web["command"], json!([]));
 }
+
+#[test]
+fn podman_is_told_who_is_who_in_those_that_share_a_network() {
+    let shop = Project::new("podman", &web());
+    let root = shop.0.to_str().unwrap();
+    let whole = json!({ "services": {
+        "web": { "image": "node", "network_mode": "service:db", "volumes": seen(root) },
+        "db": { "image": "postgres", "network_mode": "service:way" },
+        "way": { "image": "caddy" },
+        "alone": { "image": "caddy" },
+    }});
+    let mut model = shop.model(&whole).unwrap();
+    assert_eq!(model.host("shop"), Some(("caddy".into(), None)));
+    let mut told = OfPodman {
+        user: "node".into(),
+        numbers: Some((1000, 1000)),
+    };
+    let as_written: Value = serde_json::from_str(&model.text()).unwrap();
+    model.of_podman(&told, "shop", Some("0"));
+    let made: Value = serde_json::from_str(&model.text()).unwrap();
+    let services = &made["services"];
+    assert_eq!(services["way"]["userns_mode"], "keep-id:uid=1000,gid=1000");
+    assert_eq!(services["way"]["user"], "0");
+    for name in ["web", "db"] {
+        assert_eq!(services[name]["userns_mode"], "container:shop-way-1");
+    }
+    assert_eq!(services["web"]["user"], "node");
+    assert_eq!(services["web"]["security_opt"], json!(["label=disable"]));
+    assert_eq!(services["db"]["user"], Value::Null, "that of its image");
+    assert_eq!(services["alone"], as_written["services"]["alone"]);
+
+    // The administrator there is already the person here.
+    told.numbers = None;
+    let mut model = shop.model(&whole).unwrap();
+    model.of_podman(&told, "shop", None);
+    let made: Value = serde_json::from_str(&model.text()).unwrap();
+    assert_eq!(made["services"]["web"]["userns_mode"], Value::Null);
+}

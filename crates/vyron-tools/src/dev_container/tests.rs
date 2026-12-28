@@ -37,9 +37,9 @@ fn what_it_asks_is_shown_before_anything_runs() {
     stage.assert_shows(&[
         "Shop",
         "From the image shop:1 · the project is in /workspaces/shop there",
-        "Docker does not answer. Start it, then try again.",
+        "Docker (or Podman) does not answer. Start it, then try again.",
         "Run on your computer, outside the container: echo from here",
-        "Option given to Docker: --cap-add=SYS_PTRACE",
+        "Option given to Docker or Podman: --cap-add=SYS_PTRACE",
         "Read your variable VYRON_TEST_NO_TOKEN",
         "Open this port: 3000",
         "echo inside=$IN_THE_CONTAINER",

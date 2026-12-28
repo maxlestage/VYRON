@@ -1,6 +1,9 @@
 //! The container of a project, made for real by the Docker of this computer.
 //!
 //! `cargo test -p vyron-container --test docker -- --ignored`
+//!
+//! `VYRON_TEST_DOCKER=podman` has another program do it. Podman needs its
+//! service for Compose: `systemctl --user start podman.socket`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,6 +23,12 @@ const IMAGE: &str = "public.ecr.aws/docker/library/debian:stable-slim";
 #[cfg(target_os = "linux")]
 fn owner(path: &Path) -> u32 {
     std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(path).unwrap())
+}
+
+/// What makes the containers.
+fn engine() -> PathBuf {
+    let name = std::env::var("VYRON_TEST_DOCKER").unwrap_or_else(|_| "docker".into());
+    process::which(&name).expect("it is on this computer")
 }
 
 fn description() -> PathBuf {
@@ -48,7 +57,7 @@ impl Project {
         }
         Project {
             root,
-            docker: Docker::here().expect("Docker is on this computer"),
+            docker: Docker::at(engine()),
             said: Vec::new(),
             asks: Vec::new(),
         }
@@ -534,10 +543,8 @@ chmod +x /opt/till/*
 /// The containers of Compose that Docker has for this project, one a line.
 fn together(shop: &Project, all: bool) -> String {
     let id = shop.there().unwrap().group.unwrap();
-    let filter = format!("label=com.docker.compose.project={id}");
-    let mut command = std::process::Command::new("docker");
-    no_window(&mut command).args(["ps", "--filter", &filter]);
-    command.args(["--format", "{{.Label \"com.docker.compose.service\"}}"]);
+    let mut command = std::process::Command::new(engine());
+    no_window(&mut command).args(["compose", "-p", &id, "ps", "--services"]);
     if all {
         command.arg("--all");
     }
@@ -606,8 +613,8 @@ volumes:
     assert_eq!(together(&shop, false), "db web");
     let said = shop.run(&inside, "cat a.txt /made; echo \"$WORD, $TOKEN, $PRICE\"");
     assert_eq!(said, "from here\nmade\nof the file, of nora $, 5$");
-    let mut command = std::process::Command::new("docker");
-    let as_root = ["exec", &inside.id, "sh", "-c", "echo mine > /kept/a"];
+    let mut command = std::process::Command::new(engine());
+    let as_root = ["exec", "-u0", &inside.id, "sh", "-c", "echo mine > /kept/a"];
     assert!(
         no_window(&mut command)
             .args(as_root)
@@ -650,7 +657,7 @@ volumes:
     shop.docker.remove(&there).unwrap();
     assert_eq!(shop.there(), None);
     let volume = format!("{}_kept", there.group.unwrap());
-    let mut command = std::process::Command::new("docker");
+    let mut command = std::process::Command::new(engine());
     let gone = no_window(&mut command).args(["volume", "rm", &volume]);
     assert!(
         gone.output().unwrap().status.success(),
@@ -709,4 +716,48 @@ fn tools_are_added_to_the_container_of_the_project_among_several() {
         said.starts_with('1') && said.contains("sleep 301"),
         "{said}"
     );
+}
+
+/// With Podman, those that share a network have to share who is who.
+#[test]
+#[ignore = "asks for Docker"]
+#[cfg(target_os = "linux")]
+fn who_shares_a_network_still_writes_for_the_person_here() {
+    for (web, db) in [("service:db", "none"), ("none", "service:web")] {
+        let mut shop = Project::new("shares");
+        shop.write(
+            ".devcontainer/Dockerfile",
+            &format!("FROM {IMAGE}\nRUN useradd -m -u 1717 nora\n"),
+        );
+        let compose = format!(
+            r#"services:
+  web:
+    build: {{ context: .devcontainer, network: host }}
+    volumes: [".:/work"]
+    network_mode: {web}
+    command: ["sleep", "302"]
+  db:
+    image: {IMAGE}
+    network_mode: {db}
+    command: ["sh", "-c", "id -u > /tmp/me; sleep 303"]
+"#
+        );
+        shop.write("compose.yaml", &compose);
+        shop.write(
+            ".devcontainer/devcontainer.json",
+            r#"{ "dockerComposeFile": "../compose.yaml", "service": "web",
+                 "runServices": ["web", "db"], "remoteUser": "nora" }"#,
+        );
+        shop.asks = vec![Ask::Option("web.build.network: host".into())];
+        let inside = shop.start(Again::AsItIs).unwrap();
+        shop.run(&inside, "echo hello > mine.txt; echo hello > ~/mine.txt");
+        assert_eq!(owner(&shop.root.join("mine.txt")), owner(&shop.root));
+        assert_eq!(shop.run(&inside, "id -un"), "nora");
+        // The other one is who its image says.
+        let id = inside.group.clone().unwrap();
+        let mut command = std::process::Command::new(engine());
+        no_window(&mut command).args(["exec", &format!("{id}-db-1"), "cat", "/tmp/me"]);
+        let said = command.output().unwrap().stdout;
+        assert_eq!(String::from_utf8_lossy(&said), "0\n", "{web}");
+    }
 }

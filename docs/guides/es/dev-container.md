@@ -2,13 +2,13 @@
 
 [English](../en/dev-container.md) · [Français](../fr/dev-container.md) · **Español** · [Todas las guías](../../../README.es.md#guías)
 
-Muchos proyectos describen su entorno en un archivo `.devcontainer/devcontainer.json`: qué herramientas y en qué versiones. VYRON arranca ese entorno con Docker. No hay nada más que instalar, y tus archivos se quedan en tu ordenador.
+Muchos proyectos describen su entorno en un archivo `.devcontainer/devcontainer.json`: qué herramientas y en qué versiones. VYRON arranca ese entorno con Docker o Podman. No hay nada más que instalar, y tus archivos se quedan en tu ordenador.
 
 **Es un comienzo.** Los terminales, las tareas, las pruebas, Build Center, los flujos, los comandos del agente de VYRON, los servidores de lenguaje y el depurador se ejecutan en él. Depurar un programa ya iniciado, Performance Observatory, Build Flow, los agentes externos y un agente que trabaja en una copia del proyecto siguen usando las herramientas de tu ordenador. Se ha probado con un Docker real en Linux; todavía no en Windows ni en macOS.
 
 ## Arrancarlo
 
-1. Hace falta Docker, en marcha.
+1. Hace falta Docker, en marcha, o Podman. Si están los dos, VYRON usa Docker.
 2. Abre el proyecto. Si describe un contenedor, *Contenedor* aparece en la barra de estado: haz clic, o pasa por *Herramientas › Contenedor de desarrollo*.
 3. Lee lo que pide y pulsa *Arrancar*. La primera vez, la imagen se descarga o se construye: puede tardar varios minutos, y puedes seguir trabajando.
 
@@ -33,6 +33,14 @@ Algunos proyectos describen varios contenedores con Compose: el sitio en uno, su
 
 La ventana los nombra y muestra lo que cada uno pide a tu ordenador, una vez leídos todos los archivos Compose. Si eso cambia entre tu lectura y tu clic, no arranca nada: la lista se actualiza y hay que hacer clic otra vez. Hace falta «docker compose», que viene con Docker Desktop.
 
+## Con Podman
+
+No hay nada que ajustar: lo que escribes en el contenedor también es tuyo aquí, incluso sin permisos de administrador. Tres diferencias:
+
+- Un `Dockerfile` que parte de un nombre corto (`FROM node:24`) puede ser rechazado: Podman no siempre sabe dónde buscar. Escribe `docker.io/library/node:24`.
+- Para varios contenedores también hace falta «docker compose» (no `podman-compose`) y el servicio de Podman: `systemctl --user enable --now podman.socket`.
+- En Fedora y similares, la protección SELinux se retira para este contenedor; si no, no leería el proyecto.
+
 ## Trabajar en él
 
 - *Nuevo terminal* y las tareas se abren en el contenedor. Su nombre está en la pestaña, y en verde en la barra de estado.
@@ -55,4 +63,4 @@ La ventana los nombra y muestra lo que cada uno pide a tu ordenador, una vez le�
 ## Lo que todavía no se sigue
 
 - Una herramienta añadida que está en un registro privado: VYRON no inicia sesión en ninguno.
-- Podman, y un proyecto que está en otro ordenador.
+- Un proyecto que está en otro ordenador.

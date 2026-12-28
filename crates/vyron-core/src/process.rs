@@ -134,6 +134,8 @@ pub fn usual_folders() -> Vec<PathBuf> {
             "/usr/local/bin",
             "/usr/bin",
             "/snap/bin",
+            // Where the installer of Podman for macOS puts it.
+            "/opt/podman/bin",
         ] {
             folders.push(PathBuf::from(f));
         }

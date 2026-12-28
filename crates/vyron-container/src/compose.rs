@@ -5,6 +5,7 @@
 //! with what the description adds, not from the files.
 
 use crate::description::{Ask, Description, Mount, OfImage};
+use crate::engine::OfPodman;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -257,8 +258,7 @@ impl Model {
     /// The image of the container of the project, and whether it is made here.
     pub fn image(&self, group: &str) -> (String, bool) {
         let service = &self.whole["services"][&self.service];
-        let image = service["image"].as_str().filter(|image| !image.is_empty());
-        let image = image.map_or_else(|| format!("{group}-{}", self.service), str::to_owned);
+        let image = image_of(service, group, &self.service);
         (image, !is_empty(&service["build"]))
     }
 
@@ -355,6 +355,75 @@ impl Model {
         }
     }
 
+    /// Who starts the container of the project, when the files say it.
+    pub fn user(&self) -> Option<String> {
+        user_of(&self.whole["services"][&self.service])
+    }
+
+    /// The one whose network this one uses in the end: itself, most often.
+    fn host_of<'a>(&'a self, name: &'a str) -> &'a str {
+        let mut host = name;
+        for _ in 0..self.names.len() {
+            let mode = self.whole["services"][host]["network_mode"].as_str();
+            match mode.and_then(|mode| mode.strip_prefix("service:")) {
+                Some(other) => host = other,
+                None => break,
+            }
+        }
+        host
+    }
+
+    /// The other container whose network that of the project uses: its image,
+    /// and who starts it when the files say it.
+    pub fn host(&self, group: &str) -> Option<(String, Option<String>)> {
+        let name = self.host_of(&self.service);
+        let service = &self.whole["services"][name];
+        (name != self.service).then(|| (image_of(service, group, name), user_of(service)))
+    }
+
+    /// Adds what Podman needs to be told. Those that share a network have to
+    /// share who is who: `host` starts the one whose network it is, when it
+    /// is not that of the project.
+    pub fn of_podman(&mut self, told: &OfPodman, group: &str, host: Option<&str>) {
+        let Some(service) = self.service_mut(None) else {
+            return;
+        };
+        list(service, "security_opt").push(OfPodman::FILES.into());
+        let Some(people) = told.people() else {
+            return;
+        };
+        if !is_empty_in(service, "userns_mode") {
+            return;
+        }
+        // Podman would take the person here, whoever the image says.
+        if is_empty_in(service, "user") {
+            service.insert("user".into(), escaped(&told.user).into());
+        }
+        let of_all = self.host_of(&self.service).to_owned();
+        let named = &self.whole["services"][&of_all]["container_name"];
+        let named = named.as_str().map(str::to_owned);
+        let named = named.unwrap_or_else(|| format!("{group}-{of_all}-1"));
+        for name in self.names.clone() {
+            if self.host_of(&name) != of_all {
+                continue;
+            }
+            let mode = match name == of_all {
+                true => people.clone(),
+                false => format!("container:{named}"),
+            };
+            let Some(service) = self.service_mut(Some(&name)) else {
+                continue;
+            };
+            service.insert("userns_mode".into(), mode.into());
+            if let Some(host) = host
+                && name == of_all
+                && is_empty_in(service, "user")
+            {
+                service.insert("user".into(), escaped(host).into());
+            }
+        }
+    }
+
     /// Opens a door of a container: on the one whose network it uses.
     fn open(&mut self, name: Option<&str>, port: &str) {
         let mut name = name.unwrap_or(&self.service).to_owned();
@@ -389,6 +458,18 @@ impl Model {
     pub fn text(&self) -> String {
         Value::Object(self.whole.clone()).to_string()
     }
+}
+
+/// The image of a container.
+fn image_of(service: &Value, group: &str, name: &str) -> String {
+    let image = service["image"].as_str().filter(|image| !image.is_empty());
+    image.map_or_else(|| format!("{group}-{name}"), str::to_owned)
+}
+
+/// Who starts a container, when the files say it.
+fn user_of(service: &Value) -> Option<String> {
+    let user = service["user"].as_str().filter(|user| !user.is_empty());
+    user.map(|user| user.replace("$$", "$"))
 }
 
 /// A door seen from this computer alone.

@@ -50,7 +50,7 @@ Un [enchaînement](../platform/workflow-engine.md), une construction de Build Ce
 - Test Radar s'arrête toujours avec son projet, et garde les tests arrêtés.
 
 ## Dans le conteneur du projet
-Un projet peut décrire son environnement dans `.devcontainer/devcontainer.json`. `vyron-container` le démarre avec Docker ; une fois rejoint, il est dans une liste (`Rooms`), prêtée aux outils par `Host::rooms`.
+Un projet peut décrire son environnement dans `.devcontainer/devcontainer.json`. `vyron-container` le démarre avec Docker, ou Podman là où Docker n'est pas ; une fois rejoint, il est dans une liste (`Rooms`), prêtée aux outils par `Host::rooms`.
 
 - **Rien ne démarre sans un clic**, après que la fenêtre a montré chaque demande faite à l'ordinateur. Une commande du projet y passe alors par `process::run`, comme ici.
 - **Un ordre sans commande** lance `through` tel quel, sans shell : `docker` et ses mots ne sont jamais recollés dans une ligne.
@@ -66,6 +66,7 @@ Un projet peut décrire son environnement dans `.devcontainer/devcontainer.json`
 - **Les outils ajoutés par la description** (*features*) viennent quand on démarre, jamais avant. Ce qu'ils demandent à l'ordinateur n'est connu qu'à ce moment : si c'est plus que la description, `Docker::start` s'arrête avant d'avoir rien fait et rend la liste, que la fenêtre montre. Leur `install.sh` ne tourne que dans la fabrication de l'image.
 - **Le débogueur est celui du conteneur, ou aucun** : le programme y est compilé et lancé. S'il manque, la console donne la commande qui l'y installe ; VYRON ne revient pas de lui-même à celui de l'ordinateur. Les valeurs du programme restent telles qu'il les voit, avec les noms de là-bas.
 - **Rien n'y est joint par le réseau.** Delve et Node ne se laissent parler que par une connexion, et la porte du conteneur reste fermée. Un petit programme démarré à côté d'eux, là-bas, fait passer ce qui se dit par l'entrée et la sortie de `docker exec` : `relay.go`, compilé avec le Go du projet, et une ligne pour Node.
+- **Podman répond presque aux mêmes mots.** Ce qui diffère tient dans `engine.rs`. Lancé sans droits d'administrateur, il compte autrement les personnes du conteneur : `OfPodman` lui dit que celle qui y travaille est celle d'ici, sinon ce qu'elle écrit dans le projet n'appartiendrait à personne. Ceux qui partagent un réseau partagent aussi ce compte.
 - **Pas encore dans le conteneur** : s'attacher à un programme déjà lancé, Performance Observatory, Build Flow, les agents externes. La fenêtre le dit.
 
 ## Une seule fin

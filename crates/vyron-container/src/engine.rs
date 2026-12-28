@@ -1,5 +1,6 @@
 //! The Docker of this computer: it makes the container of a project, starts
-//! it, stops it, and runs commands in it.
+//! it, stops it, and runs commands in it. Podman, which answers to nearly the
+//! same words, does it where Docker is not.
 //!
 //! Its `docker` is given words, never a line for a shell, and what it answers
 //! is read as data. All this works on the thread that calls it.
@@ -50,10 +51,34 @@ const WAIT: &str = "trap 'exit 0' TERM INT; while :; do sleep 1000 & wait $!; do
 /// Written in the container once all that runs once has run.
 const READY: &str = "/.vyron-ready";
 
-/// The `docker` of this computer.
+/// The `docker` of this computer, or its `podman`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Docker {
     program: PathBuf,
+    podman: bool,
+}
+
+/// What Podman needs to be told for a container that uses a project.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct OfPodman {
+    /// Who starts it.
+    pub user: String,
+    /// The number, and that of the group, that the person of here has there.
+    /// With none, they are the administrator there.
+    pub numbers: Option<(u32, u32)>,
+}
+
+impl OfPodman {
+    /// The one who works in the container is the one here: what they write in
+    /// the project is theirs.
+    pub fn people(&self) -> Option<String> {
+        let (user, group) = self.numbers?;
+        Some(format!("keep-id:uid={user},gid={group}"))
+    }
+
+    /// The system can keep containers away from the files of the person. That
+    /// of a project is given this one, and nothing is written on its files.
+    pub const FILES: &str = "label=disable";
 }
 
 /// What is being done.
@@ -236,7 +261,7 @@ fn passes_by_name(variable: &Variable) -> bool {
         "TMP",
         "TMPDIR",
     ];
-    const FAMILIES: [&str; 9] = [
+    const FAMILIES: [&str; 16] = [
         "DOCKER_",
         "BUILDKIT_",
         "BUILDX_",
@@ -246,6 +271,13 @@ fn passes_by_name(variable: &Variable) -> bool {
         "OTEL_",
         "GODEBUG",
         "LD_",
+        "PODMAN_",
+        "BUILDAH_",
+        "CONTAINERS_",
+        "CONTAINER_HOST",
+        "CONTAINER_CONNECTION",
+        "CONTAINER_SSHKEY",
+        "REGISTRY_AUTH_FILE",
     ];
     let name = variable.name.to_ascii_uppercase();
     (variable.from_here || variable.value.is_none())
@@ -295,14 +327,16 @@ impl Asked<'_> {
 }
 
 impl Docker {
-    /// That of this computer, if it is there.
+    /// That of this computer, if it is there; else its Podman.
     pub fn here() -> Option<Docker> {
-        process::which("docker").map(Docker::at)
+        let found = process::which("docker").or_else(|| process::which("podman"));
+        found.map(Docker::at)
     }
 
     /// This one.
     pub fn at(program: PathBuf) -> Docker {
-        Docker { program }
+        let podman = is_podman(&program);
+        Docker { program, podman }
     }
 
     /// Runs `docker` to its end, and gives what it wrote.
@@ -356,9 +390,15 @@ impl Docker {
     /// The container of this project, running or not.
     pub fn there(&self, root: &Path, stop: &AtomicBool) -> Result<Option<There>, Fault> {
         let mut asked = words(&["ps", "--all", "--no-trunc", "--format"]);
+        let label = |name: &str| match self.podman {
+            true => format!("{{{{index .Labels \"{name}\"}}}}"),
+            false => format!("{{{{.Label \"{name}\"}}}}"),
+        };
         asked.push(format!(
-            "vyron {{{{.ID}}}} {{{{.State}}}} {{{{.Label \"{PRINT}\"}}}} \
-             {{{{.Label \"{GROUP}\"}}}}|{{{{.Label \"{FILE}\"}}}}"
+            "vyron {{{{.ID}}}} {{{{.State}}}} {} {}|{}",
+            label(PRINT),
+            label(GROUP),
+            label(FILE)
         ));
         asked.push("--filter".into());
         asked.push(format!("label={PROJECT}={}", project(root)));
@@ -535,7 +575,7 @@ impl Docker {
         // Those that wait to be asked for can be asked for by the description.
         let said = match read(&["--profile", "*", "config", "--format", "json"])? {
             Ok(said) => said,
-            Err(_) if self.answer(words(&["compose", "version"]), stop)?.is_err() => {
+            Err(_) if !self.has_compose(stop)? => {
                 return Err(Fault::Unfit(Unfit::Absent));
             }
             Err(said) => {
@@ -567,6 +607,13 @@ impl Docker {
         Ok((model, asks))
     }
 
+    /// Whether Compose is there. Podman runs another program for it, that may
+    /// be `podman-compose`, which does not say what it read.
+    fn has_compose(&self, stop: &AtomicBool) -> Result<bool, Fault> {
+        let said = self.answer(words(&["compose", "version"]), stop)?;
+        Ok(said.is_ok_and(|said| !said.contains("podman-compose")))
+    }
+
     fn is_ready(&self, id: &str) -> bool {
         let asked = words(&["exec", "-u", "0", id, "/bin/sh", "-c"]);
         let asked = [asked, vec![format!("[ -e {READY} ]")]].concat();
@@ -595,9 +642,14 @@ impl Docker {
         say: &mut dyn FnMut(Step),
     ) -> Result<(), Fault> {
         say(Step::Begins(Phase::Getting));
+        // Podman does not know where to look for a short name.
+        let from = match self.podman {
+            true => in_full(image),
+            false => image.to_owned(),
+        };
         let asked = Asked {
             limit: None,
-            ..Asked::new(words(&["pull", image]))
+            ..Asked::new(words(&["pull", &from]))
         };
         match self.told(Phase::Getting, asked, stop, say) {
             Err(Fault::Failed { .. }) if known => Ok(()),
@@ -610,6 +662,49 @@ impl Docker {
         Ok(self.answer(asked, stop)?.is_ok())
     }
 
+    /// What Podman needs to be told for this container; nothing for Docker.
+    ///
+    /// Started by a person who is not the administrator, it gives their number
+    /// to the administrator of the container alone: what somebody else writes
+    /// there in the project would be here the file of nobody.
+    fn of_podman(
+        &self,
+        image: &str,
+        people: People,
+        stop: &AtomicBool,
+    ) -> Result<Option<OfPodman>, Fault> {
+        // Elsewhere it runs in a computer of its own, which sees to it.
+        if !self.podman || !cfg!(target_os = "linux") {
+            return Ok(None);
+        }
+        let mut told = OfPodman {
+            user: people.container,
+            numbers: None,
+        };
+        let asked = words(&["info", "--format", "vyron {{.Host.Security.Rootless}}"]);
+        let said = self.answer(asked, stop)?.map_err(Fault::Silent)?;
+        let is_person = said.lines().any(|line| line == "vyron true");
+        let (name, group) = people
+            .remote
+            .split_once(':')
+            .unwrap_or((&people.remote, ""));
+        if !is_person || matches!(name, "" | "0" | "root") {
+            return Ok(Some(told));
+        }
+        let mut asked = words(&["run", "--rm", "--network=none", "--pull=never"]);
+        asked.extend(words(&["--user=0", "--entrypoint=/bin/sh", image]));
+        asked.extend(words(&["-c", NUMBERS, "vyron", name]));
+        let said = self.answer(asked, stop)?.unwrap_or_default();
+        let mut found = said.lines().filter_map(|line| {
+            let (user, group) = line.strip_prefix("vyron ")?.split_once(' ')?;
+            Some((user.parse().ok()?, group.parse().ok()?))
+        });
+        // A number does not need to be that of somebody.
+        let alone = || Some((name.parse().ok()?, group.parse().unwrap_or(0)));
+        told.numbers = found.next().or_else(alone);
+        Ok(Some(told))
+    }
+
     /// Makes the image, then the container, and gives the latter.
     fn make(
         &self,
@@ -619,7 +714,7 @@ impl Docker {
         stop: &AtomicBool,
         say: &mut dyn FnMut(Step),
     ) -> Result<There, Fault> {
-        let (mut image, asked) = image(root, described);
+        let (mut image, asked) = image(root, described, self.podman);
         match asked {
             Some(asked) => {
                 say(Step::Begins(Phase::Building));
@@ -642,7 +737,8 @@ impl Docker {
         }
         say(Step::Begins(Phase::Starting));
         let config = self.config(root, described, "image", &image, stop)?;
-        let (args, env) = run_words(root, described, &config, &image);
+        let more = self.of_podman(&image, people(described, &config), stop)?;
+        let (args, env) = run_words(root, described, &config, &image, more.as_ref());
         let asked = Asked {
             env,
             limit: None,
@@ -713,10 +809,29 @@ impl Docker {
         if let Some(there) = there.filter(|there| there.group.as_ref() != Some(&group)) {
             self.remove(&there)?;
         }
-        let config = self.config(root, described, "image", &image, stop)?;
+        let mut config = self.config(root, described, "image", &image, stop)?;
+        if let Some(user) = model.user() {
+            config.user = Some(user);
+            config.of_image.container_user = None;
+        }
+        let of_podman = self.of_podman(&image, people(described, &config), stop)?;
         let labels = labels(root, described);
         let starts = [config.starts[0].as_slice(), config.starts[1].as_slice()];
         model.complete(described, compose, &config.of_image, starts, &labels, WAIT);
+        if let Some(told) = of_podman {
+            let host = match model.host(&group) {
+                Some((image, None)) => {
+                    if !self.has(&image, stop)? {
+                        self.get(&image, false, stop, say)?;
+                    }
+                    let config = self.config(root, described, "image", &image, stop)?;
+                    let user = config.user.filter(|user| !user.is_empty());
+                    Some(user.unwrap_or_else(|| "0".into()))
+                }
+                _ => None,
+            };
+            model.of_podman(&told, &group, host.as_deref());
+        }
         let mut more = vec!["up", "--detach", "--no-build", "--remove-orphans"];
         if anew {
             more.push("--force-recreate");
@@ -932,6 +1047,12 @@ impl Docker {
             args.extend(["-e".into(), format!("VYRON_RUN={mark}")]);
         }
         args.push(inside.id.clone());
+        // Podman leaves there what it does not have here.
+        let gone = inside.env.iter().filter(|v| v.value.is_none());
+        if self.podman && gone.clone().next().is_some() {
+            args.push("env".into());
+            args.extend(gone.flat_map(|v| ["-u".to_owned(), v.name.clone()]));
+        }
         Exec {
             program: self.program.clone(),
             args,
@@ -991,7 +1112,12 @@ impl Docker {
     /// the link.
     pub(crate) fn copy(&self, id: &str, there: &str, here: &Path) -> Result<(), Fault> {
         let to = process::plain(here).to_string_lossy().into_owned();
-        self.short(&["cp", "-L", &format!("{id}:{there}"), &to])
+        let from = format!("{id}:{there}");
+        match self.podman {
+            // It always does.
+            true => self.short(&["cp", &from, &to]),
+            false => self.short(&["cp", "-L", &from, &to]),
+        }
     }
 
     /// Stops the container, and those that started with it; they are kept.
@@ -1116,13 +1242,29 @@ fn follow(
     let mut said = Vec::new();
     let done = process::run(order, stop, &mut |step| {
         if let process::Step::Line(line) = step {
+            if is_of_podman(line) {
+                return;
+            }
             if said.len() + line.len() <= MOST_SAID {
                 said.extend_from_slice(line);
+                // The last line of an output can have no end: that of the
+                // other one does not go on with it. A long line comes in
+                // pieces.
+                if !line.ends_with(b"\n") && line.len() < 64 * 1024 {
+                    said.push(b'\n');
+                }
             }
             say(String::from_utf8_lossy(line).trim_end_matches(['\r', '\n']));
         }
     });
     Ok((done.ended().clone(), said))
+}
+
+/// Podman says, in colour, which program it takes for Compose: that is for a
+/// person who typed the command.
+fn is_of_podman(line: &[u8]) -> bool {
+    const TAKES: &[u8] = b">>>> Executing external compose provider";
+    line == b"\x1b[0m" || line.windows(TAKES.len()).any(|part| part == TAKES)
 }
 
 fn finished(phase: Phase, (ended, said): (Ended, Vec<u8>)) -> Result<(), Fault> {
@@ -1140,6 +1282,45 @@ fn finished(phase: Phase, (ended, said): (Ended, Vec<u8>)) -> Result<(), Fault> 
 fn last_lines(said: &str) -> String {
     let lines: Vec<&str> = said.lines().filter(|l| !l.trim().is_empty()).collect();
     lines[lines.len().saturating_sub(LAST_LINES)..].join("\n")
+}
+
+/// Whether this program is Podman: it can be under the name of `docker`, as a
+/// link or as the short script that some systems have.
+fn is_podman(program: &Path) -> bool {
+    let named = |path: &Path| {
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        name.to_ascii_lowercase().starts_with("podman")
+    };
+    if named(program) || program.canonicalize().is_ok_and(|path| named(&path)) {
+        return true;
+    }
+    let mut start = Vec::new();
+    let read = std::fs::File::open(program).and_then(|file| {
+        use std::io::Read;
+        file.take(1024).read_to_end(&mut start)
+    });
+    let is_script = read.is_ok() && start.starts_with(b"#!");
+    is_script && String::from_utf8_lossy(&start).contains("podman \"$@\"")
+}
+
+/// A file for Podman, which reads there a list with commas between.
+fn one_of_a_list(file: &str) -> String {
+    match file.contains([',', '"']) {
+        true => format!("\"{}\"", file.replace('"', "\"\"")),
+        false => file.to_owned(),
+    }
+}
+
+/// The name of an image with where it is, as Docker understands it.
+fn in_full(image: &str) -> String {
+    let (first, rest) = image.split_once('/').unwrap_or(("", image));
+    match first {
+        "" if rest.starts_with("sha256:") => image.to_owned(),
+        "" => format!("docker.io/library/{image}"),
+        "localhost" => image.to_owned(),
+        place if place.contains(['.', ':']) => image.to_owned(),
+        _ => format!("docker.io/{image}"),
+    }
 }
 
 /// What names a project for Docker.
@@ -1245,7 +1426,7 @@ fn copied(from: &Path, to: &Path, files: &mut usize) -> std::io::Result<()> {
 }
 
 /// The image of a container, and how it is made when it is made here.
-fn image<'a>(root: &'a Path, described: &Description) -> (String, Option<Asked<'a>>) {
+fn image<'a>(root: &'a Path, described: &Description, podman: bool) -> (String, Option<Asked<'a>>) {
     let build = match &described.source {
         Source::Image(image) => return (image.clone(), None),
         Source::Compose(_) => return (String::new(), None),
@@ -1253,7 +1434,11 @@ fn image<'a>(root: &'a Path, described: &Description) -> (String, Option<Asked<'
     };
     let image = image_name(root, &described.file);
     let path = |path: &Path| process::plain(path).to_string_lossy().into_owned();
-    let mut args = words(&["build", "-t", &image, "-f", &path(&build.file)]);
+    let file = match podman {
+        true => one_of_a_list(&path(&build.file)),
+        false => path(&build.file),
+    };
+    let mut args = words(&["build", "-t", &image, "-f", &file]);
     let mut env = Vec::new();
     args.extend(build.target.iter().map(|t| format!("--target={t}")));
     args.extend(build.cache.iter().map(|c| format!("--cache-from={c}")));
@@ -1286,8 +1471,19 @@ fn run_words(
     described: &Description,
     config: &Config,
     image: &str,
+    of_podman: Option<&OfPodman>,
 ) -> (Vec<String>, Env) {
     let mut args = words(&["run", "-d"]);
+    // First: what the description says comes after, and wins.
+    if let Some(told) = of_podman {
+        args.push(format!("--security-opt={}", OfPodman::FILES));
+        if let Some(people) = told.people() {
+            args.extend([
+                format!("--userns={people}"),
+                format!("--user={}", told.user),
+            ]);
+        }
+    }
     let mut env = Vec::new();
     for (name, value) in labels(root, described) {
         args.extend(["--label".into(), format!("{name}={value}")]);
@@ -1411,9 +1607,14 @@ fn owner(_root: &Path) -> Option<(u32, u32)> {
     None
 }
 
+/// Says the number of a person of the container, and that of their group.
+const NUMBERS: &str = r#"echo "vyron $(id -u "$1") $(id -g "$1")""#;
+
 /// Gives a person of the container the number of the one here: `user number
-/// group`. Nothing when that number is taken.
+/// group`. Nothing when that number is taken, nor when the numbers of there
+/// are not those of here.
 const SAME_NUMBER: &str = r#"
+read -r _ from _ < /proc/self/uid_map && [ "$from" != 0 ] && exit 0
 old=$(id -u "$1") || exit 0
 [ "$old" = 0 ] && exit 0
 [ "$old" = "$2" ] && exit 0

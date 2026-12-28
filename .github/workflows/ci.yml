@@ -246,6 +246,15 @@ jobs:
         run: cargo test --workspace --locked
       - name: A real container of a project, with the Docker of the runner
         run: cargo test -p vyron-container --test docker --locked -- --ignored
+      # Without the rights of the administrator: it counts people another way.
+      - name: The same, with Podman
+        env:
+          VYRON_TEST_DOCKER: podman
+        run: |
+          command -v podman || sudo apt-get install -y -q podman
+          podman --version
+          podman system service --time=0 &
+          cargo test -p vyron-container --test docker --locked -- --ignored --test-threads=1
       # What scripts/rehearsal.sh builds to try a release (rehearsal.yml): the
       # workspace has it without its feature. Not on a tag, where the feature
       # is refused (crates/vyron-app/build.rs).

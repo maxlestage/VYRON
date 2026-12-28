@@ -2,13 +2,13 @@
 
 **English** · [Français](../fr/dev-container.md) · [Español](../es/dev-container.md) · [All guides](../../../README.md#guides)
 
-Many projects describe their environment in a file, `.devcontainer/devcontainer.json`: which tools, in which versions. VYRON starts that environment with Docker. There is nothing else to install, and your files stay on your computer.
+Many projects describe their environment in a file, `.devcontainer/devcontainer.json`: which tools, in which versions. VYRON starts that environment with Docker or Podman. There is nothing else to install, and your files stay on your computer.
 
 **This is a beginning.** Terminals, tasks, tests, Build Center, workflows, the commands of the agent of VYRON, language servers and the debugger run in it. Debugging a program that already runs, Performance Observatory, Build Flow, external agents and an agent that works in a copy of the project still use the tools of your computer. It has been tried with a real Docker on Linux; not yet on Windows nor macOS.
 
 ## Start it
 
-1. You need Docker, started.
+1. You need Docker, started, or Podman. When both are there, VYRON takes Docker.
 2. Open the project. If it describes a container, *Container* appears in the status bar: click it, or go through *Tools › Development container*.
 3. Read what it asks, then *Start*. The first time, the image is downloaded or built: it can take several minutes, and you can go on working.
 
@@ -33,6 +33,14 @@ Some projects describe several containers with Compose: the site in one, its dat
 
 The window names them, and shows what each asks of your computer, once all the Compose files are read. If that changes between your reading and your click, nothing starts: the list is brought up to date, and you have to click again. It takes “docker compose”, which comes with Docker Desktop.
 
+## With Podman
+
+There is nothing to set up: what you write in the container is yours here too, even without administrator rights. Three differences:
+
+- A `Dockerfile` that starts from a short name (`FROM node:24`) may be refused: Podman does not always know where to look. Write `docker.io/library/node:24`.
+- For several containers, you also need “docker compose” (not `podman-compose`), and the service of Podman: `systemctl --user enable --now podman.socket`.
+- On Fedora and its relatives, the SELinux protection is lifted for this container, or it would not read the project.
+
 ## Work in it
 
 - *New terminal* and the tasks open in the container. Its name is on the tab, and in green in the status bar.
@@ -55,4 +63,4 @@ The window names them, and shows what each asks of your computer, once all the C
 ## What is not followed yet
 
 - An added tool that is on a private registry: VYRON does not sign in to one.
-- Podman, and a project that is on another computer.
+- A project that is on another computer.
