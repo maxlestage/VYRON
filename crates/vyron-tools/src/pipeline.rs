@@ -10,7 +10,7 @@ use egui::{
     WidgetInfo, pos2, vec2,
 };
 use follow::{Follow, Question, Read, Refused, others, runs_of};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use vyron_core::Language;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -92,6 +92,22 @@ impl PipelineState {
     }
 
     /// Takes the runs read; reads them again while one is going.
+    /// Opens it on a job of a file of the CI.
+    pub fn show_job(&mut self, host: &mut dyn Host, file: &Path, job: &str) {
+        self.show_pipeline(host);
+        let Some(at) = self.workflows.iter().position(|w| w.file == file) else {
+            return;
+        };
+        let w = &self.workflows[at];
+        self.selected = w.jobs.iter().position(|j| j.id == job);
+        if self.chosen != at {
+            self.chosen = at;
+            // That of the other one is not waited for.
+            self.follow.fetch = None;
+            self.follow.fetch(host, w);
+        }
+    }
+
     fn pipeline_poll(&mut self, host: &mut dyn Host) {
         let w = self.workflows.get(self.chosen);
         self.follow.poll(host, w, self.open);
@@ -225,7 +241,7 @@ fn places(w: &Workflow) -> Vec<Rect> {
 }
 
 /// The expressions of the CI, `${{ matrix.os }}`, written `‹matrix.os›`.
-fn pretty(text: &str) -> String {
+pub(crate) fn pretty(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(start) = rest.find("${{") {

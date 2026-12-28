@@ -31,7 +31,7 @@ El agente usa el mismo modelo cuando busca en el proyecto; no le hace leer más 
 | Code Timeline | `Ctrl+Alt+T` | cada versión de un archivo, desde Git y tus guardados |
 | Hotspots | | los archivos a la vez grandes y cambiados a menudo |
 | Knowledge Map | `Ctrl+Alt+H` | quién conoce qué código, y el bus factor |
-| Project Graph | `Ctrl+Alt+P` | los archivos y sus imports, con los ciclos; la ficha de un archivo o de una función: su código, su historia, sus pruebas, sus enlaces, sus fallos de seguridad, los agentes que trabajan en él |
+| Project Graph | `Ctrl+Alt+P` | los archivos y sus imports, con los ciclos; la ficha de un archivo o de una función: su código, su historia, sus pruebas, sus enlaces, sus fallos de seguridad, los agentes que trabajan en él, sus puntos lentos, lo que lo construye |
 | ¿Qué puede romperse? | `Alt+Mayús+F12` | antes de cambiar la función del cursor: el código que depende de ella y las pruebas que pasan por ella |
 | Code Radar | `Ctrl+Alt+R` | los `TODO` y `FIXME` con su edad, y los secretos olvidados |
 | Repo Weight | | lo que hace pesado el repositorio, y qué hacer |
@@ -41,6 +41,8 @@ En *Project Graph*, elige un archivo y luego una de sus funciones, o búscala po
 Antes de cambiar una función, pon el cursor en ella y pulsa `Alt+Mayús+F12`: su ficha dice cuántas pruebas pasan por ella, el código que depende de ella y las pruebas que ya fallaban. Si no hay ninguna, escribe una primero.
 
 En el dibujo, un escudo marca un archivo donde *Security Scanner* encuentra un problema, y un cohete un archivo donde un agente trabaja o espera tu acuerdo. La ficha da la línea exacta y lleva a la conversación del agente.
+
+Una llama marca un archivo con una función que cuesta mucho, una vez medida en *Performance Observatory*, pestaña *Por función*. La ficha también dice qué flujo, o qué trabajo de tu CI, prueba o construye lo que miras, y qué archivo sale de ahí: un clic lleva al paso, o al instalador guardado.
 
 También puedes preguntar a la IA sobre lo que miras: el proyecto, un archivo o una función. Debajo de la respuesta, VYRON enumera los elementos que cita: un clic lleva a ellos. Si no cita ninguno, o inventa uno, se dice.
 

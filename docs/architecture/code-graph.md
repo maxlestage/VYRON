@@ -28,6 +28,17 @@ Depuis P2-19 (`project_graph/around.rs` et `ask.rs`), le graphe montre aussi ce 
 
 Le passage des secrets est celui de toutes les demandes : un fichier privé ne part pas sans votre accord.
 
+## La vitesse, les enchaînements et les fichiers produits
+Depuis P3-21 (`project_graph/making.rs`), le graphe dit aussi ce qu'un élément coûte et ce qui le fabrique. Rien n'est lancé : VYRON lit ce qui est déjà là.
+
+- **Les points lents** sont les fonctions mesurées dans l'onglet « Par fonction » de Performance Observatory depuis l'ouverture de VYRON. Une flamme marque le fichier d'une fonction qui prend au moins 5 % du temps ou de la mémoire. Un clic mène à sa ligne.
+- **Les enchaînements et la CI** : pour un fichier ou un dossier, les étapes de `vyron.workflow.toml` et les jobs de la CI qui le construisent, l'essaient ou le vérifient, avec leur dernière fin ici. Un clic ouvre l'étape, ou le job dans Visual Pipeline.
+- **Les fichiers produits** : ceux que VYRON a gardés de cette étape, et ceux qu'un job de la CI donne. Un clic sur un fichier gardé ouvre sa version : de quel commit il vient, et avec quels outils.
+
+Une étape est reliée aux fichiers par sa commande : `cargo test -p shop` essaie la crate `shop` et les fichiers du projet qu'elle utilise, `cargo build` les construit tous (`crates/vyron-understand/src/makers.rs`). Une étape qui fait un installateur à partir de ce que d'autres ont construit porte sur la même chose qu'elles.
+
+Ce que fait un script n'est pas lu. S'il en sort des fichiers, l'étape est montrée pour le projet entier ; sinon elle ne l'est pas. Un nom de fichier que la CI calcule n'est montré que par sa partie lisible.
+
 ## Comment un lien est décidé
 Chaque nom écrit dans une fonction est rapproché d'une définition, comme son langage le ferait :
 

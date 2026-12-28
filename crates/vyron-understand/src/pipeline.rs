@@ -28,6 +28,8 @@ pub struct Step {
     pub run: Option<String>,
     /// The action it uses (`actions/checkout@v4`).
     pub uses: Option<String>,
+    /// The folder its command starts in, from the root; none for the root.
+    pub within: Option<String>,
 }
 
 /// A job.
@@ -52,6 +54,8 @@ pub struct Job {
     pub calls: Option<String>,
     /// Its steps.
     pub steps: Vec<Step>,
+    /// The files it gives, as it names them.
+    pub gives: Vec<String>,
     /// Its line in the file, from 1.
     pub line: usize,
     /// Its column in the graph: 0 for those that wait for nothing.
@@ -473,6 +477,52 @@ fn lay_out(jobs: &mut [Job]) {
     jobs.sort_by_key(|j| j.depth);
 }
 
+/// What the steps of a job upload: the name they give it, or its path. What
+/// is known only once it runs says so with its last word: `deb`
+/// for `${{ steps.installers.outputs.deb }}`.
+fn given(steps: &[Yaml]) -> Vec<String> {
+    let uploads = |step: &&Yaml| {
+        let uses = text(key(step, "uses")).unwrap_or_default();
+        uses.split('@')
+            .next()
+            .unwrap_or_default()
+            .ends_with("/upload-artifact")
+    };
+    let mut found = Vec::new();
+    for step in steps.iter().filter(uploads) {
+        let with = key(step, "with");
+        let Some(said) = text(key(with, "name")).or_else(|| text(key(with, "path"))) else {
+            continue;
+        };
+        for one in said.lines().map(|line| computed(line.trim())) {
+            if !one.is_empty() && !one.starts_with('!') && !found.contains(&one) {
+                found.push(one);
+            }
+        }
+    }
+    found
+}
+
+/// A text with `…` for what is computed while it runs; the last word of it
+/// when there is nothing else.
+fn computed(said: &str) -> String {
+    let mut out = String::new();
+    let mut rest = said;
+    let mut last = "";
+    while let Some((before, after)) = rest.split_once("${{") {
+        let (inside, after) = after.split_once("}}").unwrap_or((after, ""));
+        out += before;
+        out.push('…');
+        last = inside.trim().rsplit('.').next().unwrap_or_default();
+        rest = after;
+    }
+    out += rest;
+    match out == "…" {
+        true => last.to_owned(),
+        false => out,
+    }
+}
+
 /// Reads a workflow of GitHub Actions (or Forgejo, or Gitea).
 pub fn actions(source: &str, file: PathBuf) -> Workflow {
     let mut w = empty(file, Provider::Actions);
@@ -489,6 +539,10 @@ pub fn actions(source: &str, file: PathBuf) -> Workflow {
     w.triggers = match key(&doc, "on") {
         Yaml::Hash(h) => h.keys().filter_map(text).collect(),
         other => texts(other),
+    };
+    let folder_of = |of: &Yaml| {
+        let run = key(key(of, "defaults"), "run");
+        text(key(run, "working-directory"))
     };
     let Some(jobs) = key(&doc, "jobs").as_hash() else {
         return w;
@@ -507,7 +561,16 @@ pub fn actions(source: &str, file: PathBuf) -> Workflow {
                             .or_else(|| uses.clone())
                             .or_else(|| run.as_deref().map(first_line))
                             .unwrap_or_default();
-                        Step { name, run, uses }
+                        let within = text(key(s, "working-directory"))
+                            .or_else(|| folder_of(job))
+                            .or_else(|| folder_of(&doc))
+                            .filter(|folder| !folder.contains("${{"));
+                        Step {
+                            name,
+                            run,
+                            uses,
+                            within,
+                        }
                     })
                     .collect()
             })
@@ -529,6 +592,10 @@ pub fn actions(source: &str, file: PathBuf) -> Workflow {
             condition: text(key(job, "if")),
             calls: text(key(job, "uses")),
             steps,
+            gives: key(job, "steps")
+                .as_vec()
+                .map(|s| given(s))
+                .unwrap_or_default(),
             line: line_of(source, &id, false),
             depth: 0,
             id,
@@ -603,6 +670,7 @@ pub fn gitlab_ci(source: &str, file: PathBuf) -> Workflow {
                     name: first_line(&line),
                     run: Some(line),
                     uses: None,
+                    within: None,
                 });
             }
         }
@@ -648,6 +716,7 @@ pub fn gitlab_ci(source: &str, file: PathBuf) -> Workflow {
                     .or_else(|| text(key(job, "trigger")))
                     .or_else(|| text(key(key(job, "trigger"), "project"))),
                 steps,
+                gives: texts(key(key(job, "artifacts"), "paths")),
                 line: line_of(source, &id, true),
                 depth: 0,
                 id,
@@ -765,6 +834,37 @@ jobs:
         );
         assert!(job("release").condition.is_some());
         assert_eq!(w.edges().len(), 3);
+    }
+
+    #[test]
+    fn a_job_says_where_it_works_and_what_it_gives() {
+        let w = actions(
+            "defaults:\n  run:\n    working-directory: shop\njobs:\n  pack:\n    steps:\n\
+             \x20     - run: make\n\
+             \x20     - run: make\n        working-directory: site\n\
+             \x20     - run: make\n        working-directory: ${{ matrix.at }}\n\
+             \x20     - uses: actions/upload-artifact@v7\n        with:\n\
+             \x20         name: shop-${{ matrix.system }}\n          path: out\n\
+             \x20     - uses: actions/upload-artifact@v7\n        with:\n\
+             \x20         path: ${{ steps.made.outputs.deb }}\n\
+             \x20     - uses: actions/upload-artifact@v7\n        with:\n\
+             \x20         path: |\n            out/*.rpm\n            !out/old.rpm\n\
+             \x20     - uses: actions/download-artifact@v7\n        with:\n          name: other\n",
+            PathBuf::from("ci.yml"),
+        );
+        assert_eq!(w.error, None);
+        let within: Vec<_> = w.jobs[0]
+            .steps
+            .iter()
+            .map(|s| s.within.as_deref())
+            .collect();
+        assert_eq!(within[..3], [Some("shop"), Some("site"), None]);
+        assert_eq!(w.jobs[0].gives, ["shop-…", "deb", "out/*.rpm"]);
+        let w = gitlab_ci(
+            "pack:\n  script: make\n  artifacts:\n    paths:\n      - out/\n",
+            PathBuf::from(".gitlab-ci.yml"),
+        );
+        assert_eq!(w.jobs[0].gives, ["out/"]);
     }
 
     #[test]

@@ -320,26 +320,32 @@ pub(crate) fn crate_roots(root: &Path) -> Vec<(PathBuf, String)> {
         .collect()
 }
 
+/// The name of the crate a `Cargo.toml` is of.
+pub(crate) fn crate_name(manifest: &str) -> Option<String> {
+    let mut in_package = false;
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_package = line == "[package]";
+        } else if in_package
+            && let Some(value) = line.strip_prefix("name")
+            && let Some(value) = value.trim_start().strip_prefix('=')
+        {
+            return Some(value.trim().trim_matches('"').to_owned());
+        }
+    }
+    None
+}
+
 /// The crates of the project, by their name (with `_`).
 fn rust_crates(root: &Path) -> HashMap<String, Crate> {
     let mut out = HashMap::new();
     let mut dirs = vec![(PathBuf::new(), 0)];
     while let Some((dir, depth)) = dirs.pop() {
-        if let Ok(text) = std::fs::read_to_string(root.join(&dir).join("Cargo.toml")) {
-            let mut in_package = false;
-            for line in text.lines() {
-                let l = line.trim();
-                if l.starts_with('[') {
-                    in_package = l == "[package]";
-                } else if in_package
-                    && let Some(v) = l.strip_prefix("name")
-                    && let Some(v) = v.trim_start().strip_prefix('=')
-                {
-                    let name = v.trim().trim_matches('"').replace('-', "_");
-                    out.insert(name, Crate::read(root, dir.join("src")));
-                    break;
-                }
-            }
+        if let Ok(text) = std::fs::read_to_string(root.join(&dir).join("Cargo.toml"))
+            && let Some(name) = crate_name(&text)
+        {
+            let name = name.replace('-', "_");
+            out.insert(name, Crate::read(root, dir.join("src")));
         }
         if depth >= 3 {
             continue;

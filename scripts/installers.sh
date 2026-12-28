@@ -118,7 +118,8 @@ cp -a $tree/. %{buildroot}/
 /usr/share/icons/hicolor/*/apps/vyron.png
 %doc /usr/share/doc/vyron
 EOF
-    rpmbuild -bb --quiet --target "$arch" --define "_topdir $top" "$top/SPECS/vyron.spec" >/dev/null
+    rpmbuild -bb --quiet --target "$arch" --define "_topdir $top" \
+        --define "_tmppath $work" "$top/SPECS/vyron.spec" >/dev/null
     cp "$top"/RPMS/*/vyron-*.rpm "$out/vyron-${LABEL}-1.${arch}.rpm"
 
     # AppImage: one file that runs without installing.

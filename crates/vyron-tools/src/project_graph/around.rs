@@ -2,17 +2,19 @@
 //! problems found in them, and the agents that work on them.
 
 use super::functions::Asked;
+use super::making::{self, MARKED, Making, Sources};
 use crate::security_scanner::{colour, severity_name, texts};
 use egui::{RichText, Ui};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_panel::host::{AtWork, Host};
+use vyron_panel::host::{AtWork, Host, Slow};
 use vyron_panel::icons;
 use vyron_panel::look::Palette;
 use vyron_panel::task::{self, Task};
 use vyron_security::security::{Finding, Report, Severity};
+use vyron_understand::graph::Graph;
 
 /// How many rows a list has at most.
 const ROWS: usize = 20;
@@ -28,6 +30,11 @@ pub struct Around {
     /// The agents that work in the project, or whose changes wait. Set
     /// before each drawing.
     pub agents: Vec<AtWork>,
+    /// The functions that were measured. Set before each drawing.
+    pub slow: Vec<Slow>,
+    /// How the project is made, once read.
+    pub making: Option<Making>,
+    making_job: Option<Task<Making>>,
 }
 
 /// What is chosen, as its problems and its agents are looked for.
@@ -73,9 +80,17 @@ impl Around {
         *self = Around::default();
     }
 
+    /// Reads what tries and builds the files of this graph.
+    pub fn read_making(&mut self, root: &Path, graph: Graph, host: &mut dyn Host) {
+        let sources = Sources::of(root, host);
+        let work = move |w: &task::Worker<()>| sources.read(&graph, w.stop_flag());
+        self.making_job = Some(Task::spawn("vyron-graph-making", &host.repaint(), work));
+    }
+
     /// Stops reading.
     pub fn stop(&mut self) {
         self.job = None;
+        self.making_job = None;
     }
 
     /// Whether the problems are being read.
@@ -83,8 +98,16 @@ impl Around {
         self.job.is_some()
     }
 
+    /// Whether it is being read how the project is made.
+    pub fn reading_making(&self) -> bool {
+        self.making_job.is_some()
+    }
+
     /// Takes what was read.
     pub fn poll(&mut self, host: &mut dyn Host) {
+        if let Some(making) = task::take(&mut self.making_job, host, |t| t.pg_title) {
+            self.making = Some(making);
+        }
         let Some(report) = task::take(&mut self.job, host, |t| t.pg_title) else {
             return;
         };
@@ -113,6 +136,24 @@ impl Around {
             .collect()
     }
 
+    /// The files, or their folders, where a function costs much.
+    pub fn hot(&self, by_folder: bool) -> HashSet<&Path> {
+        let marked = self.slow.iter().filter(|slow| slow.part >= MARKED);
+        marked
+            .filter_map(|slow| match by_folder {
+                true => slow.file.parent(),
+                false => Some(&*slow.file),
+            })
+            .collect()
+    }
+
+    /// The functions that were measured there.
+    pub fn slow<'a>(&'a self, spot: &'a Spot) -> impl Iterator<Item = &'a Slow> {
+        self.slow
+            .iter()
+            .filter(move |slow| spot.has(&slow.file, Some(slow.line)))
+    }
+
     /// The problems found there, the gravest first.
     pub fn findings<'a>(&'a self, spot: &'a Spot) -> impl Iterator<Item = &'a Finding> {
         let all = self.security.iter().flat_map(|report| &report.findings);
@@ -129,8 +170,23 @@ impl Around {
     }
 }
 
+/// All that is around what is chosen: what a click there asks for.
+pub fn all(
+    ui: &mut Ui,
+    around: &Around,
+    spot: &Spot,
+    t: &Strings,
+    colors: &Palette,
+) -> Option<Asked> {
+    let agent = agents(ui, around, spot, t, colors);
+    let slow = making::slow(ui, around, spot, t, colors);
+    let problem = security(ui, around, spot, t, colors);
+    let maker = making::makers(ui, around, spot, t, colors);
+    agent.or(slow).or(problem).or(maker)
+}
+
 /// The agents that are there; nothing when there is none.
-pub fn agents(
+fn agents(
     ui: &mut Ui,
     around: &Around,
     spot: &Spot,
@@ -166,7 +222,7 @@ pub fn agents(
 }
 
 /// The security problems found there.
-pub fn security(
+fn security(
     ui: &mut Ui,
     around: &Around,
     spot: &Spot,

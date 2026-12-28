@@ -80,3 +80,58 @@ on = ["windows"]
 run = "cargo build --release --locked -p vyron-app"
 files = [".", "!target"]
 keep = ["target/release/vyron*", "!target/release/vyron*.d"]
+
+# The files people install, as the CI makes them. Apart: it needs more tools
+# (the first lines of scripts/installers.sh say which), and tests nothing.
+[[workflow]]
+id = "installers"
+name = "The installers of VYRON"
+
+[[workflow.step]]
+id = "fetch"
+name = "The dependencies"
+on = ["linux", "macos"]
+run = "cargo fetch --locked"
+tries = 3
+
+[[workflow.step]]
+id = "appimage"
+name = "What makes an AppImage"
+needs = []
+on = ["linux"]
+run = "scripts/appimage-tools.sh target/appimage"
+files = ["scripts/appimage-tools.sh"]
+tries = 3
+
+[[workflow.step]]
+id = "program"
+name = "The program"
+needs = ["fetch"]
+on = ["linux", "macos"]
+run = "cargo build --release --locked -p vyron-app"
+writes = ["target"]
+files = [".", "!target"]
+
+[[workflow.step]]
+id = "linux"
+name = "For Linux"
+needs = ["program", "appimage"]
+on = ["linux"]
+run = """
+rm -rf target/installers
+export APPIMAGETOOL=target/appimage/appimagetool APPIMAGE_RUNTIME=target/appimage/appimage-runtime
+scripts/installers.sh linux target/release/vyron "$(uname -m)" target/installers
+"""
+writes = ["target"]
+keep = ["target/installers"]
+
+[[workflow.step]]
+id = "macos"
+name = "For macOS"
+needs = ["program"]
+on = ["macos"]
+run = """
+rm -rf target/installers
+scripts/installers.sh macos target/release/vyron "$(uname -m)" target/installers
+"""
+keep = ["target/installers"]

@@ -8,6 +8,7 @@ use super::{Ended, Host};
 use crate::measured::Away;
 use std::sync::atomic::Ordering;
 use vyron_core::process::Place;
+use vyron_panel::host::Slow;
 use vyron_panel::task::Worker;
 use vyron_understand::costs::{self, Costs, Function, Problem, Said, What};
 
@@ -98,6 +99,27 @@ impl ByFunction {
         self.told.push(told);
         self.chosen = 0;
         Some(Some(said))
+    }
+
+    /// The functions found, for the other windows.
+    pub(super) fn slow(&self) -> Vec<Slow> {
+        let found = self.told.iter().filter_map(|told| match &told.found {
+            Ok(costs) => Some((told, costs)),
+            Err(_) => None,
+        });
+        found
+            .flat_map(|(told, costs)| {
+                costs.functions.iter().map(|one| Slow {
+                    name: one.name.clone(),
+                    file: one.file.clone(),
+                    line: one.line,
+                    part: one.own as f32 / costs.total.max(1) as f32 * 100.0,
+                    share: part(one.own, costs),
+                    memory: told.what == What::Memory,
+                    command: told.command.clone(),
+                })
+            })
+            .collect()
     }
 
     /// What is being recorded in a project left.
@@ -513,6 +535,16 @@ mod tests {
             stage.view().functions.live = Some(recording(what, Some(Ok(costs(what)))));
             stage.wait(|p| !p.view.running());
         }
+        // Both are told to the other windows, for this project only.
+        let slow = stage.view().slow(&folder.0);
+        let told: Vec<_> = slow
+            .iter()
+            .map(|one| (&*one.name, one.line, one.part.round(), one.memory))
+            .collect();
+        let of = |memory| [("remises", 2, 90.0, memory), ("main", 30, 10.0, memory)];
+        assert_eq!(told, [of(false), of(true)].concat());
+        assert_eq!(slow[0].share, "90");
+        assert!(stage.view().slow(Path::new("elsewhere")).is_empty());
         let memory = "remises holds 90 % of the 3.8 MB the program takes at most";
         stage.assert_shows(&[memory]);
         stage.click("Where the time goes");
@@ -608,5 +640,18 @@ mod tests {
             let stopped = why.is_some_and(|why| why.starts_with("Stopped with its project"));
             assert_eq!(stopped, !goes_on);
         }
+    }
+
+    /// The graph is opened first: this window did not see the project change.
+    #[test]
+    fn what_was_measured_in_a_project_left_is_still_told() {
+        let (first, second) = (Folder::with(&[]), Folder::with(&[]));
+        let mut stage = open(&first);
+        stage.view().functions.live = Some(recording(What::Time, Some(Ok(costs(What::Time)))));
+        stage.wait(|p| !p.view.running());
+        stage.goes_to(Some(&second.0));
+        stage.draw();
+        assert!(stage.view().slow(&second.0).is_empty());
+        assert_eq!(stage.view().slow(&first.0).len(), 2);
     }
 }

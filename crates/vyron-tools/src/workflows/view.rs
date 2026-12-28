@@ -747,7 +747,7 @@ fn how(how: &How, t: &Strings, colors: &Palette) -> (&'static str, String, Color
 }
 
 /// How a step ended, in words.
-pub(super) fn ended(how: &How, t: &Strings) -> String {
+pub(crate) fn ended(how: &How, t: &Strings) -> String {
     match how {
         How::Passed => t.wf_h_passed.to_owned(),
         How::Unchanged(at) => fill(t.wf_h_unchanged, &[&when(*at, t)]),

@@ -14,6 +14,8 @@ mod past;
 mod shelf;
 mod view;
 
+pub(crate) use past::when;
+pub(crate) use view::ended;
 pub use vyron_workflow::Start;
 
 use crate::measured::{AWAY, Away};
@@ -197,6 +199,24 @@ impl WorkflowsState {
         let chosen = self.chosen.as_ref();
         let found = chosen.and_then(|id| all.iter().find(|w| w.id == *id));
         found.or(all.first())
+    }
+
+    /// Opens it on a step of a workflow, by their ids.
+    pub fn show_step(&mut self, host: &mut dyn Host, workflow: &str, step: &str) {
+        self.show(host);
+        self.chosen = Some(workflow.to_owned());
+        let steps = self.workflow().map_or(&[][..], |w| &w.steps);
+        self.step = steps.iter().position(|s| s.id == step);
+    }
+
+    /// Opens it on files that a step made, by the id of their version.
+    pub fn show_kept(&mut self, host: &mut dyn Host, version: &str) {
+        self.show(host);
+        if let Some(root) = &self.root {
+            let place = shelf::place(host, root);
+            let page = shelf::Page::open(version.parse().ok(), place, host);
+            self.shelf = Some(page);
+        }
     }
 
     /// Reads the file of the project as it is on the disk.
@@ -559,7 +579,7 @@ fn tasks_of(root: &Path, held: &dyn Fn(&Path) -> bool) -> Vec<tasks::Task> {
 }
 
 /// What the file of a project says now.
-fn page(root: &Path, held: &dyn Fn(&Path) -> bool, t: &Strings) -> Page {
+pub(crate) fn page(root: &Path, held: &dyn Fn(&Path) -> bool, t: &Strings) -> Page {
     let path = root.join(FILE);
     let tasks = tasks_of(root, held);
     let file = match std::fs::File::open(&path) {

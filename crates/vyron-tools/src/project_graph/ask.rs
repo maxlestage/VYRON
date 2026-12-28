@@ -4,6 +4,7 @@
 
 use super::around::Spot;
 use super::functions::Asked;
+use super::making::cost;
 use super::{GraphState, place};
 use crate::security_scanner::{severity_name, title};
 use egui::{Frame, Key, Margin, RichText, TextEdit, Ui};
@@ -12,7 +13,7 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::ai_job::{AboutFile, AiJob};
 use vyron_panel::chrome::icon_button;
-use vyron_panel::host::{AnswerView, Host};
+use vyron_panel::host::{AnswerView, Host, Window};
 use vyron_panel::icons;
 use vyron_panel::look::Palette;
 use vyron_understand::code::Code;
@@ -66,6 +67,7 @@ enum Leads {
     Named(PathBuf, String, usize),
     Line(PathBuf, usize),
     Agent(u64),
+    Window(Window),
 }
 
 /// What is written for the model, as it is put together.
@@ -246,6 +248,30 @@ impl GraphState {
         letter.several(
             "Agents at work there (what each was asked: how far it is)",
             agents.collect(),
+        );
+        let slow = self.around.slow(&spot).map(|s| {
+            let said = format!(
+                "{} ({}:{}): {}",
+                s.name,
+                s.file.display(),
+                s.line,
+                cost(s, t)
+            );
+            (said, "", Leads::Line(s.file.clone(), s.line))
+        });
+        letter.several("Functions measured there", slow.collect());
+        let making = self.around.making.iter().flat_map(|m| m.there(&spot));
+        let makers = making.map(|(maker, does)| {
+            let mut said = format!("{} ({})", maker.name, maker.said(does, t));
+            let out = maker.out();
+            if !out.is_empty() {
+                said += &format!(", out of which come: {}", out.join(", "));
+            }
+            (said, "", Leads::Window(maker.window()))
+        });
+        letter.several(
+            "Steps of its workflows and jobs of its CI that build, test or check it",
+            makers.collect(),
         );
         letter
     }
@@ -461,6 +487,7 @@ pub fn answer(
                         }
                         Leads::Line(file, line) => Asked::Open(file.clone(), *line),
                         Leads::Agent(id) => Asked::Agent(*id),
+                        Leads::Window(to) => Asked::Window(to.clone()),
                     });
                 }
             }

@@ -19,7 +19,7 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::process::Who;
 use vyron_filesystem::tasks::{self, Task};
-use vyron_panel::host::Host;
+use vyron_panel::host::{Host, Slow};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{Ended, Task as Work};
@@ -525,6 +525,19 @@ impl Live {
 }
 
 impl ObservatoryState {
+    /// The functions that were measured in this project, each kind the one that
+    /// costs the most first.
+    pub fn slow(&self, root: &Path) -> Vec<Slow> {
+        match &self.root {
+            Some(here) if here == root => self.functions.slow(),
+            // Its window was not opened since the person came back.
+            _ => self
+                .elsewhere
+                .get(root)
+                .map_or_else(Vec::new, |waits| waits.functions.0.slow()),
+        }
+    }
+
     /// Lets go of the project: what runs is stopped unless it `goes_on`, its
     /// command and its runs wait for it to be back.
     fn forget(&mut self, goes_on: bool) {

@@ -31,7 +31,7 @@ The agent uses the same model when it searches the project; it does not make it 
 | Code Timeline | `Ctrl+Alt+T` | every version of a file, from Git and your saves |
 | Hotspots | | the files both big and often changed |
 | Knowledge Map | `Ctrl+Alt+H` | who knows which code, and the bus factor |
-| Project Graph | `Ctrl+Alt+P` | the files and their imports, with the cycles; the card of a file or a function: its code, its history, its tests, its links, its security problems, the agents at work there |
+| Project Graph | `Ctrl+Alt+P` | the files and their imports, with the cycles; the card of a file or a function: its code, its history, its tests, its links, its security problems, the agents at work there, its slow points, what builds it |
 | What May Break? | `Alt+Shift+F12` | before you change the function at the caret: the code that depends on it and the tests that go through it |
 | Code Radar | `Ctrl+Alt+R` | the `TODO`s and `FIXME`s with their age, and forgotten secrets |
 | Repo Weight | | what makes the repository heavy, and what to do |
@@ -41,6 +41,8 @@ In *Project Graph*, pick a file then one of its functions, or look for it by its
 Before you change a function, put the caret in it and press `Alt+Shift+F12`: its card says how many tests go through it, the code that depends on it, and the tests that were already failing. If there is none, write one first.
 
 In the drawing, a shield marks a file where *Security Scanner* finds a problem, and a rocket a file where an agent works or waits for you. The card gives the exact line, and leads to the conversation of the agent.
+
+A flame marks a file with a function that costs a lot, once measured in *Performance Observatory*, tab *By function*. The card also says which workflow, or which job of your CI, tests or builds what you look at, and which file comes out of it: a click leads to the step, or to the installer that was kept.
 
 You can also ask the AI about what you look at: the project, a file or a function. Under the answer, VYRON lists the elements it cites: a click leads there. If it cites none, or makes one up, you are told.
 

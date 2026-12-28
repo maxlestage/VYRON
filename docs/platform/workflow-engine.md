@@ -191,7 +191,7 @@ Avec `start = ["save", "commit"]`, la fenêtre montre une case, *Démarrer tout 
 VYRON l'apprend par l'événement [`PersonDid`](../architecture/event-system.md#un-geste-de-la-personne), et votre choix est dans [`alone.json`](../architecture/storage-architecture.md#les-enchaînements-lancés).
 
 ## VYRON se construit ainsi
-Le dépôt a son propre `vyron.workflow.toml` : mise en forme, dépendances, analyse, secrets, tests, tests des scripts, programme. L'analyse et le programme se font à l'abri. Sans la fenêtre :
+Le dépôt a son propre `vyron.workflow.toml` : mise en forme, dépendances, analyse, secrets, tests, tests des scripts, programme. L'analyse et le programme se font à l'abri. Un second enchaînement, `installers`, fait ses installateurs pour Linux ou macOS et les garde. Sans la fenêtre :
 
 ```sh
 cargo run -p vyron-workflow --example run -- .

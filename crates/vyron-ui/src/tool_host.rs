@@ -11,7 +11,7 @@ use vyron_core::{CommandId, Language, Strings};
 use vyron_editor::TextVersion;
 use vyron_filesystem::{By, Changes, DocumentId, Door, Exclude};
 use vyron_panel::ai_job::{AboutFile, AiJob};
-use vyron_panel::host::{AnswerView, AtWork, CodeView, Host, MarkdownView};
+use vyron_panel::host::{AnswerView, AtWork, CodeView, Host, MarkdownView, Slow, Window};
 use vyron_panel::tool::Tool;
 use vyron_panel::unread::Unread;
 
@@ -51,6 +51,29 @@ impl Host for Workbench {
 
     fn show_agent(&mut self, id: u64) {
         self.team_show(id);
+    }
+
+    fn slow(&self) -> Vec<Slow> {
+        let root = Host::root(self);
+        let measured = &self.understand.observatory;
+        root.map_or_else(Vec::new, |root| measured.slow(&root))
+    }
+
+    fn show_window(&mut self, to: Window) {
+        match to {
+            Window::Step { workflow, step } => self.with_tool(
+                |w| &mut w.understand.workflows,
+                |tool, host| tool.show_step(host, &workflow, &step),
+            ),
+            Window::Kept(id) => self.with_tool(
+                |w| &mut w.understand.workflows,
+                |tool, host| tool.show_kept(host, &id),
+            ),
+            Window::Job { file, job } => self.with_tool(
+                |w| &mut w.understand.pipeline,
+                |tool, host| tool.show_job(host, &file, &job),
+            ),
+        }
     }
 
     fn runs(&self) -> Runs {

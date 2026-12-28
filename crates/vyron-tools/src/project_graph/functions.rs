@@ -9,6 +9,7 @@ use egui::{RichText, Ui};
 use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_panel::host::Window;
 use vyron_panel::look::Palette;
 use vyron_understand::code::{Breaks, Code, Reached, Watch};
 use vyron_understand::symbols;
@@ -53,6 +54,8 @@ pub enum Asked {
     Named(PathBuf, String, usize),
     /// Shows the conversation of an agent.
     Agent(u64),
+    /// Shows a place in the window of another tool.
+    Window(Window),
 }
 
 impl Functions {
@@ -222,9 +225,7 @@ pub fn card(
     if !item.test {
         if_changed(ui, code, &chosen.breaks, t, colors);
     }
-    let agent = around::agents(ui, around, spot, t, colors);
-    let problem = around::security(ui, around, spot, t, colors);
-    asked = agent.or(problem).or(asked);
+    asked = around::all(ui, around, spot, t, colors).or(asked);
     element::show(ui, shown, t, colors);
     // Each: which, the line that says so, whether it is sure, how far.
     type Rows = Vec<(usize, usize, bool, Option<usize>)>;

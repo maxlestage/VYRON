@@ -3412,6 +3412,28 @@ pub struct Strings {
     pub pg_cites_none: &'static str,
     /// Said of the numbers it cites that it was not given.
     pub pg_cites_unknown: &'static str,
+    /// Slow functions there, and how many.
+    pub pg_slow: &'static str,
+    /// What part of the time of a command a function takes.
+    pub pg_slow_time: &'static str,
+    /// What part of the memory of a command a function holds.
+    pub pg_slow_memory: &'static str,
+    /// Nothing was measured yet.
+    pub pg_slow_none: &'static str,
+    /// The steps and the jobs that try, build or check it.
+    pub pg_makers: &'static str,
+    /// No step nor job is about it.
+    pub pg_makers_none: &'static str,
+    /// The file of the workflows cannot be read: they are not among them.
+    pub pg_makers_faults: &'static str,
+    /// A step that builds it.
+    pub pg_builds: &'static str,
+    /// A step that runs its tests.
+    pub pg_tries: &'static str,
+    /// A step that reads it: analysis, format.
+    pub pg_checks: &'static str,
+    /// The files a job of the CI gives.
+    pub pg_gives: &'static str,
     /// What the model is told before a question about the graph.
     pub pg_ask_system: &'static str,
     /// The guide: Project Graph.

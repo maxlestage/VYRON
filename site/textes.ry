@@ -369,7 +369,7 @@ fr = typographie.francais({
   excl_titre: "Au-delà de l'éditeur."
   excl_lead: "Des fonctionnalités qui donnent à VYRON une identité propre."
   exclusives: [
-    ["graphe" "Project Graph" "Quel fichier utilise quel autre, en un graphe où l'on se promène, et pour chaque fonction son code, son histoire, ses tests, ce qui l'utilise et ce qui peut casser si vous la modifiez. Les failles et les agents au travail y sont à leur place."]
+    ["graphe" "Project Graph" "Quel fichier utilise quel autre, en un graphe où l'on se promène, et pour chaque fonction son code, son histoire, ses tests, ce qui l'utilise et ce qui peut casser si vous la modifiez. Les failles, les agents au travail, les points lents et ce qui construit chaque fichier y sont à leur place."]
     ["cible" "Santé du projet" "Ce que trouvent les outils du projet, dans l'ordre où le traiter, et une note de A à E suivie sur 90 jours."]
     ["branche" "Comprendre un changement" "Avant de valider : ce que devient la note du projet, les secrets, les fichiers fragiles, et à qui demander une relecture."]
     ["horloge" "Code Timeline" "L'évolution visuelle de chaque fichier, et la comparaison entre ses versions."]
@@ -934,7 +934,7 @@ en = {
   excl_titre: "Beyond the editor."
   excl_lead: "Features that give VYRON an identity of its own."
   exclusives: [
-    ["graphe" "Project Graph" "Which file uses which, in a graph you can walk through, and for each function its code, its history, its tests, what uses it and what may break if you change it. Security problems and agents at work are shown where they are."]
+    ["graphe" "Project Graph" "Which file uses which, in a graph you can walk through, and for each function its code, its history, its tests, what uses it and what may break if you change it. Security problems, agents at work, slow points and what builds each file are shown where they are."]
     ["cible" "Project Health" "What the tools of the project find, in the order to deal with it, and a grade from A to E followed over 90 days."]
     ["branche" "Understand a Change" "Before you commit: what the grade of the project becomes, the secrets, the fragile files, and whom to ask for a review."]
     ["horloge" "Code Timeline" "The visual history of each file, and comparison between its versions."]
@@ -1499,7 +1499,7 @@ es = {
   excl_titre: "Más allá del editor."
   excl_lead: "Funciones que dan a VYRON una identidad propia."
   exclusives: [
-    ["graphe" "Project Graph" "Qué archivo usa cuál, en un grafo que puedes recorrer y, para cada función, su código, su historia, sus pruebas, qué la usa y qué puede romperse si la cambias. Los fallos de seguridad y los agentes que trabajan aparecen en su sitio."]
+    ["graphe" "Project Graph" "Qué archivo usa cuál, en un grafo que puedes recorrer y, para cada función, su código, su historia, sus pruebas, qué la usa y qué puede romperse si la cambias. Los fallos de seguridad, los agentes que trabajan, los puntos lentos y lo que construye cada archivo aparecen en su sitio."]
     ["cible" "Salud del proyecto" "Lo que encuentran las herramientas del proyecto, en el orden en que tratarlo, y una nota de la A a la E seguida durante 90 días."]
     ["branche" "Entender un cambio" "Antes de confirmar: en qué queda la nota del proyecto, los secretos, los archivos frágiles y a quién pedir una revisión."]
     ["horloge" "Code Timeline" "La evolución visual de cada archivo y la comparación entre sus versiones."]

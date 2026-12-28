@@ -220,3 +220,82 @@ fn a_folder_that_is_not_trusted_starts_nothing() {
     drop(h);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Draws until `label` is there, then clicks it.
+#[track_caller]
+fn finds(h: &mut Window, label: &str) {
+    let start = Instant::now();
+    while h.query_all_by_label(label).next().is_none() {
+        assert!(start.elapsed() < Duration::from_secs(20), "no {label}");
+        h.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    settle(h);
+    h.query_all_by_label(label).next().unwrap().click();
+    h.run();
+    settle(h);
+}
+
+/// From the graph to the step that makes a file, to the file and to the CI.
+#[test]
+fn the_graph_leads_to_what_makes_a_file_and_to_the_file() {
+    let dir = temp("wf-graph");
+    let files = [
+        ("Cargo.toml", "[package]\nname = \"shop\"\n"),
+        ("src/main.rs", "fn main() {}\n"),
+        (
+            "vyron.workflow.toml",
+            "format = 1\n[[workflow]]\nid = \"other\"\nname = \"Other\"\n\
+             [[workflow.step]]\nid = \"x\"\nname = \"Not this\"\nrun = \"echo no\"\n\
+             [[workflow]]\nid = \"ship\"\nname = \"Ship it\"\n\
+             [[workflow.step]]\nid = \"hi\"\nname = \"Hello\"\nrun = \"echo hi\"\n\
+             [[workflow.step]]\nid = \"wrap\"\nname = \"Wrap it\"\n\
+             run = \"echo boxed> shop.deb\"\nkeep = [\"shop.deb\"]\n",
+        ),
+        (
+            ".github/workflows/ci.yml",
+            "name: Checks\non: push\njobs:\n  lint:\n    name: Read it\n\
+             \x20   runs-on: ubuntu-latest\n    steps:\n      - run: echo no\n\
+             \x20 build:\n    name: Release it\n    runs-on: ubuntu-latest\n    steps:\n\
+             \x20     - run: cargo build --release\n",
+        ),
+    ];
+    for (file, text) in files {
+        let file = dir.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let dir = std::fs::canonicalize(dir).unwrap();
+    let mut h = open(with_a_place(), &dir);
+    // It is run once, so that a file is kept.
+    h.state_mut().run(CommandId::ShowWorkflows);
+    finds(&mut h, "Ship it");
+    finds(&mut h, &format!("{}  Run", vyron_panel::icons::PLAY));
+    calm(&mut h);
+    h.state_mut().understand.workflows.open = false;
+    h.run();
+
+    let at_the_graph = |h: &mut Window, label: &str| {
+        h.state_mut().run(CommandId::ShowGraph);
+        finds(h, label);
+        assert!(!h.state().understand.project_graph.open, "{label}");
+    };
+    at_the_graph(&mut h, "Wrap it");
+    assert!(h.state().understand.workflows.open);
+    assert!(
+        h.query_all_by_value("echo boxed> shop.deb")
+            .next()
+            .is_some()
+    );
+    h.state_mut().understand.workflows.open = false;
+    let size = std::fs::metadata(dir.join("shop.deb")).unwrap().len();
+    let file = format!("{} shop.deb · {size} B", vyron_panel::icons::FILE);
+    at_the_graph(&mut h, &file);
+    assert!(h.state().understand.workflows.open);
+    h.get_by_label("Keep this version");
+    h.state_mut().understand.workflows.open = false;
+    at_the_graph(&mut h, "Release it");
+    assert!(h.state().understand.pipeline.open);
+    let runs = h.query_all_by_value("cargo build --release");
+    assert!(runs.count() > 0, "the job is not the one shown");
+}

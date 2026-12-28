@@ -242,7 +242,7 @@ impl Going {
 }
 
 /// The day and the time here, and how long ago.
-pub(super) fn when(at: i64, t: &Strings) -> String {
+pub(crate) fn when(at: i64, t: &Strings) -> String {
     let now = jiff::Timestamp::now().as_second();
     let ago = vyron_panel::ago(t, now - at.div_euclid(1000));
     let Ok(at) = jiff::Timestamp::from_millisecond(at) else {

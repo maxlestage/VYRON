@@ -28,6 +28,46 @@ pub struct AtWork {
     pub files: Vec<PathBuf>,
 }
 
+/// A function of the project, and what was measured of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Slow {
+    /// Its name, with that of what it belongs to.
+    pub name: String,
+    /// Its file, from the root.
+    pub file: PathBuf,
+    /// Its first line, from 1.
+    pub line: usize,
+    /// Its part of all, in hundredths.
+    pub part: f32,
+    /// The same, as it is written.
+    pub share: String,
+    /// Whether that is memory, rather than time.
+    pub memory: bool,
+    /// The command it was measured in.
+    pub command: String,
+}
+
+/// A place in the window of a tool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Window {
+    /// A step of a workflow of the project, by their ids.
+    Step {
+        /// The workflow.
+        workflow: String,
+        /// Its step.
+        step: String,
+    },
+    /// Files that a step made, by the id of their version.
+    Kept(String),
+    /// A job of the CI.
+    Job {
+        /// The file it is written in, from the root.
+        file: PathBuf,
+        /// Its id.
+        job: String,
+    },
+}
+
 /// The window of VYRON, as a tool sees it: its texts, its messages, the
 /// model of the settings, a file to pick, a new document to open.
 pub trait Host {
@@ -193,6 +233,11 @@ pub trait Host {
     fn agents(&self) -> Vec<AtWork>;
     /// Shows the conversation of one.
     fn show_agent(&mut self, id: u64);
+    /// The functions of the project that were measured, the one that costs
+    /// the most first.
+    fn slow(&self) -> Vec<Slow>;
+    /// Shows a place in the window of another tool.
+    fn show_window(&mut self, to: Window);
 }
 
 /// Draws an answer of the model.

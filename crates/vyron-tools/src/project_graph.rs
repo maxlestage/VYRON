@@ -7,6 +7,7 @@ mod around;
 mod ask;
 mod element;
 mod functions;
+mod making;
 
 use crate::test_radar::known_tests;
 use egui::{Color32, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, Ui, Vec2, vec2};
@@ -15,7 +16,7 @@ use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_panel::host::{AnswerView, Host};
+use vyron_panel::host::{AnswerView, Host, Window};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
@@ -253,7 +254,8 @@ impl GraphState {
     /// Whether anything is still read for what it shows: its files, their
     /// functions, their security, or the code of what is chosen.
     pub fn is_busy(&self) -> bool {
-        self.reading() || self.code_job.is_some() || self.shown.reading() || self.around.reading()
+        let around = self.around.reading() || self.around.reading_making();
+        self.reading() || self.code_job.is_some() || self.shown.reading() || around
     }
 
     /// Lays out the graph of the files, or of their folders.
@@ -320,6 +322,7 @@ impl GraphState {
             self.by_folder = graph.nodes.len() > MOST_FILE_NODES;
             self.functions = Functions::default();
             if let Some(root) = self.root.clone() {
+                self.around.read_making(&root, graph.clone(), host);
                 let (files, exclude) = (graph.clone(), host.exclude());
                 let read = move |w: &task::Worker<()>| {
                     vyron_understand::code::of_graph(&root, &files, &exclude, w.stop_flag())
@@ -459,9 +462,9 @@ fn window(
     // The file to open, and the line, from 1, of the function chosen.
     let mut open: Option<(PathBuf, Option<usize>)> = None;
     let mut relayout = false;
-    // The conversation of an agent to show.
-    let mut agent = None;
+    let mut elsewhere = None;
     me.around.agents = host.agents();
+    me.around.slow = host.slow();
     let view = ask::view(host);
     let subtitle = match &me.layout {
         Some(l) => fill(
@@ -530,7 +533,7 @@ fn window(
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     ui.set_width(side);
-                    agent = side_panel(ui, g, view, t, colors, &mut open);
+                    elsewhere = side_panel(ui, g, view, t, colors, &mut open);
                 });
             });
         },
@@ -542,9 +545,12 @@ fn window(
         me.show_project_graph(host);
     }
     me.send_question(host);
-    if let Some(id) = agent {
+    if let Some(to) = elsewhere {
         me.open = false;
-        host.show_agent(id);
+        match to {
+            Elsewhere::Agent(id) => host.show_agent(id),
+            Elsewhere::Window(to) => host.show_window(to),
+        }
     } else if let Some((rel, line)) = open {
         let root = me.root.clone().unwrap_or_default();
         let path = root.join(rel);
@@ -572,6 +578,14 @@ fn window(
         ctx.request_repaint();
     }
     closed
+}
+
+/// What is shown out of this window, that closes.
+enum Elsewhere {
+    /// The conversation of an agent.
+    Agent(u64),
+    /// A place in the window of another tool.
+    Window(Window),
 }
 
 /// A file or a folder as it is written: the folder at the root of the
@@ -713,6 +727,7 @@ fn canvas(
     }
     let font = egui::FontId::proportional(11.0);
     let busy = g.around.busy(g.by_folder);
+    let hot = g.around.hot(g.by_folder);
     for i in 0..layout.pos.len() {
         let p = to_screen(layout.pos[i]);
         if !rect.expand(30.0).contains(p) {
@@ -732,10 +747,10 @@ fn canvas(
         };
         painter.circle(p, r, fill, stroke);
         // Above the dot: its gravest problem on the right, an agent on the
-        // left.
+        // left. Under it: what is slow there.
         let file = layout.graph.nodes[i].file.as_path();
-        let mark = |side: f32, icon: &str, color| {
-            let at = p + vec2(side * (r * 0.7 + 5.0), -(r * 0.7 + 5.0));
+        let mark = |side: Vec2, icon: &str, color| {
+            let at = p + side * (r * 0.7 + 5.0);
             painter.circle_filled(at, 8.0, colors.background);
             let size = egui::FontId::proportional(13.0);
             painter.text(at, egui::Align2::CENTER_CENTER, icon, size, color);
@@ -745,16 +760,20 @@ fn canvas(
         }
         if let Some(severity) = g.around.worst(file) {
             let color = crate::security_scanner::colour(severity, colors);
-            mark(1.0, vyron_panel::icons::SHIELD, color);
+            mark(vec2(1.0, -1.0), vyron_panel::icons::SHIELD, color);
         }
         if busy.contains(file) {
-            mark(-1.0, vyron_panel::icons::ROCKET, colors.accent);
+            mark(vec2(-1.0, -1.0), vyron_panel::icons::ROCKET, colors.accent);
+        }
+        if hot.contains(file) {
+            mark(vec2(-1.0, 1.0), vyron_panel::icons::FLAME, colors.warning);
         }
         let named = near.contains(&i)
             || r > 9.0
             || g.zoom > 1.6
             || layout.pos.len() <= FEW
-            || busy.contains(file);
+            || busy.contains(file)
+            || hot.contains(file);
         if named {
             let node = &layout.graph.nodes[i];
             let name = if g.by_folder {
@@ -810,7 +829,7 @@ fn side_panel(
     t: &'static Strings,
     colors: &Palette,
     open: &mut Option<(PathBuf, Option<usize>)>,
-) -> Option<u64> {
+) -> Option<Elsewhere> {
     let search = ui.add(
         egui::TextEdit::singleline(&mut g.search)
             .hint_text(t.pg_search)
@@ -860,9 +879,8 @@ fn side_panel(
                             *open = Some((layout.graph.nodes[s].file.clone(), None));
                         }
                     });
-                    let agent = around::agents(ui, &g.around, &spot, t, colors);
-                    let problem = around::security(ui, &g.around, &spot, t, colors);
-                    asked = agent.or(problem).or(asked.take());
+                    let there = around::all(ui, &g.around, &spot, t, colors);
+                    asked = there.or(asked.take());
                     element::show(ui, &mut g.shown, t, colors);
                     let uses: Vec<usize> = layout
                         .graph
@@ -909,9 +927,8 @@ fn side_panel(
                         ui.add_space(4.0);
                     }
                     ui.label(RichText::new(t.pg_pick).size(12.0).color(colors.text_muted));
-                    let agent = around::agents(ui, &g.around, &spot, t, colors);
-                    let problem = around::security(ui, &g.around, &spot, t, colors);
-                    asked = agent.or(problem).or(asked.take());
+                    let there = around::all(ui, &g.around, &spot, t, colors);
+                    asked = there.or(asked.take());
                 }
             }
             if g.code_job.is_some() {
@@ -983,7 +1000,8 @@ fn side_panel(
             }
         }
         Asked::Named(file, name, line) => g.go_to(&file, &name, line),
-        Asked::Agent(id) => return Some(id),
+        Asked::Agent(id) => return Some(Elsewhere::Agent(id)),
+        Asked::Window(to) => return Some(Elsewhere::Window(to)),
     }
     None
 }
