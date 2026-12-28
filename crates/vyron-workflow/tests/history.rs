@@ -210,9 +210,9 @@ fn killed_anywhere_it_goes_on_to_the_same_end() {
 fn what_the_person_stopped_goes_on_too() {
     let folder = Folder::new("stopped");
     let slow = if cfg!(windows) {
-        "if exist go (echo went) else (echo on& ping -n 60 127.0.0.1 >NUL)"
+        "if exist go (echo went) else (echo going& ping -n 60 127.0.0.1 >NUL)"
     } else {
-        "if [ -e go ]; then echo went; else echo on; sleep 60; fi"
+        "if [ -e go ]; then echo went; else echo going; sleep 60; fi"
     };
     let steps = vec![
         step("a", &[], 0),

@@ -57,12 +57,15 @@ fn after(needs: &[usize], text: &str) -> Step {
     }
 }
 
-/// Writes a line in `name` again and again, and says that it goes on.
+/// Writes a line in `name` again and again, and says that it goes on. Not
+/// with « echo on »: for Windows, this is a command, and it writes nothing.
 fn ticks(name: &str) -> String {
     if cfg!(windows) {
-        format!("for /L %i in (1,1,60) do @(echo tick>>{name}& echo on& ping -n 2 127.0.0.1 >NUL)")
+        format!(
+            "for /L %i in (1,1,60) do @(echo tick>>{name}& echo going& ping -n 2 127.0.0.1 >NUL)"
+        )
     } else {
-        format!("while :; do echo tick >> {name}; echo on; sleep 0.1; done")
+        format!("while :; do echo tick >> {name}; echo going; sleep 0.1; done")
     }
 }
 
@@ -207,9 +210,9 @@ fn it_stops_with_the_command_that_runs() {
     let folder = Folder::new("stop");
     let stop = AtomicBool::new(false);
     let long = if cfg!(windows) {
-        "echo on & ping -n 60 127.0.0.1"
+        "echo going & ping -n 60 127.0.0.1"
     } else {
-        "echo on; sleep 60"
+        "echo going; sleep 60"
     };
     let with = With {
         root: &folder.0,

@@ -1,6 +1,6 @@
 # Les chiffres de VYRON
 
-Mesurés le 28/12/2026 sur le commit `2b629b9` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
+Mesurés le 28/12/2026 sur le commit `47a2327` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
 
 Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires compris). Le **code** est tout fichier `.rs` d'une crate hors de son dossier `tests/` et de ses fichiers `tests.rs` ; les tests écrits dans un module (`mod tests`) restent comptés dans le code, comme dans les audits.
 
@@ -8,9 +8,9 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 
 | Mesure | Valeur |
 |---|---|
-| Commits | 762 |
+| Commits | 763 |
 | Crates | 40 |
-| Lignes de Rust | 462 453, dont 360 707 de code et 101 746 de tests à part |
+| Lignes de Rust | 462 456, dont 360 707 de code et 101 749 de tests à part |
 | `vyron-ui` | 87 833 lignes de code, 24 % du code |
 | Fonctions de test | 3 968, dont 64 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
 | Commandes | 399 |
@@ -64,7 +64,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-ui` | 87 833 | 48 620 | 1081 | 180 | 0 | agent, ai, core, dap, database-studio, db, deps, editor, editor-view, event-bus, extensions, filesystem, forge, game-studio, git, highlight, journal, lsp, markdown, model-studio, nvim, nvim-view, panel, panels, platform-core, security, security-toolkit, settings, ssh, terminal, tools, understand, update |
 | `vyron-understand` | 19 973 | 754 | 178 | 34 | 0 | core, deps, filesystem, git, highlight, net, platform-core, security |
 | `vyron-update` | 2 147 | 1 406 | 31 | 6 | 2 (2 par `thread::spawn`) | net |
-| `vyron-workflow` | 1 944 | 1 100 | 30 | 6 | 1 | core, filesystem, platform-core, security |
+| `vyron-workflow` | 1 944 | 1 103 | 30 | 6 | 1 | core, filesystem, platform-core, security |
 
 ## Les plus gros fichiers de code
 
