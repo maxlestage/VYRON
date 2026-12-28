@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use vyron_filesystem::Exclude;
 use vyron_workflow::{
-    Act, Before, Book, Check, How, Over, Past, Said, Stands, Step, System, When, With, Workflow,
-    go_on,
+    Act, Before, Book, Check, How, Keys, Over, Past, Said, Stands, Step, System, When, With,
+    Workflow, go_on,
 };
 
 /// Where the VYRON that is killed works, and after how many events.
@@ -102,6 +102,8 @@ fn goes(
         root: &folder.shop(),
         exclude: &Exclude::default(),
         may: &|| true,
+        keys: &Keys::default(),
+        answers: None,
     };
     let mut over = go_on(workflow, &with, before, stop, &mut |said| {
         let kept = matches!(said, Said::Starts(_) | Said::Ends(..));
@@ -338,4 +340,29 @@ fn a_file_changed_since_is_told_and_another_workflow_is_not_the_same() {
     assert!(past.is_of(&moved));
     moved.steps[0].tries = 2;
     assert!(!past.is_of(&moved));
+}
+
+#[test]
+fn what_was_agreed_to_is_asked_again_once_cut() {
+    let folder = Folder::new("agreed");
+    let all = workflow(vec![
+        step("a", &[], 0),
+        Step {
+            ask: Some("Publish?".into()),
+            keys: vec!["TOKEN".into()],
+            ..step("b", &[0], 0)
+        },
+    ]);
+    // Nobody is there: refused, and the key would have been missing.
+    let over = runs(&folder, &all, &AtomicBool::new(false), &mut || {});
+    assert_eq!(over.steps[1].how, How::Refused);
+    let past = folder.book().all().remove(0);
+    assert_eq!(past.workflow.steps[1].ask, all.steps[1].ask);
+    assert_eq!(past.workflow.steps[1].keys, all.steps[1].keys);
+    assert_eq!(past.over().unwrap().steps[1].how, How::Refused);
+    assert!(past.can_resume(), "the person can change their mind");
+    assert_eq!(past.cut_at(), Some(1));
+    let over = resumes(&folder, &past);
+    assert_eq!(over.steps[1].how, How::Refused, "asked again");
+    assert_eq!((ran(&folder.shop(), "a"), ran(&folder.shop(), "b")), (1, 0));
 }

@@ -565,6 +565,25 @@ fn no_crate_starts_programs_in_another_way() {
     }
 }
 
+/// A step of a workflow that asks waits for the person, not for whatever
+/// can call a function: the answer is given in one place, where the window
+/// has seen a click.
+#[test]
+fn only_the_click_of_the_person_agrees_for_a_step() {
+    let mut said = Vec::new();
+    for (file, source) in sources() {
+        for (n, line) in bare(&source).lines().enumerate() {
+            if line.contains("person_says(") {
+                said.push(format!("{file}:{} {}", n + 1, line.trim()));
+            }
+        }
+    }
+    let of = |file: &str| said.iter().filter(|s| s.starts_with(file)).count();
+    let engine = "vyron-workflow/src/run.rs:";
+    let window = "vyron-tools/src/workflows.rs:";
+    assert_eq!((of(engine), of(window), said.len()), (1, 1, 2), "{said:#?}");
+}
+
 /// What this test says of a file, for a tool that is not in the lists.
 fn said(source: &str) -> Vec<String> {
     faults("tool.rs", source, &[], &mut BTreeSet::new())

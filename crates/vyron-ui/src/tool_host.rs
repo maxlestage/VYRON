@@ -187,6 +187,10 @@ impl Host for Workbench {
         self.identity_now(root)
     }
 
+    fn workflow_keys(&self) -> vyron_settings::Drawer {
+        self.config.keys.drawer("workflow")
+    }
+
     fn journal_paused(&self) -> bool {
         self.state.journal_paused
     }

@@ -1,4 +1,4 @@
-version 1.0
+version 1.1
 End.at: i64
 End.cut: bool
 End.how: HowKept
@@ -18,9 +18,11 @@ HowKept::Failed (Option<i32>)
 HowKept::Found {first:Vec<FoundKept>,all:usize}
 HowKept::Lost 
 HowKept::NoFailure 
+HowKept::NoKey (String)
 HowKept::NotAll 
 HowKept::NotStarted (String)
 HowKept::Passed 
+HowKept::Refused 
 HowKept::Skipped (usize)
 HowKept::Stopped 
 HowKept::TimedOut (Duration)
@@ -29,8 +31,10 @@ Line::Over {at:i64,took:u64}
 Line::Resumes {at:i64}
 Line::Run (Head)
 Line::Starts {step:usize,at:i64}
+StepKept.ask: Option<String> #[serde(default)]
 StepKept.check: Option<String>
 StepKept.id: String
+StepKept.keys: Vec<String> #[serde(default)]
 StepKept.limit: Option<Duration>
 StepKept.name: String
 StepKept.needs: Vec<usize>

@@ -1,6 +1,6 @@
 # VYRON — les enchaînements
 
-*P3-01 à P3-03 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre).*
+*P3-01 à P3-04 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre).*
 
 ## Ce que cela change
 Mise en forme, analyse, recherche de secrets, tests, construction : chacun se lançait à part, et c'était à vous de penser à tous. Un geste les lance maintenant dans l'ordre, et s'arrête au premier qui échoue ; ce qui n'attend personne avance en même temps. Le projet le décrit dans un fichier, que toute l'équipe partage.
@@ -50,6 +50,8 @@ Ici, `tests` et `notes` n'attendent que `secrets` : elles avancent en même temp
 | `on` | les systèmes où elle se lance : `linux`, `macos`, `windows`. Ailleurs, elle est laissée de côté |
 | `limit` | le temps le plus long d'un essai de sa commande : `30s`, `10m`, `2h` ; un jour au plus |
 | `tries` | combien d'essais au plus, de 1 à 10 |
+| `ask` | une question : l'étape ne part que si vous êtes d'accord |
+| `keys` | les noms des clés que sa commande reçoit, chacune dans une variable de ce nom. Leur valeur n'a pas de place dans le fichier |
 | `at_once` | dans l'enchaînement : combien d'étapes en même temps, de 1 à 16. Sans lui, quatre, ou moins sur un petit ordinateur |
 
 Une étape porte `run`, `task` ou `check`, un seul des trois. Un fichier tient au plus cent enchaînements de cent étapes.
@@ -77,6 +79,31 @@ Le fichier est lu en entier d'abord. **Toutes** ses erreurs sont montrées, chac
 - *Historique* garde les cinquante dernières exécutions du projet, avec les dernières lignes de chaque étape.
 - **Une limite** : une commande en cours quand VYRON est tué n'est pas toujours arrêtée avec lui. Le plus souvent, elle finit en écrivant dans une sortie fermée ; une commande muette peut tourner encore quand vous reprenez.
 
+## Donner une clé à une étape
+```toml
+[[workflow.step]]
+id = "publish"
+run = "scripts/publier.sh"
+keys = ["SHOP_TOKEN"]
+ask = "Publier la boutique ?"
+```
+
+- **Le fichier nomme la clé, vous la donnez.** Au premier lancement, la fenêtre montre chaque clé demandée et les commandes qui la recevront. *Donner et lancer* la garde dans le trousseau de votre système, sous le nom de ce projet : un autre projet qui demande le même nom ne l'a pas.
+- **Votre accord vaut pour ces commandes-là.** Une étape nouvelle, ou une commande changée, par vous, un collègue ou un agent, est montrée à nouveau avant de recevoir quoi que ce soit. Ce que VYRON retient de votre accord est dans le trousseau aussi, pas dans un fichier qu'on pourrait modifier.
+- **Elle n'est écrite nulle part.** Elle passe par une variable, jamais par la ligne de commande, et seule l'étape qui la demande la reçoit. Dans ce que les étapes écrivent, elle est remplacée par `••••` avant d'être montrée ou gardée : telle quelle, dans une adresse, dans du JSON ou en base64, même coupée entre deux morceaux d'une longue ligne.
+- **Sans trousseau, ou s'il est verrouillé**, la clé collée sert à ce lancement seulement, et la fenêtre le dit. Aucun fichier ne la reçoit.
+- *Clés* montre celles de l'enchaînement sans rien lancer ; *L'oublier* retire la clé et votre accord.
+- **Les limites** : la commande, elle, voit la clé. VYRON regarde la commande écrite dans le fichier, pas ce que fait le script qu'elle appelle : `scripts/publier.sh` peut changer sans que la question revienne. Une clé qu'une commande transforme (chiffrée, retournée, écrite lettre par lettre) n'est pas reconnue. Une clé tient sur une ligne.
+
+## Une étape qui demande votre accord
+- Quand son tour vient, elle attend, sans limite de temps. La fenêtre montre la question, la commande et deux boutons ; les étapes qui n'en dépendent pas avancent.
+- **Seul votre clic y répond.** Aucune commande, aucun raccourci, aucune extension et aucun agent n'a ce pouvoir ; un test lit le code pour s'en assurer.
+- Refusée, elle arrête ce qui la suit, comme un échec. *Reprendre* permet de changer d'avis.
+- VYRON fermé pendant ou après la question, avant la fin de l'étape : la reprise la pose à nouveau.
+- Si une autre étape échoue entre-temps, la question disparaît.
+- **Un agent ne change pas ce fichier en silence** : `vyron.workflow.toml` compte parmi les fichiers qui lancent du code. L'agent de VYRON demande avant de l'écrire, et la relecture de tout agent le signale.
+- Sans fenêtre (l'exemple plus bas), personne n'est là pour répondre : l'étape est refusée, et une étape à clé ne part pas.
+
 ## VYRON se construit ainsi
 Le dépôt a son propre `vyron.workflow.toml` : mise en forme, analyse, secrets, tests, tests des scripts, programme. Sans la fenêtre :
 
@@ -85,5 +112,5 @@ cargo run -p vyron-workflow --example run -- .
 ```
 
 ## Ce qui n'y est pas encore
-- Donner une clé à une étape, et demander un accord en chemin : P3-04. Une étape reçoit aujourd'hui les mêmes variables que VYRON.
+- Partir sans les variables de VYRON : une étape reçoit les mêmes que lui, et ses clés en plus. Les murs de P3-07 y viendront.
 - Partir tout seul : P3-05. Rien ne se lance sans un clic.

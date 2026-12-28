@@ -6,6 +6,7 @@
 //! it is found again with what it said. The runs are kept, and one that was
 //! cut goes on from where it was.
 
+mod given;
 mod past;
 mod view;
 
@@ -28,7 +29,8 @@ use vyron_panel::task::{Ended, Repaint, Task};
 use vyron_panel::tool::Tool;
 use vyron_understand::observatory::{duration, shown};
 use vyron_workflow::{
-    Before, Book, FILE, Fault, How, Left, Over, Pen, Said, Was, With, Workflow, read, starter,
+    Answers, Before, Book, FILE, Fault, How, Keys, Left, Over, Pen, Said, Was, With, Workflow,
+    read, starter,
 };
 
 /// How many lines of a step are kept: the last ones say why it failed.
@@ -66,6 +68,8 @@ struct Shown {
     cut: bool,
     /// Whether the end of VYRON cut it.
     interrupted: bool,
+    /// Whether it waits for the person to agree.
+    asks: bool,
 }
 
 impl Shown {
@@ -108,6 +112,8 @@ struct Going {
     over: Option<(Over, Vec<Who>)>,
     /// Since when its project is left.
     left: Option<Instant>,
+    /// Where the person answers to its steps.
+    answers: Answers,
 }
 
 /// The window of the workflows.
@@ -126,6 +132,8 @@ pub struct WorkflowsState {
     root: Option<PathBuf>,
     going: Option<Going>,
     kept: Kept,
+    /// The keys of the workflow about to run, when it asks for some.
+    given: Option<given::Page>,
     /// Those of the projects left.
     elsewhere: HashMap<PathBuf, Going>,
 }
@@ -165,6 +173,7 @@ impl WorkflowsState {
             self.note = Some((Level::Warn, t.wf_unsaved.to_owned()));
         }
         self.kept.seen = Seen::Now;
+        self.given = None;
     }
 
     /// Writes the first file of the project, the one that is shown.
@@ -192,8 +201,9 @@ impl WorkflowsState {
     }
 
     /// Runs the workflow chosen: from its start, or what is left of its last
-    /// run when that one was cut.
-    fn start(&mut self, host: &mut dyn Host, from_cut: bool) {
+    /// run when that one was cut. `given`: the keys the person gives to this
+    /// workflow; without them, they are looked for first.
+    fn start(&mut self, host: &mut dyn Host, from_cut: bool, given: Option<(Workflow, Keys)>) {
         let t = host.strings();
         let Some(root) = self.root.clone().filter(|_| !self.running()) else {
             return;
@@ -216,6 +226,12 @@ impl WorkflowsState {
             self.note = Some((Level::Error, why));
             return;
         }
+        let keys = match given {
+            _ if !given::needs(&workflow) => Keys::default(),
+            // Given to these commands, and to no other.
+            Some((to, keys)) if to == workflow => keys,
+            _ => return self.look_at_keys(host, workflow, from_cut, true),
+        };
         let mut steps: Vec<Shown> = workflow.steps.iter().map(|_| Shown::default()).collect();
         let record = if from_cut {
             let (Some(book), Some(past)) = (self.kept.book(), self.kept.cut(&workflow)) else {
@@ -245,11 +261,13 @@ impl WorkflowsState {
         };
         let place = host.runs().enter(Who::Workflow, &root);
         let exclude = Exclude::clone(&host.exclude());
+        let answers = Answers::default();
         let task = go(
             workflow.clone(),
             root,
             exclude,
             (place, record),
+            (keys, answers.clone()),
             &host.repaint(),
         );
         self.step = None;
@@ -260,7 +278,46 @@ impl WorkflowsState {
             task: Some(task),
             over: None,
             left: None,
+            answers,
         });
+    }
+
+    /// Reads the keys of a workflow, to show them, or to run it at once when
+    /// nothing has to be asked.
+    fn look_at_keys(&mut self, host: &mut dyn Host, workflow: Workflow, from_cut: bool, run: bool) {
+        let Some(root) = &self.root else {
+            return;
+        };
+        let place = (host.workflow_keys(), host.project_now(root));
+        let page = given::Page::new(workflow, from_cut, run, place, &host.repaint());
+        self.given = Some(page);
+    }
+
+    /// Takes what the keychain answered; the workflow starts once its keys
+    /// are given.
+    fn poll_keys(&mut self, host: &mut dyn Host) {
+        let Some(given::Came::Given(keys, kept)) = self.given.as_mut().and_then(given::Page::poll)
+        else {
+            return;
+        };
+        let Some(page) = self.given.take() else {
+            return;
+        };
+        if !kept {
+            host.say(Level::Warn, host.strings().wf_key_unkept.to_owned());
+        }
+        self.start(host, page.from_cut, Some((page.workflow, keys)));
+    }
+
+    /// The answer of the person to a step that waits for it, by their click.
+    fn answers(&mut self, step: usize, yes: bool) {
+        let Some(going) = self.going.as_mut().filter(|g| g.running()) else {
+            return;
+        };
+        if let Some(shown) = going.steps.get_mut(step).filter(|s| s.asks) {
+            shown.asks = false;
+            going.answers.person_says(step, yes);
+        }
     }
 
     /// Takes what goes on in the projects left, and stops it after `most`.
@@ -303,6 +360,7 @@ fn go(
     root: PathBuf,
     exclude: Exclude,
     (place, record): (Place, Record),
+    (keys, answers): (Keys, Answers),
     repaint: &Repaint,
 ) -> Task<Given, Vec<Said>> {
     Task::spawn("vyron-workflow", repaint, move |w| {
@@ -310,6 +368,8 @@ fn go(
             root: &root,
             exclude: &exclude,
             may: &|| !place.told_to_stop(),
+            keys: &keys,
+            answers: Some(&answers),
         };
         let (pen, before) = match record {
             Record::On(pen, before) => (Ok(Some(pen)), before),
@@ -366,11 +426,15 @@ impl Going {
         })
     }
 
-    /// The step that broke it, the last one that runs, or the last one that
+    /// The step that waits for the person, the one that broke it, the last one
+    /// that runs, or the last one that
     /// ran.
     fn at(&self) -> usize {
         let broken = self.over.as_ref().and_then(|(over, _)| over.broken);
         let started = |s: &Shown| s.started.is_some();
+        if let Some(asks) = self.steps.iter().position(|s| s.asks) {
+            return asks;
+        }
         let runs = |s: &Shown| started(s) && s.left.is_none();
         broken
             .or_else(|| self.steps.iter().rposition(runs))
@@ -387,6 +451,11 @@ impl Going {
         let ended = task.poll();
         let t = host.strings();
         for said in task.items().into_iter().flatten() {
+            if let Said::Asks(at) = said {
+                let step = self.workflow.steps.get(at).map_or("", |step| &step.name);
+                let text = fill(t.wf_asks_now, &[&self.workflow.name, &step]);
+                host.say(Level::Info, text);
+            }
             self.hear(said, t);
         }
         let Some(ended) = ended else {
@@ -412,7 +481,7 @@ impl Going {
                         fill(t.wf_done, &[name, &duration(t, over.took)]),
                     )),
                     // The person knows.
-                    Some(at) if over.steps[at].how == How::Stopped => None,
+                    Some(at) if matches!(over.steps[at].how, How::Stopped | How::Refused) => None,
                     Some(at) => {
                         let step = &self.workflow.steps[at].name;
                         Some((Level::Warn, fill(t.wf_broken, &[name, step])))
@@ -433,7 +502,8 @@ impl Going {
     }
 
     fn hear(&mut self, said: Said, t: &Strings) {
-        let (Said::Starts(at)
+        let (Said::Asks(at)
+        | Said::Starts(at)
         | Said::Line(at, _)
         | Said::Goes(at)
         | Said::Again(at, _)
@@ -443,11 +513,15 @@ impl Going {
             return;
         };
         match said {
+            Said::Asks(_) => step.asks = true,
             Said::Starts(_) => step.started = Some(Instant::now()),
             Said::Line(_, line) => step.writes(shown(&line)),
             Said::Again(_, tried) => step.writes(fill(t.wf_again, &[&tried, &most])),
             Said::Goes(_) => {}
-            Said::Ends(_, left) => step.left = Some(left),
+            Said::Ends(_, left) => {
+                step.asks = false;
+                step.left = Some(left);
+            }
         }
     }
 }
@@ -506,6 +580,7 @@ impl Tool for WorkflowsState {
             }
         }
         self.kept.poll(host);
+        self.poll_keys(host);
         self.poll_away(host, AWAY);
     }
 
@@ -535,6 +610,7 @@ impl WorkflowsState {
         self.step = None;
         self.note = None;
         self.kept = Kept::default();
+        self.given = None;
     }
 }
 

@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 use vyron_core::Strings;
 use vyron_core::i18n::Locale;
 use vyron_filesystem::{Exclude, tasks};
-use vyron_workflow::{FILE, How, Said, With, read, run};
+use vyron_workflow::{FILE, How, Keys, Said, With, read, run};
 
 fn main() -> Result<(), String> {
     let mut words = std::env::args().skip(1);
@@ -27,6 +27,9 @@ fn main() -> Result<(), String> {
         root: &root,
         exclude: &Exclude::new(&[".git", "target"]),
         may: &|| true,
+        // Neither keys nor agreements here: the window of VYRON has them.
+        keys: &Keys::default(),
+        answers: None,
     };
     let over = run(
         chosen,
@@ -36,7 +39,7 @@ fn main() -> Result<(), String> {
             Said::Starts(at) => println!("── {}", chosen.steps[at].name),
             // Several write at the same time: each line says whose it is.
             Said::Line(at, line) => print!("{} | {line}", chosen.steps[at].id),
-            Said::Goes(_) => {}
+            Said::Goes(_) | Said::Asks(_) => {}
             Said::Again(at, tried) => println!("── {} · try {tried}", chosen.steps[at].name),
             Said::Ends(at, left) => {
                 println!(

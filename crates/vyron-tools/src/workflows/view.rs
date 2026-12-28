@@ -1,5 +1,6 @@
 //! What the window of the workflows shows.
 
+use super::given;
 use super::past::{Seen, when};
 use super::{Going, Page, Shown, WorkflowsState};
 use crate::measured;
@@ -33,6 +34,12 @@ enum Asked {
     Step(usize),
     /// Goes on with the run that was cut.
     Resume,
+    /// The person agrees, or not, that this step starts.
+    Answer(usize, bool),
+    /// The keys of the workflow.
+    Keys,
+    /// What was clicked in them.
+    Given(given::Click),
     /// The runs that were kept, or the workflows of the file.
     History(bool),
     /// One of these runs.
@@ -55,7 +62,7 @@ pub(super) fn window(
     if !me.open {
         return false;
     }
-    if me.running() {
+    if me.running() || me.given.as_ref().is_some_and(given::Page::is_busy) {
         ctx.request_repaint_after(Duration::from_millis(150));
     }
     // Over a file that says something else, how it went would mislead.
@@ -84,8 +91,25 @@ pub(super) fn window(
     let mut close = header.close;
     match asked {
         Some(Asked::Create) => me.create(host),
-        Some(Asked::Run) => me.start(host, false),
-        Some(Asked::Resume) => me.start(host, true),
+        Some(Asked::Run) => me.start(host, false, None),
+        Some(Asked::Resume) => me.start(host, true, None),
+        Some(Asked::Answer(step, yes)) => me.answers(step, yes),
+        Some(Asked::Keys) => {
+            if let Some(workflow) = me.workflow().cloned() {
+                me.look_at_keys(host, workflow, false, false);
+            }
+        }
+        Some(Asked::Given(given::Click::Back)) => me.given = None,
+        Some(Asked::Given(click)) => {
+            if let (Some(root), Some(page)) = (&me.root, &mut me.given) {
+                let (drawer, project) = (host.workflow_keys(), host.project_now(root));
+                match click {
+                    given::Click::Give => page.give(drawer, project, &host.repaint()),
+                    given::Click::Forget(at) => page.forget(at, drawer, project, &host.repaint()),
+                    given::Click::Back => {}
+                }
+            }
+        }
         Some(Asked::History(list)) => {
             me.kept.seen = if list { Seen::List } else { Seen::Now };
             (me.step, me.kept.asks) = (None, false);
@@ -121,6 +145,7 @@ pub(super) fn window(
     }
     if close {
         me.open = false;
+        me.given = None;
     }
     close
 }
@@ -142,18 +167,23 @@ fn state(going: &Going, t: &Strings) -> String {
     };
     match over.broken {
         None => fill(t.wf_done, &[name, &duration(t, over.took)]),
-        Some(at) if over.steps[at].how == How::Stopped => fill(t.wf_stopped, &[name]),
+        Some(at) if matches!(over.steps[at].how, How::Stopped | How::Refused) => {
+            fill(t.wf_stopped, &[name])
+        }
         Some(at) => fill(t.wf_broken, &[name, &going.workflow.steps[at].name]),
     }
 }
 
-fn contents(ui: &mut Ui, me: &WorkflowsState, t: &Strings, colors: &Palette) -> Option<Asked> {
+fn contents(ui: &mut Ui, me: &mut WorkflowsState, t: &Strings, colors: &Palette) -> Option<Asked> {
     let left = me.elsewhere.iter();
     let left = left.filter_map(|(project, going)| going.away(project));
     measured::away(ui, left, t, colors);
     // One that runs is shown as it started, whatever its file became.
     if let Some(going) = me.going.as_ref().filter(|g| g.running()) {
         return chain(ui, me, &going.workflow, Some(going), t, colors);
+    }
+    if let Some(page) = &mut me.given {
+        return given::page(ui, page, t, colors).map(Asked::Given);
     }
     match &me.kept.seen {
         Seen::Now => {}
@@ -179,7 +209,13 @@ fn contents(ui: &mut Ui, me: &WorkflowsState, t: &Strings, colors: &Palette) -> 
 }
 
 /// The main button of a page.
-fn main_button(ui: &mut Ui, icon: &str, text: &str, fill: Color32, colors: &Palette) -> bool {
+pub(super) fn main_button(
+    ui: &mut Ui,
+    icon: &str,
+    text: &str,
+    fill: Color32,
+    colors: &Palette,
+) -> bool {
     let text = RichText::new(format!("{icon}  {text}"));
     let button = Button::new(text.size(13.0).color(colors.accent_text))
         .fill(fill)
@@ -290,6 +326,9 @@ fn chain(
                 let line = workflow.steps.get(looked).map_or(1, |step| step.line);
                 asked = Some(Asked::Open(FILE.into(), line));
             }
+            if !running && given::needs(workflow) && ui.button(t.wf_keys).clicked() {
+                asked = Some(Asked::Keys);
+            }
             if kept && ui.button(t.wf_history).clicked() {
                 asked = Some(Asked::History(true));
             }
@@ -340,7 +379,11 @@ fn chain(
             framed(ui, colors, |ui| {
                 // As large as its place, whatever it holds.
                 ui.set_min_size(ui.available_size());
-                if let Some(open) = said(ui, step, shown, t, colors) {
+                if running && shown.is_some_and(|s| s.asks) {
+                    if let Some(yes) = agreement(ui, step, t, colors) {
+                        asked = Some(Asked::Answer(looked, yes));
+                    }
+                } else if let Some(open) = said(ui, step, shown, t, colors) {
                     asked = Some(open);
                 }
             });
@@ -350,7 +393,7 @@ fn chain(
 }
 
 /// Goes back to the page before.
-fn back(ui: &mut Ui, t: &Strings) -> bool {
+pub(super) fn back(ui: &mut Ui, t: &Strings) -> bool {
     let text = format!("{}  {}", icons::CHEVRON_LEFT, t.ac_back);
     ui.button(text).clicked()
 }
@@ -486,7 +529,7 @@ fn past_row(ui: &mut Ui, past: &Past, t: &Strings, colors: &Palette) -> bool {
     click.clicked()
 }
 
-fn framed(ui: &mut Ui, colors: &Palette, add: impl FnOnce(&mut Ui)) {
+pub(super) fn framed(ui: &mut Ui, colors: &Palette, add: impl FnOnce(&mut Ui)) {
     Frame::new()
         .fill(colors.background)
         .corner_radius(8)
@@ -517,6 +560,8 @@ fn how(how: &How, t: &Strings, colors: &Palette) -> (&'static str, String, Color
         How::Lost => failed(t.wf_h_lost.to_owned()),
         How::TimedOut(limit) => failed(fill(t.wf_h_timed_out, &[&time(t, *limit)])),
         How::Stopped => (icons::STOP, t.wf_h_stopped.to_owned(), colors.warning),
+        How::Refused => (icons::STOP, t.wf_h_refused.to_owned(), colors.warning),
+        How::NoKey(name) => failed(fill(t.wf_h_no_key, &[name])),
         How::Skipped(_) => (
             icons::CIRCLE_SLASH,
             t.wf_h_skipped.to_owned(),
@@ -570,6 +615,12 @@ fn terms(workflow: &Workflow, at: usize, t: &Strings) -> String {
     if step.tries > 1 {
         said.push(fill(t.wf_t_tries, &[&step.tries]));
     }
+    if step.ask.is_some() {
+        said.push(t.wf_t_ask.to_owned());
+    }
+    if !step.keys.is_empty() {
+        said.push(fill(t.wf_t_keys, &[&step.keys.join(", ")]));
+    }
     said.join(" · ")
 }
 
@@ -616,7 +667,10 @@ fn row(
                             text = fill(t.wf_h_tries, &[&text, &tries]);
                         }
                         mark(ui, |ui| ui.label(RichText::new(icon).color(color)));
-                        let ran = !matches!(left.how, How::Skipped(_) | How::Aside(_));
+                        let ran = !matches!(
+                            left.how,
+                            How::Skipped(_) | How::Aside(_) | How::Refused | How::NoKey(_)
+                        );
                         let took = ran.then(|| duration(t, left.took));
                         Some((
                             took.map_or(text.clone(), |d| format!("{text} · {d}")),
@@ -627,6 +681,11 @@ fn row(
                         let stop = RichText::new(icons::STOP).color(colors.warning);
                         mark(ui, |ui| ui.label(stop));
                         Some((t.wf_h_interrupted.to_owned(), colors.warning))
+                    }
+                    _ if shown.is_some_and(|s| s.asks) => {
+                        let asks = RichText::new(icons::QUESTION).color(colors.warning);
+                        mark(ui, |ui| ui.label(asks));
+                        Some((t.wf_h_asks.to_owned(), colors.warning))
                     }
                     (None, Some(started)) => {
                         mark(ui, spinner::spinner);
@@ -665,6 +724,40 @@ fn row(
         egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, looked, &step.name)
     });
     click.clicked()
+}
+
+/// A step that waits for the person: what it asks, what it would run, and
+/// their answer. No shortcut and no first focus: they have to aim at it.
+fn agreement(ui: &mut Ui, step: &Step, t: &Strings, colors: &Palette) -> Option<bool> {
+    let mut answer = None;
+    ui.add(Label::new(RichText::new(&step.name).size(13.0).strong()).truncate());
+    ui.add_space(8.0);
+    let ask = step.ask.as_deref().unwrap_or_default();
+    ui.add(Label::new(RichText::new(ask).size(16.0).strong()).wrap());
+    ui.add_space(8.0);
+    let mut does = RichText::new(does(step, t)).size(12.5);
+    if matches!(step.act, Act::Command(_)) {
+        does = does.monospace();
+    }
+    ui.add(Label::new(does).wrap());
+    if !step.keys.is_empty() {
+        let keys = fill(t.wf_t_keys, &[&step.keys.join(", ")]);
+        ui.add(Label::new(RichText::new(keys).size(12.0).color(colors.text_muted)).wrap());
+    }
+    ui.add_space(12.0);
+    ui.horizontal(|ui| {
+        if main_button(ui, icons::CHECK, t.wf_agree, colors.accent, colors) {
+            answer = Some(true);
+        }
+        let refuse = Button::new(RichText::new(t.wf_refuse).size(13.0));
+        if ui.add(refuse.min_size(vec2(90.0, 26.0))).clicked() {
+            answer = Some(false);
+        }
+    });
+    ui.add_space(8.0);
+    let why = RichText::new(t.wf_asks_why).size(12.0);
+    ui.add(Label::new(why.color(colors.text_muted)).wrap());
+    answer
 }
 
 /// What a step said, or what its check found.

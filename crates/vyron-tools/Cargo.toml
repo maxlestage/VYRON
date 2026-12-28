@@ -10,6 +10,7 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+sha2.workspace = true
 vyron-core.workspace = true
 vyron-filesystem.workspace = true
 vyron-git.workspace = true
@@ -20,6 +21,7 @@ vyron-panel.workspace = true
 vyron-journal.workspace = true
 vyron-deps.workspace = true
 vyron-workflow.workspace = true
+vyron-settings.workspace = true
 regex.workspace = true
 serde_json.workspace = true
 sysinfo.workspace = true
@@ -30,7 +32,6 @@ tracing.workspace = true
 [dev-dependencies]
 egui_kittest.workspace = true
 rusqlite.workspace = true
-vyron-settings.workspace = true
 
 [lints]
 workspace = true

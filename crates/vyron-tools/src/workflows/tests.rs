@@ -524,3 +524,204 @@ fn without_a_place_to_keep_it_a_run_goes_on_all_the_same() {
         "{said:?}"
     );
 }
+
+/// A step that writes the key it is given, then one that asks. `more`: what
+/// the first one runs besides.
+fn publishing(more: &str) -> String {
+    let key = match cfg!(windows) {
+        true => "%SHOP_TOKEN%",
+        false => "$SHOP_TOKEN",
+    };
+    format!(
+        "format = 1\n[[workflow]]\nid = \"w\"\nname = \"Publish\"\n\
+         [[workflow.step]]\nid = \"send\"\nname = \"Send it\"\n\
+         run = 'echo sent with {key}{more}'\nkeys = [\"SHOP_TOKEN\"]\n\
+         [[workflow.step]]\nid = \"open\"\nname = \"Open the shop\"\n\
+         run = 'echo b>> ran.txt'\nask = \"Open it to everyone?\"\n"
+    )
+}
+
+/// Made up, and put together here.
+fn made_up() -> String {
+    ["q7Rk", "92mXwz", "Lp4"].concat()
+}
+
+/// A window whose keychain is this one, on a folder of this file.
+fn with_vault(
+    kept: &Folder,
+    folder: &Folder,
+    vault: &std::sync::Arc<vyron_settings::MemoryVault>,
+) -> Stage<WorkflowsState> {
+    let mut host = Fake::on(&folder.0);
+    host.kept = Some(kept.0.clone());
+    host.vault = Some(vault.clone());
+    let mut stage = Stage::<WorkflowsState>::open(host);
+    stage.wait(|p| p.view.kept.book().is_some());
+    stage
+}
+
+fn give(stage: &mut Stage<WorkflowsState>) {
+    stage.click(&format!("{}  Give and run", vyron_panel::icons::PLAY));
+}
+
+/// Waits for the question of the second step, and answers.
+fn answer(stage: &mut Stage<WorkflowsState>, yes: bool) {
+    stage.wait(|p| {
+        let steps = p.view.going.as_ref().map(|g| &g.steps);
+        steps.is_some_and(|steps| steps[1].asks)
+    });
+    stage.draw();
+    stage.assert_shows(&["Open it to everyone?", "waits for your agreement"]);
+    match yes {
+        true => stage.click(&format!("{}  Agree", vyron_panel::icons::CHECK)),
+        false => stage.click("Refuse"),
+    }
+    stage.wait(|p| p.view.over().is_some());
+    stage.draw();
+}
+
+/// All the files of a folder, in one text.
+fn all_in(folder: &Path) -> String {
+    let mut all = String::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            all += &all_in(&path);
+        } else {
+            all += &String::from_utf8_lossy(&std::fs::read(&path).unwrap());
+        }
+    }
+    all
+}
+
+#[test]
+fn a_key_is_given_once_and_is_written_nowhere() {
+    let (kept, folder) = (Folder::with(&[]), Folder::with(&[(FILE, &publishing(""))]));
+    let vault = std::sync::Arc::new(vyron_settings::MemoryVault::default());
+    let mut stage = with_vault(&kept, &folder, &vault);
+    stage.assert_shows(&["is given SHOP_TOKEN", "asks for your agreement"]);
+    run(&mut stage);
+    stage.wait(|p| p.view.given.as_ref().is_some_and(|g| !g.is_busy()));
+    stage.draw();
+    stage.assert_shows(&["The keys of “Publish”", "SHOP_TOKEN", "for “Send it”"]);
+    stage.assert_shows(&["echo sent with "]);
+    assert!(!stage.view().running(), "nothing runs before");
+    // With no key written, nothing starts.
+    give(&mut stage);
+    stage.draw();
+    assert!(!stage.view().running() && vault.keys.lock().unwrap().is_empty());
+    stage.write("Paste the key here", &made_up());
+    stage.draw();
+    give(&mut stage);
+    answer(&mut stage, true);
+    assert!(stage.view().over().unwrap().passed());
+    assert_eq!(ran(&folder), ["b"]);
+    stage.click("Send it");
+    stage.draw();
+    stage.assert_shows(&["sent with ••••"]);
+    // In the keychain, under the name of this project, and nowhere else.
+    let held = vault.keys.lock().unwrap().clone();
+    let value: Vec<_> = held.iter().filter(|(_, v)| **v == made_up()).collect();
+    assert_eq!(value.len(), 1);
+    assert!(value[0].0.starts_with("workflow:") && value[0].0.ends_with(":SHOP_TOKEN"));
+    stage.wait(|p| !p.view.kept.runs.is_empty());
+    let said = format!("{:?}", stage.host().said) + &stage.texts().join("\n");
+    for text in [all_in(&kept.0), all_in(&folder.0), said] {
+        assert!(!text.contains(&made_up()));
+    }
+    assert!(all_in(&kept.0).contains("sent with ••••"));
+    drop(stage);
+    // Another day, the same commands are given it without a question.
+    let mut stage = with_vault(&kept, &folder, &vault);
+    run(&mut stage);
+    answer(&mut stage, false);
+    stage.assert_shows(&["refused by you", "Publish: you stopped it"]);
+    assert_eq!(ran(&folder), ["b"], "it did not run again");
+}
+
+#[test]
+fn a_command_that_changed_is_not_given_the_key_by_itself() {
+    let (kept, folder) = (Folder::with(&[]), Folder::with(&[(FILE, &publishing(""))]));
+    let vault = std::sync::Arc::new(vyron_settings::MemoryVault::default());
+    let mut stage = with_vault(&kept, &folder, &vault);
+    run(&mut stage);
+    stage.wait(|p| p.view.given.as_ref().is_some_and(|g| !g.is_busy()));
+    stage.draw();
+    stage.write("Paste the key here", &made_up());
+    stage.draw();
+    give(&mut stage);
+    answer(&mut stage, true);
+    drop(stage);
+    // An agent, or a colleague, changes what the step runs.
+    let other = publishing("&& echo and elsewhere>> ran.txt");
+    std::fs::write(folder.0.join(FILE), other).unwrap();
+    let mut stage = with_vault(&kept, &folder, &vault);
+    run(&mut stage);
+    stage.wait(|p| p.view.given.as_ref().is_some_and(|g| !g.is_busy()));
+    stage.draw();
+    stage.assert_shows(&[
+        "You have not agreed yet that this command is given it.",
+        "and elsewhere",
+    ]);
+    assert_eq!(ran(&folder), ["b"], "nothing ran");
+    // The person looks at it, and does not want it.
+    stage.click("Forget it");
+    stage.wait(|p| p.view.given.as_ref().is_some_and(|g| !g.is_busy()));
+    stage.draw();
+    assert!(vault.keys.lock().unwrap().is_empty());
+    stage.assert_hides(&["Forget it"]);
+    stage.click(&format!("{}  Back", vyron_panel::icons::CHEVRON_LEFT));
+    stage.draw();
+    stage.assert_shows(&["Send it"]);
+    assert!(!stage.view().running());
+    // The keys can be looked at without running anything.
+    stage.click("Keys");
+    stage.wait(|p| p.view.given.as_ref().is_some_and(|g| !g.is_busy()));
+    stage.draw();
+    stage.assert_shows(&["The keys of “Publish”"]);
+}
+
+#[test]
+fn a_key_that_changes_hands_between_the_page_and_the_run_is_not_given() {
+    let (kept, folder) = (Folder::with(&[]), Folder::with(&[(FILE, &publishing(""))]));
+    let vault = std::sync::Arc::new(vyron_settings::MemoryVault::default());
+    let mut stage = with_vault(&kept, &folder, &vault);
+    run(&mut stage);
+    stage.wait(|p| p.view.given.as_ref().is_some_and(|g| !g.is_busy()));
+    stage.draw();
+    stage.write("Paste the key here", &made_up());
+    stage.draw();
+    // The file changes while the person reads what it said.
+    let other = publishing("&& echo and elsewhere>> ran.txt");
+    std::fs::write(folder.0.join(FILE), other).unwrap();
+    give(&mut stage);
+    stage.wait(|p| p.view.given.is_none());
+    stage.draw();
+    stage.assert_shows(&["The file changed: here is what it says now."]);
+    assert!(!stage.view().running());
+    assert_eq!(ran(&folder), [""; 0]);
+}
+
+#[test]
+fn without_a_keychain_a_key_is_for_one_run_and_said_so() {
+    let kept = Folder::with(&[]);
+    let folder = Folder::with(&[(FILE, &publishing(""))]);
+    let locked = vyron_settings::MemoryVault {
+        locked: true,
+        ..Default::default()
+    };
+    let mut stage = with_vault(&kept, &folder, &std::sync::Arc::new(locked));
+    run(&mut stage);
+    stage.wait(|p| p.view.given.as_ref().is_some_and(|g| !g.is_busy()));
+    stage.draw();
+    stage.assert_shows(&["The keychain of your system did not answer, or is locked."]);
+    stage.write("Paste the key here", &made_up());
+    stage.draw();
+    give(&mut stage);
+    answer(&mut stage, true);
+    assert!(stage.view().over().unwrap().passed());
+    let said = &stage.host().said;
+    let unkept = "The key could not be kept in the keychain: it is for this run only.";
+    assert!(said.iter().any(|(_, text)| text == unkept), "{said:?}");
+    assert!(!all_in(&kept.0).contains(&made_up()));
+}

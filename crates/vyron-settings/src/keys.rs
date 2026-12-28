@@ -124,6 +124,28 @@ pub enum NotKept {
     NoKeychain,
 }
 
+/// A part of the keychain: what it holds is kept under a name that starts
+/// with that of the part, and nothing else can be read with it. With no
+/// keychain, nothing is kept.
+#[derive(Debug, Clone, Default)]
+pub struct Drawer {
+    name: &'static str,
+    keys: Keys,
+}
+
+impl Drawer {
+    /// Reads what this name holds: [`Keys::read_safe`]. In the background:
+    /// the keychain can wait for the person.
+    pub fn read(&self, id: &str) -> Safe {
+        self.keys.read_safe(&format!("{}:{id}", self.name))
+    }
+
+    /// Keeps it, or forgets it: [`Keys::keep_safe`]. In the background too.
+    pub fn keep(&self, id: &str, secret: Option<&str>) -> Result<(), NotKept> {
+        self.keys.keep_safe(&format!("{}:{id}", self.name), secret)
+    }
+}
+
 /// The name of the token of a Git host in the keychain. `key` is its scheme,
 /// its name and its port, and on Azure DevOps the organization, or the
 /// collection of a server, too: the token of one is not that of another.
@@ -331,6 +353,16 @@ impl Keys {
         }
     }
 
+    /// The part of the keychain of this name. It knows none of the keys held
+    /// here.
+    pub fn drawer(&self, name: &'static str) -> Drawer {
+        let keys = Keys {
+            vault: self.vault.clone(),
+            ..Keys::default()
+        };
+        Drawer { name, keys }
+    }
+
     /// Reads a secret kept with [`Keys::keep_safe`]. A keychain that is
     /// locked is told apart from one that does not hold it. The keychain may
     /// take time to answer: not to be called while drawing.
@@ -518,6 +550,32 @@ mod tests {
         let mut memory = Keys::default();
         memory.set("groq", Some("k")).unwrap();
         assert_eq!(memory.get("groq").as_deref(), Some("k"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_drawer_sees_its_part_of_the_keychain_and_never_a_file() {
+        let dir = dir("drawer");
+        let path = dir.join("keys.toml");
+        let vault = Arc::new(MemoryVault::default());
+        let mut keys = Keys::open(&path, vault.clone());
+        keys.set("groq", Some("gsk_1")).unwrap();
+        let drawer = keys.drawer("workflow");
+        drawer.keep("p:TOKEN", Some("t-1")).unwrap();
+        assert!(matches!(drawer.read("p:TOKEN"), Safe::Found(k) if k == "t-1"));
+        // Not that of the assistant, whose name has another beginning.
+        assert!(matches!(drawer.read("groq"), Safe::Absent));
+        assert_eq!(
+            vault.get("workflow:p:TOKEN").unwrap().as_deref(),
+            Some("t-1")
+        );
+        assert!(!format!("{drawer:?}").contains("t-1"));
+        drawer.keep("p:TOKEN", None).unwrap();
+        assert!(matches!(drawer.read("p:TOKEN"), Safe::Absent));
+        // Without a keychain, nothing is written anywhere.
+        let bare = Keys::load(&path).drawer("workflow");
+        assert!(bare.keep("p:TOKEN", Some("t-1")).is_err());
+        assert!(!path.exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 

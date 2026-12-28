@@ -11,14 +11,19 @@
 //! A [`Book`] keeps the runs of a project. One that was cut goes on from
 //! where it was, with [`go_on`].
 //!
+//! A step can wait for the person to agree ([`Answers`]), and be given
+//! [`Keys`], that are hidden in all it says.
+//!
 //! [`starter`] writes a first file from what the project already does.
 
 mod file;
 mod history;
+mod keys;
 mod run;
 mod start;
 
 pub use file::{Act, Check, FILE, FORMAT, Fault, Step, System, When, Workflow, Wrong, read};
 pub use history::{Book, Past, PastStep, Pen, Stands};
-pub use run::{Aside, Before, Found, How, Left, Over, Said, Was, With, go_on, run};
+pub use keys::Keys;
+pub use run::{Answers, Aside, Before, Found, How, Left, Over, Said, Was, With, go_on, run};
 pub use start::starter;

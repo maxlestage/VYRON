@@ -18,7 +18,7 @@ pub mod settings;
 pub mod state;
 pub mod theme;
 
-pub use keys::{Keys, MemoryVault, NotKept, Place, Safe, SystemVault, Vault, git_id};
+pub use keys::{Drawer, Keys, MemoryVault, NotKept, Place, Safe, SystemVault, Vault, git_id};
 pub use settings::{
     AI_LEVELS, AiSettings, Appearance, AutoSave, ClipboardWrite, ComfortSettings, CursorStyle,
     EditorSettings, ExplorerSettings, ExternalAgent, FileNesting, FileSettings, LayoutSettings,

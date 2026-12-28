@@ -166,6 +166,7 @@ impl Going {
             left: step.left.clone(),
             output: step.said.iter().map(|line| shown(line)).collect(),
             cut: step.cut,
+            asks: false,
             interrupted: step.left.is_none() && step.started && past.stands != Stands::Runs,
         };
         Going {
@@ -175,6 +176,7 @@ impl Going {
             task: None,
             over: past.over().map(|over| (over, Vec::new())),
             left: None,
+            answers: Default::default(),
         }
     }
 }

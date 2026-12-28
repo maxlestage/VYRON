@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use vyron_filesystem::Exclude;
 use vyron_workflow::{
-    Act, Aside, Before, Check, How, Left, Over, Said, Step, System, Was, When, With, Workflow,
-    go_on, run,
+    Act, Answers, Aside, Before, Check, How, Keys, Left, Over, Said, Step, System, Was, When, With,
+    Workflow, go_on, run,
 };
 
 struct Folder(PathBuf);
@@ -97,6 +97,8 @@ fn all(root: &Path, workflow: &Workflow, stop: &AtomicBool) -> (Over, Vec<Said>)
         root,
         exclude: &Exclude::default(),
         may: &|| true,
+        keys: &Keys::default(),
+        answers: None,
     };
     let mut said = Vec::new();
     let over = run(workflow, &with, stop, &mut |one| said.push(one));
@@ -123,7 +125,7 @@ fn it_goes_to_its_end_and_tells_each_step() {
         .filter_map(|said| match said {
             Said::Starts(at) => Some(format!("{at} starts")),
             Said::Line(at, line) => Some(format!("{at} {}", line.trim())),
-            Said::Goes(_) | Said::Again(..) => None,
+            Said::Goes(_) | Said::Again(..) | Said::Asks(_) => None,
             Said::Ends(at, left) => Some(format!("{at} {:?}", left.how)),
         })
         .collect();
@@ -218,6 +220,8 @@ fn it_stops_with_the_command_that_runs() {
         root: &folder.0,
         exclude: &Exclude::default(),
         may: &|| true,
+        keys: &Keys::default(),
+        answers: None,
     };
     let chain = workflow(vec![command(long), command("echo never > never.txt")]);
     let over = run(&chain, &with, &stop, &mut |said| {
@@ -239,6 +243,8 @@ fn nothing_starts_once_it_may_not() {
         root: &folder.0,
         exclude: &Exclude::default(),
         may: &|| false,
+        keys: &Keys::default(),
+        answers: None,
     };
     let chain = workflow(vec![command("echo never > never.txt")]);
     let over = run(&chain, &with, &AtomicBool::new(false), &mut |_| {});
@@ -251,7 +257,7 @@ fn order(said: &[Said]) -> Vec<String> {
     let word = |said: &Said| match said {
         Said::Starts(at) => Some(format!("{at}+")),
         Said::Ends(at, _) => Some(format!("{at}-")),
-        Said::Line(..) | Said::Goes(_) | Said::Again(..) => None,
+        Said::Line(..) | Said::Goes(_) | Said::Again(..) | Said::Asks(_) => None,
     };
     said.iter().filter_map(word).collect()
 }
@@ -336,6 +342,8 @@ fn stopped_while_several_run_it_leaves_no_program() {
         root: &folder.0,
         exclude: &Exclude::default(),
         may: &|| true,
+        keys: &Keys::default(),
+        answers: None,
     };
     let mut heard = [false; 2];
     let over = run(&of(steps), &with, &stop, &mut |said| {
@@ -394,6 +402,8 @@ fn a_step_is_tried_again_as_many_times_as_it_says() {
         root: &folder.0,
         exclude: &Exclude::default(),
         may: &|| true,
+        keys: &Keys::default(),
+        answers: None,
     };
     let chain = of(vec![tries(9, "echo a line& exit 5"), after(&[], "echo b")]);
     let over = run(&chain, &with, &stop, &mut |said| {
@@ -457,9 +467,172 @@ fn a_step_that_was_cut_runs_again_even_after_a_failure() {
         root: &folder.0,
         exclude: &Exclude::default(),
         may: &|| true,
+        keys: &Keys::default(),
+        answers: None,
     };
     let over = go_on(&all, &with, before, &AtomicBool::new(false), &mut |_| {});
     assert_eq!(over.steps[0], failed);
     assert_eq!(hows(&over)[1..], [&How::Passed, &How::Skipped(0)]);
     assert_eq!(over.broken, Some(0));
+}
+
+/// Writes the value of a variable, on every system.
+fn says(variable: &str) -> String {
+    match cfg!(windows) {
+        true => format!("echo it is %{variable}%"),
+        false => format!("echo it is ${variable}"),
+    }
+}
+
+#[test]
+fn a_key_reaches_its_step_only_and_is_seen_nowhere() {
+    // Made up, and put together here.
+    let key = ["zq", "7Rk", "92mXw", "4"].concat();
+    let folder = Folder::new("key");
+    let steps = vec![
+        Step {
+            keys: vec!["VYRON_TRY_KEY".into()],
+            ..Step::new("with", command(&says("VYRON_TRY_KEY")))
+        },
+        // What it was given is not there for the next one.
+        Step {
+            needs: vec![0],
+            ..Step::new("without", command(&says("VYRON_TRY_KEY")))
+        },
+        // It reads what another one could have left.
+        after(&[1], &format!("echo left {key}")),
+    ];
+    let keys = Keys::from_iter([("VYRON_TRY_KEY".to_owned(), key.clone())]);
+    let with = With {
+        root: &folder.0,
+        exclude: &Exclude::default(),
+        may: &|| true,
+        keys: &keys,
+        answers: None,
+    };
+    let mut said = Vec::new();
+    let over = run(&of(steps), &with, &AtomicBool::new(false), &mut |s| {
+        said.push(s);
+    });
+    assert!(over.passed(), "{over:?}");
+    let line = |at: usize| {
+        let mut lines = said.iter().filter_map(|s| match s {
+            Said::Line(step, line) if *step == at => Some(line.trim().to_owned()),
+            _ => None,
+        });
+        lines.next().unwrap()
+    };
+    assert_eq!(line(0), "it is ••••");
+    let nothing = ["it is", "it is %VYRON_TRY_KEY%"];
+    assert!(nothing.contains(&&*line(1)), "{}", line(1));
+    assert_eq!(line(2), "left ••••");
+    assert!(!format!("{said:?}{over:?}{keys:?}").contains(&key));
+}
+
+#[test]
+fn a_step_without_its_key_does_not_start() {
+    let folder = Folder::new("nokey");
+    let step = Step {
+        keys: vec!["VYRON_TRY_KEY".into()],
+        ..Step::new("s", command("echo ran> ran.txt"))
+    };
+    let (over, _) = all(&folder.0, &of(vec![step]), &AtomicBool::new(false));
+    assert_eq!(hows(&over), [&How::NoKey("VYRON_TRY_KEY".into())]);
+    assert!(!folder.0.join("ran.txt").exists());
+}
+
+/// Three steps: the second one waits for the person, the third for it. A
+/// fourth waits for nobody.
+fn asking() -> Workflow {
+    of(vec![
+        after(&[], "echo a>> ran.txt"),
+        Step {
+            ask: Some("Publish?".into()),
+            ..after(&[0], "echo b>> ran.txt")
+        },
+        after(&[1], "echo c>> ran.txt"),
+        after(&[0], "echo d>> other.txt"),
+    ])
+}
+
+/// Runs it; `hears` is told each thing, to answer.
+fn asks(root: &Path, answers: &Answers, stop: &AtomicBool, hears: &mut dyn FnMut(&Said)) -> Over {
+    let with = With {
+        root,
+        exclude: &Exclude::default(),
+        may: &|| true,
+        keys: &Keys::default(),
+        answers: Some(answers),
+    };
+    run(&asking(), &with, stop, &mut |said| hears(&said))
+}
+
+#[test]
+fn a_step_that_asks_waits_for_the_person_and_the_others_do_not() {
+    let folder = Folder::new("asks");
+    let (answers, stop) = (Answers::default(), AtomicBool::new(false));
+    let read = |name: &str| std::fs::read_to_string(folder.0.join(name)).unwrap_or_default();
+    // Before the question, an answer is worth nothing.
+    answers.person_says(1, true);
+    let mut looked = 0;
+    let over = asks(&folder.0, &answers, &stop, &mut |said| {
+        if *said == Said::Goes(1) {
+            looked += 1;
+            assert!(!read("ran.txt").contains('b'), "it did not wait");
+            if looked == 12 {
+                // For another step: nothing changes for this one.
+                answers.person_says(2, true);
+            }
+            if looked >= 20 && read("other.txt").contains('d') {
+                answers.person_says(1, true);
+            }
+        }
+    });
+    assert!(over.passed(), "{over:?}");
+    assert!(looked >= 20);
+    let ran: String = read("ran.txt").split_whitespace().collect();
+    assert_eq!(ran, "abc");
+}
+
+#[test]
+fn a_step_refused_stops_what_follows() {
+    let folder = Folder::new("refused");
+    let (answers, stop) = (Answers::default(), AtomicBool::new(false));
+    let over = asks(&folder.0, &answers, &stop, &mut |said| {
+        if *said == Said::Asks(1) {
+            answers.person_says(1, false);
+            // Too late: the first answer counts.
+            answers.person_says(1, true);
+        }
+    });
+    assert_eq!(over.steps[1].how, How::Refused);
+    assert_eq!(over.steps[2].how, How::Skipped(1));
+    assert_eq!(over.broken, Some(1));
+    // With nobody to ask, the answer is no.
+    let (over, _) = all(&folder.0, &asking(), &AtomicBool::new(false));
+    assert_eq!(over.steps[1].how, How::Refused);
+}
+
+#[test]
+fn a_question_ends_with_the_run() {
+    let folder = Folder::new("asks-stopped");
+    let (answers, stop) = (Answers::default(), AtomicBool::new(false));
+    let over = asks(&folder.0, &answers, &stop, &mut |said| {
+        if *said == Said::Asks(1) {
+            stop.store(true, Ordering::Relaxed);
+        }
+    });
+    assert_eq!(over.steps[1].how, How::Stopped);
+    // Another step fails: there is nothing to agree to any more.
+    let mut fails = asking();
+    fails.steps[3].act = command("exit 3");
+    let with = With {
+        root: &folder.0,
+        exclude: &Exclude::default(),
+        may: &|| true,
+        keys: &Keys::default(),
+        answers: Some(&answers),
+    };
+    let over = run(&fails, &with, &AtomicBool::new(false), &mut |_| {});
+    assert_eq!(over.steps[1].how, How::Skipped(3));
 }

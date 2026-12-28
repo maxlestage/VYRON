@@ -74,6 +74,11 @@ struct StepKept {
     on: Vec<String>,
     limit: Option<Duration>,
     tries: u32,
+    #[serde(default)]
+    ask: Option<String>,
+    /// The names of its keys: their values are kept nowhere here.
+    #[serde(default)]
+    keys: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -100,6 +105,8 @@ enum HowKept {
     NotAll,
     TimedOut(Duration),
     Stopped,
+    Refused,
+    NoKey(String),
     NotStarted(String),
     Lost,
     Skipped(usize),
@@ -131,6 +138,8 @@ impl From<&Workflow> for WorkflowKept {
                 on: step.on.iter().map(|on| on.word().to_owned()).collect(),
                 limit: step.limit,
                 tries: step.tries,
+                ask: step.ask.clone(),
+                keys: step.keys.clone(),
             }
         };
         WorkflowKept {
@@ -168,6 +177,8 @@ impl WorkflowKept {
                 on: step.on.iter().map(on).collect::<Option<_>>()?,
                 limit: step.limit,
                 tries: step.tries,
+                ask: step.ask,
+                keys: step.keys,
                 line: 1,
             })
         };
@@ -203,6 +214,8 @@ impl From<&How> for HowKept {
             How::NotAll => HowKept::NotAll,
             How::TimedOut(limit) => HowKept::TimedOut(*limit),
             How::Stopped => HowKept::Stopped,
+            How::Refused => HowKept::Refused,
+            How::NoKey(name) => HowKept::NoKey(name.clone()),
             How::NotStarted(why) => HowKept::NotStarted(why.clone()),
             How::Lost => HowKept::Lost,
             How::Skipped(at) => HowKept::Skipped(*at),
@@ -231,6 +244,8 @@ impl HowKept {
             HowKept::NotAll => How::NotAll,
             HowKept::TimedOut(limit) => How::TimedOut(limit),
             HowKept::Stopped => How::Stopped,
+            HowKept::Refused => How::Refused,
+            HowKept::NoKey(name) => How::NoKey(name),
             HowKept::NotStarted(why) => How::NotStarted(why),
             HowKept::Lost => How::Lost,
             HowKept::Skipped(at) => How::Skipped(at),
@@ -300,10 +315,14 @@ impl Past {
         })
     }
 
-    /// Whether what is left of it can be done: it was cut, by the end of
-    /// VYRON or by the person.
+    /// Whether what is left of it can be done: it was cut by the end of
+    /// VYRON or by the person, who can also agree now to what they refused,
+    /// and give the key that was not there.
     pub fn can_resume(&self) -> bool {
-        let stopped = |step: &PastStep| step.left.as_ref().is_some_and(|l| l.how == How::Stopped);
+        let stopped = |step: &PastStep| {
+            let how = step.left.as_ref().map(|left| &left.how);
+            matches!(how, Some(How::Stopped | How::Refused | How::NoKey(_)))
+        };
         match self.stands {
             Stands::Runs => false,
             Stands::Interrupted => true,
@@ -332,6 +351,8 @@ impl Past {
                 How::Stopped => Was::Cut,
                 // Looked at again: it depends on the others only.
                 How::Skipped(_) | How::Aside(_) => Was::Waiting,
+                // Neither started.
+                How::Refused | How::NoKey(_) => Was::Waiting,
                 How::Passed
                 | How::Failed(_)
                 | How::Found(..)
@@ -484,7 +505,8 @@ impl Pen {
                 }
                 return;
             }
-            Said::Goes(_) | Said::Again(..) => return,
+            // Asked again if it is cut there.
+            Said::Goes(_) | Said::Again(..) | Said::Asks(_) => return,
             Said::Starts(step) => Line::Starts {
                 step: *step,
                 at: now(),

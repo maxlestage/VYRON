@@ -1,9 +1,12 @@
 //! Goes through the steps of a workflow.
 
 use crate::file::{Act, Check, Step, When, Workflow};
+use crate::keys::Keys;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{SyncSender, sync_channel};
+use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use vyron_core::process::{self, Ended, Order, Outputs};
 use vyron_filesystem::Exclude;
@@ -21,12 +24,40 @@ pub struct With<'a> {
     pub exclude: &'a Exclude,
     /// Whether it may still run: asked again before each command.
     pub may: &'a (dyn Fn() -> bool + Sync),
+    /// The keys the person gave for the steps that ask for some.
+    pub keys: &'a Keys,
+    /// Where the person answers to the steps that wait for an agreement;
+    /// with none, nobody is there to agree, and they are refused.
+    pub answers: Option<&'a Answers>,
+}
+
+/// What the person answers to the steps that wait for an agreement. A clone
+/// is the same: one is for the window, the other for what runs.
+#[derive(Debug, Clone, Default)]
+pub struct Answers(Arc<Mutex<HashMap<usize, bool>>>);
+
+impl Answers {
+    /// The person agrees, or not, that this step starts. To be called from
+    /// the click of a person and from nowhere else: `only_the_click_of_the_person_agrees_for_a_step` of
+    /// `vyron-core` looks at who does.
+    pub fn person_says(&self, step: usize, yes: bool) {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        // The first answer counts: the step may have started from it.
+        all.entry(step).or_insert(yes);
+    }
+
+    fn take(&self, step: usize) -> Option<bool> {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        all.remove(&step)
+    }
 }
 
 /// What happens as it goes. A step is named by its place in
 /// [`Workflow::steps`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Said {
+    /// A step waits for the person to agree: [`Answers::person_says`].
+    Asks(usize),
     /// A step starts.
     Starts(usize),
     /// A line written by its command.
@@ -57,6 +88,10 @@ pub enum How {
     TimedOut(Duration),
     /// The person stopped it.
     Stopped,
+    /// The person did not agree that it starts.
+    Refused,
+    /// It asks for this key, that was not given.
+    NoKey(String),
     /// Its command did not start, and why.
     NotStarted(String),
     /// The system lost its command from sight: nobody knows how it ended.
@@ -86,6 +121,8 @@ impl How {
             | How::NotAll
             | How::TimedOut(_)
             | How::Stopped
+            | How::Refused
+            | How::NoKey(_)
             | How::NotStarted(_)
             | How::Lost
             | How::Skipped(_) => false,
@@ -159,6 +196,9 @@ const AT_ONCE: usize = 4;
 /// end waits too, and does not fill the memory.
 const WAITING: usize = 256;
 
+/// How often the answer of the person is looked for.
+const ANSWER: Duration = Duration::from_millis(50);
+
 /// Runs a workflow to its end and tells `say` what happens, on this thread.
 ///
 /// The steps that wait for nobody run at the same time. Once one does not
@@ -209,6 +249,7 @@ pub fn go_on(
     let at_once = workflow.at_once.unwrap_or(cores.clamp(1, AT_ONCE));
     let mut way = Way {
         steps: &workflow.steps,
+        agreed: vec![false; workflow.steps.len()],
         states: states.collect(),
         broken: before.broken,
     };
@@ -219,6 +260,15 @@ pub fn go_on(
             while let Some((at, next)) = way.next(at_once, stop.load(Ordering::Relaxed)) {
                 let how = match next {
                     Next::Leave(how) => how,
+                    Next::Ask => {
+                        way.states[at] = State::Asks {
+                            cut: matches!(way.states[at], State::Cut),
+                        };
+                        // An answer comes after its question.
+                        let _ = with.answers.and_then(|answers| answers.take(at));
+                        say(Said::Asks(at));
+                        continue;
+                    }
                     Next::Run => {
                         say(Said::Starts(at));
                         way.states[at] = State::Runs;
@@ -244,20 +294,31 @@ pub fn go_on(
                 };
                 way.ends(at, Left::nothing(how), say);
             }
-            if !way.runs() {
+            if way.answered(with.answers, stop.load(Ordering::Relaxed), say) {
+                continue;
+            }
+            let asks = way.asks();
+            if !way.runs() && asks.is_none() {
                 break;
             }
-            match heard.recv() {
-                Ok(Said::Ends(at, left)) => way.ends(at, left, say),
-                Ok(said) => say(said),
+            let word = match asks {
+                None => heard.recv().map_err(RecvTimeoutError::from),
+                Some(_) => heard.recv_timeout(ANSWER),
+            };
+            match (word, asks) {
+                (Ok(Said::Ends(at, left)), _) => way.ends(at, left, say),
+                (Ok(said), _) => say(said),
+                // The time to look at what may stop it.
+                (Err(RecvTimeoutError::Timeout), Some(at)) => say(Said::Goes(at)),
+                (Err(RecvTimeoutError::Timeout), None) => {}
                 // `tell` is there: it does not come.
-                Err(_) => break,
+                (Err(RecvTimeoutError::Disconnected), _) => break,
             }
         }
     });
     let steps = way.states.into_iter().map(|state| match state {
         State::Over(left) => left,
-        State::Waits | State::Cut | State::Runs => Left::nothing(How::Lost),
+        State::Waits | State::Cut | State::Asks { .. } | State::Runs => Left::nothing(How::Lost),
     });
     Over {
         steps: steps.collect(),
@@ -270,6 +331,8 @@ pub fn go_on(
 struct Way<'a> {
     steps: &'a [Step],
     states: Vec<State>,
+    /// Those the person agreed to.
+    agreed: Vec<bool>,
     /// The first that did not pass.
     broken: Option<usize>,
 }
@@ -278,6 +341,10 @@ enum State {
     Waits,
     /// It waits, and its turn came already, before its run was cut.
     Cut,
+    /// It waits for the person to agree. `cut`: it was [`State::Cut`].
+    Asks {
+        cut: bool,
+    },
     Runs,
     Over(Left),
 }
@@ -285,12 +352,55 @@ enum State {
 /// What to do with a step whose turn came.
 enum Next {
     Run,
+    Ask,
     Leave(How),
 }
 
 impl Way<'_> {
     fn runs(&self) -> bool {
         self.states.iter().any(|s| matches!(s, State::Runs))
+    }
+
+    /// The first step that waits for the person.
+    fn asks(&self) -> Option<usize> {
+        let asks = |state: &State| matches!(state, State::Asks { .. });
+        self.states.iter().position(asks)
+    }
+
+    /// Looks at what the person answered; whether something changed. A
+    /// question is withdrawn once its step has nothing to do any more.
+    fn answered(
+        &mut self,
+        answers: Option<&Answers>,
+        stopped: bool,
+        say: &mut dyn FnMut(Said),
+    ) -> bool {
+        for at in 0..self.states.len() {
+            let State::Asks { cut } = self.states[at] else {
+                continue;
+            };
+            if stopped {
+                self.ends(at, Left::nothing(How::Stopped), say);
+                return true;
+            }
+            self.states[at] = if cut { State::Cut } else { State::Waits };
+            if let Next::Leave(how) = self.turn(at, stopped) {
+                self.ends(at, Left::nothing(how), say);
+                return true;
+            }
+            match answers.map_or(Some(false), |answers| answers.take(at)) {
+                None => self.states[at] = State::Asks { cut },
+                Some(true) => {
+                    self.agreed[at] = true;
+                    return true;
+                }
+                Some(false) => {
+                    self.ends(at, Left::nothing(How::Refused), say);
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// The next step whose turn came: those it needs are over, and there is
@@ -304,12 +414,21 @@ impl Way<'_> {
             waits && self.steps[*at].needs.iter().all(over)
         });
         let mut all = ready.map(|at| (at, self.turn(at, stopped)));
-        // One that is left takes no room.
-        all.find(|(_, next)| running < at_once || matches!(next, Next::Leave(_)))
+        // One that is left, or that waits for the person, takes no room.
+        all.find(|(_, next)| running < at_once || !matches!(next, Next::Run))
     }
 
     /// What becomes of a step, now that those it needs are over.
     fn turn(&self, at: usize, stopped: bool) -> Next {
+        let asks = self.steps[at].ask.is_some() && !self.agreed[at] && !stopped;
+        match self.may(at, stopped) {
+            Next::Run if asks => Next::Ask,
+            next => next,
+        }
+    }
+
+    /// What becomes of it but for the agreement of the person.
+    fn may(&self, at: usize, stopped: bool) -> Next {
         let step = &self.steps[at];
         if !step.on.is_empty() && !step.on.iter().any(|system| system.is_here()) {
             return Next::Leave(How::Aside(Aside::Elsewhere));
@@ -329,7 +448,7 @@ impl Way<'_> {
         }
         let failed = |need: &usize| match &self.states[*need] {
             State::Over(left) => !left.how.is_fine(),
-            State::Waits | State::Cut | State::Runs => false,
+            State::Waits | State::Cut | State::Asks { .. } | State::Runs => false,
         };
         match step.when {
             When::Always => Next::Run,
@@ -397,9 +516,12 @@ fn one(at: usize, step: &Step, with: &With, stop: &AtomicBool, say: &mut dyn FnM
             };
         }
     };
+    if let Some(name) = with.keys.lacks(&step.keys) {
+        return Left::nothing(How::NoKey(name.clone()));
+    }
     let mut tried = 1;
     loop {
-        let mut left = once(at, command, step.limit, with, stop, say);
+        let mut left = once(at, command, step, with, stop, say);
         (left.tries, left.took) = (
             tried,
             if tried > 1 {
@@ -439,7 +561,7 @@ fn waited(tried: u32, stop: &AtomicBool) -> bool {
 fn once(
     at: usize,
     command: &str,
-    limit: Option<Duration>,
+    step: &Step,
     with: &With,
     stop: &AtomicBool,
     say: &mut dyn FnMut(Said),
@@ -448,25 +570,33 @@ fn once(
         Ok(id) => id,
         Err(e) => return Left::nothing(How::NotStarted(e.to_string())),
     };
+    // By the environment: a command line is seen by every program.
+    let key = |name: &String| (name.into(), with.keys.get(name).map(Into::into));
+    let mut veil = with.keys.veil();
     let order = Order {
         id,
         command: command.to_owned(),
         through: Vec::new(),
         folder: with.root.to_path_buf(),
-        limit,
-        env: Vec::new(),
+        limit: step.limit,
+        env: step.keys.iter().map(key).collect(),
         outputs: Outputs::Together,
         may: with.may,
     };
     let done = process::run(order, stop, &mut |step| match step {
         process::Step::Line(line) => {
-            say(Said::Line(at, String::from_utf8_lossy(line).into_owned()));
+            if let Some(line) = veil.hides(line) {
+                say(Said::Line(at, line));
+            }
         }
         process::Step::Started(_) | process::Step::Tick => say(Said::Goes(at)),
     });
+    if let Some(line) = veil.rest() {
+        say(Said::Line(at, line));
+    }
     Left {
         id: Some(done.id()),
-        how: how(done.ended(), limit),
+        how: how(done.ended(), step.limit),
         took: done.took(),
         tries: 1,
     }

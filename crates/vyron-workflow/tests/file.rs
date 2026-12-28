@@ -160,7 +160,8 @@ fn a_word_that_is_not_known_is_a_fault_not_a_silence() {
     // A misspelt `needs` would run steps in an order nobody asked for.
     let text = chain(&[("a", None)]) + "need = [\"b\"]\n";
     let known = [
-        "id", "name", "run", "task", "check", "needs", "when", "on", "limit", "tries",
+        "id", "name", "run", "task", "check", "needs", "when", "on", "limit", "tries", "ask",
+        "keys",
     ];
     let known = known.map(str::to_owned).to_vec();
     assert_eq!(wrong(&text), [(9, Wrong::NoWord(word("need"), known))]);
@@ -294,4 +295,29 @@ fn a_value_that_does_not_suit_its_word_is_told_with_those_that_do() {
             (9, Wrong::OnlyCommand("tries")),
         ]
     );
+}
+
+#[test]
+fn a_step_names_its_keys_and_what_it_asks() {
+    let text = chain(&[("a", None)]);
+    let good = format!("{text}ask = \" Publish? \"\nkeys = [\"TOKEN\", \"_b2\"]\n");
+    let all = read(&good, &[]).unwrap();
+    assert_eq!(all[0].steps[0].ask.as_deref(), Some("Publish?"));
+    assert_eq!(all[0].steps[0].keys, ["TOKEN", "_b2"]);
+    let bad = |name: &str| Wrong::BadKey(name.into());
+    let what = |more: &str| -> Vec<Wrong> {
+        let faults = wrong(&format!("{text}{more}\n")).into_iter();
+        faults.map(|(_, what)| what).collect()
+    };
+    for name in ["", "2A", "A-B", "É", "A=B", "A B"] {
+        assert_eq!(what(&format!("keys = [\"{name}\"]")), [bad(name)]);
+    }
+    // The same one for Windows.
+    assert_eq!(what("keys = [\"Token\", \"TOKEN\"]"), [bad("TOKEN")]);
+    assert_eq!(what("ask = \"  \""), [Wrong::Missing("ask".into())]);
+    // A value has no place in the file.
+    assert_eq!(what("keys = { TOKEN = \"abc\" }").len(), 1);
+    let check = "format = 1\n[[workflow]]\nid = \"w\"\n[[workflow.step]]\nid = \"a\"\n\
+                 check = \"secrets\"\nask = \"Go?\"\nkeys = [\"TOKEN\"]\n";
+    assert_eq!(wrong(check), [(8, Wrong::OnlyCommand("keys"))]);
 }

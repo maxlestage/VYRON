@@ -26,6 +26,9 @@ const MOST_TRIES: i64 = 10;
 /// The most steps that run at the same time.
 const MOST_AT_ONCE: i64 = 16;
 
+/// The most keys a step is given.
+const MOST_KEYS: usize = 20;
+
 /// Steps, and what each of them waits for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Workflow {
@@ -61,6 +64,11 @@ pub struct Step {
     pub limit: Option<Duration>,
     /// How many times its command is tried at most, from 1.
     pub tries: u32,
+    /// What the person has to agree to before it starts.
+    pub ask: Option<String>,
+    /// The keys its command is given, by the name of their variable. Their
+    /// value is nowhere in the file.
+    pub keys: Vec<String>,
     /// The line of the file it starts at, from 1.
     pub line: usize,
 }
@@ -86,6 +94,8 @@ impl Step {
             on: Vec::new(),
             limit: None,
             tries: 1,
+            ask: None,
+            keys: Vec::new(),
             line: 1,
         }
     }
@@ -221,6 +231,8 @@ pub enum Wrong {
     BadValue(&'static str, String, String),
     /// A word that says how to run a command, in a step that runs none.
     OnlyCommand(&'static str),
+    /// A name a variable cannot have.
+    BadKey(String),
     /// A step that waits for a failure, and for no step.
     WaitsNobody(String),
     /// Steps that wait for each other: the first one again at the end.
@@ -250,6 +262,7 @@ impl Fault {
             Wrong::NoNeed(id) => fill(t.wf_no_need, &[id]),
             Wrong::BadValue(word, value, can) => fill(t.wf_bad_value, &[value, word, can]),
             Wrong::OnlyCommand(word) => fill(t.wf_only_command, &[word]),
+            Wrong::BadKey(name) => fill(t.wf_bad_key, &[name]),
             Wrong::WaitsNobody(id) => fill(t.wf_waits_nobody, &[id]),
             Wrong::Circle(ids) => fill(t.wf_circle, &[&ids.join(" → ")]),
         };
@@ -298,6 +311,9 @@ struct WrittenStep {
     on: Vec<Spanned<String>>,
     limit: Option<Spanned<String>>,
     tries: Option<Spanned<i64>>,
+    ask: Option<Spanned<String>>,
+    #[serde(default)]
+    keys: Vec<Spanned<String>>,
 }
 
 /// The workflows of a file, or all that is wrong in it. `tasks`: those of the
@@ -542,9 +558,29 @@ impl Reader<'_> {
         if written.check.is_some() {
             let limit = written.limit.as_ref().map(|said| ("limit", said.span()));
             let tries = written.tries.as_ref().map(|said| ("tries", said.span()));
-            for (word, at) in limit.into_iter().chain(tries) {
+            let keys = written.keys.first().map(|said| ("keys", said.span()));
+            for (word, at) in limit.into_iter().chain(tries).chain(keys) {
                 self.fault(&at, Wrong::OnlyCommand(word));
             }
+        }
+        let ask = written.ask.map(|said| {
+            let text = said.get_ref().trim().to_owned();
+            if text.is_empty() {
+                self.fault(&said.span(), Wrong::Missing("ask".to_owned()));
+            }
+            text
+        });
+        let mut keys: Vec<String> = Vec::new();
+        for said in &written.keys {
+            let name = said.get_ref();
+            // Windows does not tell the capitals apart in these names.
+            if !is_variable(name) || keys.iter().any(|k| k.eq_ignore_ascii_case(name)) {
+                self.fault(&said.span(), Wrong::BadKey(name.clone()));
+            } else if keys.len() == MOST_KEYS {
+                self.fault(&said.span(), Wrong::TooMany(MOST_KEYS));
+                break;
+            }
+            keys.push(name.clone());
         }
         // Each fault of the step is told, not the first one only.
         let act = match (written.run, written.task, written.check) {
@@ -582,9 +618,21 @@ impl Reader<'_> {
             on,
             limit,
             tries: tries.unwrap_or(1),
+            ask,
+            keys,
             line: self.place.line(&written.id.span()),
         }
     }
+}
+
+/// Whether a variable can have this name on every system: letters without
+/// accent, digits and `_`, no digit first.
+fn is_variable(name: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    name.len() <= 100
+        && name.chars().all(plain)
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && !name.is_empty()
 }
 
 /// A time as a person writes it: a whole number, then `s`, `m` or `h`. At

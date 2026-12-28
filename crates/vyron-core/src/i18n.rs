@@ -9291,6 +9291,54 @@ pub struct Strings {
     /// A text of the workflows.
     pub wf_unforgotten: &'static str,
     /// A text of the workflows.
+    pub wf_bad_key: &'static str,
+    /// A text of the workflows.
+    pub wf_h_refused: &'static str,
+    /// A text of the workflows.
+    pub wf_h_no_key: &'static str,
+    /// A text of the workflows.
+    pub wf_h_asks: &'static str,
+    /// A text of the workflows.
+    pub wf_t_ask: &'static str,
+    /// A text of the workflows.
+    pub wf_t_keys: &'static str,
+    /// A text of the workflows.
+    pub wf_asks_now: &'static str,
+    /// A text of the workflows.
+    pub wf_asks_why: &'static str,
+    /// A text of the workflows.
+    pub wf_agree: &'static str,
+    /// A text of the workflows.
+    pub wf_refuse: &'static str,
+    /// A text of the workflows.
+    pub wf_keys: &'static str,
+    /// A text of the workflows.
+    pub wf_keys_title: &'static str,
+    /// A text of the workflows.
+    pub wf_keys_why: &'static str,
+    /// A text of the workflows.
+    pub wf_key_for: &'static str,
+    /// A text of the workflows.
+    pub wf_key_new: &'static str,
+    /// A text of the workflows.
+    pub wf_key_kept: &'static str,
+    /// A text of the workflows.
+    pub wf_key_asked: &'static str,
+    /// A text of the workflows.
+    pub wf_key_forget: &'static str,
+    /// A text of the workflows.
+    pub wf_give: &'static str,
+    /// A text of the workflows.
+    pub wf_keys_reading: &'static str,
+    /// A text of the workflows.
+    pub wf_keys_locked: &'static str,
+    /// A text of the workflows.
+    pub wf_keys_none: &'static str,
+    /// A text of the workflows.
+    pub wf_key_unkept: &'static str,
+    /// A text of the workflows.
+    pub wf_key_still: &'static str,
+    /// A text of the workflows.
     pub wf_h_timed_out: &'static str,
     /// A text of the workflows.
     pub wf_h_elsewhere: &'static str,

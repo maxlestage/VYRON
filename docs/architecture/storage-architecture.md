@@ -59,6 +59,8 @@ Chaque exécution a son fichier, `workflows/<projet>/<heure>-<hasard>.jsonl`. Un
 
 **Ce qui y est** : les étapes et leurs commandes, comment chacune a fini, en combien de temps, et ses 200 dernières lignes de sortie, de 1 000 caractères au plus, passées par le masque des secrets. Vos seuls droits. Les cinquante dernières exécutions de chaque projet sont gardées ; *Effacer l'historique* les retire toutes.
 
+**Ce qui n'y est jamais** : la valeur d'une clé donnée à une étape. Le fichier garde son nom ; la clé, et les commandes auxquelles vous l'avez donnée, sont dans le trousseau du système, sous `workflow:<projet>:<nom>`.
+
 **Deux fenêtres** : celle qui exécute tient un verrou que le système relâche si elle meurt. L'autre voit que l'exécution avance ailleurs, et ne peut ni la reprendre ni l'effacer.
 
 ## Ajouter quelque chose à garder

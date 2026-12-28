@@ -40,6 +40,8 @@ pub struct Fake {
     pub picked: Option<PathBuf>,
     /// The folder of the files VYRON keeps for itself, if it keeps some.
     pub kept: Option<PathBuf>,
+    /// The keychain of the system, if there is one.
+    pub vault: Option<Arc<vyron_settings::MemoryVault>>,
     /// What is known of the project; when it is none, it is looked for at
     /// once in the files kept.
     pub project: Option<Known>,
@@ -172,6 +174,14 @@ impl Host for Fake {
     }
     fn kept_file(&self, name: &str) -> Option<PathBuf> {
         Some(self.kept.as_ref()?.join(name))
+    }
+    fn workflow_keys(&self) -> vyron_settings::Drawer {
+        let none = Path::new("no/such/keys.toml");
+        let keys = match &self.vault {
+            Some(vault) => vyron_settings::Keys::open(none, vault.clone()),
+            None => vyron_settings::Keys::default(),
+        };
+        keys.drawer("workflow")
     }
     fn project(&self, root: &Path) -> Known {
         let at_once = || {

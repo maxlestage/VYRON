@@ -1226,7 +1226,7 @@ impl Allowed {
 pub fn runs_code(path: &str) -> bool {
     let lower = vyron_understand::ci::spelled(path);
     let name = lower.rsplit('/').next().unwrap_or(&lower);
-    const NAMES: [&str; 23] = [
+    const NAMES: [&str; 24] = [
         "build.rs",
         "cargo.toml",
         "package.json",
@@ -1250,6 +1250,8 @@ pub fn runs_code(path: &str) -> bool {
         ".envrc",
         ".pre-commit-config.yaml",
         "vite.config.js",
+        // Its steps run commands, and some are given the keys of the person.
+        "vyron.workflow.toml",
     ];
     const EXTENSIONS: [&str; 6] = [".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd"];
     const FOLDERS: [&str; 5] = [

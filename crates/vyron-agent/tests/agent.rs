@@ -680,6 +680,19 @@ fn a_file_that_runs_code_waits_for_the_person() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// The workflows of a project run commands with the keys of the person: an
+/// agent does not change one without them, wherever it is.
+#[test]
+fn a_workflow_of_vyron_is_a_file_that_runs_code() {
+    for path in [
+        "vyron.workflow.toml",
+        "Vyron.Workflow.TOML",
+        "sub/vyron.workflow.toml",
+    ] {
+        assert!(vyron_agent::runs_code(path), "{path}");
+    }
+}
+
 /// « Always » is for the command allowed, not for every command after it.
 #[test]
 fn always_allows_the_same_command_only() {
