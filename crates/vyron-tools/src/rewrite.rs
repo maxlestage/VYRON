@@ -14,6 +14,12 @@ use vyron_filesystem::{By, Changes, Encoding, LineEnding};
 use vyron_panel::host::Host;
 use vyron_panel::task::{Ended, Task, Writes};
 
+/// The text that `rewrite_file` would change; none when it cannot be read
+/// whole.
+pub(crate) fn text_in(path: &Path) -> Option<String> {
+    held(path).ok().map(|(read, _)| read.text)
+}
+
 /// Writes the file `rel` of the project again, as `change` makes it from what
 /// it holds; one that is not there is made. When it cannot be, it is left as
 /// it is and the window says why: gives whether it was written.

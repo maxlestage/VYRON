@@ -314,7 +314,14 @@ pub enum Wrong {
 impl Fault {
     /// It in words, with its line.
     pub fn said(&self, t: &Strings) -> String {
-        let what = match &self.what {
+        fill(t.wf_line, &[&self.line, &self.what.said(t)])
+    }
+}
+
+impl Wrong {
+    /// It in words.
+    pub fn said(&self, t: &Strings) -> String {
+        match self {
             Wrong::Unreadable(why) => fill(t.wf_unreadable, &[why]),
             Wrong::NoWord(word, known) => fill(t.wf_no_word, &[word, &known.join(", ")]),
             Wrong::Missing(word) => fill(t.wf_missing, &[word]),
@@ -338,8 +345,7 @@ impl Fault {
             Wrong::BadKey(name) => fill(t.wf_bad_key, &[name]),
             Wrong::WaitsNobody(id) => fill(t.wf_waits_nobody, &[id]),
             Wrong::Circle(ids) => fill(t.wf_circle, &[&ids.join(" → ")]),
-        };
-        fill(t.wf_line, &[&self.line, &what])
+        }
     }
 }
 

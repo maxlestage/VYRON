@@ -363,7 +363,12 @@ impl<T: 'static> Stage<T> {
     /// hint), in place of what it held.
     #[track_caller]
     pub fn write(&mut self, label: &str, text: &str) {
-        self.click(label);
+        self.write_at(self.place(label), text);
+    }
+
+    /// Writes `text` in the field at a place, in place of what it held.
+    pub fn write_at(&mut self, at: Pos2, text: &str) {
+        self.click_at(at);
         self.key(Key::A, Modifiers::COMMAND);
         self.h.event(Event::Text(text.to_owned()));
         self.draw();

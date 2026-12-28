@@ -33,6 +33,7 @@
 
 mod again;
 mod alone;
+mod edit;
 mod file;
 mod history;
 mod keys;
@@ -44,6 +45,7 @@ mod walled;
 
 pub use again::{Again, Doing, Remade, Unmade, again};
 pub use alone::{Agreed, Alone};
+pub use edit::{Change, Changed, Refused, Sheet, Work, change, sheet};
 pub use file::{
     Act, Check, FILE, FORMAT, Fault, Inside, Start, Step, System, When, Workflow, Wrong, read,
 };

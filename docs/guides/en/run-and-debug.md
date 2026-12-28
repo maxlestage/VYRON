@@ -37,7 +37,7 @@ group = "run"   # build, test, run or other
 
 ## Check everything in one gesture
 
-*Tools › Workflows* runs several steps one after the other (format, analysis, secrets, tests, build) and stops at the first that fails. They are drawn there, linked to what they wait for; a click on one shows what it writes. The project writes them in `vyron.workflow.toml`, at its root; if it has none, the window offers you one, made from what the project already knows how to do.
+*Tools › Workflows* runs several steps one after the other (format, analysis, secrets, tests, build) and stops at the first that fails. They are drawn there, linked to what they wait for; a click on one shows what it writes, and *Change* sets or links it without touching the rest of the file. The project writes them in `vyron.workflow.toml`, at its root; if it has none, the window offers you one, made from what the project already knows how to do.
 
 ```toml
 format = 1

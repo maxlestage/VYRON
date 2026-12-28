@@ -9725,6 +9725,76 @@ pub struct Strings {
     pub wf_drawn: &'static str,
     /// Workflows: The button that shows the steps in a list.
     pub wf_listed: &'static str,
+    /// Changes the step shown.
+    pub wf_c_change: &'static str,
+    /// Adds a step after the one shown.
+    pub wf_c_add: &'static str,
+    /// The title of the form of a new step.
+    pub wf_c_new: &'static str,
+    /// The title of the form of a step: its name.
+    pub wf_c_of: &'static str,
+    /// Setting of a step: its name.
+    pub wf_c_name: &'static str,
+    /// Setting of a step: what it does.
+    pub wf_c_does: &'static str,
+    /// It runs a command.
+    pub wf_c_run: &'static str,
+    /// Hint of the field of the command.
+    pub wf_c_run_hint: &'static str,
+    /// It runs a task of the project.
+    pub wf_c_task: &'static str,
+    /// It is a check that VYRON does.
+    pub wf_c_check: &'static str,
+    /// Setting of a step: those it waits for.
+    pub wf_c_waits: &'static str,
+    /// How to link the steps.
+    pub wf_c_waits_hint: &'static str,
+    /// Why a step cannot be waited for: its name.
+    pub wf_c_round: &'static str,
+    /// Setting of a step: when it runs.
+    pub wf_c_when: &'static str,
+    /// It runs when those it waits for passed.
+    pub wf_c_passed: &'static str,
+    /// Setting of a step: the systems it is for.
+    pub wf_c_on: &'static str,
+    /// Setting of a step: the longest it lasts.
+    pub wf_c_limit: &'static str,
+    /// Setting of a step: how many tries.
+    pub wf_c_tries: &'static str,
+    /// Setting of a step: what the person agrees to.
+    pub wf_c_ask: &'static str,
+    /// Hint of the question of a step.
+    pub wf_c_ask_hint: &'static str,
+    /// Setting of a step: the files it reads.
+    pub wf_c_files: &'static str,
+    /// Setting of a step: what it makes.
+    pub wf_c_makes: &'static str,
+    /// Setting of a step: what is kept.
+    pub wf_c_keep: &'static str,
+    /// Setting of a step: its keys.
+    pub wf_c_keys: &'static str,
+    /// Setting of a step: its wall.
+    pub wf_c_wall: &'static str,
+    /// Puts the step behind a wall.
+    pub wf_c_wall_box: &'static str,
+    /// Whether it reaches the Internet from behind its wall.
+    pub wf_c_internet: &'static str,
+    /// Takes the step away.
+    pub wf_c_remove: &'static str,
+    /// What removing a step does.
+    pub wf_c_remove_why: &'static str,
+    /// Said once the file is written: its name.
+    pub wf_c_written: &'static str,
+    /// Said when the file could not be written: its name.
+    pub wf_c_unwritten: &'static str,
+    /// Said when the file is not the one shown any more.
+    pub wf_c_moved: &'static str,
+    /// Said when the file has a form that is not changed here: its name.
+    pub wf_c_by_hand: &'static str,
+    /// Puts back what the last change replaced.
+    pub wf_c_undo: &'static str,
+    /// Said once the change is undone.
+    pub wf_c_back: &'static str,
     /// Files kept: Nothing has this name ({}).
     pub kf_nothing: &'static str,
     /// Files kept: This file ({}) cannot be read, or is a link.

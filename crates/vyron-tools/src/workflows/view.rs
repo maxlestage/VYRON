@@ -1,5 +1,6 @@
 //! What the window of the workflows shows.
 
+use super::changing;
 use super::drawing::{self, Drawing};
 use super::given;
 use super::past::{Seen, when};
@@ -64,6 +65,12 @@ enum Asked {
     Open(PathBuf, usize),
     /// The steps in a list, or drawn.
     Listed(bool),
+    /// Changes this step; or adds one after it.
+    Change(usize, bool),
+    /// What was clicked in its form.
+    Changing(changing::Click),
+    /// Puts back what the last change replaced.
+    Undo,
 }
 
 /// Shows the window.
@@ -169,6 +176,11 @@ pub(super) fn window(
         }
         Some(Asked::Step(at)) => me.step = Some(at),
         Some(Asked::Listed(listed)) => me.listed = listed,
+        Some(Asked::Change(step, more)) => me.change(host, step, more),
+        Some(Asked::Changing(changing::Click::Back)) => me.changing = None,
+        Some(Asked::Changing(changing::Click::Save)) => me.save(host, false),
+        Some(Asked::Changing(changing::Click::Remove)) => me.save(host, true),
+        Some(Asked::Undo) => me.undo(host),
         Some(Asked::Open(file, line)) => {
             if let Some(root) = &me.root {
                 host.open_file(root.join(file), line.saturating_sub(1), 0);
@@ -219,6 +231,9 @@ fn contents(ui: &mut Ui, me: &mut WorkflowsState, t: &Strings, colors: &Palette)
     }
     if let Some(page) = &mut me.given {
         return given::page(ui, page, t, colors).map(Asked::Given);
+    }
+    if let Some(form) = &mut me.changing {
+        return changing::page(ui, form, t, colors).map(Asked::Changing);
     }
     if let Some(page) = &me.shelf {
         let workflows = match &me.page {
@@ -368,6 +383,9 @@ fn chain(
                 asked = Some(Asked::Redo);
             }
         }
+        if !running && !me.undone.is_empty() && ui.button(t.wf_c_undo).clicked() {
+            asked = Some(Asked::Undo);
+        }
         if let Page::Read(all) = &me.page {
             for one in all.iter().filter(|_| all.len() > 1) {
                 let chosen = Button::selectable(one.id == workflow.id, &one.name);
@@ -474,8 +492,32 @@ fn one(
                 asked = Some(Asked::Answer(looked, yes));
             }
         } else {
-            asked = said(ui, step, shown, terms.as_deref(), t, colors);
+            let now = !me.running() && matches!(me.kept.seen, Seen::Now);
+            let change = name(ui, step, now.then_some(looked), t);
+            asked = said(ui, step, shown, terms.as_deref(), t, colors).or(change);
         }
+    });
+    asked
+}
+
+/// The name of the step that is looked at; and the ways to change it, when it
+/// is the one `at` this place of the file.
+fn name(ui: &mut Ui, step: &Step, at: Option<usize>, t: &Strings) -> Option<Asked> {
+    let name = Label::new(RichText::new(&step.name).size(13.0).strong()).truncate();
+    let Some(at) = at else {
+        ui.add(name);
+        return None;
+    };
+    let mut asked = None;
+    let size = vec2(ui.available_width(), 24.0);
+    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+        if ui.button(t.wf_c_add).clicked() {
+            asked = Some(Asked::Change(at, true));
+        }
+        if ui.button(t.wf_c_change).clicked() {
+            asked = Some(Asked::Change(at, false));
+        }
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(name));
     });
     asked
 }
@@ -1032,7 +1074,6 @@ fn said(
     t: &Strings,
     colors: &Palette,
 ) -> Option<Asked> {
-    ui.add(Label::new(RichText::new(&step.name).size(13.0).strong()).truncate());
     let does = RichText::new(does(step, t)).size(12.0);
     ui.add(Label::new(does.color(colors.text_muted)).wrap());
     if let Some(terms) = terms {

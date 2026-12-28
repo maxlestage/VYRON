@@ -209,10 +209,12 @@ pub(super) fn show(
             let away = area.min.to_vec2();
             // The step shown stays in sight, whoever chose it.
             let last = ui.scope_id().with("wf-looked");
-            let before = ui.data_mut(|d| d.get_temp::<usize>(last));
-            if before != Some(looked) {
-                ui.data_mut(|d| d.insert_temp(last, looked));
-                if let Some(card) = drawing.cards.get(looked) {
+            let before = ui.data_mut(|d| d.get_temp::<(usize, Option<Rect>)>(last));
+            // Even when it goes elsewhere, linked in another way.
+            let now = (looked, drawing.cards.get(looked).copied());
+            if before != Some(now) {
+                ui.data_mut(|d| d.insert_temp(last, now));
+                if let Some(card) = now.1 {
                     ui.scroll_to_rect(card.translate(away).expand(PAD), None);
                 }
             }

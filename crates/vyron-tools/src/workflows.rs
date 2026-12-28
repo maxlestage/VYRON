@@ -7,6 +7,7 @@
 //! cut goes on from where it was.
 
 mod alone;
+mod changing;
 mod drawing;
 mod given;
 mod past;
@@ -16,6 +17,7 @@ mod view;
 pub use vyron_workflow::Start;
 
 use crate::measured::{AWAY, Away};
+use crate::rewrite::{rewrite_file, text_in};
 use past::{Kept, Seen};
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
@@ -165,6 +167,10 @@ pub struct WorkflowsState {
     given: Option<given::Page>,
     /// The files that were kept, when they are looked at.
     shelf: Option<shelf::Page>,
+    /// The step that is being changed, or added.
+    changing: Option<changing::Form>,
+    /// What the file held before each change made here, and after it.
+    undone: Vec<(String, String)>,
     /// Those that are to start by themselves.
     waits: alone::Waits,
     /// Those of the projects left.
@@ -208,6 +214,108 @@ impl WorkflowsState {
         self.kept.seen = Seen::Now;
         self.given = None;
         self.shelf = None;
+        // What was typed stays while it is about the same file.
+        if let (Some(form), Some(root)) = (&self.changing, &self.root)
+            && text_in(&root.join(FILE)).as_ref() != Some(&form.text)
+        {
+            self.changing = None;
+        }
+    }
+
+    /// Opens the form of a step, or of one `more` after it.
+    fn change(&mut self, host: &mut dyn Host, step: usize, more: bool) {
+        let t = host.strings();
+        let (Some(root), Some(workflow)) = (&self.root, self.workflow()) else {
+            return;
+        };
+        let tasks = tasks_of(root, &|inside| host.is_held(inside));
+        let text = text_in(&root.join(FILE)).unwrap_or_default();
+        // What is changed is what the person sees.
+        let same = read(&text, &tasks).is_ok_and(|all| self.page == Page::Read(all));
+        let form = same.then(|| {
+            let workflow = workflow.clone();
+            changing::Form::new(text, tasks, workflow, step, more, t)
+        });
+        match form.flatten() {
+            Some(form) => self.changing = Some(form),
+            None => self.moved(host),
+        }
+    }
+
+    /// The file is not the one that was shown any more.
+    fn moved(&mut self, host: &mut dyn Host) {
+        self.changing = None;
+        self.undone.clear();
+        self.look(host);
+        self.note = Some((Level::Warn, host.strings().wf_c_moved.to_owned()));
+    }
+
+    /// Writes what the person changed in the form; or takes its step away.
+    fn save(&mut self, host: &mut dyn Host, remove: bool) {
+        let t = host.strings();
+        let (Some(root), Some(mut form)) = (self.root.clone(), self.changing.take()) else {
+            return;
+        };
+        let what = match remove {
+            true => form.removal(),
+            false => Some(form.change()),
+        };
+        let Some(what) = what else {
+            return;
+        };
+        match form.done(what) {
+            Err(why) => {
+                form.note = changing::refused(why, t);
+                self.changing = Some(form);
+            }
+            Ok(done) => match self.puts(host, &root, &form.text, &done.text) {
+                Some(true) => {
+                    self.undone.push((form.text, done.text));
+                    self.look(host);
+                    let steps = self.workflow().map_or(&[][..], |w| &w.steps);
+                    let its = |step: &vyron_workflow::Step| Some(&step.id) == done.step.as_ref();
+                    self.step = steps.iter().position(its);
+                    self.note = Some((Level::Info, fill(t.wf_c_written, &[&FILE])));
+                }
+                Some(false) => self.moved(host),
+                None => {
+                    form.note = vec![fill(t.wf_c_unwritten, &[&FILE])];
+                    self.changing = Some(form);
+                }
+            },
+        }
+    }
+
+    /// Puts back what the file held before the last change made here.
+    fn undo(&mut self, host: &mut dyn Host) {
+        let (Some(root), Some((before, after))) = (self.root.clone(), self.undone.pop()) else {
+            return;
+        };
+        match self.puts(host, &root, &after, &before) {
+            Some(true) => {
+                self.step = None;
+                self.look(host);
+                let said = host.strings().wf_c_back.to_owned();
+                self.note = Some((Level::Info, said));
+            }
+            Some(false) => self.moved(host),
+            None => self.undone.push((before, after)),
+        }
+    }
+
+    /// Writes the file in place of this text; whether it held it. Nothing
+    /// when it could not be written: the window said why.
+    fn puts(&self, host: &mut dyn Host, root: &Path, old: &str, new: &str) -> Option<bool> {
+        if text_in(&root.join(FILE)).as_deref() != Some(old) {
+            return Some(false);
+        }
+        let change = |held: &str| match held == old {
+            true => new.to_owned(),
+            // By another hand, just now.
+            false => held.to_owned(),
+        };
+        let written = rewrite_file(host, root, Path::new(FILE), change);
+        written.then(|| text_in(&root.join(FILE)).as_deref() == Some(new))
     }
 
     /// Writes the first file of the project, the one that is shown.
@@ -442,12 +550,18 @@ impl WorkflowsState {
     }
 }
 
-/// What the file of a project says now. The tasks of a project inside that is
-/// `held`, not trusted with this one, do not count.
-fn page(root: &Path, held: &dyn Fn(&Path) -> bool, t: &Strings) -> Page {
-    let path = root.join(FILE);
+/// The tasks of a project, but those of a project inside that is `held`, not
+/// trusted with this one.
+fn tasks_of(root: &Path, held: &dyn Fn(&Path) -> bool) -> Vec<tasks::Task> {
     let mut tasks = tasks::detect(root).0;
     tasks.retain(|task| task.folder.as_os_str().is_empty() || !held(&root.join(&task.folder)));
+    tasks
+}
+
+/// What the file of a project says now.
+fn page(root: &Path, held: &dyn Fn(&Path) -> bool, t: &Strings) -> Page {
+    let path = root.join(FILE);
+    let tasks = tasks_of(root, held);
     let file = match std::fs::File::open(&path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -760,6 +874,8 @@ impl WorkflowsState {
         self.kept = Kept::default();
         self.given = None;
         self.shelf = None;
+        self.changing = None;
+        self.undone.clear();
         self.waits = alone::Waits::default();
     }
 }

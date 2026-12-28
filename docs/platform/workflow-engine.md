@@ -1,6 +1,6 @@
 # VYRON — les enchaînements
 
-*P3-01 à P3-07 et P3-16 à P3-18 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre ; le dessin est dans `workflows/drawing.rs`).*
+*P3-01 à P3-07 et P3-16 à P3-19 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre ; le dessin est dans `workflows/drawing.rs`, le formulaire dans `workflows/changing.rs`).*
 
 ## Ce que cela change
 Mise en forme, analyse, recherche de secrets, tests, construction : chacun se lançait à part, et c'était à vous de penser à tous. Un geste les lance maintenant dans l'ordre, et s'arrête au premier qui échoue ; ce qui n'attend personne avance en même temps. Le projet le décrit dans un fichier, que toute l'équipe partage.
@@ -85,6 +85,15 @@ Le fichier est lu en entier d'abord. **Toutes** ses erreurs sont montrées, chac
 - Une attente déjà dite par une autre n'a pas de flèche : si C attend B et que B attend A, « C attend A » n'ajoute rien.
 - Cliquez sur une carte : dessous, sa commande en entier, ses réglages, sa fin et ce qu'elle écrit, ou la question qu'elle vous pose. Sans choix de votre part, VYRON montre l'étape qui tourne, qui attend ou qui a échoué.
 - *Voir en liste* remet les étapes l'une sous l'autre ; *Voir le dessin* revient. Le choix vaut jusqu'à la fermeture de VYRON.
+
+## Changer une étape sans écrire le fichier
+- Sous le dessin, *Changer* ouvre les réglages de l'étape choisie et *Ajouter une étape après* en prépare une nouvelle. Le dessin du haut montre tout de suite ce que l'enchaînement devient ; rien n'est écrit avant *Enregistrer*.
+- Pour relier deux étapes, cochez celle qu'il faut attendre, ou cliquez sur elle dans le dessin. Celles qui attendent déjà la vôtre ne peuvent pas être choisies : elles s'attendraient l'une l'autre.
+- **Seuls les mots que vous changez sont écrits.** Le reste du fichier ne bouge pas d'un caractère : commentaires, lignes vides, ordre des mots, fins de ligne. Le commentaire d'un réglage retiré reste, sur sa propre ligne.
+- Une étape sans `needs` attend celle du dessus. Quand un ajout ou un retrait lui en donnerait une autre, VYRON écrit son `needs` : aucune étape ne se met à en attendre une autre sans que vous l'ayez demandé.
+- *Retirer cette étape* emporte aussi le commentaire juste au-dessus d'elle. Celles qui l'attendaient attendent ce qu'elle attendait.
+- Un réglage impossible est dit en mots et *Enregistrer* reste gris. Si le fichier a changé entre-temps, ou s'il a des changements non enregistrés dans l'éditeur, rien n'est écrit.
+- *Annuler la modification* remet le fichier d'avant, un changement après l'autre, tant que personne d'autre ne l'a touché.
 
 ## Reprendre, et retrouver
 - Chaque étape partie ou finie est notée aussitôt [sur le disque](../architecture/storage-architecture.md), avant que la suivante parte.
@@ -191,6 +200,6 @@ cargo run -p vyron-workflow --example run -- .
 Le programme fabriqué est alors gardé dans le dossier temporaire du système, sous `vyron-kept`.
 
 ## Ce qui n'y est pas encore
-- Modifier les étapes sur le dessin : il montre, le fichier décide (P3-19).
+- Changer sans écrire le fichier : le nom d'un enchaînement, ses départs automatiques, en ajouter un second. Un fichier dont les étapes ne sont pas sous `[[workflow.step]]` ne se change qu'à la main.
 - Un mur sous Windows. Une étape sans `writes` n'en a nulle part : elle reçoit les variables de VYRON, et ses clés en plus.
 - Partir à l'enregistrement d'un fichier précis, ou à l'ouverture du projet. Dans un projet en ligne, publier ne compte pas comme un commit.

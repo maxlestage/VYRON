@@ -6250,6 +6250,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "toml",
+ "toml_edit",
  "vyron-artifacts",
  "vyron-core",
  "vyron-filesystem",

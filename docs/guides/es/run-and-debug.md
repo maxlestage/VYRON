@@ -37,7 +37,7 @@ group = "run"   # build, test, run u other
 
 ## Comprobarlo todo en un gesto
 
-*Herramientas › Flujos* lanza varios pasos uno tras otro (formato, análisis, secretos, tests, construcción) y se detiene en el primero que falla. Allí están dibujados, unidos a lo que esperan; un clic en uno muestra lo que escribe. El proyecto los escribe en `vyron.workflow.toml`, en su raíz; si no tiene ninguno, la ventana te propone uno, hecho de lo que el proyecto ya sabe hacer.
+*Herramientas › Flujos* lanza varios pasos uno tras otro (formato, análisis, secretos, tests, construcción) y se detiene en el primero que falla. Allí están dibujados, unidos a lo que esperan; un clic en uno muestra lo que escribe, y *Cambiar* lo ajusta o lo enlaza sin tocar el resto del archivo. El proyecto los escribe en `vyron.workflow.toml`, en su raíz; si no tiene ninguno, la ventana te propone uno, hecho de lo que el proyecto ya sabe hacer.
 
 ```toml
 format = 1
