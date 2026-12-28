@@ -187,16 +187,18 @@ type Given = Result<Value, Box<Diagnostic>>;
 /// `Ok({status type body})`, or `Err(reason)`.
 fn ask(it: &mut Interp, method: &str, path: &Value, body: Option<&Value>, span: Span) -> Given {
     let body = body.map(|body| a_text(body, span)).transpose()?;
-    Ok(match sdk::service::call(method, a_text(path, span)?, body, None) {
-        Ok(answer) => {
-            let mut given = Record::new();
-            given.set("status".into(), Value::Int(answer.status.into()));
-            given.set("type".into(), Value::text(&answer.kind));
-            given.set("body".into(), Value::text(&answer.body));
-            it.ok(Value::Record(Rc::new(given)))
-        }
-        Err(why) => it.err(Value::text(&why)),
-    })
+    Ok(
+        match sdk::service::call(method, a_text(path, span)?, body, None) {
+            Ok(answer) => {
+                let mut given = Record::new();
+                given.set("status".into(), Value::Int(answer.status.into()));
+                given.set("type".into(), Value::text(&answer.kind));
+                given.set("body".into(), Value::text(&answer.body));
+                it.ok(Value::Record(Rc::new(given)))
+            }
+            Err(why) => it.err(Value::text(&why)),
+        },
+    )
 }
 
 /// `Some(text)`, or `None`: of a project when none is open, too.
