@@ -1,0 +1,16 @@
+fn run(cx)
+  items = [
+    {heading: "What there is"}
+    "A text"
+    {text: "Mind this" tone: "warning"}
+    {line: true}
+    {field: "what" label: "What" value: "milk" runs: "add"}
+    {check: "all" label: "All of it" on: true}
+    {choice: "shop" label: "Shop" of: ["Here" "There"] value: "There"}
+    {button: "Add" runs: "add" with: "from the button"}
+    {row: "Milk" detail: "2 litres" runs: "add" with: "milk"}
+    {row: "Notes" opens: "notes.md" line: 1}
+  ]
+  said = "{cx.command} · {cx.field("what")} · {cx.pressed}"
+  {panel: {title: "Four things" items: items} notify: said}
+end

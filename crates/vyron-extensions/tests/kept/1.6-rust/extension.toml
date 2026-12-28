@@ -1,0 +1,19 @@
+id = "nora.six-rust"
+name = "Six"
+version = "1.0.0"
+author = "Nora Petit"
+api = "1.6"
+main = "extension.wasm"
+permissions = ["editor.read", "editor.write", "notify", "project.read", "service"]
+
+[service]
+address = "https://stock.example.com/v1"
+key = "X-Api-Key: {key}"
+
+[[commands]]
+id = "get"
+title = "Get"
+
+[[commands]]
+id = "post"
+title = "Post"

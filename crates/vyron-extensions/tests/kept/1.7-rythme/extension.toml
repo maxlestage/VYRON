@@ -1,0 +1,16 @@
+id = "nora.seven-rythme"
+name = "Seven"
+version = "1.0.0"
+author = "Nora Petit"
+api = "1.7"
+main = "main.ry"
+permissions = ["notify"]
+category = "engine"
+
+[needs]
+"nora.one-rust" = ">=1"
+"nora.six-rythme" = ">=1.0.0, <2"
+
+[[commands]]
+id = "go"
+title = "Go"

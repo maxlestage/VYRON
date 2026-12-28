@@ -1,0 +1,20 @@
+id = "nora.two-rust"
+name = "Two"
+version = "1.0.0"
+author = "Nora Petit"
+api = "1.2"
+main = "extension.wasm"
+permissions = ["editor.read", "editor.write", "notify", "project.read", "storage"]
+
+
+[[commands]]
+id = "keep"
+title = "Keep"
+
+[[commands]]
+id = "recall"
+title = "Recall"
+
+[[commands]]
+id = "forget"
+title = "Forget"

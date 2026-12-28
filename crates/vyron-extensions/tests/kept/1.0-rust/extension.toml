@@ -1,0 +1,24 @@
+id = "nora.one-rust"
+name = "One"
+version = "1.0.0"
+author = "Nora Petit"
+api = "1.0"
+main = "extension.wasm"
+permissions = ["editor.read", "editor.write", "notify", "project.read"]
+
+
+[[commands]]
+id = "upper"
+title = "Upper"
+
+[[commands]]
+id = "where"
+title = "Where"
+
+[[commands]]
+id = "files"
+title = "Files"
+
+[[commands]]
+id = "nothing"
+title = "Nothing"

@@ -15,7 +15,9 @@
 //!
 //! - a new **minor** version only adds: an optional field to what is sent
 //!   or answered, a new import. An extension made for 1.0 runs on every
-//!   VYRON of API 1.x; one made for 1.2 needs a VYRON of API 1.2 or later;
+//!   VYRON of API 1.x; one made for 1.2 needs a VYRON of API 1.2 or later.
+//!   One extension of each version is kept as it was that day in `tests/kept`,
+//!   and must still run: a new version brings its own there;
 //! - a new **major** version may change or remove anything: an extension
 //!   made for another major version does not run, and must be rebuilt
 //!   with the SDK of that version.

@@ -1,0 +1,10 @@
+fn told(cx) = "{cx.kept("list")} {cx.names()} · {cx.kept_here("list")} {cx.names_here()}"
+
+fn run(cx)
+  done = match cx.command
+    "keep" -> "{cx.keep("list" "for all")} {cx.keep_here("list" cx.selection)}"
+    "forget" -> "{cx.keep("list" ())}"
+    _ -> "as it was"
+  end
+  {notify: "{done} · {told(cx)}"}
+end

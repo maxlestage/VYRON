@@ -1,0 +1,1 @@
+fn run(cx) = {notify: "Seven, in {cx.locale}"}

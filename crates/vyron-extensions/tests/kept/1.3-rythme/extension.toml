@@ -1,0 +1,14 @@
+id = "nora.three-rythme"
+name = "Three"
+version = "1.0.0"
+author = "Nora Petit"
+api = "1.3"
+main = "main.ry"
+permissions = ["editor.read", "editor.write", "on.open", "on.save"]
+
+
+[[commands]]
+id = "tidy"
+title = "Tidy the end of the lines"
+on = ["open", "save"]
+languages = ["markdown"]

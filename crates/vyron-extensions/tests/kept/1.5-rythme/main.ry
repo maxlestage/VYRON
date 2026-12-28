@@ -1,0 +1,9 @@
+fn again(cx)
+  milk = filter(enumerate(lines(cx.text)) fn(one) = contains(one[1] "milk"))
+  {notify: "Looked" problems: map(milk fn(one) = {line: one[0] + 1 text: "Milk again"})}
+end
+
+fn run(cx) = match cx.command
+  "whole" -> {problems: [{file: "notes.md" line: 2 text: "In another file"}]}
+  _ -> again(cx)
+end

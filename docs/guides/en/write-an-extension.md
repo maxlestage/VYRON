@@ -124,7 +124,7 @@ What the SDK writes for you, for those who write a module in another language ([
 
 API 1.1 added Rythme, 1.2 what it keeps, 1.3 commands that run by themselves, 1.4 the panels, 1.5 [the problems found](extension-checks.md), 1.6 [the service](extension-services.md), 1.7 [what it needs](extensions.md#write-one), 1.8 [Go](extension-in-go.md). The SDK writes for 1.0 with `extension!`. The manifest (`api = "1.0"`, 1.0 when absent) and the module (`vyron_api`) say the same version; VYRON checks it at install and at each start, and the card shows it, as in *1.0.0 · API 1.0*. An extension runs when its major version is that of VYRON and its minor version is not later:
 
-- a minor version only adds: an optional field, a new import. An extension made for 1.0 runs on every VYRON of API 1.x;
+- a minor version only adds: an optional field, a new import. An extension made for 1.0 runs on every VYRON of API 1.x: one of each version is kept in the tests of VYRON, and still runs;
 - a major version may change or remove anything: an extension made for another major version is refused, and the message says what to update, VYRON or the extension, which is rebuilt with the SDK of that version.
 
 `vyron = ">=0.1"`, optional, also limits the versions of VYRON it works with.

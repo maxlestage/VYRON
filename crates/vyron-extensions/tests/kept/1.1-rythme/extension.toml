@@ -1,0 +1,28 @@
+id = "nora.one-rythme"
+name = "One"
+version = "1.0.0"
+author = "Nora Petit"
+api = "1.1"
+main = "main.ry"
+permissions = ["editor.read", "editor.write", "notify", "project.read"]
+
+
+[[commands]]
+id = "upper"
+title = "Upper"
+
+[[commands]]
+id = "where"
+title = "Where"
+
+[[commands]]
+id = "files"
+title = "Files"
+
+[[commands]]
+id = "nothing"
+title = "Nothing"
+
+[[commands]]
+id = "wrong"
+title = "Wrong"

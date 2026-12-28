@@ -1,0 +1,16 @@
+id = "nora.four-rythme"
+name = "Four"
+version = "1.0.0"
+author = "Nora Petit"
+api = "1.4"
+main = "main.ry"
+permissions = ["editor.read", "editor.write", "notify", "project.read", "storage", "panel"]
+panel = "show"
+
+[[commands]]
+id = "show"
+title = "Show"
+
+[[commands]]
+id = "add"
+title = "Add"

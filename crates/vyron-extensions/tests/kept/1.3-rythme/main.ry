@@ -1,0 +1,1 @@
+fn run(cx) = lines(cx.selection) |> map(trim) |> join("\n")

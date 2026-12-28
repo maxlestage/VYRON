@@ -1,0 +1,12 @@
+fn look(cx path) = match cx.file(path)
+  Ok(text) -> "read {text}"
+  Err(_) -> "refused"
+end
+
+fn run(cx) = match cx.command
+  "upper" -> {replace: upper(cx.selection) notify: "Done"}
+  "where" -> {notify: "{cx.language} · {cx.locale} · {cx.path} · {cx.text}"}
+  "files" -> {notify: "{look(cx "notes.md")} · {look(cx "none.md")} · {look(cx "../out.md")}"}
+  "wrong" -> Err("this one says why")
+  _ -> ()
+end

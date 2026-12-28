@@ -1,0 +1,24 @@
+id = "nora.eight-go"
+name = "Eight"
+version = "1.0.0"
+author = "Nora Petit"
+api = "1.8"
+main = "extension.wasm"
+permissions = ["editor.read", "editor.write", "notify", "project.read", "storage", "panel"]
+panel = "show"
+
+[[commands]]
+id = "upper"
+title = "Upper"
+
+[[commands]]
+id = "files"
+title = "Files"
+
+[[commands]]
+id = "keep"
+title = "Keep"
+
+[[commands]]
+id = "show"
+title = "Show"

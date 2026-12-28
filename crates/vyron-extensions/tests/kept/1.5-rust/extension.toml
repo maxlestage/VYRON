@@ -1,0 +1,16 @@
+id = "nora.five-rust"
+name = "Five"
+version = "1.0.0"
+author = "Nora Petit"
+api = "1.5"
+main = "extension.wasm"
+permissions = ["editor.read", "editor.write", "notify", "project.read"]
+
+
+[[commands]]
+id = "check"
+title = "Check"
+
+[[commands]]
+id = "whole"
+title = "Whole"

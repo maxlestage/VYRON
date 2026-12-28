@@ -1,0 +1,16 @@
+id = "nora.five-rythme"
+name = "Five"
+version = "1.0.0"
+author = "Nora Petit"
+api = "1.5"
+main = "main.ry"
+permissions = ["editor.read", "editor.write", "notify", "project.read"]
+
+
+[[commands]]
+id = "check"
+title = "Check"
+
+[[commands]]
+id = "whole"
+title = "Whole"

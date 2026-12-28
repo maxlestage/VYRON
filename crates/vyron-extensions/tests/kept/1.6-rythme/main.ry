@@ -1,0 +1,7 @@
+fn run(cx)
+  answer = match cx.command
+    "post" -> cx.post("milk" to_json({add: 2}))?
+    _ -> cx.get("milk?shop=1")?
+  end
+  {notify: "{answer.status} {answer.type} {answer.body}"}
+end
