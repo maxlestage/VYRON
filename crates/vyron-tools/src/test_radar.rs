@@ -620,7 +620,7 @@ fn colour(outcome: Option<Outcome>, colors: &Palette) -> Color32 {
 }
 
 /// When a run was, as `2026-12-06 14:03`.
-fn when(at: i64) -> String {
+pub(crate) fn when(at: i64) -> String {
     let z = jiff::Timestamp::from_second(at)
         .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
         .to_zoned_datetime(jiff::tz::TimeZone::system());

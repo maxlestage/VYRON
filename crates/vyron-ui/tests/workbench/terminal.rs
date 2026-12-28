@@ -6,7 +6,7 @@ use egui_kittest::kittest::Queryable;
 use vyron_core::{CommandId, Language};
 use vyron_panel::tool::Tool;
 use vyron_settings::Paths;
-use vyron_ui::Options;
+use vyron_ui::{Options, Workbench};
 
 /// No server offers it in Python: VYRON does, without one.
 #[test]
@@ -300,6 +300,75 @@ fn a_project_inside_the_folder_is_built_in_its_folder() {
     assert!(!dir.join("api/Cargo.lock").exists());
     drop(h);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A build started in a terminal is read by Build Center, where its error leads
+/// to its line; another VYRON finds it again, and what changed since.
+#[test]
+fn the_errors_of_a_build_lead_to_their_lines_and_are_kept() {
+    let dir = project();
+    std::fs::create_dir_all(dir.join(".vyron")).unwrap();
+    let show = if cfg!(windows) { "type" } else { "cat" };
+    std::fs::write(
+        dir.join(".vyron/tasks.toml"),
+        format!(
+            "[[task]]\nname = \"all\"\ncommand = \"{show} said.txt; exit 3\"\ngroup = \"build\"\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(dir.join("till.c"), "int one;\nint two;\n").unwrap();
+    std::fs::write(dir.join("said.txt"), "till.c:2:5: error: 'two' is wrong\n").unwrap();
+    let data = temp("builds-kept");
+    let shell = if cfg!(windows) {
+        "powershell"
+    } else {
+        "/bin/sh"
+    };
+    let settings = format!("[terminal]\nshell = \"{shell}\"\n");
+    std::fs::write(data.join("settings.toml"), settings).unwrap();
+    let opened = || {
+        let options = Options {
+            paths: Some(Paths::under(&data, &data)),
+            ..Options::default()
+        };
+        let mut h = harness(options, vec![Some(dir.clone())]);
+        h.state_mut().run(CommandId::OpenFolder);
+        settle(&mut h);
+        h
+    };
+    let mut h = opened();
+    h.state_mut().run(CommandId::RunBuildTask);
+    let failed = |wb: &Workbench| {
+        let said = wb.message().map(|m| m.text.as_str());
+        said == Some("Failed: all · errors: 1, in Build Center")
+    };
+    until(&mut h, "the build is read", failed);
+    drop(h);
+
+    let mut h = opened();
+    h.state_mut().run(CommandId::ShowBuildCenter);
+    wait_for(&mut h, "Errors (1)");
+    h.get_by_label("Error till.c:2:5 'two' is wrong");
+    std::fs::write(dir.join("said.txt"), "till.c:1:5: error: 'one' is wrong\n").unwrap();
+    Tool::close(&mut h.state_mut().understand.build_center);
+    h.state_mut().run(CommandId::RunBuildTask);
+    until(&mut h, "the build is read", failed);
+    h.state_mut().run(CommandId::ShowBuildCenter);
+    wait_for(&mut h, "Errors no longer there: 1");
+    let row = "Error till.c:1:5 'one' is wrong";
+    settle(&mut h);
+    h.get_by_label(row).click();
+    settle(&mut h);
+    let doc = h.state().active_document().unwrap();
+    assert!(
+        doc.path
+            .as_ref()
+            .is_some_and(|path| path.ends_with("till.c"))
+    );
+    assert_eq!(doc.buffer.caret_position(), (0, 4));
+    drop(h);
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&data).ok();
 }
 
 /// Two tasks started in the same image both run, the one out of sight too; each

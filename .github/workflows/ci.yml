@@ -301,7 +301,7 @@ jobs:
           VYRON_TEST_TOOLS=required cargo test --locked -p vyron-filesystem --test typical -- --ignored --nocapture
           # Test Radar with the real tools: each test runs again alone, as it
           # did with the others.
-          VYRON_TEST_TOOLS=required cargo test --locked -p vyron-understand --test real_tools -- --ignored --nocapture cargo go unittest pytest ctest node
+          VYRON_TEST_TOOLS=required cargo test --locked -p vyron-understand --test real_tools -- --ignored --nocapture cargo go cmake unittest pytest ctest node
       - name: The extensions that come with VYRON pass their checks and tests
         run: |
           cargo fmt --manifest-path extensions/Cargo.toml --all --check

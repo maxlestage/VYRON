@@ -179,6 +179,10 @@ impl Host for Workbench {
         Some(self.paths.as_ref()?.state.with_file_name(name))
     }
 
+    fn as_built(&self, task: &vyron_filesystem::tasks::Task) -> vyron_filesystem::tasks::Task {
+        self.in_profile(task)
+    }
+
     fn wall(&self) -> Option<PathBuf> {
         self.app.wall.clone()
     }

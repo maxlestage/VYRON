@@ -26,6 +26,8 @@ pub enum Who {
     Observatory,
     /// Build Flow.
     BuildFlow,
+    /// Build Center.
+    BuildCenter,
     /// A workflow of the project.
     Workflow,
     /// The agent.
@@ -39,6 +41,7 @@ impl Who {
             Who::TestRadar => t.tr_title,
             Who::Observatory => t.po_title,
             Who::BuildFlow => t.bf_title,
+            Who::BuildCenter => t.bc_title,
             Who::Workflow => t.wf_title,
             Who::Agent => t.agent,
         }
@@ -50,6 +53,7 @@ impl Who {
             Who::TestRadar => "Test Radar",
             Who::Observatory => "Performance Observatory",
             Who::BuildFlow => "Build Flow",
+            Who::BuildCenter => "Build Center",
             Who::Workflow => "a workflow of the project",
             Who::Agent => "another command of the agent",
         }
@@ -278,6 +282,7 @@ mod tests {
                 Who::TestRadar,
                 Who::Observatory,
                 Who::BuildFlow,
+                Who::BuildCenter,
                 Who::Workflow,
                 Who::Agent,
             ] {

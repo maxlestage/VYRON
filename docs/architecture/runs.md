@@ -42,7 +42,7 @@ Les textes disent donc « arrêté », jamais « il ne reste rien ». Tout tenir
 - **Un dossier qui s'en va arrête ce qui y tourne** (`stop_in`) : un dossier refusé, un espace de travail supprimé. Cette suppression attend la fin (`wait_stopped`), car Windows garde le dossier d'un programme en cours.
 
 ## Un court passage dans un autre projet
-Un [enchaînement](../platform/workflow-engine.md), et ce que mesurent Performance Observatory et Build Flow, continuent quand vous ouvrez un autre projet, et restent au leur. La fenêtre en décide (`Host::goes_on`) : **non** si vous fermez le dossier, s'il n'est plus approuvé, ou si le projet est en ligne, car sa copie peut être retirée.
+Un [enchaînement](../platform/workflow-engine.md), une construction de Build Center, et ce que mesurent Performance Observatory et Build Flow, continuent quand vous ouvrez un autre projet, et restent au leur. La fenêtre en décide (`Host::goes_on`) : **non** si vous fermez le dossier, s'il n'est plus approuvé, ou si le projet est en ligne, car sa copie peut être retirée.
 
 - La barre du bas le dit au départ, puis à la fin, avec le nom du projet. Dans l'autre projet, la fenêtre de l'outil garde une ligne et un bouton *Arrêter* : un programme qui tourne n'est jamais hors de vue.
 - Au retour, vous le retrouvez en cours, ou avec son résultat.
@@ -67,6 +67,8 @@ Une tâche garde son terminal : vous voyez sa sortie, et vous pouvez lui répond
 | PowerShell | `-Command` | une commande intégrée qui échoue n'a pas de code : la fin est « Échec », sans numéro |
 | cmd | `/S /C` | une seule ligne |
 | les autres (Nushell, WSL, tcsh…) | la commande tapée dedans, comme avant | la fin n'est pas connue, et rien n'est affiché |
+
+Quand une tâche de construction finit, son texte est lu dans le terminal et rangé dans Build Center (`built_in_terminal`) : l'écran ne lance rien de plus.
 
 - **L'onglet** dit « Réussi », « Échec » ou « Arrêté » ; une bande donne le code et la durée. `Entrée` y ouvre un shell. La commande n'est plus dans l'historique du shell.
 - **Un `Ctrl+C` donne « Arrêté »**, même avec le code 0 : beaucoup de serveurs finissent ainsi.

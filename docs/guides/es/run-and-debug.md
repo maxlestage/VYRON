@@ -33,6 +33,8 @@ group = "run"   # build, test, run u other
 
 **Debug o Release** se elige una vez por proyecto, en esa misma ventana o con *Cambiar de perfil: Debug o Release*. La elección vale para las tareas de Cargo, CMake, .NET, Swift y Zig; la barra de estado escribe *Release* mientras dure. Los flujos y el depurador no cambian.
 
+**Build Center.** *Herramientas › Build Center* construye y muestra cada error: un clic abre su línea. Una construcción iniciada con `Ctrl+Mayús+B` también llega ahí. Al lado, cuánto tardó y qué cambió desde la anterior: errores nuevos, errores que ya no aparecen. Las sesenta últimas se guardan por proyecto, en tu ordenador, con los secretos ocultos, hasta *Olvidar el historial*. Lee la mayoría de los lenguajes de la lista de arriba; si la construcción falla sin un error reconocido, muestra las últimas líneas de la herramienta.
+
 ## Comprobarlo todo en un gesto
 
 *Herramientas › Flujos* lanza varios pasos uno tras otro (formato, análisis, secretos, tests, construcción) y se detiene en el primero que falla. El proyecto los escribe en `vyron.workflow.toml`, en su raíz; si no tiene ninguno, la ventana te propone uno, hecho de lo que el proyecto ya sabe hacer.

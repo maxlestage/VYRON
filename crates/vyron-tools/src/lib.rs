@@ -14,6 +14,7 @@ use vyron_security::secrets::Secret;
 
 pub mod agent_files;
 pub mod ai_journal;
+pub mod build_center;
 pub mod build_flow;
 pub mod changelog_writer;
 pub mod code_playground;

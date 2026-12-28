@@ -54,6 +54,8 @@ pub const MAP: &str = "\u{EC05}";
 pub const PULSE: &str = "\u{EB31}";
 /// A lightning bolt (`symbol-event`): Build Flow.
 pub const BUILD_FLOW: &str = "\u{EA86}";
+/// A screwdriver and a key (`tools`): Build Center.
+pub const BUILD_CENTER: &str = "\u{EB6D}";
 /// A list with its ticks (`checklist`): the workflows.
 pub const WORKFLOW: &str = "\u{EAB3}";
 /// A worktree (`worktree`): Parallel Workspaces.

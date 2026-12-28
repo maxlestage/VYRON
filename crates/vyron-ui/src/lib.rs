@@ -16,6 +16,7 @@ pub mod ai_tools;
 mod align;
 pub(crate) mod autosave;
 mod bookmarks;
+pub use vyron_tools::build_center;
 pub use vyron_tools::build_flow;
 mod calculate;
 pub use vyron_editor_view::caret_history;

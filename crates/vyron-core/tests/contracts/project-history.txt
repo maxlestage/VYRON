@@ -1,9 +1,17 @@
-version 1.5
+version 1.6
 Advisory.aliases: Vec<String>
 Advisory.fixed: Vec<String>
 Advisory.id: String
 Advisory.severity: Option<String>
 Advisory.summary: String
+Build.at: i64
+Build.command: String
+Build.exit: Option<i32>
+Build.more: usize #[serde(default,skip_serializing_if="is_zero")]
+Build.problems: Vec<Problem> #[serde(default)]
+Build.tail: String #[serde(default,skip_serializing_if="String::is_empty")]
+Build.title: String
+Build.took: u64
 Covered.at: i64
 Covered.command: String
 Covered.files: BTreeMap<String,Lines>
@@ -51,6 +59,12 @@ Lines.was: Vec<u32>
 Outcome::Failed 
 Outcome::Passed 
 Outcome::Skipped 
+Problem.code: String #[serde(default,skip_serializing_if="String::is_empty")]
+Problem.column: usize #[serde(default)]
+Problem.file: String #[serde(default,skip_serializing_if="String::is_empty")]
+Problem.line: usize #[serde(default)]
+Problem.message: String
+Problem.weight: Weight
 Run.at: i64
 Run.command: String
 Run.exit: Option<i32>
@@ -71,6 +85,8 @@ TestResult.name: String
 TestResult.outcome: Outcome
 TestResult.shots: Vec<String> #[serde(default,skip_serializing_if="Vec::is_empty")]
 TestResult.suite: String
+Weight::Error 
+Weight::Warning 
 Written.advisories: Vec<(Used,Vec<Advisory>)>
 Written.asked: Vec<Used>
 Written.at: i64
@@ -80,12 +96,15 @@ enum How #[serde(rename_all="lowercase")]
 enum Kind
 enum Kind #[serde(rename_all="lowercase")]
 enum Outcome
+enum Weight
 struct Advisory
+struct Build
 struct Covered
 struct Day
 struct End
 struct Event
 struct Lines
+struct Problem
 struct Run
 struct Spot
 struct TestResult

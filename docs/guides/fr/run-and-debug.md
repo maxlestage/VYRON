@@ -33,6 +33,8 @@ group = "run"   # build, test, run ou other
 
 **Debug ou Release** se choisit une fois par projet, dans cette même fenêtre ou avec *Changer de profil : Debug ou Release*. Le choix vaut pour les tâches de Cargo, CMake, .NET, Swift et Zig ; la barre d'état écrit *Release* tant qu'il est là. Les enchaînements et le débogueur ne changent pas.
 
+**Build Center.** *Outils › Build Center* construit et montre chaque erreur : un clic ouvre sa ligne. Une construction lancée avec `Ctrl+Maj+B` y arrive aussi. À côté, sa durée, et ce qui a changé depuis la précédente : erreurs nouvelles, erreurs qui n'apparaissent plus. Les soixante dernières sont gardées par projet, sur votre ordinateur, secrets masqués, jusqu'à *Oublier l'historique*. Il lit la plupart des langages de la liste plus haut ; si la construction échoue sans erreur reconnue, il montre les dernières lignes de l'outil.
+
 ## Tout vérifier en un geste
 
 *Outils › Enchaînements* lance plusieurs étapes l'une après l'autre (mise en forme, analyse, secrets, tests, construction) et s'arrête à la première qui échoue. Le projet les écrit dans `vyron.workflow.toml`, à sa racine ; s'il n'en a pas, la fenêtre vous en propose un, fait de ce que le projet sait déjà faire.

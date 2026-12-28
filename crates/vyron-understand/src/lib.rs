@@ -30,6 +30,8 @@
 //!   and [`runs`]: how they went the last time they ran on GitHub.
 //! - [`ci`]: the files of every service of continuous integration, in one
 //!   list: those Visual Pipeline reads, those the agent asks about.
+//! - [`builds`]: its builds in any language: what each one said is wrong and
+//!   where, how long it took, what changed since (Build Center).
 //! - [`build_flow`]: how its Rust build went, crate by crate, and its
 //!   critical path (Build Flow).
 //! - [`observatory`]: what one of its commands costs, every process it
@@ -44,6 +46,7 @@
 pub mod bats;
 pub mod brief;
 pub mod build_flow;
+pub mod builds;
 pub mod change;
 pub mod changelog;
 pub mod ci;

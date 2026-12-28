@@ -46,6 +46,7 @@ const STARTS: &[&str] = &[
     "adapters::native",
     "adapters::run_build",
     "vyron_lsp::starts",
+    "builds::build",
     "test_radar::run",
     "test_radar::run_within",
     "test_radar::run_measured",
@@ -239,6 +240,12 @@ const KNOWN: &[Known] = &[
         functions: &["observe"],
         settled: false,
         why: "runs a command under watch: the tools that call it ask",
+    },
+    Known {
+        file: "vyron-understand/src/builds.rs",
+        functions: &["build"],
+        settled: false,
+        why: "builds the project: the tool that calls it asks",
     },
     Known {
         file: "vyron-understand/src/test_radar.rs",

@@ -356,6 +356,12 @@ const KNOWN: &[Known] = &[
         why: "the Work Journal",
     },
     Known {
+        file: "vyron-understand/src/builds.rs",
+        functions: &["clear"],
+        settled: true,
+        why: "the builds kept of a project, in the folder of VYRON",
+    },
+    Known {
         file: "vyron-understand/src/last_check.rs",
         functions: &["keep"],
         settled: true,

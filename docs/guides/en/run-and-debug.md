@@ -33,6 +33,8 @@ group = "run"   # build, test, run or other
 
 **Debug or Release** is chosen once per project, in that same window or with *Change the profile: Debug or Release*. The choice is for the tasks of Cargo, CMake, .NET, Swift and Zig; the status bar shows *Release* as long as it holds. Workflows and the debugger do not change.
 
+**Build Center.** *Tools › Build Center* builds and shows each error: a click opens its line. A build started with `Ctrl+Shift+B` lands there too. Beside it, how long it took and what changed since the one before: new errors, errors no longer there. The last sixty are kept per project, on your computer, secrets hidden, until *Forget the history*. It reads most of the languages of the list above; when the build fails with no error it knows, it shows the last lines of the tool.
+
 ## Check everything in one gesture
 
 *Tools › Workflows* runs several steps one after the other (format, analysis, secrets, tests, build) and stops at the first that fails. The project writes them in `vyron.workflow.toml`, at its root; if it has none, the window offers you one, made from what the project already knows how to do.

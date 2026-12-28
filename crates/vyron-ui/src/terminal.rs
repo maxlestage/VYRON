@@ -546,6 +546,7 @@ impl Workbench {
         let mut copies = Vec::new();
         let mut given_up = false;
         let mut over = Vec::new();
+        let mut built = Vec::new();
         for tab in &mut self.running.terminal.tabs {
             let name = tab.name();
             let Some(session) = &mut tab.session else {
@@ -570,11 +571,23 @@ impl Workbench {
                 }
             }
             if tab.over().is_none()
-                && let Some((ended, took)) = tab.ends()
+                && let Some((ended, took)) = tab.ends().cloned()
             {
-                let said = task_said(&name, ended, *took, t);
-                let end = journal_end(ended, *took);
+                let ended = &ended;
+                let said = task_said(&name, ended, took, t);
+                let end = journal_end(ended, took);
                 let line = tab.task.clone().zip(tab.run.clone().zip(end));
+                let exit = match ended {
+                    Ended::Succeeded => Some(Some(0)),
+                    Ended::Failed(code) => Some(*code),
+                    // It did not say all it had to.
+                    _ => None,
+                };
+                if let Some(((task, root), exit)) = tab.builds.take().zip(exit)
+                    && let Some(session) = &tab.session
+                {
+                    built.push((task, root, session.all_text(), (exit, took)));
+                }
                 over.extend(tab.directory.clone().map(|folder| (folder, said, line)));
             }
             match tab.send_waiting() {
@@ -590,6 +603,12 @@ impl Workbench {
                 self.journal_ended(&folder, &title, run, end);
             }
             vyron_panel::host::Host::run_over(self, &folder, said);
+        }
+        for (task, root, text, end) in built {
+            self.with_tool(
+                |w| &mut w.understand.build_center,
+                |center, host| center.built_in_terminal(host, &task, &root, text, end),
+            );
         }
         if given_up {
             let t = self.strings();

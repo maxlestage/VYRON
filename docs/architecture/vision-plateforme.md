@@ -53,7 +53,7 @@ Sous les domaines se trouve le cœur de la plateforme : espace de travail, évé
 | Project Intelligence | Graphes, mémoire, analyse | En partie (5.1) |
 | AI Assistant | Discussion, explications, suggestions | Fait |
 | AI Agents | Agents autonomes et orchestrés | En partie : un seul agent (5.2) |
-| Build Center | Compilation et artefacts | En partie : Build Flow, pour Rust |
+| Build Center | Compilation et artefacts | En partie : la compilation, dans une quinzaine de langages ; les artefacts, pas encore |
 | Test Center | Tests et rapports | En partie : Test Radar |
 | Debug Center | Points d'arrêt et inspection | En partie : cinq langages |
 | Performance Lab | Profilage (où passe le temps) et benchmarks (essais de vitesse) | En partie : Performance Observatory |
@@ -202,7 +202,7 @@ Il peut s'appuyer sur des outils externes, en gardant ses propres contrats Rust.
 | Tests unitaires, d'intégration et de bout en bout | En partie | Test Radar : une vingtaine d'outils, Playwright compris, avec l'historique, les lignes essayées et l'image de l'écran au moment d'un échec |
 | Débogage | En partie | Rust, C, C++, Python, Go et Rythme : `vyron-dap` ; les tests aussi pour Rust, Python et Go |
 | Profiling processeur et mémoire | En partie | Performance Observatory mesure un programme entier, sans dire quelle fonction coûte |
-| Performances, comparaison entre builds, régressions | En partie | Comparé à l'essai précédent, oublié à la fermeture |
+| Performances, comparaison entre builds, régressions | En partie | Build Center garde soixante constructions et compare chacune à la précédente ; les mesures d'Observatory sont oubliées à la fermeture |
 | Gestion des artefacts | Rien | — |
 
 ### 5.4 Workflow Engine

@@ -129,7 +129,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 403],
+    pub commands: [&'static str; 404],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -3940,6 +3940,56 @@ pub struct Strings {
     pub bf_show_fresh: &'static str,
     /// How long a unit waited for a free job.
     pub bf_tip_queued: &'static str,
+    /// Title of the Build Center window.
+    pub bc_title: &'static str,
+    /// What Build Center does.
+    pub bc_intro: &'static str,
+    /// No task builds the project; where to write one.
+    pub bc_none: &'static str,
+    /// Before the first build.
+    pub bc_never: &'static str,
+    /// Name of the list of what can be built.
+    pub bc_what: &'static str,
+    /// Button: build.
+    pub bc_build: &'static str,
+    /// While it builds: for how long, how many errors.
+    pub bc_going: &'static str,
+    /// A build failed, with how many errors.
+    pub bc_failed: &'static str,
+    /// Tile: how the build ended.
+    pub bc_result: &'static str,
+    /// The build succeeded.
+    pub bc_ok: &'static str,
+    /// The build failed.
+    pub bc_bad: &'static str,
+    /// Tile: how long the build took.
+    pub bc_took: &'static str,
+    /// How long the build before took, and the difference.
+    pub bc_before: &'static str,
+    /// How long the build before took, about the same.
+    pub bc_same: &'static str,
+    /// Tile and filter: errors.
+    pub bc_errors: &'static str,
+    /// Tile and filter: warnings.
+    pub bc_warnings: &'static str,
+    /// One error.
+    pub bc_error: &'static str,
+    /// One warning.
+    pub bc_warning: &'static str,
+    /// How many the build before did not have.
+    pub bc_new_ones: &'static str,
+    /// Mark of a problem the build before did not have.
+    pub bc_new: &'static str,
+    /// How many errors of the build before are gone.
+    pub bc_gone: &'static str,
+    /// How many problems were not kept.
+    pub bc_more: &'static str,
+    /// Filter: all the problems.
+    pub bc_all: &'static str,
+    /// No problem to show.
+    pub bc_nothing: &'static str,
+    /// Above the last lines of a build that said no place.
+    pub bc_no_place: &'static str,
     /// Title of the Parallel Workspaces window.
     pub pw_title: &'static str,
     /// Subtitle: one workspace.
@@ -5921,6 +5971,8 @@ pub struct Strings {
     pub gi_observatory: &'static str,
     /// Guide: Build Flow.
     pub gi_build_flow: &'static str,
+    /// Guide: Build Center.
+    pub gi_build_center: &'static str,
     /// Guide: Parallel Workspaces.
     pub gi_workspaces: &'static str,
     /// Guide: Knowledge Map.

@@ -99,6 +99,8 @@ pub struct Tab {
     pub task: Option<String>,
     /// The command of its task.
     pub command: Option<String>,
+    /// What it builds, and the project: read at its end by Build Center.
+    pub builds: Option<(vyron_filesystem::tasks::Task, PathBuf)>,
     /// How its shell runs that command and ends with it, when it can.
     asked: Option<Asked>,
     /// When it started.
@@ -126,6 +128,7 @@ impl Tab {
             directory,
             bell: f64::NEG_INFINITY,
             waiting: Vec::new(),
+            builds: None,
             typed: None,
             task: None,
             command: None,

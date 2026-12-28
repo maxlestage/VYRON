@@ -27,7 +27,7 @@
 | `kept-copies` | 1.0 | Les copies d'avant de ce que l'agent change | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `online-project` | 3.0 | La copie d'un projet ouvert en ligne | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `remote-copy` | 1.0 | La copie d'un dossier d'une autre machine : d'où elle vient, ce qu'il y a là-bas, chaque fichier tel qu'il est arrivé, et ceux qui attendent d'être envoyés | VYRON | [Un projet sur une autre machine](remote-projects.md) |
-| `project-history` | 1.5 | Par projet : le journal, la courbe de santé, les tests passés avec leurs images, les lignes qu'ils essaient, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
+| `project-history` | 1.6 | Par projet : le journal, la courbe de santé, les tests passés avec leurs images, les lignes qu'ils essaient, les constructions, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `ai-journal` | 1.0 | `ai-journal/`, ce que l'IA a fait et ce que vous avez répondu : une base SQLite et le repère de sa fin | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `workflow-history` | 1.3 | `workflows/`, chaque enchaînement lancé : ses étapes, comment elles ont fini et leurs dernières lignes | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `workflows-alone` | 1.0 | `workflows/`, les enchaînements que vous laissez démarrer tout seuls, tels que vous les avez vus | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
@@ -117,4 +117,5 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `project-history` | 1.3 | 28/12/2026 | `part_of` dans les tests passés : la commande de tous, quand quelques-uns seulement ont été relancés ; un VYRON plus ancien ignore ce champ |
 | `project-history` | 1.4 | 28/12/2026 | `tried-lines/`, un fichier par projet : la dernière mesure des lignes essayées par les tests (P3-11) |
 | `project-history` | 1.5 | 28/12/2026 | `test-shots/`, un dossier par projet : les images des tests échoués ; `shots` dit leurs noms dans les tests passés, et un VYRON plus ancien ignore ce champ (P3-11) |
+| `project-history` | 1.6 | 28/12/2026 | `builds/`, un fichier par projet : les constructions passées et ce qu'elles ont dit (P3-12) |
 | `settings` | 1.6 | 28/12/2026 | Montrer dans la marge les lignes essayées par les tests, `editor.tried_lines` (P3-11) |

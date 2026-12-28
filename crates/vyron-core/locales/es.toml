@@ -273,6 +273,7 @@ commands = [
     "Añadir el cursor como paso del recorrido",
     "Performance Observatory: lo que cuesta un comando",
     "Build Flow: la compilación crate a crate",
+    "Build Center: compilar y ver los errores, en cualquier lenguaje",
     "Flujos: formato, comprobaciones, tests y construcción en un gesto",
     "Parallel Workspaces: varias ramas en paralelo",
     "Knowledge Map: quién conoce qué código",
@@ -2439,6 +2440,31 @@ bf_legend_bin = "programa, prueba"
 bf_legend_critical = "ruta crítica"
 bf_show_fresh = "Unidades al día"
 bf_tip_queued = "Lista, pero esperó {} una tarea libre de Cargo"
+bc_title = "Build Center"
+bc_intro = "Compila el proyecto desde aquí, sea cual sea su lenguaje: un clic en un error abre su línea. Cada compilación se guarda en tu ordenador, también las lanzadas en un terminal (Ctrl+Mayús+B)."
+bc_none = "No se encontró ninguna tarea que compile este proyecto. Puedes escribir la tuya en {}, con group = \"build\"."
+bc_never = "Todavía no se ha compilado nada."
+bc_what = "Qué se compila"
+bc_build = "Compilar"
+bc_going = "En curso desde hace {} · errores: {}"
+bc_failed = "Error: {} · errores: {}, en Build Center"
+bc_result = "Resultado"
+bc_ok = "Correcta"
+bc_bad = "Fallida"
+bc_took = "Duración"
+bc_before = "antes: {} ({} %)"
+bc_same = "antes: {}"
+bc_errors = "Errores"
+bc_warnings = "Advertencias"
+bc_error = "Error"
+bc_warning = "Advertencia"
+bc_new_ones = "+{} desde la anterior"
+bc_new = "Nuevo"
+bc_gone = "Errores que ya no aparecen: {}"
+bc_more = "{} más, no guardados"
+bc_all = "Todo"
+bc_nothing = "Nada que señalar aquí."
+bc_no_place = "Las últimas líneas de su salida:"
 pw_title = "Parallel Workspaces"
 pw_one = "1 espacio de trabajo"
 pw_count = "{} espacios de trabajo"
@@ -3428,6 +3454,7 @@ gi_http = "El cliente HTTP envía las peticiones de los archivos .http y .rest, 
 gi_tours = "Code Tours recorre el código de un proyecto paso a paso: cada paso abre su archivo, selecciona su línea y explica, en Markdown, qué hay que ver ahí. Para crear uno, dale un título, pon el cursor en una línea y añádela (Ctrl+Alt+J). Los recorridos se escriben en .tours/, en el formato de CodeTour, para compartirlos con Git; un paso encuentra su línea aunque el código se haya movido."
 gi_observatory = "Performance Observatory ejecuta un comando del proyecto — una compilación, sus pruebas — y lo mide con todos los procesos que inicia: el procesador y la memoria, dibujados instante a instante, lo que se lee y escribe en el disco, y las operaciones más costosas (en una compilación de Rust, cada crate). Cada ejecución se compara con la anterior del mismo comando: ves enseguida si se volvió más lenta o más exigente. Ábrelo con Ctrl+Alt+E."
 gi_build_flow = "Build Flow dibuja una compilación de Rust en una línea de tiempo: cada crate, cuándo esperó y cuándo compiló (el análisis en claro, la generación de código en oscuro), lo que permitió empezar, y cuántos crates iban en paralelo. La ruta crítica, la cadena de crates que decide la duración total, se rodea en rojo; haz clic en un crate para ver qué esperaba y qué lo esperaba. Unas pistas dicen cómo compilar más rápido. Compila desde la ventana (debug, release o pruebas), o abre el último informe de cargo build --timings. Ábrelo con Ctrl+Alt+U."
+gi_build_center = "Build Center compila el proyecto en cualquier lenguaje, con la tarea de compilación que encontró, y lee lo que dice la herramienta: Rust, Go, C y C++, TypeScript, Java, Kotlin, .NET, Swift, Python, Rythme y otros. Un clic en un error abre su línea. Cada compilación se compara con la anterior: su duración, lo nuevo, lo que ya no aparece. Las 60 últimas se guardan en tu ordenador, incluidas las lanzadas en un terminal con Ctrl+Mayús+B; una franja las muestra, haz clic en una barra para volver a ver una. Cuando la herramienta no da ningún lugar, se muestran las últimas líneas de su salida. Para ver qué tarda en una compilación de Rust, abre Build Flow."
 gi_workspaces = "Parallel Workspaces mantiene varias ramas del proyecto abiertas a la vez, cada una en su carpeta (un worktree de Git): una función en curso, una corrección urgente, una revisión. Crea un espacio para una rama, nueva o existente; pasar de uno a otro conserva las pestañas de cada uno, y propone guardar lo que no lo está. Cada espacio muestra sus archivos modificados, cuánto va por delante y por detrás, su último commit. Ábrelo con Ctrl+Alt+W."
 gi_knowledge = "Knowledge Map muestra quién conoce qué parte del código, según las líneas que cada persona escribió en Git, contando más las recientes. El mapa colorea cada archivo según la persona que mejor lo conoce; al lado, el bus factor del proyecto, los archivos que solo conoce una persona, aquellos cuyo conocimiento se fue con personas que no han hecho commits en seis meses, y quién conoce el archivo abierto: a quién preguntar. Ábrelo con Ctrl+Alt+H."
 gi_log_lens = "Log Lens hace legible un archivo de log: cada entrada con su nivel, su hora y su mensaje, esté escrita en texto, JSON o clave=valor; las trazas de pila se quedan con su entrada. Filtra por nivel, por texto o por periodo (haz clic en una barra del histograma), agrupa los mensajes parecidos para ver lo que se repite y sigue el archivo en directo como tail -f. Una entrada se abre en el editor en su línea. Abre Log Lens con Ctrl+Alt+L."

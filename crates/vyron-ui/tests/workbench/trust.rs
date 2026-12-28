@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vyron_core::{CommandId, Language, Locale};
 use vyron_panel::host::Host;
+use vyron_panel::tool::Tool;
 use vyron_ui::{Options, Workbench};
 
 type Window = Harness<'static, Workbench>;
@@ -181,6 +182,13 @@ fn try_all(h: &mut Window, dir: &Path, mut answered: impl FnMut(&mut Window, &st
     // Built for good, its report would go in the folder of all the builds
     // of this machine, where the other tests would find it.
     if h.state().is_restricted() || std::env::var_os("CARGO_TARGET_DIR").is_none() {
+        show(h, CommandId::ShowBuildCenter, "Build");
+        until(h, "the build ends", |h| {
+            !h.state().understand.build_center.building()
+        });
+        answered(h, "build");
+        Tool::close(&mut h.state_mut().understand.build_center);
+
         show(h, CommandId::ShowBuildFlow, "Build and measure");
         until(h, "the build ends", |h| {
             !h.state().understand.build_flow.building()

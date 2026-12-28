@@ -132,8 +132,14 @@ impl Workbench {
         if !self.terminal_task_in(folder, task.title(), &commands) {
             return;
         }
-        let tab = self.running.terminal.tabs.get(self.running.terminal.active);
-        let run = tab.and_then(|tab| tab.run.clone());
+        let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
+        let active = self.running.terminal.active;
+        let tab = self.running.terminal.tabs.get_mut(active);
+        let run = tab.and_then(|tab| {
+            let builds = root.filter(|_| task.group == Group::Build);
+            tab.builds = builds.map(|root| (task.clone(), root));
+            tab.run.clone()
+        });
         self.journal_task(&task.title(), run);
         self.running.tasks.last = Some(chosen);
     }

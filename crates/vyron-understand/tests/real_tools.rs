@@ -8,6 +8,8 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use vyron_filesystem::tasks::{self, Group};
+use vyron_understand::builds::{self, Asked, Weight};
 use vyron_understand::covered::Mark;
 use vyron_understand::test_radar::{self, Outcome, Run, TestResult};
 
@@ -355,6 +357,80 @@ fn node() {
     assert_eq!(names(&all, Outcome::Skipped), ["cart later"]);
 }
 
+/// Build Center with a project that does not build: each error leads to its
+/// line, by its file and its line.
+fn try_build(name: &str, command: &str, files: &[(&str, &str)], errors: &[(&str, usize)]) {
+    let project = Project::with(name, files);
+    let asked = Asked {
+        title: name.into(),
+        command: command.into(),
+        root: project.0.clone(),
+        folder: project.0.clone(),
+    };
+    let stop = AtomicBool::new(false);
+    let built = builds::build(&asked, &|| true, &stop, &mut |_, _| {});
+    let built = built.expect("it starts").expect("it ends");
+    println!("  $ {command}\n{:#?}", built.problems);
+    assert!(!built.ok() && built.took > 0, "{}", built.tail);
+    let wrong = built.problems.iter().filter(|p| p.weight == Weight::Error);
+    let mut found = Vec::new();
+    for problem in wrong {
+        let path = problem.path(&project.0);
+        assert!(path.is_some(), "no line for {problem:?}");
+        found.push((&*problem.file, problem.line));
+    }
+    found.sort_unstable();
+    assert_eq!(found, errors, "{}", built.tail);
+}
+
+#[test]
+#[ignore = "needs Cargo"]
+fn builds_of_cargo() {
+    if here(&["cargo"]) {
+        let manifest =
+            "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n";
+        let files = [
+            ("Cargo.toml", manifest),
+            ("src/lib.rs", "pub mod till;\npub fn a() -> i32 { \"a\" }\n"),
+            ("src/till.rs", "\npub fn b() { missing() }\n"),
+        ];
+        let errors = [("src/lib.rs", 2), ("src/till.rs", 2)];
+        try_build("cargo build", "cargo build", &files, &errors);
+    }
+}
+
+#[test]
+#[ignore = "needs Go"]
+fn builds_of_go() {
+    if here(&["go"]) {
+        let files = [
+            ("go.mod", "module shop\n\ngo 1.21\n"),
+            ("main.go", "package main\n\nfunc main() {\n\tmissing()\n}\n"),
+            (
+                "till/till.go",
+                "package till\n\nfunc A() int { return \"a\" }\n",
+            ),
+        ];
+        let errors = [("main.go", 4), ("till/till.go", 3)];
+        try_build("go build", "go build ./...", &files, &errors);
+    }
+}
+
+#[test]
+#[ignore = "needs CMake and a compiler of C++"]
+fn builds_of_cmake() {
+    if here(&["cmake"]) {
+        let list =
+            "cmake_minimum_required(VERSION 3.16)\nproject(shop CXX)\nadd_library(shop till.cpp)\n";
+        let files = [
+            ("CMakeLists.txt", list),
+            ("till.cpp", "int a() {\n  return missing;\n}\n"),
+        ];
+        let command = "cmake -S . -B build && cmake --build build";
+        try_build("cmake build", command, &files, &[("till.cpp", 2)]);
+    }
+}
+
 #[test]
 #[ignore = "needs Ruby, with Rake and Minitest"]
 fn minitest() {
@@ -495,4 +571,46 @@ fn the_projects_given() {
     for folder in std::env::split_paths(&given) {
         try_all(&folder);
     }
+}
+
+/// Build Center with other projects that do not build: each says at least one
+/// error that leads to its line.
+#[test]
+#[ignore = "needs the projects of VYRON_TEST_BUILDS"]
+fn builds_of_the_projects_given() {
+    let given = std::env::var_os("VYRON_TEST_BUILDS").unwrap_or_default();
+    let mut without = Vec::new();
+    for root in std::env::split_paths(&given) {
+        let (found, _) = tasks::detect(&root);
+        let Some(task) = tasks::default_for(&found, Group::Build) else {
+            println!("{}: nothing to build", root.display());
+            continue;
+        };
+        let asked = Asked {
+            title: task.title(),
+            command: task.line(),
+            root: root.clone(),
+            folder: root.join(&task.folder),
+        };
+        let stop = AtomicBool::new(false);
+        let built = builds::build(&asked, &|| true, &stop, &mut |_, _| {});
+        let built = built.expect("it starts").expect("it ends");
+        println!(
+            "{}\n  $ {} -> {:?}",
+            root.display(),
+            asked.command,
+            built.exit
+        );
+        for p in &built.problems {
+            println!(
+                "  {:?} {}:{}:{} {}",
+                p.weight, p.file, p.line, p.column, p.message
+            );
+        }
+        let mut errors = built.problems.iter().filter(|p| p.weight == Weight::Error);
+        if !built.ok() && !errors.any(|p| p.path(&root).is_some()) {
+            without.push(format!("{}\n{}", root.display(), built.tail));
+        }
+    }
+    assert!(without.is_empty(), "no line in:\n{}", without.join("\n"));
 }

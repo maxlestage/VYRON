@@ -172,6 +172,10 @@ pub trait Host {
     /// What the window runs at this moment. A tool that runs a program for the
     /// project takes its place in it, and keeps it until the end.
     fn runs(&self) -> Runs;
+    /// A task as the person chose to build the project: in Release, or not.
+    fn as_built(&self, task: &vyron_filesystem::tasks::Task) -> vyron_filesystem::tasks::Task {
+        task.clone()
+    }
     /// Runs a command in a new tab of the terminal, unless the folder open
     /// is not trusted: the window then says so.
     fn run_in_terminal(&mut self, title: String, command: String);
