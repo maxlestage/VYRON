@@ -329,6 +329,8 @@ pub struct Session {
     events: Receiver<Event>,
     size: Size,
     exited: Option<Option<i32>>,
+    /// Its code, before what it wrote last was read.
+    ended: Option<Option<i32>>,
     /// The person sent Ctrl+C.
     interrupted: AtomicBool,
     /// Whether the thread that listens to the shell is over.
@@ -414,6 +416,7 @@ impl Session {
             events,
             size,
             exited: None,
+            ended: None,
             interrupted: AtomicBool::new(false),
             unheard,
             lost: false,
@@ -558,13 +561,11 @@ impl Session {
                 }
                 Event::Bell => notices.push(Notice::Bell),
                 Event::ChildExit(status) => {
-                    if self.exited.is_none() {
-                        let code = status.code();
-                        self.exited = Some(code);
-                        notices.push(Notice::Exited(code));
-                    }
+                    // What it wrote last is read just after this word: it is
+                    // over once that is on the screen, with `Exit`.
+                    self.ended.get_or_insert(status.code());
                 }
-                Event::Exit => self.loses(&mut notices),
+                Event::Exit => self.is_over(&mut notices),
                 Event::ClipboardLoad(..)
                 | Event::Wakeup
                 | Event::MouseCursorDirty
@@ -572,17 +573,19 @@ impl Session {
             }
         }
         if gone {
-            self.loses(&mut notices);
+            self.is_over(&mut notices);
         }
         notices
     }
 
-    /// It is over: without a word about its end when none came before.
-    fn loses(&mut self, notices: &mut Vec<Notice>) {
+    /// It is over, and all it wrote was read: lost when no word about its end
+    /// came before.
+    fn is_over(&mut self, notices: &mut Vec<Notice>) {
         if self.exited.is_none() {
-            self.exited = Some(None);
-            self.lost = true;
-            notices.push(Notice::Exited(None));
+            let code = self.ended.flatten();
+            self.lost = self.ended.is_none();
+            self.exited = Some(code);
+            notices.push(Notice::Exited(code));
         }
     }
 
@@ -799,6 +802,29 @@ mod tests {
                     });
                 }
             });
+        }));
+    }
+
+    /// Once a program is said to be over, its last words are on the screen.
+    #[cfg(unix)]
+    #[test]
+    fn nothing_is_missing_once_it_is_over() {
+        assert!(ends_within(100, || {
+            for _ in 0..150 {
+                let script = "i=0; while [ $i -lt 40 ]; do echo $i; i=$((i+1)); done; echo last";
+                let start = Start {
+                    shell: Some(("/bin/sh".into(), vec!["-c".into(), script.into()])),
+                    history: 100,
+                    ..Start::default()
+                };
+                let mut session = Session::start(&start, small(), || {}).unwrap();
+                while session.exited().is_none() {
+                    session.update(&colors());
+                }
+                let text = session.all_text();
+                assert!(text.contains("last"), "{text:?}");
+                assert_eq!(session.exited(), Some(Some(0)));
+            }
         }));
     }
 
@@ -1057,7 +1083,9 @@ mod tests {
                         (true, "Git Bash") => "echo go; sleep 100",
                         (true, "Command Prompt") => "echo go& ping -n 100 127.0.0.1",
                         (true, _) => "echo go; ping -n 100 127.0.0.1",
-                        _ => "echo go; sleep 100",
+                        // Said by the program itself: a shell that is just
+                        // starting one does not hear it, in any terminal.
+                        _ => "sh -c 'echo go; exec sleep 100'",
                     };
                     let (session, text) = asked(&shell, wait, Some(("go", b"\x03"))).unwrap();
                     assert!(session.interrupted(), "{}: {text}", shell.name);
