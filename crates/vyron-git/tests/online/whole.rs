@@ -70,7 +70,13 @@ fn a_clone_is_an_ordinary_folder_with_everything() {
     assert_eq!(git(&["rev-parse", "--is-shallow-repository"]), "false");
     assert_eq!(git(&["log", "-1", "--format=%s", "HEAD~1"]), "Two");
     assert_eq!(git(&["tag"]), "v1");
-    assert_eq!(git(&["status", "--short"]), "");
+    // The person's own Git, which wrote these lines, knows how it ends them;
+    // this one is not told what the Git of Windows sets for everybody.
+    let ends = match cfg!(windows) {
+        true => "core.autocrlf=true",
+        false => "core.autocrlf=false",
+    };
+    assert_eq!(git(&["-c", ends, "status", "--short"]), "");
     assert!(folder.join(".git").is_dir());
     // It follows its branch, and knows the others.
     let repo = Repo::discover(&folder).unwrap();
