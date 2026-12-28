@@ -9,6 +9,7 @@
 use crate::kept::{self, Found, Held};
 use crate::manifest::{MANIFEST, Manifest, ManifestError};
 use crate::sandbox::{Code, Outcome, Reply, Request, RunError, Sandbox};
+use crate::storage::{self, Drawer};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -122,6 +123,9 @@ pub struct Installed {
     pub modified: bool,
     /// Its README, if it has one.
     pub readme: Option<String>,
+    /// The size of what it keeps from one command to the next, in bytes, as
+    /// last looked at.
+    pub kept: u64,
     /// What it runs, once ready: its module is compiled the first time.
     module: Arc<OnceLock<Result<Code, RunError>>>,
     /// The fingerprint of its module, as it was installed.
@@ -137,6 +141,10 @@ impl Installed {
             wasm: self.folder.join(&self.manifest.main),
             module: self.module.clone(),
             fingerprint: (!self.modified).then(|| self.fingerprint.clone()),
+            drawer: self
+                .folder
+                .parent()
+                .map(|extensions| Drawer::of(extensions, &self.folder, &self.manifest.id)),
         }
     }
 }
@@ -150,9 +158,18 @@ pub struct Runner {
     module: Arc<OnceLock<Result<Code, RunError>>>,
     /// What its module must hash to; none when it was modified.
     fingerprint: Option<String>,
+    /// Where it keeps something.
+    drawer: Option<Drawer>,
 }
 
 impl Runner {
+    /// The same, with a project open: the name what VYRON keeps of it has.
+    /// Without one, it keeps nothing for the project.
+    pub fn in_project(mut self, project: Option<String>) -> Runner {
+        self.drawer = self.drawer.map(|drawer| drawer.with_project(project));
+        self
+    }
+
     /// Runs a command, in a project or none; compiles the module the first
     /// time.
     pub fn run(&self, project: Option<&Path>, request: Request) -> Result<Outcome, RunError> {
@@ -177,9 +194,11 @@ impl Runner {
             self.sandbox.load(bytes, &self.manifest)
         });
         match module {
-            Ok(code) => self
-                .sandbox
-                .run_code(code, &self.manifest, project, request),
+            Ok(code) => {
+                let drawer = self.drawer.clone();
+                self.sandbox
+                    .run_code(code, &self.manifest, project, drawer, request)
+            }
             Err(e) => (Err(e.clone()), Vec::new()),
         }
     }
@@ -347,6 +366,7 @@ impl Library {
                         enabled: !modified && !state.disabled.contains(&manifest.id),
                         modified,
                         readme: std::fs::read_to_string(path.join(README)).ok(),
+                        kept: storage::size(folder, &manifest.id),
                         fingerprint: state
                             .installed
                             .get(&manifest.id)
@@ -409,6 +429,10 @@ impl Library {
             let _ = std::fs::remove_dir_all(&partial);
             return Err(disk(e));
         }
+        // What another of this name kept, removed without VYRON, is not for it.
+        if self.get(id).is_none() && !self.broken.iter().any(|(name, _)| name == id) {
+            storage::erase(&self.folder, id).map_err(disk)?;
+        }
         let folder = self.folder.join(id);
         let change = match self.get(id) {
             None => Change::Installed,
@@ -429,6 +453,7 @@ impl Library {
             enabled,
             modified: false,
             readme: package.readme.clone(),
+            kept: storage::size(&self.folder, id),
             module: Arc::default(),
             fingerprint: prints.module.clone(),
         });
@@ -442,7 +467,21 @@ impl Library {
         Ok(change)
     }
 
-    /// Removes an extension, its folder with it.
+    /// Looks again at the size of what an extension keeps: it ran.
+    pub fn look_at_kept(&mut self, id: &str) {
+        if let Some(e) = self.list.iter_mut().find(|e| e.manifest.id == id) {
+            e.kept = storage::size(&self.folder, id);
+        }
+    }
+
+    /// Erases what an extension keeps.
+    pub fn erase_kept(&mut self, id: &str) -> Result<(), InstallError> {
+        let erased = storage::erase(&self.folder, id);
+        self.look_at_kept(id);
+        erased.map_err(|e| InstallError::Disk(e.to_string()))
+    }
+
+    /// Removes an extension, its folder with it and all it kept.
     pub fn uninstall(&mut self, id: &str) -> Result<(), InstallError> {
         self.may_change()?;
         let Some(at) = self.list.iter().position(|e| e.manifest.id == id) else {
@@ -450,12 +489,14 @@ impl Library {
         };
         std::fs::remove_dir_all(&self.list[at].folder)
             .map_err(|e| InstallError::Disk(e.to_string()))?;
+        let erased = storage::erase(&self.folder, id);
         self.list.remove(at);
         self.installed.remove(id);
         self.save_state(|state| {
             state.installed.remove(id);
             state.turn(id, true);
-        })
+        })?;
+        erased.map_err(|e| InstallError::Disk(e.to_string()))
     }
 
     /// Turns an extension on or off; one that was modified stays off.

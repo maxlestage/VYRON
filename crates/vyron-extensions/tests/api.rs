@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use vyron_extensions::api::{MODULE, RYTHME};
 use vyron_extensions::sandbox::{MEMORY, MOST_BYTES, MOST_LOGS, TIME};
+use vyron_extensions::storage::{MOST_KEPT, MOST_NAME};
 use vyron_extensions::{
     API, Api, InstallError, Library, Manifest, Package, RunError, Sandbox, catalog,
 };
@@ -242,15 +243,37 @@ fn the_guide_tells_the_interface_as_the_code_has_it() {
             "vyron_run",
             "log",
             "read_file",
+            "kept_get",
+            "kept_set",
+            "kept_forget",
+            "kept_names",
         ] {
             says(&format!("`{name}"));
         }
-        for permission in ["editor.read", "editor.write", "project.read", "notify"] {
+        for permission in [
+            "editor.read",
+            "editor.write",
+            "project.read",
+            "notify",
+            "storage",
+        ] {
             says(&format!("`{permission}`"));
         }
         says(&format!("{} {mebibytes}", MEMORY >> 20));
         says(&format!("{} {mebibytes}", MOST_BYTES >> 20));
         says(&format!("{} s", TIME.as_secs()));
         says(&MOST_LOGS.to_string());
+        says(&format!("{} {mebibytes}", MOST_KEPT >> 20));
+        says(&format!("{MOST_NAME} "));
+        for name in [
+            "kept",
+            "keep",
+            "names",
+            "kept_here",
+            "keep_here",
+            "names_here",
+        ] {
+            says(&format!("cx.{name}"));
+        }
     }
 }

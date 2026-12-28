@@ -36,6 +36,9 @@ pub struct Extensions {
     pub checking: Option<Job<Result<Package, InstallError>>>,
     /// An extension waiting for its permissions to be granted.
     pub asking: Option<Package>,
+    /// An extension whose data the person asked to erase, by its id, and
+    /// whether it is uninstalled with them: asked before.
+    pub erasing: Option<(String, bool)>,
     /// Where the catalog online is read.
     pub online_url: String,
     /// The catalog online, once asked for: its index, or why it could not
@@ -142,6 +145,7 @@ pub fn reason(error: &RunError, t: &Strings) -> String {
         RunError::Refused(p) => fill(t.ext_refused, &[&t.ext_permissions[p.index()]]),
         RunError::Invalid(e) => fill(t.ext_invalid, &[e]),
         RunError::Crashed(e) | RunError::Program(e) => fill(t.ext_crashed, &[e]),
+        RunError::Kept(e) => fill(t.ext_run_kept, &[e]),
         RunError::Modified => t.ext_modified.to_owned(),
         RunError::Api { .. } => fill(t.ext_invalid, &[&error.to_string()]),
     }
@@ -157,6 +161,8 @@ pub enum Act {
     Enable(String, bool),
     /// Install an extension from a folder.
     FromFolder,
+    /// Erase what this extension keeps.
+    Erase(String),
     /// Clear what this extension logged.
     ClearLog(String),
     /// Read the catalog online.
@@ -189,6 +195,16 @@ pub fn log(ui: &mut Ui, id: &str, lines: &VecDeque<String>, colors: &Palette, t:
         clear = ui.small_button(t.ext_log_clear).clicked();
     });
     clear
+}
+
+/// What an extension keeps, by its size; whether it was asked to be erased.
+pub fn kept(ui: &mut Ui, size: u64, may_erase: bool, colors: &Palette, t: &Strings) -> bool {
+    let text = fill(t.ext_kept, &[&t.size(size)]);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(text).color(colors.text_muted).small());
+        may_erase && ui.small_button(t.ext_kept_erase).clicked()
+    })
+    .inner
 }
 
 /// A line that says something is being done, with a spinner.

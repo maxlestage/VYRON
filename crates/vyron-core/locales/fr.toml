@@ -3699,7 +3699,17 @@ ext_permissions = [
     "Modifier le texte de l'éditeur",
     "Lire les fichiers du projet",
     "Afficher des messages",
+    "Garder des données sur cet ordinateur, à part de celles des autres",
 ]
+ext_kept = "Garde {} sur cet ordinateur"
+ext_kept_erase = "Effacer ses données…"
+ext_uninstall_title = "Désinstaller « {} » ?"
+ext_uninstall_lead = "Ce qu'elle garde sur cet ordinateur ({}) sera effacé avec elle, définitivement."
+ext_erase_title = "Effacer ce que garde « {} » ?"
+ext_erase_lead = "Elle reste installée, et recommence comme au premier jour. Ce qu'elle garde ({}) est effacé définitivement."
+ext_erase_yes = "Effacer"
+ext_erased = "Ce que gardait « {} » est effacé."
+ext_run_kept = "ce qu'elle garde n'a pas pu être lu ou écrit : {}. Rien n'a été modifié."
 ai_edit_system = "Tu es l'assistant de programmation de VYRON, un éditeur de code. Tu réécris du code selon une consigne. Réponds uniquement avec le nouveau code, en entier, dans un seul bloc délimité par ```, sans explication. Garde l'indentation et le style du code d'origine."
 ai_accept = "Accepter"
 ai_reject = "Refuser"

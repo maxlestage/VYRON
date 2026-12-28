@@ -1,4 +1,4 @@
-version 1.1
+version 1.2
 Answer.error: Option<String> #[serde(default)]
 Answer.reply: Reply #[serde(flatten)]
 Command.id: String
@@ -18,6 +18,15 @@ Context: PartialEq
 Context: fn from_json(json:&str)->Option<Context>
 Context: fn selection(&self)->&str
 Context: fn selection_or_text(&self)->&str
+KeepError: Clone
+KeepError: Copy
+KeepError: Debug
+KeepError: Eq
+KeepError: PartialEq
+KeepError::BadName 
+KeepError::Full 
+KeepError::NoProject 
+KeepError::Refused 
 Manifest.api: Api #[serde(default="first_api")]
 Manifest.author: String #[serde(default)]
 Manifest.commands: Vec<Command> #[serde(default)]
@@ -34,6 +43,14 @@ Permission::EditorRead  #[serde(rename="editor.read")]
 Permission::EditorWrite  #[serde(rename="editor.write")]
 Permission::Notify  #[serde(rename="notify")]
 Permission::ProjectRead  #[serde(rename="project.read")]
+Permission::Storage  #[serde(rename="storage")]
+Place: Clone
+Place: Copy
+Place: Debug
+Place: Eq
+Place: PartialEq
+Place::Everywhere 
+Place::Project 
 ReadError: Clone
 ReadError: Copy
 ReadError: Debug
@@ -82,21 +99,33 @@ const READ_TOO_BIG:i64=-3
 const TABLE_ELEMENTS:usize=10_000
 const TIME:Duration=Duration::from_secs(3)
 const VYRON_VERSION:&str=env!("CARGO_PKG_VERSION")
+const fn __api_of(version:&str)->u32
+enum KeepError
 enum Permission
+enum Place
 enum ReadError
 enum Value
 fn __alloc(len:u32)->u32
 fn __api()->u32
 fn __run(ptr:u32,len:u32,run:fn(Context)->Reply)->u64
 fn __take(packed:u64)->Vec<u8>
+fn forget(place:Place,name:&str)->Result<(),KeepError>
+fn keep(place:Place,name:&str,text:&str)->Result<(),KeepError>
+fn kept(place:Place,name:&str)->Result<Option<String>,KeepError>
+fn kept_names(place:Place)->Result<Vec<String>,KeepError>
 fn log(_line:&str)
 fn log(line:&str)
 fn parse_object(text:&str)->Option<Vec<(String,Value)>>
 fn read_file(_path:&str)->Result<String,ReadError>
 fn read_file(path:&str)->Result<String,ReadError>
+import #[link_name="kept_forget"] fn vyron_kept_forget(place:u32,ptr:*const u8,len:usize)->i64
+import #[link_name="kept_get"] fn vyron_kept_get(place:u32,ptr:*const u8,len:usize)->i64
+import #[link_name="kept_names"] fn vyron_kept_names(place:u32)->i64
+import #[link_name="kept_set"] fn vyron_kept_set(place:u32,ptr:*const u8,len:usize,text:*const u8,text_len:usize,)->i64
 import #[link_name="log"] fn vyron_log(ptr:*const u8,len:usize)
 import #[link_name="read_file"] fn vyron_read_file(ptr:*const u8,len:usize)->i64
 macro extension ($run:path)=>{#[doc="The version of the interface this extension was made for."]#[unsafe(no_mangle)]pub extern"C"fn vyron_api()->u32{$crate::__api()}#[doc="Room for what VYRON sends."]#[unsafe(no_mangle)]pub extern"C"fn vyron_alloc(len:u32)->u32{$crate::__alloc(len)}#[doc="Runs a command."]#[unsafe(no_mangle)]pub extern"C"fn vyron_run(ptr:u32,len:u32)->u64{$crate::__run(ptr,len,$run)}};
+macro extension_for ($api:literal,$run:path)=>{#[doc="The version of the interface this extension was made for."]#[unsafe(no_mangle)]pub extern"C"fn vyron_api()->u32{const{$crate::__api_of($api)}}#[doc="Room for what VYRON sends."]#[unsafe(no_mangle)]pub extern"C"fn vyron_alloc(len:u32)->u32{$crate::__alloc(len)}#[doc="Runs a command."]#[unsafe(no_mangle)]pub extern"C"fn vyron_run(ptr:u32,len:u32)->u64{$crate::__run(ptr,len,$run)}};
 pub use json::{Value,parse_object};
 struct Answer
 struct Command #[serde(deny_unknown_fields)]

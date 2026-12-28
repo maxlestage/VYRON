@@ -97,6 +97,11 @@ const CONTRACTS: &[Contract] = &[
         ],
     },
     Contract {
+        name: "extension-data",
+        number: Number::Page,
+        places: &[("vyron-extensions/src/storage.rs", Look::Kept)],
+    },
+    Contract {
         name: "update",
         number: Number::Constant("vyron-update/src/lib.rs", "FORMAT"),
         places: &[("vyron-update/src/lib.rs", Look::Kept)],

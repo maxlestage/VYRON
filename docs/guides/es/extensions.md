@@ -32,7 +32,7 @@ title = "To upper case"
 titles = { fr = "En majuscules", es = "A mayúsculas" }
 ```
 
-Sus permisos, solo los que necesita: `editor.read` (la selección, el documento, su ruta), `editor.write` (reemplazar la selección), `project.read` (leer los archivos del proyecto, nada fuera de él), `notify` (mostrar un mensaje). Luego su código, un crate `cdylib` que depende de `vyron-extension-sdk`:
+Sus permisos, solo los que necesita: `editor.read` (la selección, el documento, su ruta), `editor.write` (reemplazar la selección), `project.read` (leer los archivos del proyecto, nada fuera de él), `notify` (mostrar un mensaje), `storage` ([guardar datos](#guardar-datos)). Luego su código, un crate `cdylib` que depende de `vyron-extension-sdk`:
 
 ```rust
 use vyron_extension::{Context, Reply};
@@ -101,18 +101,27 @@ VYRON llama a `run(cx)`. `cx` tiene los textos `command`, `language`, `locale`, 
 
 `extensions/lists` está escrita así.
 
-## La interfaz, API 1.1
+## Guardar datos
+
+Un comando lo olvida todo cuando ha respondido. Con el permiso `storage` y `api = "1.2"`, una extensión guarda textos, cada uno con un nombre, de un comando y de un día para otro: para todos tus proyectos, o para el que está abierto.
+
+- **En Rythme**: `cx.keep("nombre" texto)` guarda (`Ok(())`, o `Err(razón)`), y `()` en lugar del texto olvida; `cx.kept("nombre")` da `Some(texto)` o `None`; `cx.names()` da los nombres. Para el proyecto abierto: `cx.keep_here`, `cx.kept_here` y `cx.names_here`.
+- **En Rust**: `keep`, `kept`, `forget` y `kept_names`, con `Place::Everywhere` o `Place::Project`, y la versión dicha al final: `vyron_extension::extension_for!("1.2", run);`.
+- **Aparte**: ninguna otra extensión lee estos textos, y un proyecto no ve los de otro. Un comando que falla no cambia ninguno. Hay sitio para 1 MiB y 1000 textos en total, y lo mismo por proyecto; un nombre tiene 200 bytes como máximo. No están cifrados: no pongas ninguna clave.
+- **Tuyos**: su tarjeta dice cuánto guarda y permite borrarlo. Una actualización lo encuentra; desinstalarla lo borra, tras una pregunta.
+
+## La interfaz, API 1.2
 
 Lo que el SDK escribe por ti, para quien escribe un módulo en otro lenguaje:
 
 - el módulo exporta `memory`, `vyron_alloc(len) -> ptr` (el sitio de lo que VYRON envía), `vyron_run(ptr, len) -> i64` y `vyron_api() -> i32`, la versión para la que se hizo (mayor en los 16 bits altos, menor en los 16 bits bajos);
 - `vyron_run` recibe el comando en JSON (`command`, `language`, `locale`, y con `editor.read`: `selection`, `text`, `path`) y responde en JSON (`replace_selection`, `notify`): su dirección en los 32 bits altos, su longitud en los 32 bits bajos, 0 para nada;
-- solo puede importar de `vyron` `log(ptr, len)` y `read_file(ptr, len) -> i64`, que responde como `vyron_run`, o −1 sin el permiso, −2 si el archivo no existe, −3 si es demasiado grande;
+- solo puede importar de `vyron` `log(ptr, len)` y `read_file(ptr, len) -> i64`, que responde como `vyron_run`, o −1 sin el permiso, −2 si el archivo no existe, −3 si es demasiado grande; y desde la 1.2 `kept_get(place, ptr, len) -> i64`, `kept_set(place, ptr, len, texto, len) -> i64`, `kept_forget(place, ptr, len) -> i64` y `kept_names(place) -> i64` (un nombre por línea), `place` siendo 0 en todas partes y 1 para el proyecto: −1 sin el permiso, −2 si no hay nada, −4 sin proyecto, −5 sin sitio, −6 si el nombre no vale;
 - cada comando, en Rythme también, tiene una instancia nueva y como mucho una décima de segundo de trabajo, más o menos, 3 s en total, 64 MiB de memoria, 8 MiB respondidos o leídos, 200 líneas de registro.
 
 ## Compatibilidad
 
-La API 1.1 añadió las extensiones en Rythme, y nada para un módulo: el SDK escribe para 1.0. El manifiesto (`api = "1.0"`, 1.0 si falta) y el módulo (`vyron_api`) dicen la misma versión; VYRON la comprueba al instalar y en cada arranque, y la tarjeta la muestra, como en *1.0.0 · API 1.0*. Una extensión funciona cuando su versión mayor es la de VYRON y su versión menor no es posterior:
+La API 1.1 añadió las extensiones en Rythme, la 1.2 lo que una extensión guarda. El SDK escribe para 1.0 con `extension!`. El manifiesto (`api = "1.0"`, 1.0 si falta) y el módulo (`vyron_api`) dicen la misma versión; VYRON la comprueba al instalar y en cada arranque, y la tarjeta la muestra, como en *1.0.0 · API 1.0*. Una extensión funciona cuando su versión mayor es la de VYRON y su versión menor no es posterior:
 
 - una versión menor solo añade: un campo opcional, una nueva importación. Una extensión hecha para 1.0 funciona en todo VYRON de API 1.x;
 - una versión mayor puede cambiar o quitar cualquier cosa: una extensión hecha para otra versión mayor se rechaza, y el mensaje dice qué actualizar, VYRON o la extensión, que se reconstruye con el SDK de esa versión.

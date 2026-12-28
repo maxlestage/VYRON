@@ -336,7 +336,7 @@ Votre document est gardé tel que vous l'avez décidé. Le code le contredit sur
 5. **Le test des dépendances existe déjà**, et le critère de sortie de la phase 1 (« sans dépendances circulaires ») est déjà vrai. Il est gardé, avec une preuve de plus.
 6. **La recherche dans le projet n'a pas d'index** : chaque recherche relit tous les fichiers.
 7. **Aucun installateur n'est signé** par Apple ou Microsoft : vous l'aviez écarté le 13/12/2026. Votre document le redemande, la question vous est donc reposée.
-8. **Une bonne part de la phase 4 est faite** : SDK, API 1.1, extensions en Rust ou en Rythme, permissions, catalogue signé.
+8. **Une bonne part de la phase 4 est faite** : SDK, API 1.2, extensions en Rust ou en Rythme, permissions, catalogue signé.
 9. **Priorités et phases ne disent pas la même chose** pour plusieurs crates. Les phases l'emportent.
 10. **Deux travaux ouverts manquaient** : le travail sur une autre machine par SSH et les projets en ligne. Ils ont leur place dans la feuille de route.
 11. **Deux phases demandent ce qui n'arrive qu'en phase 6** : les pipelines distants (phase 3) et les comptes (phase 5). Pour les pipelines, la feuille de route suit d'abord ceux des sites Git. Pour les comptes, elle propose un autre découpage, à confirmer (décision 11).

@@ -94,7 +94,7 @@ La fenêtre la consulte aussi : avant de lancer un outil dans un dossier, avant 
 
 Deux tests empêchent un retour en arrière. `crates/vyron-core/tests/one_rule_for_permissions.rs` lit le code : une fonction qui regarde si un fichier est privé, protégé ou lance du code interroge la règle, ou figure dans une courte liste avec sa raison. Un autre essaie chaque outil donné à l'agent sur un fichier privé : aucun n'en montre une ligne sans votre accord, et un outil nouveau, absent de cet essai, le fait échouer. Ils trouvent un oubli, pas une vérification écrite avec d'autres mots.
 
-À part : une extension garde ses quatre permissions, que vous lui donnez à l'installation, et la publication d'un projet en ligne vous montre chaque fichier à cocher.
+À part : une extension garde ses cinq permissions, que vous lui donnez à l'installation, et la publication d'un projet en ligne vous montre chaque fichier à cocher.
 
 ## 7. Ce que `vyron-platform-core` ne contient pas encore
 Les autres identités de la vision (`WorkspaceId`, `AgentId`…) et les capacités. Chacune y entre avec la première partie du code qui s'en sert, jamais d'avance.

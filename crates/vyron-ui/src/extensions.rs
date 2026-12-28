@@ -218,6 +218,32 @@ impl Workbench {
         }
     }
 
+    /// Removes an extension, once what it keeps is agreed to be lost, if it
+    /// keeps something.
+    pub(crate) fn ask_to_uninstall(&mut self, id: &str) {
+        let library = self.app.extensions.library.as_ref();
+        if library.and_then(|l| l.get(id)).is_some_and(|e| e.kept > 0) {
+            self.app.extensions.erasing = Some((id.to_owned(), true));
+        } else {
+            self.uninstall_extension(id);
+        }
+    }
+
+    /// Erases what an extension keeps: it was agreed to.
+    fn erase_kept(&mut self, id: &str) {
+        let t = self.strings();
+        let locale = code(self.config.settings.locale());
+        let Some(library) = &mut self.app.extensions.library else {
+            return;
+        };
+        let name = library.get(id).map(|e| e.manifest.name_in(locale));
+        let name = name.unwrap_or(id).to_owned();
+        match library.erase_kept(id) {
+            Ok(()) => self.say(Level::Info, fill(t.ext_erased, &[&name])),
+            Err(e) => self.say(Level::Error, e.to_string()),
+        }
+    }
+
     /// Removes an extension.
     pub(crate) fn uninstall_extension(&mut self, id: &str) {
         let t = self.strings();
@@ -279,6 +305,7 @@ impl Workbench {
             .name_in(code(self.config.settings.locale()))
             .to_owned();
         let writes = installed.manifest.may(Permission::EditorWrite);
+        let keeps = installed.manifest.may(Permission::Storage);
         let project = self
             .explorer
             .tree
@@ -314,8 +341,16 @@ impl Workbench {
                 .map(|path| vyron_core::paths::shown(path, project.as_deref()).replace('\\', "/"));
             target = Some((doc.id, buffer.version(), range));
         }
+        // What it keeps of a project follows it where it is moved.
+        let known = project
+            .as_deref()
+            .filter(|_| keeps)
+            .map(|root| self.identity_now(root));
         let answer = Task::spawn("vyron-extension", &self.repaint, move |_| {
-            runner.run_logged(project.as_deref(), request)
+            let known = known.and_then(|known| known.wait());
+            runner
+                .in_project(known.map(|project| project.id.to_string()))
+                .run_logged(project.as_deref(), request)
         });
         self.app.extensions.running = Some(Running {
             id: id.to_owned(),
@@ -340,6 +375,9 @@ impl Workbench {
         let Some(running) = self.app.extensions.running.take() else {
             return;
         };
+        if let Some(library) = &mut self.app.extensions.library {
+            library.look_at_kept(&running.id);
+        }
         // What it logged is kept, whatever came of it: when it fails, that
         // is what tells why.
         if !logs.is_empty() {
@@ -469,6 +507,12 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                     {
                         act = Some(Act::ClearLog(id.clone()));
                     }
+                    // Not while it runs: it would write it again.
+                    let running = wb.app.extensions.running.as_ref();
+                    let runs = running.is_some_and(|running| &running.id == id);
+                    if e.kept > 0 && kept(ui, e.kept, !runs, colors, t) {
+                        act = Some(Act::Erase(id.clone()));
+                    }
                     let newer = library.newer.is_some();
                     if newer && !e.enabled {
                         // Nothing says what it is, and it cannot be changed.
@@ -522,7 +566,8 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                             return;
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button(t.ext_uninstall).clicked() {
+                            let uninstall = egui::Button::new(t.ext_uninstall).small();
+                            if ui.add_enabled(!runs, uninstall).clicked() {
                                 act = Some(Act::Uninstall(id.clone()));
                             }
                         });
@@ -585,7 +630,8 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
         });
     match act {
         Some(Act::Install(p)) => wb.offer_extension(*p),
-        Some(Act::Uninstall(id)) => wb.uninstall_extension(&id),
+        Some(Act::Uninstall(id)) => wb.ask_to_uninstall(&id),
+        Some(Act::Erase(id)) => wb.app.extensions.erasing = Some((id, false)),
         Some(Act::Enable(id, on)) => wb.enable_extension(&id, on),
         Some(Act::FromFolder) => wb.install_extension_from_folder(),
         Some(Act::ClearLog(id)) => {
@@ -736,6 +782,7 @@ pub(crate) fn windows(
     if wb.app.extensions.is_running() {
         ctx.request_repaint_after(Duration::from_millis(30));
     }
+    ask_to_erase(wb, ctx, t, colors);
     let Some(package) = &wb.app.extensions.asking else {
         return;
     };
@@ -776,6 +823,52 @@ pub(crate) fn windows(
         if yes {
             wb.install_extension(&package);
         }
+    }
+}
+
+/// The question before what an extension keeps is erased, with it or not.
+fn ask_to_erase(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    let Some((id, with_it)) = wb.app.extensions.erasing.clone() else {
+        return;
+    };
+    let library = wb.app.extensions.library.as_ref();
+    let Some(e) = library.and_then(|library| library.get(&id)) else {
+        wb.app.extensions.erasing = None;
+        return;
+    };
+    let name = e.manifest.name_in(code(wb.config.settings.locale()));
+    let (title, lead, yes) = if with_it {
+        (t.ext_uninstall_title, t.ext_uninstall_lead, t.ext_uninstall)
+    } else {
+        (t.ext_erase_title, t.ext_erase_lead, t.ext_erase_yes)
+    };
+    let mut answer = None;
+    let modal = crate::modal::ask(ctx, Id::unique("vyron-extension-erase"), |ui| {
+        ui.set_max_width(420.0);
+        crate::modal::is_title(&ui.heading(fill(title, &[&name])));
+        ui.add_space(6.0);
+        ui.label(RichText::new(fill(lead, &[&t.size(e.kept)])).color(colors.text));
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            if ui.button(t.cancel).clicked() {
+                answer = Some(false);
+            }
+            if ui.button(RichText::new(yes).color(colors.error)).clicked() {
+                answer = Some(true);
+            }
+        });
+    });
+    if modal.should_close() && answer.is_none() {
+        answer = Some(false);
+    }
+    let Some(agreed) = answer else {
+        return;
+    };
+    wb.app.extensions.erasing = None;
+    match (agreed, with_it) {
+        (true, true) => wb.uninstall_extension(&id),
+        (true, false) => wb.erase_kept(&id),
+        (false, _) => {}
     }
 }
 

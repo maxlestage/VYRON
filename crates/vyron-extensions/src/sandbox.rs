@@ -25,15 +25,29 @@
 //! - `read_file(ptr: i32, len: i32) -> i64`: a file of the project, by
 //!   its path in the project, with the permission
 //!   [`Permission::ProjectRead`]; its content as `vyron_run` answers, or
-//!   a negative [`READ_REFUSED`], [`READ_NOT_FOUND`], [`READ_TOO_BIG`].
+//!   a negative [`READ_REFUSED`], [`READ_NOT_FOUND`], [`READ_TOO_BIG`];
+//! - since version 1.2, with the permission [`Permission::Storage`], what it
+//!   keeps ([`crate::storage`]), `place` being 0 for every project and 1 for
+//!   the one open: `kept_get(place: i32, ptr: i32, len: i32) -> i64`, the text
+//!   of this name as `read_file` answers; `kept_set(place: i32, ptr: i32,
+//!   len: i32, text: i32, text_len: i32) -> i64` and `kept_forget(place: i32,
+//!   ptr: i32, len: i32) -> i64`, 0 once done; `kept_names(place: i32) ->
+//!   i64`, the names, a line each. Each answers a negative number when it
+//!   cannot: [`KEPT_REFUSED`], [`KEPT_NOTHING`], [`KEPT_NO_PROJECT`],
+//!   [`KEPT_FULL`], [`KEPT_BAD_NAME`]. What a command changed is written once
+//!   it succeeded.
 //!
 //! An extension written in Rythme has no module of its own: that of VYRON,
 //! the interpreter of the language, is given its program with each command
 //! ([`crate::rythme`]), within the same limits and with the same permissions.
 
-use crate::api::{API, Api, FIRST};
+use crate::api::{API, Api, FIRST, STORAGE};
 use crate::manifest::{Manifest, Permission, api_mismatch};
 use crate::rythme;
+use crate::storage::{
+    Drawer, KEPT_BAD_NAME, KEPT_FULL, KEPT_NO_PROJECT, KEPT_NOTHING, KEPT_REFUSED, MOST_KEPT,
+    MOST_NAME, Place, Unkept, Visit,
+};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
@@ -70,6 +84,11 @@ pub const READ_REFUSED: i64 = -1;
 pub const READ_NOT_FOUND: i64 = -2;
 /// `read_file` of a file larger than [`MOST_BYTES`].
 pub const READ_TOO_BIG: i64 = -3;
+
+/// What a module may import from `vyron`.
+const OFFERED: [&str; 2] = ["log", "read_file"];
+/// The same, since the version of the interface that keeps something.
+const KEEPS: [&str; 4] = ["kept_get", "kept_set", "kept_forget", "kept_names"];
 
 /// What a command is run on.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -150,6 +169,9 @@ pub enum RunError {
     /// Its program, in Rythme, has an error, or says why it did nothing:
     /// where and what, in the language of the request.
     Program(String),
+    /// What it keeps could not be read or written: why. Nothing of what it
+    /// did is taken.
+    Kept(String),
     /// Its files changed since it was installed.
     Modified,
     /// Its module was made for a version of the interface that is not the
@@ -171,6 +193,7 @@ impl fmt::Display for RunError {
             RunError::Invalid(e) => write!(f, "invalid module: {e}"),
             RunError::Crashed(e) => write!(f, "it stopped: {e}"),
             RunError::Program(e) => f.write_str(e),
+            RunError::Kept(e) => write!(f, "what it keeps: {e}"),
             RunError::Modified => f.write_str("it was modified since it was installed"),
             RunError::Api { module, manifest } if module != manifest => write!(
                 f,
@@ -217,6 +240,9 @@ struct Host {
     limits: StoreLimits,
     may_read: bool,
     root: Option<PathBuf>,
+    may_keep: bool,
+    /// What it keeps; none when nothing can be.
+    kept: Option<Visit>,
     logs: Vec<String>,
 }
 
@@ -235,6 +261,8 @@ impl Host {
                 .build(),
             may_read,
             root: project.map(Path::to_path_buf),
+            may_keep: false,
+            kept: None,
             logs: Vec::new(),
         }
     }
@@ -281,9 +309,9 @@ impl Sandbox {
         }
         for import in module.imports() {
             let asked = (import.module(), import.name());
-            if ![("vyron", "log"), ("vyron", "read_file")].contains(&asked)
-                && !more.contains(&asked)
-            {
+            let ours =
+                asked.0 == "vyron" && (OFFERED.contains(&asked.1) || KEEPS.contains(&asked.1));
+            if !ours && !more.contains(&asked) {
                 return Err(RunError::Invalid(format!(
                     "unknown import {}::{}",
                     import.module(),
@@ -305,6 +333,14 @@ impl Sandbox {
                 module: made_for,
                 manifest: manifest.api,
             });
+        }
+        // An older VYRON would say it is broken, and not what to update.
+        let newer = |name: &str| KEEPS.contains(&name) && made_for < STORAGE;
+        if let Some(import) = module.imports().find(|import| newer(import.name())) {
+            return Err(RunError::Invalid(format!(
+                "vyron::{} is of extension API {STORAGE}, it says {made_for}",
+                import.name()
+            )));
         }
         Ok(module)
     }
@@ -340,7 +376,7 @@ impl Sandbox {
                 locale: self.locale.clone(),
                 ..Request::default()
             };
-            let (checked, _) = self.run_code(&code, manifest, None, request);
+            let (checked, _) = self.run_code(&code, manifest, None, None, request);
             checked?;
         }
         Ok(())
@@ -418,16 +454,17 @@ impl Sandbox {
             module: module.clone(),
             program: None,
         };
-        self.run_code(&code, manifest, project, request)
+        self.run_code(&code, manifest, project, None, request)
     }
 
     /// Runs a command of what [`Sandbox::load`] made ready, as
-    /// [`Sandbox::run_logged`] does.
+    /// [`Sandbox::run_logged`] does, with where it keeps something.
     pub(crate) fn run_code(
         &self,
         code: &Code,
         manifest: &Manifest,
         project: Option<&Path>,
+        drawer: Option<Drawer>,
         mut request: Request,
     ) -> (Result<Reply, RunError>, Vec<String>) {
         if !manifest.may(Permission::EditorRead) {
@@ -435,11 +472,21 @@ impl Sandbox {
             request.text = None;
             request.path = None;
         }
-        let host = Host::confined(project, manifest.may(Permission::ProjectRead));
+        let mut host = Host::confined(project, manifest.may(Permission::ProjectRead));
+        host.may_keep = manifest.may(Permission::Storage);
+        host.kept = drawer.filter(|_| host.may_keep).map(Visit::new);
         let mut store = Store::new(&self.engine, host);
         store.limiter(|h| &mut h.limits);
         let reply = self.answer(&mut store, code, manifest, &request);
-        (reply, std::mem::take(&mut store.data_mut().logs))
+        let reply = reply.and_then(|reply| match &store.data().kept {
+            Some(kept) => kept.keep().map(|()| reply).map_err(|e| RunError::Kept(e.0)),
+            None => Ok(reply),
+        });
+        let mut logs = std::mem::take(&mut store.data_mut().logs);
+        if let Some(kept) = &mut store.data_mut().kept {
+            logs.append(&mut kept.notes);
+        }
+        (reply, logs)
     }
 
     /// What a command answers, in a store of its own.
@@ -604,17 +651,127 @@ fn linker(engine: &Engine, rythme: bool) -> Result<Linker<Host>, RunError> {
                 let Ok(content) = std::fs::read(&file) else {
                     return Ok(READ_NOT_FOUND);
                 };
-                let Some(Extern::Func(alloc)) = caller.get_export("vyron_alloc") else {
-                    return Ok(READ_NOT_FOUND);
-                };
-                let alloc = alloc.typed::<u32, u32>(&caller)?;
-                let at = alloc.call(&mut caller, content.len() as u32)?;
-                memory.write(&mut caller, at as usize, &content)?;
-                Ok(((at as i64) << 32) | content.len() as i64)
+                Ok(hand(&mut caller, &content)?.unwrap_or(READ_NOT_FOUND))
             },
         )
         .map_err(|e| RunError::Invalid(first_line(&e)))?;
+    link_kept(&mut linker).map_err(|e| RunError::Invalid(first_line(&e)))?;
     Ok(linker)
+}
+
+/// What an extension keeps, for the linker.
+fn link_kept(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
+    linker.func_wrap(
+        "vyron",
+        "kept_get",
+        |mut caller: Caller<'_, Host>, place: u32, ptr: u32, len: u32| -> wasmtime::Result<i64> {
+            let Some(name) = text(&mut caller, ptr, len, MOST_NAME) else {
+                return Ok(KEPT_BAD_NAME);
+            };
+            let found = visit(&mut caller, place, |kept, place| {
+                Ok(kept.get(place, &name)?.map(str::to_owned))
+            })?;
+            hand_kept(&mut caller, found)
+        },
+    )?;
+    linker.func_wrap(
+        "vyron",
+        "kept_names",
+        |mut caller: Caller<'_, Host>, place: u32| -> wasmtime::Result<i64> {
+            let found = visit(&mut caller, place, Visit::names)?;
+            hand_kept(&mut caller, found)
+        },
+    )?;
+    linker.func_wrap(
+        "vyron",
+        "kept_set",
+        |mut caller: Caller<'_, Host>,
+         place: u32,
+         ptr: u32,
+         len: u32,
+         value: u32,
+         value_len: u32|
+         -> wasmtime::Result<i64> {
+            let Some(name) = text(&mut caller, ptr, len, MOST_NAME) else {
+                return Ok(KEPT_BAD_NAME);
+            };
+            if value_len as usize > MOST_KEPT {
+                return Ok(KEPT_FULL);
+            }
+            let Some(value) = text(&mut caller, value, value_len, MOST_KEPT) else {
+                return Ok(KEPT_BAD_NAME);
+            };
+            let done = visit(&mut caller, place, |kept, place| {
+                kept.set(place, &name, Some(value)).map(Ok)
+            })?;
+            Ok(done.unwrap_or_else(|why| why))
+        },
+    )?;
+    linker.func_wrap(
+        "vyron",
+        "kept_forget",
+        |mut caller: Caller<'_, Host>, place: u32, ptr: u32, len: u32| -> wasmtime::Result<i64> {
+            let Some(name) = text(&mut caller, ptr, len, MOST_NAME) else {
+                return Ok(KEPT_BAD_NAME);
+            };
+            let done = visit(&mut caller, place, |kept, place| {
+                kept.set(place, &name, None).map(Ok)
+            })?;
+            Ok(done.unwrap_or_else(|why| why))
+        },
+    )?;
+    Ok(())
+}
+
+/// Does something with what the extension that runs keeps, or says why not.
+fn visit<T>(
+    caller: &mut Caller<'_, Host>,
+    place: u32,
+    with: impl FnOnce(&mut Visit, Place) -> Result<Result<T, i64>, Unkept>,
+) -> wasmtime::Result<Result<T, i64>> {
+    let host = caller.data_mut();
+    if !host.may_keep {
+        return Ok(Err(KEPT_REFUSED));
+    }
+    let (Some(kept), Some(place)) = (host.kept.as_mut(), Place::of(place)) else {
+        return Ok(Err(KEPT_NO_PROJECT));
+    };
+    Ok(with(kept, place)?)
+}
+
+/// A text of the memory of a module, of `most` bytes at most.
+fn text(caller: &mut Caller<'_, Host>, ptr: u32, len: u32, most: usize) -> Option<String> {
+    let len = Some(len as usize).filter(|len| *len <= most)?;
+    let Some(Extern::Memory(memory)) = caller.get_export("memory") else {
+        return None;
+    };
+    let mut bytes = vec![0; len];
+    memory.read(&*caller, ptr as usize, &mut bytes).ok()?;
+    String::from_utf8(bytes).ok()
+}
+
+/// Gives a module a text it keeps, or the number that says why not.
+fn hand_kept(caller: &mut Caller<'_, Host>, found: Result<String, i64>) -> wasmtime::Result<i64> {
+    match found {
+        Ok(text) => Ok(hand(caller, text.as_bytes())?.unwrap_or(KEPT_NOTHING)),
+        Err(why) => Ok(why),
+    }
+}
+
+/// Gives a module bytes, where it makes room: their address in the 32 high
+/// bits, their length in the 32 low bits. None when it exports nothing to
+/// make room with.
+fn hand(caller: &mut Caller<'_, Host>, bytes: &[u8]) -> wasmtime::Result<Option<i64>> {
+    let (Some(Extern::Func(alloc)), Some(Extern::Memory(memory))) = (
+        caller.get_export("vyron_alloc"),
+        caller.get_export("memory"),
+    ) else {
+        return Ok(None);
+    };
+    let alloc = alloc.typed::<u32, u32>(&*caller)?;
+    let at = alloc.call(&mut *caller, bytes.len() as u32)?;
+    memory.write(&mut *caller, at as usize, bytes)?;
+    Ok(Some((i64::from(at) << 32) | bytes.len() as i64))
 }
 
 /// Writes bytes into the memory of an instance, where it made room.
@@ -652,6 +809,9 @@ fn failure(error: &wasmtime::Error, store: &Store<Host>) -> RunError {
     let trap = error.downcast_ref::<Trap>();
     if matches!(trap, Some(Trap::OutOfFuel | Trap::Interrupt)) {
         return RunError::TooLong;
+    }
+    if let Some(unkept) = error.downcast_ref::<Unkept>() {
+        return RunError::Kept(unkept.0.clone());
     }
     if store.get_fuel().is_ok_and(|f| f == 0) {
         return RunError::TooLong;

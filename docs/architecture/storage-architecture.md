@@ -10,6 +10,7 @@
 | Ce que VYRON retient pour lui : session, conversations, copies, historique | des fichiers, un par sujet, dans son dossier de données | petits, lus en entier, réparables à la main |
 | Les enchaînements lancés | un fichier par exécution, dans `workflows/`, une ligne par événement | on y ajoute seulement, et les cinquante derniers suffisent |
 | Les fichiers gardés | une fiche par version, et un fichier par contenu, dans `artifacts/` | un contenu peut peser des centaines de mégaoctets, et sert à plusieurs versions |
+| Ce que gardent vos extensions | un dossier par extension, dans `extensions-kept/`, à vos seuls droits | effacé d'un geste, ou avec l'extension |
 | Le journal de l'IA | une base SQLite, `ai-journal/journal.sqlite` | il grandit sans fin : on y ajoute, on y cherche, on n'en lit qu'un morceau |
 
 Une base ne sert que là où un fichier ne va plus. Vos réglages restent des fichiers lisibles, et une base abîmée n'y change rien : elle est dans un autre dossier.

@@ -4,7 +4,9 @@
 //!
 //! A program has a function `run(cx)`. `cx` has the texts `command`,
 //! `language`, `locale`, `selection`, `text` and `path`, empty when there is
-//! none, and `cx.file(path)`, a file of the project in a Result. It gives a
+//! none, `cx.file(path)`, a file of the project in a Result, and what it keeps:
+//! `cx.kept(name)`, `cx.keep(name text)`, `cx.names()`, and the same for the
+//! project open, `cx.kept_here`, `cx.keep_here` and `cx.names_here`. It gives a
 //! text, put in place of the selection; or a record with `replace`, `notify`
 //! or both; or `()` for nothing. Each may be in `Ok` or `Some`, and `None` is
 //! nothing; `Err(message)` tells the person why not.
@@ -17,6 +19,7 @@ use rythme::diagnostic::{Diagnostic, keep_shown, take_kept};
 use rythme::driver::Driver;
 use rythme::interp::{Interp, Mode, Wrap};
 use rythme::lang::{self, Lang};
+use rythme::source::Span;
 use rythme::symbol::Sym;
 use rythme::value::{Record, Value};
 use std::cell::{Cell, RefCell};
@@ -90,6 +93,114 @@ static READ_FILE: Builtin = Builtin {
     example: "",
     func: READ,
 };
+
+/// What an extension keeps: for every project, or for the one open.
+macro_rules! keeps {
+    ($($name:ident $call:literal $args:literal $does:ident $place:ident)*) => {
+        [$(Builtin {
+            name: stringify!($name),
+            sig: $call,
+            min: $args,
+            max: $args,
+            cat: Category::Files,
+            en: "",
+            fr: "",
+            example: "",
+            func: |it, args, span| $does(it, sdk::Place::$place, args, span),
+        }),*]
+    };
+}
+
+static KEEPS: [Builtin; 6] = keeps!(
+    kept "kept(name)" 1 kept Everywhere
+    keep "keep(name text)" 2 keep Everywhere
+    names "names()" 0 names Everywhere
+    kept_here "kept_here(name)" 1 kept Project
+    keep_here "keep_here(name text)" 2 keep Project
+    names_here "names_here()" 0 names Project
+);
+
+type Given = Result<Value, Box<Diagnostic>>;
+
+/// `Some(text)`, or `None`: of a project when none is open, too.
+fn kept(it: &mut Interp, place: sdk::Place, args: &[Value], span: Span) -> Given {
+    let name = a_text(&args[0], span)?;
+    match sdk::kept(place, name) {
+        Ok(Some(text)) => Ok(it.some(Value::text(&text))),
+        Err(sdk::KeepError::Refused) => Err(wrong(why_not(sdk::KeepError::Refused), span)),
+        Ok(None) | Err(_) => Ok(it.none()),
+    }
+}
+
+/// `Ok(())`, or `Err(reason)`. `()` in place of the text forgets it.
+fn keep(it: &mut Interp, place: sdk::Place, args: &[Value], span: Span) -> Given {
+    let name = a_text(&args[0], span)?;
+    let done = match &args[1] {
+        Value::Unit => sdk::forget(place, name),
+        text => sdk::keep(place, name, a_text(text, span)?),
+    };
+    match done {
+        Ok(()) => Ok(it.ok(Value::Unit)),
+        Err(sdk::KeepError::Refused) => Err(wrong(why_not(sdk::KeepError::Refused), span)),
+        Err(why) => Ok(it.err(Value::text(why_not(why)))),
+    }
+}
+
+/// The names of what is kept, in their order.
+fn names(_: &mut Interp, place: sdk::Place, _: &[Value], span: Span) -> Given {
+    match sdk::kept_names(place) {
+        Err(sdk::KeepError::Refused) => Err(wrong(why_not(sdk::KeepError::Refused), span)),
+        names => {
+            let names = names.unwrap_or_default();
+            Ok(Value::list(names.iter().map(|n| Value::text(n)).collect()))
+        }
+    }
+}
+
+/// Only a text is kept: a program says how it writes anything else.
+fn a_text(value: &Value, span: Span) -> Result<&str, Box<Diagnostic>> {
+    match value {
+        Value::Text(text) => Ok(text.as_str()),
+        _ => {
+            let why = said([
+                "a name and what is kept are texts",
+                "un nom et ce qui est gardé sont des textes",
+                "un nombre y lo que se guarda son textos",
+            ]);
+            Err(wrong(why, span))
+        }
+    }
+}
+
+/// An error of the program, at its place.
+fn wrong(why: &str, span: Span) -> Box<Diagnostic> {
+    Diagnostic::error("E021", why.to_owned()).at(span).boxed()
+}
+
+fn why_not(why: sdk::KeepError) -> &'static str {
+    said(match why {
+        sdk::KeepError::Refused => [
+            "the extension has no permission storage",
+            "l'extension n'a pas la permission storage",
+            "la extensión no tiene el permiso storage",
+        ],
+        sdk::KeepError::NoProject => [
+            "no project is open",
+            "aucun projet n'est ouvert",
+            "no hay ningún proyecto abierto",
+        ],
+        sdk::KeepError::Full => [
+            "there is no room left for what it keeps",
+            "il n'y a plus de place pour ce qu'elle garde",
+            "no queda sitio para lo que guarda",
+        ],
+        sdk::KeepError::BadName => [
+            "a name has 1 to 200 bytes, on one line",
+            "un nom a de 1 à 200 octets, sur une ligne",
+            "un nombre tiene de 1 a 200 bytes, en una línea",
+        ],
+    })
+}
 
 /// What the language does on a computer or in a web page, and that an
 /// extension does not have: each answers that it is not here.
@@ -198,6 +309,9 @@ fn answer(driver: &mut Driver, asked: &[(String, sdk::Value)]) -> Result<Record,
     }
     // Not `read`: the language has a function of that name.
     cx.set("file".into(), Value::Builtin(&READ_FILE));
+    for builtin in &KEEPS {
+        cx.set(builtin.name.into(), Value::Builtin(builtin));
+    }
     let given = driver
         .interp
         .call(run, vec![Value::Record(Rc::new(cx))], Default::default())

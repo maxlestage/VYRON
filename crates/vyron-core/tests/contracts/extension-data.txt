@@ -1,0 +1,4 @@
+version 1.0
+Kept.rest: toml::Table #[serde(flatten)]
+Kept.values: BTreeMap<String,String>
+struct Kept #[serde(default)]

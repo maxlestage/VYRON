@@ -24,14 +24,17 @@
 //! the interface: the module says so to VYRON, and the `extension.toml`
 //! must say the same, `api = "1.0"`. A VYRON runs an extension made for
 //! the same major version and the same or an earlier minor one.
+//!
+//! An extension that keeps something ([`keep`]) is of a later version, that
+//! both say: `vyron_extension::extension_for!("1.2", run);` and `api = "1.2"`.
 
 mod json;
 
-/// The major version of the interface this SDK writes extensions for: it
-/// changes when something is changed or removed.
+/// The major version of the interface this SDK writes extensions for with
+/// [`extension!`]: it changes when something is changed or removed.
 pub const API_MAJOR: u16 = 1;
-/// The minor version of the interface this SDK writes extensions for: it
-/// changes when something is only added.
+/// The minor version of the interface this SDK writes extensions for with
+/// [`extension!`]: it changes when something is only added.
 pub const API_MINOR: u16 = 0;
 
 pub use json::{Value, parse_object};
@@ -175,9 +178,62 @@ pub fn read_file(path: &str) -> Result<String, ReadError> {
     host::read_file(path)
 }
 
+/// Where a text is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// For every project.
+    Everywhere,
+    /// For the project open: another does not see it.
+    Project,
+}
+
+/// Why nothing could be kept, or read of what was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeepError {
+    /// The extension has no permission `storage`.
+    Refused,
+    /// It is asked of the project, and none is open.
+    NoProject,
+    /// There is no room left: 1 MiB and 1,000 texts for every project, and as
+    /// much for each.
+    Full,
+    /// The name is empty, longer than 200 bytes, or has an end of line.
+    BadName,
+}
+
+// All that keeps something is `inline`: a module that keeps nothing is then
+// built as it was before, and the ones published stay those that were signed.
+
+/// The text kept by this name by an earlier command, none when there is none.
+/// No other extension sees it. Needs the permission `storage`, as all that
+/// keeps something, and `extension_for!("1.2", run)`.
+#[inline]
+pub fn kept(place: Place, name: &str) -> Result<Option<String>, KeepError> {
+    host::kept(place, name)
+}
+
+/// Keeps a text for the next commands, in place of the one of this name. It is
+/// written once the command has answered: one that fails keeps nothing.
+#[inline]
+pub fn keep(place: Place, name: &str, text: &str) -> Result<(), KeepError> {
+    host::keep(place, name, text)
+}
+
+/// Forgets the text kept by this name.
+#[inline]
+pub fn forget(place: Place, name: &str) -> Result<(), KeepError> {
+    host::forget(place, name)
+}
+
+/// The names of the texts kept, in their order.
+#[inline]
+pub fn kept_names(place: Place) -> Result<Vec<String>, KeepError> {
+    host::kept_names(place)
+}
+
 #[cfg(target_arch = "wasm32")]
 mod host {
-    use super::ReadError;
+    use super::{KeepError, Place, ReadError};
 
     #[link(wasm_import_module = "vyron")]
     unsafe extern "C" {
@@ -185,6 +241,91 @@ mod host {
         fn vyron_log(ptr: *const u8, len: usize);
         #[link_name = "read_file"]
         fn vyron_read_file(ptr: *const u8, len: usize) -> i64;
+        #[link_name = "kept_get"]
+        fn vyron_kept_get(place: u32, ptr: *const u8, len: usize) -> i64;
+        #[link_name = "kept_set"]
+        fn vyron_kept_set(
+            place: u32,
+            ptr: *const u8,
+            len: usize,
+            text: *const u8,
+            text_len: usize,
+        ) -> i64;
+        #[link_name = "kept_forget"]
+        fn vyron_kept_forget(place: u32, ptr: *const u8, len: usize) -> i64;
+        #[link_name = "kept_names"]
+        fn vyron_kept_names(place: u32) -> i64;
+    }
+
+    #[inline]
+    fn at(place: Place) -> u32 {
+        match place {
+            Place::Everywhere => 0,
+            Place::Project => 1,
+        }
+    }
+
+    /// What VYRON gives, or the number that says why not.
+    #[inline]
+    fn given(packed: i64) -> Result<Option<String>, KeepError> {
+        match packed {
+            -2 => Ok(None),
+            -1 => Err(KeepError::Refused),
+            -5 => Err(KeepError::Full),
+            -6 => Err(KeepError::BadName),
+            p if p < 0 => Err(KeepError::NoProject),
+            p => {
+                let bytes = super::__take(p as u64);
+                Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+            }
+        }
+    }
+
+    /// 0 for what was done, or the number that says why not.
+    #[inline]
+    fn done(said: i64) -> Result<(), KeepError> {
+        if said == 0 {
+            return Ok(());
+        }
+        given(said.min(-1)).map(|_| ())
+    }
+
+    #[inline]
+    pub fn kept(place: Place, name: &str) -> Result<Option<String>, KeepError> {
+        // SAFETY: VYRON only reads `len` bytes at `ptr`.
+        given(unsafe { vyron_kept_get(at(place), name.as_ptr(), name.len()) })
+    }
+
+    #[inline]
+    pub fn keep(place: Place, name: &str, text: &str) -> Result<(), KeepError> {
+        // SAFETY: VYRON only reads `len` bytes at `ptr`, for the name and for
+        // the text.
+        done(unsafe {
+            vyron_kept_set(
+                at(place),
+                name.as_ptr(),
+                name.len(),
+                text.as_ptr(),
+                text.len(),
+            )
+        })
+    }
+
+    #[inline]
+    pub fn forget(place: Place, name: &str) -> Result<(), KeepError> {
+        // SAFETY: VYRON only reads `len` bytes at `ptr`.
+        done(unsafe { vyron_kept_forget(at(place), name.as_ptr(), name.len()) })
+    }
+
+    #[inline]
+    pub fn kept_names(place: Place) -> Result<Vec<String>, KeepError> {
+        // SAFETY: nothing of the memory is read.
+        let names = given(unsafe { vyron_kept_names(at(place)) })?;
+        Ok(names
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect())
     }
 
     pub fn log(line: &str) {
@@ -207,9 +348,56 @@ mod host {
     }
 }
 
+/// Outside VYRON, in the tests of an extension: no file, and what is kept is
+/// for the thread of the test.
 #[cfg(not(target_arch = "wasm32"))]
 mod host {
-    use super::ReadError;
+    use super::{KeepError, Place, ReadError};
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+
+    thread_local! {
+        static KEPT: RefCell<BTreeMap<(bool, String), String>> =
+            const { RefCell::new(BTreeMap::new()) };
+    }
+
+    fn key(place: Place, name: &str) -> Result<(bool, String), KeepError> {
+        if name.is_empty() || name.len() > 200 || name.contains(char::is_control) {
+            return Err(KeepError::BadName);
+        }
+        Ok((place == Place::Project, name.to_owned()))
+    }
+
+    #[inline]
+    pub fn kept(place: Place, name: &str) -> Result<Option<String>, KeepError> {
+        let key = key(place, name);
+        Ok(key.map_or(None, |key| KEPT.with_borrow(|kept| kept.get(&key).cloned())))
+    }
+
+    #[inline]
+    pub fn keep(place: Place, name: &str, text: &str) -> Result<(), KeepError> {
+        let key = key(place, name)?;
+        KEPT.with_borrow_mut(|kept| kept.insert(key, text.to_owned()));
+        Ok(())
+    }
+
+    #[inline]
+    pub fn forget(place: Place, name: &str) -> Result<(), KeepError> {
+        let key = key(place, name)?;
+        KEPT.with_borrow_mut(|kept| kept.remove(&key));
+        Ok(())
+    }
+
+    #[inline]
+    pub fn kept_names(place: Place) -> Result<Vec<String>, KeepError> {
+        let of_project = place == Place::Project;
+        Ok(KEPT.with_borrow(|kept| {
+            kept.keys()
+                .filter(|(project, _)| *project == of_project)
+                .map(|(_, name)| name.clone())
+                .collect()
+        }))
+    }
 
     pub fn log(_line: &str) {}
 
@@ -224,6 +412,33 @@ mod host {
 #[doc(hidden)]
 pub fn __api() -> u32 {
     (u32::from(API_MAJOR) << 16) | u32::from(API_MINOR)
+}
+
+/// The version an extension says to [`extension_for!`], as VYRON reads it.
+#[doc(hidden)]
+#[inline]
+pub const fn __api_of(version: &str) -> u32 {
+    let bytes = version.as_bytes();
+    let (mut packed, mut number, mut digits, mut at) = (0, 0, 0, 0);
+    while at < bytes.len() {
+        match bytes[at] {
+            b'.' if digits > 0 && packed == 0 => {
+                packed = number << 16;
+                (number, digits) = (0, 0);
+            }
+            digit @ b'0'..=b'9' if digits < 4 => {
+                number = number * 10 + (digit - b'0') as u32;
+                digits += 1;
+            }
+            _ => panic!("the version of the interface is like \"1.2\""),
+        }
+        at += 1;
+    }
+    assert!(
+        packed > 0 && digits > 0,
+        "the version of the interface is like \"1.2\""
+    );
+    packed | number
 }
 
 /// Room for `len` bytes, that VYRON fills: called by [`extension!`].
@@ -290,6 +505,32 @@ macro_rules! extension {
     };
 }
 
+/// The same as [`extension!`], for a later version of the interface, the one
+/// its `extension.toml` says: `extension_for!("1.2", run)` for an extension
+/// that keeps something.
+#[macro_export]
+macro_rules! extension_for {
+    ($api:literal, $run:path) => {
+        /// The version of the interface this extension was made for.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn vyron_api() -> u32 {
+            const { $crate::__api_of($api) }
+        }
+
+        /// Room for what VYRON sends.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn vyron_alloc(len: u32) -> u32 {
+            $crate::__alloc(len)
+        }
+
+        /// Runs a command.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn vyron_run(ptr: u32, len: u32) -> u64 {
+            $crate::__run(ptr, len, $run)
+        }
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -315,6 +556,29 @@ mod tests {
         assert_eq!(__api(), 0x0001_0000);
         assert_eq!(__api() >> 16, u32::from(API_MAJOR));
         assert_eq!(__api() & 0xFFFF, u32::from(API_MINOR));
+    }
+
+    #[test]
+    fn a_later_version_is_said_as_vyron_reads_it() {
+        assert_eq!(__api_of("1.0"), __api());
+        assert_eq!(__api_of("1.2"), 0x0001_0002);
+        assert_eq!(__api_of("12.345"), (12 << 16) | 345);
+        for bad in ["", "1", "1.", ".1", "1.2.3", "a.b"] {
+            assert!(std::panic::catch_unwind(|| __api_of(bad)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_test_of_an_extension_keeps_for_itself() {
+        let everywhere = Place::Everywhere;
+        assert_eq!(kept(everywhere, "count"), Ok(None));
+        keep(everywhere, "count", "1").unwrap();
+        keep(Place::Project, "todo", "tea").unwrap();
+        assert_eq!(kept(everywhere, "count"), Ok(Some("1".into())));
+        assert_eq!(kept_names(Place::Project), Ok(vec!["todo".to_owned()]));
+        forget(everywhere, "count").unwrap();
+        assert_eq!(kept_names(everywhere), Ok(vec![]));
+        assert_eq!(keep(everywhere, "a\nb", ""), Err(KeepError::BadName));
     }
 
     #[test]

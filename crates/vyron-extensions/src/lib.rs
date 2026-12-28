@@ -18,6 +18,7 @@ pub mod manifest;
 pub mod online;
 mod rythme;
 pub mod sandbox;
+pub mod storage;
 
 pub use api::{API, Api, Side};
 pub use catalog::catalog;

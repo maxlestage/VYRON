@@ -3,9 +3,10 @@
 //!
 //! An extension says which version it was made for, in its manifest
 //! (`api = "1.0"`) and in its module (the export `vyron_api`, which the
-//! SDK writes). 1.1 added the extensions written in Rythme ([`RYTHME`]),
-//! and nothing for a module: the SDK still writes for [`MODULE`], and what
-//! it writes runs on an older VYRON too. The rules:
+//! SDK writes). 1.1 added the extensions written in Rythme ([`RYTHME`]);
+//! 1.2, what an extension keeps ([`STORAGE`]). The SDK writes for [`MODULE`]
+//! unless it is told another, so that what does not need more runs on an
+//! older VYRON too. The rules:
 //!
 //! - a new **minor** version only adds: an optional field to what is sent
 //!   or answered, a new import. An extension made for 1.0 runs on every
@@ -27,14 +28,18 @@ pub struct Api {
 }
 
 /// The version of the interface this VYRON offers.
-pub const API: Api = Api { major: 1, minor: 1 };
+pub const API: Api = Api { major: 1, minor: 2 };
 
-/// The last version that changed something for a WebAssembly module: the one
-/// the SDK writes for.
+/// The version the SDK writes for when it is told none: the first, that every
+/// VYRON of the same major version runs.
 pub const MODULE: Api = Api { major: 1, minor: 0 };
 
 /// The first version an extension may be written in Rythme for.
 pub const RYTHME: Api = Api { major: 1, minor: 1 };
+
+/// The first version an extension may keep something for: the permission
+/// `storage`, and what a module imports with it.
+pub const STORAGE: Api = Api { major: 1, minor: 2 };
 
 /// The version an extension that does not say is made for: the first.
 pub const FIRST: Api = Api { major: 1, minor: 0 };
@@ -137,13 +142,13 @@ mod tests {
         ] {
             assert_eq!(Api::parse(bad), None, "{bad}");
         }
-        assert_eq!(API.to_string(), "1.1");
+        assert_eq!(API.to_string(), "1.2");
         let api = Api {
             major: 3,
             minor: 65_535,
         };
         assert_eq!(Api::unpacked(api.packed()), api);
-        assert_eq!(API.packed(), 0x0001_0001);
+        assert_eq!(API.packed(), 0x0001_0002);
     }
 
     #[test]
@@ -156,7 +161,7 @@ mod tests {
         assert_eq!(v(1, 3).to_update(host), Some(Side::Vyron));
         assert_eq!(v(2, 0).to_update(host), Some(Side::Vyron));
         assert_eq!(v(0, 9).to_update(host), Some(Side::Extension));
-        for known in [FIRST, MODULE, RYTHME] {
+        for known in [FIRST, MODULE, RYTHME, STORAGE] {
             assert!(known.runs_on(API));
         }
     }

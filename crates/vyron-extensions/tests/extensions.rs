@@ -626,3 +626,168 @@ fn a_newer_list_found_late_lets_an_extension_be_turned_off_only() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// A module that logs the text it kept by the name `log`, and makes it an `x`
+/// longer; it logs `log` when it cannot, and may fail once it did.
+fn keeper(place: u32, fails: bool) -> String {
+    let end = if fails { "unreachable" } else { "" };
+    format!(
+        r#"(module
+          (import "vyron" "kept_get" (func $get (param i32 i32 i32) (result i64)))
+          (import "vyron" "kept_set" (func $set (param i32 i32 i32 i32 i32) (result i64)))
+          (import "vyron" "log" (func $log (param i32 i32)))
+          {ALLOC}
+          (data (i32.const 0) "log")
+          (data (i32.const 16) "xxxxxxxxxxxxxxxx")
+          (func (export "vyron_api") (result i32) (i32.const 0x10002))
+          (func (export "vyron_run") (param i32 i32) (result i64)
+            (local $was i64) (local $n i32)
+            (local.set $was (call $get (i32.const {place}) (i32.const 0) (i32.const 3)))
+            (if (i64.gt_s (local.get $was) (i64.const 0))
+              (then
+                (local.set $n (i32.wrap_i64 (local.get $was)))
+                (call $log
+                  (i32.wrap_i64 (i64.shr_u (local.get $was) (i64.const 32)))
+                  (local.get $n))))
+            (if (i64.ne (i64.const 0)
+                  (call $set (i32.const {place}) (i32.const 0) (i32.const 3)
+                    (i32.const 16) (i32.add (local.get $n) (i32.const 1))))
+              (then (call $log (i32.const 0) (i32.const 3))))
+            {end}
+            (i64.const 0)))"#
+    )
+}
+
+/// An extension made of a module that keeps something.
+fn keeping(id: &str, permissions: &[&str], wat: &str) -> Result<Package, InstallError> {
+    let manifest = format!(
+        "id = \"{id}\"\nname = \"Keeper\"\nversion = \"1.0.0\"\napi = \"1.2\"\npermissions = {permissions:?}\n\n[[commands]]\nid = \"go\"\ntitle = \"Go\"\n"
+    );
+    Package::new(
+        &Sandbox::new(),
+        &manifest,
+        wat::parse_str(wat).unwrap(),
+        None,
+    )
+}
+
+/// What an extension logs when it runs, in this project.
+fn logged(library: &Library, id: &str, project: Option<&str>) -> Vec<String> {
+    let runner = library.get(id).unwrap().runner(&library.sandbox);
+    runner
+        .in_project(project.map(str::to_owned))
+        .run_logged(None, request("go", ""))
+        .1
+}
+
+#[test]
+fn what_an_extension_keeps_is_its_own_and_goes_with_it() {
+    let dir = folder("keeps").join("extensions");
+    let mut library = Library::open(&dir);
+    let every = keeper(0, false);
+    for id in ["nora.one", "nora.two"] {
+        let package = keeping(id, &["storage"], &every).unwrap();
+        library.install(&package).unwrap();
+    }
+    let none: Vec<String> = Vec::new();
+    // It counts from one command to the next, and from one launch to the next.
+    assert_eq!(logged(&library, "nora.one", None), none);
+    assert_eq!(logged(&library, "nora.one", None), ["x"]);
+    let mut library = Library::open(&dir);
+    assert_eq!(logged(&library, "nora.one", Some("p1")), ["xx"]);
+    // Another extension, of the same names, has its own.
+    assert_eq!(logged(&library, "nora.two", None), none);
+    // A new version finds what the one before kept; one that fails changes
+    // nothing of it.
+    let fails = keeping("nora.one", &["storage"], &keeper(0, true)).unwrap();
+    library.install(&fails).unwrap();
+    for _ in 0..2 {
+        assert_eq!(logged(&library, "nora.one", None), ["xxx"]);
+    }
+    let again = keeping("nora.one", &["storage"], &every).unwrap();
+    library.install(&again).unwrap();
+    assert_eq!(logged(&library, "nora.one", None), ["xxx"]);
+    library.look_at_kept("nora.one");
+    assert!(library.get("nora.one").unwrap().kept > 0);
+    // Erased at the wish of the person, or removed with it.
+    library.erase_kept("nora.one").unwrap();
+    assert_eq!(library.get("nora.one").unwrap().kept, 0);
+    assert_eq!(logged(&library, "nora.one", None), none);
+    library.uninstall("nora.one").unwrap();
+    assert!(!dir.with_file_name("extensions-kept/nora.one").exists());
+    library.install(&again).unwrap();
+    assert_eq!(logged(&library, "nora.one", None), none);
+    assert_eq!(logged(&library, "nora.two", None), ["x"]);
+    std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn what_another_of_the_same_name_kept_is_not_given() {
+    let dir = folder("impostor").join("extensions");
+    let mut library = Library::open(&dir);
+    let package = keeping("nora.one", &["storage"], &keeper(0, false)).unwrap();
+    library.install(&package).unwrap();
+    logged(&library, "nora.one", None);
+    // Its folder is thrown away by hand; one of the same name comes later.
+    std::fs::remove_dir_all(dir.join("nora.one")).unwrap();
+    let mut library = Library::open(&dir);
+    library.install(&package).unwrap();
+    assert!(logged(&library, "nora.one", None).is_empty());
+    std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn what_is_kept_of_a_project_stays_with_it() {
+    let dir = folder("keeps-project").join("extensions");
+    let mut library = Library::open(&dir);
+    let package = keeping("nora.one", &["storage"], &keeper(1, false)).unwrap();
+    library.install(&package).unwrap();
+    assert!(logged(&library, "nora.one", Some("p1")).is_empty());
+    assert_eq!(logged(&library, "nora.one", Some("p1")), ["x"]);
+    assert!(logged(&library, "nora.one", Some("p2")).is_empty());
+    // Without a project, nothing is kept, and it is told.
+    assert_eq!(logged(&library, "nora.one", None), ["log"]);
+    assert_eq!(logged(&library, "nora.one", None), ["log"]);
+    std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn nothing_is_kept_without_the_permission_nor_for_an_older_interface() {
+    let dir = folder("keeps-refused").join("extensions");
+    let mut library = Library::open(&dir);
+    let package = keeping("nora.one", &[], &keeper(0, false)).unwrap();
+    library.install(&package).unwrap();
+    assert_eq!(logged(&library, "nora.one", None), ["log"]);
+    assert_eq!(logged(&library, "nora.one", None), ["log"]);
+    assert!(!dir.with_file_name("extensions-kept").exists());
+
+    let older = keeper(0, false).replace("0x10002", "0x10001");
+    let manifest = "id = \"nora.old\"\nname = \"Old\"\nversion = \"1.0.0\"\napi = \"1.1\"\n\n[[commands]]\nid = \"go\"\ntitle = \"Go\"\n";
+    let refused = Package::new(
+        &Sandbox::new(),
+        manifest,
+        wat::parse_str(older).unwrap(),
+        None,
+    );
+    let why = refused.unwrap_err().to_string();
+    assert!(
+        why.contains("is of extension API 1.2, it says 1.1"),
+        "{why}"
+    );
+    std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn what_cannot_be_read_stops_the_command_and_says_why() {
+    let dir = folder("keeps-newer").join("extensions");
+    let mut library = Library::open(&dir);
+    let package = keeping("nora.one", &["storage"], &keeper(0, false)).unwrap();
+    library.install(&package).unwrap();
+    let kept = dir.with_file_name("extensions-kept").join("nora.one");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::write(kept.join("everywhere.toml"), "version = 99\n").unwrap();
+    let runner = library.get("nora.one").unwrap().runner(&library.sandbox);
+    let why = runner.run(None, request("go", "")).unwrap_err();
+    assert_eq!(why, RunError::Kept("a newer VYRON wrote it".into()));
+    std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}

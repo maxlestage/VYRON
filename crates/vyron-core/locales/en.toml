@@ -3699,7 +3699,17 @@ ext_permissions = [
     "Change the text of the editor",
     "Read the files of the project",
     "Show messages",
+    "Keep data on this computer, apart from that of the others",
 ]
+ext_kept = "Keeps {} on this computer"
+ext_kept_erase = "Erase its data…"
+ext_uninstall_title = "Uninstall “{}”?"
+ext_uninstall_lead = "What it keeps on this computer ({}) will be erased with it, for good."
+ext_erase_title = "Erase what “{}” keeps?"
+ext_erase_lead = "It stays installed, and starts again as on the first day. What it keeps ({}) is erased for good."
+ext_erase_yes = "Erase"
+ext_erased = "What “{}” kept is erased."
+ext_run_kept = "what it keeps could not be read or written: {}. Nothing was changed."
 ai_edit_system = "You are the programming assistant of VYRON, a code editor. You rewrite code as asked. Answer only with the new code, whole, in a single block fenced by ```, without explanation. Keep the indentation and the style of the original code."
 ai_accept = "Accept"
 ai_reject = "Reject"

@@ -4656,6 +4656,107 @@ fn an_extension_in_rythme_is_installed_run_and_refused_with_its_line() {
     });
 }
 
+/// An extension that counts its commands, in all and in this project.
+const COUNTER: [(&str, &str); 2] = [
+    (
+        "extension.toml",
+        "id = \"nora.counter\"\nname = \"Counter\"\nversion = \"1.0.0\"\napi = \"1.2\"\n\
+         main = \"main.ry\"\npermissions = [\"notify\", \"storage\"]\n\n\
+         [[commands]]\nid = \"count\"\ntitle = \"Count once more\"\n",
+    ),
+    (
+        "main.ry",
+        r#"
+fn more(kept) = match kept
+  Some(n) -> unwrap(parse_int(n)) + 1
+  None -> 1
+end
+
+fn run(cx)
+  all = more(cx.kept("count"))
+  here = more(cx.kept_here("count"))
+  unwrap(cx.keep("count" "{all}"))
+  unwrap(cx.keep_here("count" "{here}"))
+  {notify: "{all} in all, {here} here"}
+end
+"#,
+    ),
+];
+
+#[test]
+fn what_an_extension_keeps_is_told_kept_apart_and_erased_when_asked() {
+    let config = temp("extension-keeps");
+    let paths = Paths::under(&config, &config);
+    let source = temp("extension-counter");
+    for (name, text) in COUNTER {
+        std::fs::write(source.join(name), text).unwrap();
+    }
+    let options = || Options {
+        paths: Some(paths.clone()),
+        ..Options::default()
+    };
+    let mut h = harness(options(), vec![Some(source)]);
+    let projects = ["one", "two"].map(|name| temp(&format!("extension-in-{name}")));
+    let count = |h: &mut Harness<Workbench>, says: &str| {
+        palette_run(h, "count once more");
+        let says = format!("Counter · {says}");
+        wait_for_extension(h, |wb| wb.message().is_some_and(|m| m.text == says));
+    };
+    h.state_mut().open_path(projects[0].clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::InstallExtension);
+    settle(&mut h);
+    // It is asked for, in plain words.
+    h.get_by_label_contains("Keep data on this computer, apart from that of the others");
+    h.get_by_label("Allow and install").click();
+    settle(&mut h);
+    assert!(h.query_by_label_contains("Keeps ").is_none());
+    count(&mut h, "1 in all, 1 here");
+    count(&mut h, "2 in all, 2 here");
+
+    // Another project has its own; after a restart, all is found again.
+    h.state_mut().open_path(projects[1].clone());
+    settle(&mut h);
+    count(&mut h, "3 in all, 1 here");
+    drop(h);
+    let mut h = harness(options(), Vec::new());
+    h.state_mut().open_path(projects[0].clone());
+    settle(&mut h);
+    count(&mut h, "4 in all, 3 here");
+
+    // Its card says how much; it is erased once agreed to.
+    h.state_mut().run(CommandId::ShowExtensions);
+    settle(&mut h);
+    h.get_by_label_contains("Keeps ");
+    h.get_by_label("Erase its data…").click();
+    h.run();
+    h.get_by_label("Erase what “Counter” keeps?");
+    h.get_by_label("Cancel").click();
+    h.run();
+    count(&mut h, "5 in all, 4 here");
+    settle(&mut h);
+    h.get_by_label("Erase its data…").click();
+    h.run();
+    h.get_by_label("Erase").click();
+    h.run();
+    assert!(h.query_by_label_contains("Keeps ").is_none());
+    count(&mut h, "1 in all, 1 here");
+    settle(&mut h);
+
+    // Uninstalled, it takes all with it, and says so before.
+    let kept = paths.extensions.with_file_name("extensions-kept");
+    assert!(kept.join("nora.counter/everywhere.toml").is_file());
+    h.get_by_label("Uninstall").click();
+    h.run();
+    h.get_by_label("Uninstall “Counter”?");
+    assert!(paths.extensions.join("nora.counter").is_dir());
+    let question = h.get_all_by_label("Uninstall").last().unwrap();
+    question.click();
+    h.run();
+    assert!(!paths.extensions.join("nora.counter").exists());
+    assert!(!kept.join("nora.counter").exists());
+}
+
 #[test]
 fn an_extension_of_the_catalog_online_is_read_on_a_click_checked_and_installed() {
     let config = temp("extensions-online");

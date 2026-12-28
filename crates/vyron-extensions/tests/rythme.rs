@@ -88,6 +88,66 @@ fn request(command: &str, selection: &str, locale: &str) -> Request {
     }
 }
 
+/// An extension in Rythme that may keep something.
+fn keeper(program: &str) -> Package {
+    let manifest = manifest("project.read")
+        .replace("api = \"1.1\"", "api = \"1.2\"")
+        .replace("[\"editor.read\"", "[\"storage\", \"editor.read\"");
+    Package::new(&SANDBOX, &manifest, program.into(), None).unwrap()
+}
+
+#[test]
+fn a_program_keeps_texts_from_one_command_to_the_next() {
+    let program = r#"
+fn count(kept) = match kept
+  Some(n) -> unwrap(parse_int(n))
+  None -> 0
+end
+
+fn run(cx)
+  if cx.selection == "forget" then return {notify: "{cx.keep("count" ())} {cx.names()}"}
+  n = count(cx.kept("count")) + 1
+  there = cx.keep_here("last" cx.selection)
+  done = cx.keep("count" "{n}")
+  if cx.selection == "fail" then return Err("no") end
+  {notify: "{n} {done} {there} {cx.kept_here("last")} {cx.names()} {cx.names_here()}"}
+end
+"#;
+    let dir = folder("keeps").join("extensions");
+    let mut library = Library::open(&dir);
+    library.install(&keeper(program)).unwrap();
+    let go = |selection, project: Option<&str>| {
+        let runner = library.get("nora.test").unwrap().runner(&SANDBOX);
+        let runner = runner.in_project(project.map(str::to_owned));
+        let (reply, logs) = runner.run_logged(None, request("go", selection, "fr"));
+        reply
+            .map(|r| r.notify.unwrap_or_default())
+            .map_err(|e| format!("{e} {logs:?}"))
+    };
+    let first = go("tea", Some("p1")).unwrap();
+    assert_eq!(
+        first,
+        "1 Ok(()) Ok(()) Some(\"tea\") [\"count\"] [\"last\"]"
+    );
+    assert!(go("fail", Some("p1")).is_err());
+    let then = go("cake", None).unwrap();
+    let no_project = "Err(\"aucun projet n'est ouvert\") None [\"count\"] []";
+    assert_eq!(then, format!("2 Ok(()) {no_project}"));
+    assert_eq!(go("forget", None).unwrap(), "Ok(()) []");
+    assert!(go("tea", Some("p1")).unwrap().starts_with("1 Ok"));
+    std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_program_that_keeps_without_the_permission_is_told_where() {
+    let why = run("fn run(cx) = {notify: \"{cx.kept(\"a\")}\"}", "");
+    let why = why.said.unwrap_err().to_string();
+    assert!(
+        why.starts_with("main.ry:1:") && why.contains("permission storage"),
+        "{why}"
+    );
+}
+
 /// Runs a program, on a selection, in French.
 fn run(program: &str, selection: &str) -> Ran {
     let package = package(program).unwrap();

@@ -19,7 +19,7 @@
 //! titles = { fr = "En snake_case" }
 //! ```
 
-use crate::api::{API, Api, FIRST, RYTHME, Side};
+use crate::api::{API, Api, FIRST, RYTHME, STORAGE, Side};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -46,15 +46,20 @@ pub enum Permission {
     /// Show a message.
     #[serde(rename = "notify")]
     Notify,
+    /// Keep texts from one command to the next, apart from what any other
+    /// extension keeps ([`crate::storage`]).
+    #[serde(rename = "storage")]
+    Storage,
 }
 
 impl Permission {
     /// Every permission, in the order they are shown.
-    pub const ALL: [Permission; 4] = [
+    pub const ALL: [Permission; 5] = [
         Permission::EditorRead,
         Permission::EditorWrite,
         Permission::ProjectRead,
         Permission::Notify,
+        Permission::Storage,
     ];
 
     /// Its name in `extension.toml`.
@@ -64,6 +69,7 @@ impl Permission {
             Permission::EditorWrite => "editor.write",
             Permission::ProjectRead => "project.read",
             Permission::Notify => "notify",
+            Permission::Storage => "storage",
         }
     }
 
@@ -160,6 +166,9 @@ pub enum ManifestError {
     /// Its program is in Rythme, for a version of the interface that had
     /// none: which. An older VYRON would take it for a broken module.
     NoRythme(Api),
+    /// It asks for the permission `storage`, for a version of the interface
+    /// that had none: which. An older VYRON could not read its manifest.
+    NoStorage(Api),
     /// It has no command, or two with the same id, or one without a title.
     BadCommands,
 }
@@ -177,6 +186,10 @@ impl fmt::Display for ManifestError {
             ManifestError::NoRythme(api) => write!(
                 f,
                 "extension API {api} has no extension in Rythme: write api = \"{RYTHME}\""
+            ),
+            ManifestError::NoStorage(api) => write!(
+                f,
+                "extension API {api} has no permission storage: write api = \"{STORAGE}\""
             ),
             ManifestError::BadCommands => f.write_str("no command, or invalid commands"),
         }
@@ -227,6 +240,9 @@ impl Manifest {
         }
         if manifest.is_rythme() && manifest.api < RYTHME {
             return Err(ManifestError::NoRythme(manifest.api));
+        }
+        if manifest.may(Permission::Storage) && manifest.api < STORAGE {
+            return Err(ManifestError::NoStorage(manifest.api));
         }
         let mut ids: Vec<&str> = manifest.commands.iter().map(|c| c.id.as_str()).collect();
         ids.sort_unstable();
@@ -415,6 +431,18 @@ titles = { fr = "En snake_case" }
             Manifest::parse(&text),
             Err(ManifestError::Unreadable(_))
         ));
+    }
+
+    #[test]
+    fn what_keeps_something_says_an_interface_that_can() {
+        let with = |api: &str| {
+            let text = GOOD.replace("vyron = ", &format!("api = {api:?}\nvyron = "));
+            Manifest::parse(&text.replace("\"editor.write\"", "\"storage\""))
+        };
+        assert!(with("1.2").unwrap().may(Permission::Storage));
+        let refused = with("1.1").unwrap_err();
+        assert_eq!(refused, ManifestError::NoStorage(RYTHME));
+        assert!(refused.to_string().ends_with("write api = \"1.2\""));
     }
 
     /// The folder of an extension has its id for a name, on every system.

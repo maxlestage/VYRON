@@ -6456,7 +6456,25 @@ pub struct Strings {
     /// Extensions: No data folder to install in.
     pub ext_no_place: &'static str,
     /// The permissions an extension may ask for, in their order.
-    pub ext_permissions: [&'static str; 4],
+    pub ext_permissions: [&'static str; 5],
+    /// Extensions: The size of what an extension keeps: a size.
+    pub ext_kept: &'static str,
+    /// Extensions: The button that erases what an extension keeps.
+    pub ext_kept_erase: &'static str,
+    /// Extensions: The question before an extension that keeps something is removed: name.
+    pub ext_uninstall_title: &'static str,
+    /// Extensions: What is lost with it: a size.
+    pub ext_uninstall_lead: &'static str,
+    /// Extensions: The question before what an extension keeps is erased: name.
+    pub ext_erase_title: &'static str,
+    /// Extensions: What is lost, and what stays: a size.
+    pub ext_erase_lead: &'static str,
+    /// Extensions: The button that says yes.
+    pub ext_erase_yes: &'static str,
+    /// Extensions: What an extension kept was erased: name.
+    pub ext_erased: &'static str,
+    /// Extensions: Why a command failed: what the extension keeps, and the error.
+    pub ext_run_kept: &'static str,
     /// The instructions of the model for an edit.
     pub ai_edit_system: &'static str,
     /// Applies the change of the assistant.
