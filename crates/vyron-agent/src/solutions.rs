@@ -139,10 +139,17 @@ impl Copy {
         let ran = ws.run_tests_once(command, &trial.permit, cancel);
         let (mut run, late) = ran.map_err(Trouble::NotRun)?;
         // A file is told as in the project: the copy will not be there.
-        let copy = format!("{}{MAIN_SEPARATOR}", self.aside.root().display());
+        // By its real path first, which may end with the other: on macOS,
+        // `/var` is `/private/var`.
+        let copy = self.aside.root();
+        let real = copy.canonicalize().unwrap_or_else(|_| copy.to_path_buf());
+        let names = [vyron_core::process::plain(&real), copy.to_path_buf()]
+            .map(|folder| format!("{}{MAIN_SEPARATOR}", folder.display()));
         let said = run.results.iter_mut().map(|result| &mut result.message);
         for text in said.chain([&mut run.tail]) {
-            *text = text.replace(&copy, "");
+            for name in &names {
+                *text = text.replace(name, "");
+            }
         }
         Ok((run, late))
     }

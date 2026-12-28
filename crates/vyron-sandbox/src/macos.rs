@@ -112,11 +112,10 @@ fn list(asked: &Asked) -> Result<(String, Vec<(String, PathBuf)>), String> {
         if there != *path {
             return Err(format!("{} is reached through a link", path.display()));
         }
-        rule(
-            &format!("allow {READ} file-write* file-ioctl"),
-            "WRITE",
-            there,
-        );
+        // What was closed by its name is opened by its name: `file-read*`
+        // alone would leave the rule above in force.
+        let open = format!("allow {READ} file-read-data file-read-xattr file-write* file-ioctl");
+        rule(&open, "WRITE", there);
     }
     if asked.network == Network::Computer {
         rules.push_str(ONLINE);

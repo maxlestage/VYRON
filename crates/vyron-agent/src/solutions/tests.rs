@@ -126,11 +126,12 @@ fn a_test_that_failed_already_is_not_broken_by_them() {
 #[cfg(unix)]
 fn what_the_tests_say_names_the_files_of_the_project() {
     let bench = Bench::new("words", &[], [Vec::new(), Vec::new()]);
-    let tests = "echo \"at $PWD/src/a.rs:3\"; exit 1\n";
+    // By its real path too: on macOS, `/tmp` is `/private/tmp`.
+    let tests = "echo \"at $PWD/src/a.rs:3\"; echo \"and $(pwd -P)/b.rs\"; exit 1\n";
     std::fs::write(bench.trial.root.join("tests.sh"), tests).unwrap();
     let ([first, _], _) = bench.compare();
     let tail = first.unwrap().tests.unwrap().run.tail;
-    assert!(tail.contains("at src/a.rs:3"), "{tail}");
+    assert!(tail.contains("at src/a.rs:3\nand b.rs"), "{tail}");
 }
 
 /// When both pass, the project is not tried: it would take as long again.
