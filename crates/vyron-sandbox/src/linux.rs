@@ -7,14 +7,16 @@
 //! - **A filter of system calls** (seccomp) closes what Landlock does not
 //!   know: the network, the sockets that are files, the keys the kernel
 //!   keeps, the ways around the filter.
-//! - **A network, a shared memory of its own** (namespaces), where the system
-//!   allows them, so that a server started by a test answers that test.
-//!   Without them, a program has no network at all.
+//! - **A network, a shared memory, a view of the disk of its own**
+//!   (namespaces), where the system allows them, so that a server started by
+//!   a test answers that test, and that the rights and the date of a file
+//!   outside, which Landlock does not know, stay as they are. Without them, a
+//!   program has no network at all.
 
 use crate::{Asked, Network};
 use landlock::{
-    ABI, Access, AccessFs, CompatLevel, Compatible, PathBeneath, PathFd, Ruleset, RulesetAttr,
-    RulesetCreatedAttr, RulesetStatus, Scope,
+    ABI, Access, AccessFs, BitFlags, CompatLevel, Compatible, PathBeneath, PathFd, Ruleset,
+    RulesetAttr, RulesetCreatedAttr, RulesetStatus, Scope,
 };
 use nix::mount::{MsFlags, mount};
 use nix::sched::{CloneFlags, unshare};
@@ -24,8 +26,11 @@ use seccompiler::{
     SeccompRule, apply_filter,
 };
 use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::os::fd::{AsFd, AsRawFd};
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What the wall needs of Landlock: before it (Linux 6.2), a file outside
 /// could still be emptied.
@@ -77,7 +82,7 @@ pub(crate) fn become_it(asked: &Asked) -> String {
 
 fn put_up(asked: &Asked) -> Result<(), String> {
     // First: the filter and Landlock forbid it afterwards.
-    let apart = apart(asked.network);
+    let apart = apart(asked);
     files(asked, apart.shares).map_err(|e| format!("files: {e}"))?;
     calls(asked.network, &apart).map_err(|e| format!("system calls: {e}"))
 }
@@ -93,7 +98,8 @@ struct Apart {
 
 /// Takes what the system gives, in this order: some give the first part and
 /// refuse the next.
-fn apart(network: Network) -> Apart {
+fn apart(asked: &Asked) -> Apart {
+    let network = asked.network;
     let mut apart = Apart::default();
     let (user, group) = (nix::unistd::getuid(), nix::unistd::getgid());
     let mut parts = CloneFlags::CLONE_NEWUSER | CloneFlags::CLONE_NEWNS | CloneFlags::CLONE_NEWIPC;
@@ -107,15 +113,83 @@ fn apart(network: Network) -> Apart {
     let _ = std::fs::write("/proc/self/setgroups", "deny");
     let _ = std::fs::write("/proc/self/uid_map", format!("{user} {user} 1"));
     let _ = std::fs::write("/proc/self/gid_map", format!("{group} {group} 1"));
+    let private = MsFlags::MS_REC | MsFlags::MS_PRIVATE;
+    if mount(NO, "/", NO, private, NO).is_err() {
+        return apart;
+    }
+    fixed(&asked.write);
     apart.shares = memory().is_ok();
     apart.network = network == Network::Own && loopback().is_some();
     apart
 }
 
+/// What `mount` is not told.
+const NO: Option<&str> = None;
+
+/// Makes the whole disk one that is only read, but these folders. Landlock
+/// keeps what the files hold; this keeps their rights and their date too.
+fn fixed(write: &[PathBuf]) -> Option<()> {
+    for path in write {
+        mount(Some(path), path, NO, MsFlags::MS_BIND | MsFlags::MS_REC, NO).ok()?;
+    }
+    let all = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
+    for line in all.lines() {
+        let mut words = line.split(' ').skip(4);
+        let (place, options) = (told(words.next()?), words.next()?);
+        if write.iter().any(|path| place.starts_with(path)) {
+            continue;
+        }
+        let only = MsFlags::MS_REMOUNT | MsFlags::MS_BIND | MsFlags::MS_RDONLY;
+        // One hidden under another cannot be reached: nobody writes there.
+        let _ = mount(NO, &place, NO, only | kept(options), NO);
+    }
+    // By its name again: the program would stay in the one that is read.
+    let here = std::env::current_dir().ok()?;
+    std::env::set_current_dir(here).ok()
+}
+
+/// A path as the kernel lists it: a space is `\040`.
+fn told(path: &str) -> PathBuf {
+    let mut parts = path.split('\\');
+    let mut bytes = parts.next().unwrap_or_default().as_bytes().to_vec();
+    for part in parts {
+        let code = part.get(..3).and_then(|c| u8::from_str_radix(c, 8).ok());
+        match code {
+            Some(code) => {
+                bytes.push(code);
+                bytes.extend(&part.as_bytes()[3..]);
+            }
+            None => {
+                bytes.push(b'\\');
+                bytes.extend(part.as_bytes());
+            }
+        }
+    }
+    OsString::from_vec(bytes).into()
+}
+
+/// What was set on a disk and has to stay: the system refuses to take it off.
+fn kept(options: &str) -> MsFlags {
+    let mut kept = MsFlags::empty();
+    for option in options.split(',') {
+        kept |= match option {
+            "nosuid" => MsFlags::MS_NOSUID,
+            "nodev" => MsFlags::MS_NODEV,
+            "noexec" => MsFlags::MS_NOEXEC,
+            "noatime" => MsFlags::MS_NOATIME,
+            "nodiratime" => MsFlags::MS_NODIRATIME,
+            "relatime" => MsFlags::MS_RELATIME,
+            _ => MsFlags::empty(),
+        };
+    }
+    if !kept.intersects(MsFlags::MS_NOATIME | MsFlags::MS_RELATIME) {
+        kept |= MsFlags::MS_STRICTATIME;
+    }
+    kept
+}
+
 /// A shared memory of its own, seen by nobody else.
 fn memory() -> nix::Result<()> {
-    let none = None::<&str>;
-    mount(none, "/", none, MsFlags::MS_REC | MsFlags::MS_PRIVATE, none)?;
     mount(
         Some("shm"),
         SHARED,
@@ -173,6 +247,11 @@ fn files(asked: &Asked, shares: bool) -> Result<(), String> {
             Err(_) if !needed => return Ok(()),
             Err(e) => return Err(format!("{}: {e}", path.display())),
         };
+        // What was opened, not what the name leads to now: a program still
+        // going on could have put a link there.
+        if needed && opened(&place).as_deref() != Some(path) {
+            return Err(format!("{} is reached through a link", path.display()));
+        }
         let access = if path.is_dir() {
             access
         } else {
@@ -187,7 +266,9 @@ fn files(asked: &Asked, shares: bool) -> Result<(), String> {
         allow(path, all, true)?;
     }
     for path in &asked.read {
-        allow(path, read, false)?;
+        for (path, access) in open_but(path, &asked.hide, read) {
+            allow(&path, access, false)?;
+        }
     }
     for path in DEVICES {
         allow(Path::new(path), device, false)?;
@@ -200,6 +281,36 @@ fn files(asked: &Asked, shares: bool) -> Result<(), String> {
         return Err("the system did not keep it".to_owned());
     }
     Ok(())
+}
+
+/// Where a file that is open is.
+fn opened(file: &PathFd) -> Option<PathBuf> {
+    let number = file.as_fd().as_raw_fd();
+    std::fs::read_link(format!("/proc/self/fd/{number}")).ok()
+}
+
+/// What to open to give a folder but these files. Landlock gives a folder
+/// with all it holds, and takes nothing back: where one is hidden, the names
+/// are given, then each of the others apart.
+fn open_but(
+    path: &Path,
+    hide: &[PathBuf],
+    read: BitFlags<AccessFs>,
+) -> Vec<(PathBuf, BitFlags<AccessFs>)> {
+    if hide.iter().any(|hidden| path.starts_with(hidden)) {
+        return Vec::new();
+    }
+    if !hide.iter().any(|hidden| hidden.starts_with(path)) {
+        return vec![(path.to_path_buf(), read)];
+    }
+    let mut open = vec![(path.to_path_buf(), AccessFs::ReadDir.into())];
+    for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
+        // Where a link leads is given with its own folder, or is not.
+        if entry.file_type().is_ok_and(|kind| !kind.is_symlink()) {
+            open.extend(open_but(&entry.path(), hide, read));
+        }
+    }
+    open
 }
 
 /// Which calls to the system are refused.
@@ -297,4 +408,19 @@ fn filter(refused: BTreeMap<i64, Vec<SeccompRule>>, error: i32) -> Result<(), St
     );
     let program: BpfProgram = filter.map_err(said)?.try_into().map_err(said)?;
     apply_filter(&program).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_disk_is_read_as_the_kernel_lists_it() {
+        assert_eq!(told("/home"), Path::new("/home"));
+        assert_eq!(told(r"/a\040b\134c/\303\251"), Path::new(r"/a b\c/é"));
+        assert_eq!(told(r"/a\zz"), Path::new(r"/a\zz"));
+        let both = MsFlags::MS_NOSUID | MsFlags::MS_RELATIME;
+        assert_eq!(kept("rw,nosuid,relatime"), both);
+        assert_eq!(kept("ro"), MsFlags::MS_STRICTATIME);
+    }
 }

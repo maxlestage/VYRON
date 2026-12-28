@@ -1,6 +1,8 @@
 # How VYRON checks and builds itself, in one gesture. What waits for nobody
 # goes at the same time, and nothing starts after a failure. `files`: what a
-# step reads; while it is the same, the step is not done again.
+# step reads; while it is the same, the step is not done again. `writes`: the
+# step works behind a wall, sees no file of the person and writes only there.
+# Windows has no such wall yet: it has steps of its own.
 
 format = 1
 
@@ -27,16 +29,35 @@ needs = []
 task = "Test the scripts"
 limit = "10m"
 
+# The only one that goes on the Internet; it runs nothing it downloads.
+[[workflow.step]]
+id = "fetch"
+name = "The dependencies"
+needs = ["format"]
+run = "cargo fetch --locked"
+tries = 3
+
 [[workflow.step]]
 id = "analysis"
 name = "Analysis"
-needs = ["format"]
+on = ["linux", "macos"]
 run = "cargo clippy --workspace --all-targets --locked -- -D warnings"
+writes = ["target"]
 files = [".", "!target"]
 
 [[workflow.step]]
+id = "analysis-windows"
+name = "Analysis, without a wall"
+needs = ["fetch"]
+on = ["windows"]
+run = "cargo clippy --workspace --all-targets --locked -- -D warnings"
+files = [".", "!target"]
+
+# They put up walls themselves: one cannot be put up behind another.
+[[workflow.step]]
 id = "tests"
 name = "Tests"
+needs = ["analysis", "analysis-windows"]
 limit = "2h"
 run = "cargo test --workspace --locked"
 
@@ -44,6 +65,17 @@ run = "cargo test --workspace --locked"
 id = "build"
 needs = ["tests", "secrets", "scripts"]
 name = "The program"
+on = ["linux", "macos"]
+run = "cargo build --release --locked -p vyron-app"
+writes = ["target"]
+files = [".", "!target"]
+makes = ["target/release/vyron*"]
+
+[[workflow.step]]
+id = "build-windows"
+needs = ["tests", "secrets", "scripts"]
+name = "The program, without a wall"
+on = ["windows"]
 run = "cargo build --release --locked -p vyron-app"
 files = [".", "!target"]
 makes = ["target/release/vyron*"]

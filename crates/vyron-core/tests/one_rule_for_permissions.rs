@@ -36,6 +36,11 @@ struct Known {
 
 const KNOWN: &[Known] = &[
     Known {
+        file: "vyron-workflow/src/walled.rs",
+        functions: &["goes_in"],
+        why: "private files are hidden from a step behind its wall, whatever is allowed",
+    },
+    Known {
         file: "vyron-agent/src/aside.rs",
         functions: &["fill", "catch_up", "ignored", "meanwhile"],
         why: "private files are left out of the copy an external agent works in, whatever is allowed",

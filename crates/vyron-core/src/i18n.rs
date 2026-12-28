@@ -9375,6 +9375,18 @@ pub struct Strings {
     /// A text of the workflows.
     pub wf_d_moved: &'static str,
     /// A text of the workflows.
+    pub wf_t_wall: &'static str,
+    /// A text of the workflows.
+    pub wf_t_wall_still: &'static str,
+    /// A text of the workflows.
+    pub wf_t_internet: &'static str,
+    /// A text of the workflows.
+    pub wf_h_no_wall: &'static str,
+    /// A text of the workflows.
+    pub wf_h_old_kernel: &'static str,
+    /// A text of the workflows.
+    pub wf_wall_why: &'static str,
+    /// A text of the workflows.
     pub wf_h_timed_out: &'static str,
     /// A text of the workflows.
     pub wf_h_elsewhere: &'static str,

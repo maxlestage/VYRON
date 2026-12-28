@@ -948,3 +948,42 @@ fn a_step_whose_files_did_not_change_is_not_done_again_and_says_so() {
     std::fs::write(folder.0.join("cart.txt"), "2").unwrap();
     assert_eq!(goes(&run, &mut stage), ["cart", "lost", "each"]);
 }
+
+#[test]
+fn a_step_that_works_sheltered_says_so_and_never_runs_without_a_wall() {
+    let file = one("echo ran > ran.txt") + "writes = [\"out\", \"target\"]\ninternet = true\n";
+    let (folder, mut stage) = open(&[(FILE, &file)]);
+    stage.assert_shows(&[
+        "sheltered: reads the project except its private files, writes only in out, target",
+        "reaches the Internet",
+    ]);
+    // This computer has no wall.
+    run(&mut stage);
+    stage.wait(|p| p.view.over().is_some());
+    let over = stage.view().over().unwrap();
+    assert!(matches!(over.steps[0].how, How::NoWall(_)) && !over.passed());
+    assert!(!folder.0.join("ran.txt").exists());
+    let texts = stage.texts().join("\n");
+    assert!(texts.contains("not run: "), "{texts}");
+}
+
+#[test]
+fn a_command_that_leaves_its_wall_is_not_given_the_key_by_itself() {
+    let keys = "keys = [\"SHOP_TOKEN\"]\n";
+    let step = |more: &str| publishing("").replace(keys, &format!("{keys}{more}"));
+    let all = |text: &str| {
+        let workflow = &read(text, &[]).unwrap()[0];
+        given::marks(workflow)
+    };
+    let kinds = [
+        "",
+        "writes = []\n",
+        "writes = []\ninternet = true\n",
+        "writes = [\"out\"]\n",
+    ];
+    let kinds: Vec<_> = kinds.iter().map(|more| all(&step(more))).collect();
+    for (at, marks) in kinds.iter().enumerate() {
+        assert!(!marks.is_empty());
+        assert!(!kinds[at + 1..].contains(marks), "{at}");
+    }
+}

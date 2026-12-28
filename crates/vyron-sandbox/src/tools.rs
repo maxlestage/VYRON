@@ -107,6 +107,9 @@ struct Tool {
     parts: &'static [&'static str],
 }
 
+/// The names of the settings of Cargo.
+const CONFIGS: [&str; 2] = ["config.toml", "config"];
+
 const TOOLS: &[Tool] = &[
     tool(".rustup", Some("RUSTUP_HOME"), &[]),
     // Not `credentials.toml`.
@@ -153,7 +156,7 @@ const FILLED: &[&str] = &["CARGO_HOME", "GOMODCACHE"];
 
 /// The variables that name the certificates of a network that has its own,
 /// that of a company for example.
-const CERTIFICATES: &[&str] = &[
+pub(crate) const CERTIFICATES: &[&str] = &[
     "SSL_CERT_FILE",
     "CARGO_HTTP_CAINFO",
     "CURL_CA_BUNDLE",
@@ -208,7 +211,7 @@ pub(crate) fn of(person: &Person, network: Network) -> Found {
         if tool.folder == ".cargo" {
             // Cargo reads it for any project below the folder of the person,
             // the copy among them, and stops when it cannot.
-            for name in ["config.toml", "config"] {
+            for name in CONFIGS {
                 let config = folder.join(name);
                 if holds_no_key(&config) {
                     read(config);
@@ -250,6 +253,14 @@ pub(crate) fn of(person: &Person, network: Network) -> Found {
         }
     }
     found
+}
+
+/// The settings Cargo reads in each folder above a project, and stops at when
+/// it cannot. One that holds a key stays outside.
+pub(crate) fn above(root: &Path) -> Vec<PathBuf> {
+    let folders = root.ancestors().skip(1).map(|above| above.join(".cargo"));
+    let files = folders.flat_map(|folder| CONFIGS.map(|name| folder.join(name)));
+    files.filter(|file| holds_no_key(file)).collect()
 }
 
 /// Whether a file can be read behind the wall: a word that goes with a key
@@ -380,6 +391,21 @@ mod tests {
         );
         let (read, _) = home.found(&[], Network::Own);
         assert_eq!(read, [""; 0]);
+    }
+
+    #[test]
+    fn the_settings_above_a_project_are_read_without_their_keys() {
+        let home = Home::with(
+            "above",
+            &[
+                ("dev/.cargo/config.toml", "[profile.dev]\ndebug = 0\n"),
+                (".cargo/config", "[registry]\ntoken = \"demo\"\n"),
+                ("dev/shop/.cargo/config.toml", ""),
+            ],
+        );
+        let found = above(&home.0.join("dev/shop"));
+        let ours: Vec<_> = found.iter().filter(|f| f.starts_with(&home.0)).collect();
+        assert_eq!(ours, [&home.0.join("dev/.cargo/config.toml")]);
     }
 
     #[test]

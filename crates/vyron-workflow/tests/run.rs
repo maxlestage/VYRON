@@ -101,6 +101,7 @@ fn all(root: &Path, workflow: &Workflow, stop: &AtomicBool) -> (Over, Vec<Said>)
         keys: &Keys::default(),
         answers: None,
         passed: None,
+        wall: None,
     };
     let mut said = Vec::new();
     let over = run(workflow, &with, stop, &mut |one| said.push(one));
@@ -225,6 +226,7 @@ fn it_stops_with_the_command_that_runs() {
         keys: &Keys::default(),
         answers: None,
         passed: None,
+        wall: None,
     };
     let chain = workflow(vec![command(long), command("echo never > never.txt")]);
     let over = run(&chain, &with, &stop, &mut |said| {
@@ -249,6 +251,7 @@ fn nothing_starts_once_it_may_not() {
         keys: &Keys::default(),
         answers: None,
         passed: None,
+        wall: None,
     };
     let chain = workflow(vec![command("echo never > never.txt")]);
     let over = run(&chain, &with, &AtomicBool::new(false), &mut |_| {});
@@ -349,6 +352,7 @@ fn stopped_while_several_run_it_leaves_no_program() {
         keys: &Keys::default(),
         answers: None,
         passed: None,
+        wall: None,
     };
     let mut heard = [false; 2];
     let over = run(&of(steps), &with, &stop, &mut |said| {
@@ -410,6 +414,7 @@ fn a_step_is_tried_again_as_many_times_as_it_says() {
         keys: &Keys::default(),
         answers: None,
         passed: None,
+        wall: None,
     };
     let chain = of(vec![tries(9, "echo a line& exit 5"), after(&[], "echo b")]);
     let over = run(&chain, &with, &stop, &mut |said| {
@@ -476,6 +481,7 @@ fn a_step_that_was_cut_runs_again_even_after_a_failure() {
         keys: &Keys::default(),
         answers: None,
         passed: None,
+        wall: None,
     };
     let over = go_on(&all, &with, before, &AtomicBool::new(false), &mut |_| {});
     assert_eq!(over.steps[0], failed);
@@ -517,6 +523,7 @@ fn a_key_reaches_its_step_only_and_is_seen_nowhere() {
         keys: &keys,
         answers: None,
         passed: None,
+        wall: None,
     };
     let mut said = Vec::new();
     let over = run(&of(steps), &with, &AtomicBool::new(false), &mut |s| {
@@ -572,6 +579,7 @@ fn asks(root: &Path, answers: &Answers, stop: &AtomicBool, hears: &mut dyn FnMut
         keys: &Keys::default(),
         answers: Some(answers),
         passed: None,
+        wall: None,
     };
     run(&asking(), &with, stop, &mut |said| hears(&said))
 }
@@ -645,6 +653,7 @@ fn a_question_ends_with_the_run() {
         keys: &Keys::default(),
         answers: Some(&answers),
         passed: None,
+        wall: None,
     };
     let over = run(&fails, &with, &AtomicBool::new(false), &mut |_| {});
     assert_eq!(over.steps[1].how, How::Skipped(3));

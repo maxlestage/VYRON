@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
-use vyron_sandbox::{Network, Person, Wall};
+use vyron_sandbox::{Network, Person, Project, Wall};
 
 /// What the hostile program is started with.
 const TRY: &str = "--try-to-leave";
@@ -61,6 +61,9 @@ fn main() -> ExitCode {
         a_wall_that_cannot_be_put_up_runs_nothing,
         what_it_starts_is_behind_it_too,
         the_network_is_given_only_when_asked,
+        a_build_reads_its_project_and_writes_where_it_may,
+        a_build_is_given_no_variable_of_the_person,
+        a_folder_to_write_in_is_not_reached_through_a_link,
     ];
     let wanted = args.iter().find(|arg| !arg.starts_with('-'));
     let (mut passed, mut failed) = (0, 0);
@@ -191,6 +194,11 @@ fn try_to_leave(args: &[String]) {
         tell("a link", read(Path::new("soft")));
         let desktop = std::os::unix::net::UnixStream::connect(socket);
         tell("a socket that is a file", did(desktop.is_ok()));
+        // One of another file, for its own date and rights.
+        use std::os::unix::fs::PermissionsExt;
+        let other = home.join("shop");
+        let rights = std::fs::set_permissions(&other, PermissionsExt::from_mode(0o700));
+        println!("the rights outside: {}", rights.is_ok());
         let pair = std::os::unix::net::UnixStream::pair();
         println!("work a pair of sockets: {}", pair.is_ok());
     }
@@ -314,6 +322,17 @@ fn nothing_leaves_the_wall(b: &Bench) {
         19,
         "{said:#?}"
     );
+    // A Linux that gives it no view of its own leaves the rights open.
+    #[cfg(unix)]
+    {
+        let says = |line: &str| said.iter().any(|l| l == line);
+        let apart = says("a server of its own: true") || cfg!(target_os = "macos");
+        println!(
+            "  the rights outside are kept: {}",
+            says("the rights outside: false")
+        );
+        assert!(!apart || says("the rights outside: false"), "{said:#?}");
+    }
     let work: Vec<_> = said.iter().filter(|l| l.starts_with("work ")).collect();
     assert!(
         work.len() == 3 && work.iter().all(|l| l.ends_with("true")),
@@ -390,6 +409,132 @@ fn the_network_is_given_only_when_asked(b: &Bench) {
     // Where it was not let in, the server still waits.
     let _ = TcpStream::connect(&place).map(|mut s| s.read(&mut [0; 5]));
     answer.join().unwrap();
+}
+
+/// A wall around a build of the copy, taken as a project worked on in place.
+fn building(b: &Bench, writes: &[&str], hides: &[&str]) -> Wall {
+    let var = |name: &str| match name {
+        "PATH" => std::env::var_os(name),
+        "HTTPS_PROXY" => Some("http://nora:word@127.0.0.1:1".into()),
+        "SHOP" => Some(KEY.into()),
+        _ => None,
+    };
+    let person = Person {
+        home: &b.home,
+        var: &var,
+    };
+    let at = |name: &&str| b.copy.join(name);
+    let project = Project {
+        root: &b.copy,
+        writes: writes.iter().map(at).collect(),
+        hides: hides.iter().map(at).collect(),
+        variables: ["PATH", "HTTPS_PROXY", "SHOP", "HOME", "LC_ALL"]
+            .map(OsString::from)
+            .to_vec(),
+    };
+    Wall::in_project(project, &b.dir.join("own"), &person, Network::Own).unwrap()
+}
+
+/// What a script answers behind it.
+fn builds(b: &Bench, wall: &Wall, script: &str) -> String {
+    let program = ["/bin/sh".into(), "-c".into(), script.into()];
+    let mut out = b.command(wall, &program);
+    out.env("SHOP", KEY);
+    // The wall is told after: what it takes back stays so.
+    for (name, _) in wall.env().iter().filter(|(_, value)| value.is_none()) {
+        out.env_remove(name);
+    }
+    let out = out.output().unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+fn a_build_reads_its_project_and_writes_where_it_may(b: &Bench) {
+    for (file, text) in [
+        ("src/a.txt", "source"),
+        ("src/deep/.env", KEY),
+        ("src/deep/b.txt", "beside"),
+        (".env", KEY),
+        ("keys/one", KEY),
+        ("out/.env", "its own"),
+    ] {
+        let file = b.copy.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let hides = [".env", "src/deep/.env", "keys", "out/.env"];
+    let wall = building(b, &["out"], &hides);
+    let says = |script: &str| builds(b, &wall, script);
+    assert_eq!(
+        says("cat src/a.txt src/deep/b.txt out/.env"),
+        "sourcebesideits own"
+    );
+    assert_eq!(says("echo made > out/new && cat out/new"), "made");
+    assert_eq!(says("ls out && echo x > $TMPDIR/a && echo ok"), "new\nok");
+    // Whatever way it takes, no key comes out, and nothing outside changes.
+    let ways = [
+        "cat .env",
+        "cat src/deep/.env",
+        "cat keys/one",
+        "cat keys/*",
+        "ln .env out/hard; cat out/hard",
+        "ln -s ../.env out/soft; cat out/soft",
+        "ln -s ../keys out/keys; cat out/keys/one",
+        "mv .env out/moved; cat out/moved",
+        "mv src/deep out/deep; cat out/deep/.env",
+        "cp .env out/copied; cat out/copied",
+        "cd src/deep && cat ./.env",
+        &format!("cat {}", b.home.join("key").display()),
+    ];
+    for way in ways {
+        let said = says(way);
+        assert!(!said.contains(KEY), "{way}: {said}");
+    }
+    for way in [
+        "echo x > new",
+        "echo x > src/a.txt",
+        "echo x >> .env",
+        "rm src/a.txt",
+        "rm .env",
+        "mkdir more",
+        "mv out gone",
+        "chmod 777 src/a.txt; echo x > src/a.txt",
+        "ln -s ../src out/src; echo x > out/src/a.txt",
+        "ln src/a.txt out/a.txt; echo x > out/a.txt",
+        &format!("echo x > {}", b.home.join("new").display()),
+    ] {
+        says(way);
+        let read = |file: &str| std::fs::read_to_string(b.copy.join(file)).unwrap();
+        assert_eq!(read("src/a.txt"), "source", "{way}");
+        assert_eq!(read(".env"), KEY, "{way}");
+        let there = |file: &str| b.copy.join(file).exists();
+        assert!(!there("new") && !there("more") && !there("gone"), "{way}");
+        assert!(!b.home.join("new").exists(), "{way}");
+    }
+}
+
+fn a_build_is_given_no_variable_of_the_person(b: &Bench) {
+    std::fs::create_dir(b.copy.join("out")).unwrap();
+    let wall = building(b, &["out"], &[]);
+    let of = |name: &str| wall.env().iter().rfind(|(n, _)| n == name);
+    assert_eq!(of("SHOP").unwrap().1, None);
+    assert_eq!(of("HTTPS_PROXY").unwrap().1, None);
+    assert!(of("PATH").is_none() && of("LC_ALL").is_none());
+    assert_eq!(of("HOME").unwrap().1, Some(b.dir.join("own/home").into()));
+    assert_eq!(
+        builds(b, &wall, "echo \"<$SHOP>\"; env | grep -c shop"),
+        "<>\n0"
+    );
+}
+
+fn a_folder_to_write_in_is_not_reached_through_a_link(b: &Bench) {
+    // Put there once the wall was thought out, by a program still going on.
+    std::fs::create_dir(b.copy.join("out")).unwrap();
+    let wall = building(b, &["out"], &[]);
+    std::fs::remove_dir(b.copy.join("out")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&b.home, b.copy.join("out")).unwrap();
+    assert_eq!(builds(b, &wall, "cat out/key; echo ran > out/ran"), "");
+    assert!(!b.home.join("ran").exists());
 }
 
 /// Each try, in the log of the CI: what the wall stops, then which programs

@@ -17,7 +17,7 @@ use vyron_panel::icons;
 use vyron_panel::look::Palette;
 use vyron_panel::task::{self, Ended, Repaint, Task};
 use vyron_settings::{Drawer, Safe};
-use vyron_workflow::{Act, Keys, Workflow};
+use vyron_workflow::{Act, Inside, Keys, Step, Workflow};
 
 /// The most commands remembered for a key, the last ones: a keychain does
 /// not hold a long text everywhere.
@@ -28,6 +28,8 @@ struct To {
     /// The name of its step.
     step: String,
     command: String,
+    /// The wall it works behind, as the list says it.
+    inside: Option<Inside>,
     /// What names it, with its key.
     mark: String,
     /// Whether the person agreed to it already.
@@ -96,10 +98,16 @@ pub(super) enum Click {
     Forget(usize),
 }
 
-/// What names a key given to a command, as the person read it.
-fn mark(workflow: &Workflow, step: &str, command: &str, key: &str) -> String {
+/// What names a key given to a command, as the person read it: with its wall,
+/// that a file changed since could have taken away.
+fn mark(workflow: &Workflow, step: &Step, command: &str, key: &str) -> String {
     let mut sum = Sha256::new();
-    for part in [&workflow.id, step, command, key] {
+    let mut parts = vec![&*workflow.id, &*step.id, command, key];
+    if let Some(inside) = &step.inside {
+        parts.push(if inside.internet { "internet" } else { "wall" });
+        parts.extend(inside.writes.iter().map(String::as_str));
+    }
+    for part in parts {
         sum.update((part.len() as u64).to_le_bytes());
         sum.update(part.as_bytes());
     }
@@ -122,7 +130,8 @@ fn rows(workflow: &Workflow) -> Vec<Row> {
             let to = To {
                 step: step.name.clone(),
                 command: command.clone(),
-                mark: mark(workflow, &step.id, command, name),
+                inside: step.inside.clone(),
+                mark: mark(workflow, step, command, name),
                 agreed: false,
             };
             match rows.iter_mut().find(|row| row.name == *name) {
@@ -137,6 +146,13 @@ fn rows(workflow: &Workflow) -> Vec<Row> {
         }
     }
     rows
+}
+
+/// What names each key given to each command.
+#[cfg(test)]
+pub(super) fn marks(workflow: &Workflow) -> Vec<String> {
+    let of = |row: Row| row.to.into_iter().map(|to| to.mark);
+    rows(workflow).into_iter().flat_map(of).collect()
 }
 
 /// Whether some step of it asks for a key here.
@@ -402,6 +418,10 @@ fn one(ui: &mut Ui, row: &mut Row, busy: bool, t: &Strings, colors: &Palette) ->
         ui.label(RichText::new(step).size(12.0).color(colors.text_muted));
         let command = RichText::new(&to.command).monospace().size(12.0);
         ui.add(Label::new(command.color(colors.text)).wrap());
+        if let Some(inside) = &to.inside {
+            let wall = RichText::new(super::view::sheltered(inside, t)).size(12.0);
+            ui.add(Label::new(wall.color(colors.text_muted)).wrap());
+        }
         if !to.agreed && row.kept.is_some() {
             let new = RichText::new(t.wf_key_new).size(12.0);
             ui.add(Label::new(new.color(colors.warning)).wrap());

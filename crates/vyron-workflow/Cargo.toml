@@ -18,7 +18,13 @@ toml.workspace = true
 vyron-core.workspace = true
 vyron-filesystem.workspace = true
 vyron-platform-core.workspace = true
+vyron-sandbox.workspace = true
 vyron-security.workspace = true
 
 [lints]
 workspace = true
+
+# Its program puts up the wall on itself: it needs a `main` of its own.
+[[test]]
+name = "walled"
+harness = false

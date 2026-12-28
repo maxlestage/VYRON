@@ -3,13 +3,28 @@
 //! VYRON builds itself so: its own is in `vyron.workflow.toml`.
 
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 use vyron_core::Strings;
 use vyron_core::i18n::Locale;
 use vyron_filesystem::{Exclude, tasks};
 use vyron_workflow::{FILE, How, Keys, Said, With, read, run};
 
-fn main() -> Result<(), String> {
+fn main() -> ExitCode {
+    // It may be what puts up the wall around a step, and becomes that step.
+    if let Some(code) = vyron_sandbox::instead(std::env::args_os().skip(1)) {
+        return code;
+    }
+    match go() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("{why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn go() -> Result<(), String> {
     let mut words = std::env::args().skip(1);
     let root = PathBuf::from(words.next().unwrap_or_else(|| ".".into()));
     let id = words.next();
@@ -23,6 +38,8 @@ fn main() -> Result<(), String> {
         .iter()
         .find(|w| id.as_ref().is_none_or(|id| *id == w.id))
         .ok_or("no workflow of this name")?;
+    let wall = vyron_sandbox::possible().ok();
+    let wall = wall.and_then(|()| std::env::current_exe().ok());
     let with = With {
         root: &root,
         exclude: &Exclude::new(&[".git", "target"]),
@@ -31,6 +48,7 @@ fn main() -> Result<(), String> {
         keys: &Keys::default(),
         answers: None,
         passed: None,
+        wall: wall.as_deref(),
     };
     let over = run(
         chosen,

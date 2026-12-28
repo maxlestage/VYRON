@@ -15,7 +15,7 @@
 | `settings` | 1.5 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
 | `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
-| `project-workflows` | 1.4 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
+| `project-workflows` | 1.5 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
 | `project-memory` | 1.0 | `.vyron/memory.json`, les notes d'un projet | vos projets, et votre équipe | [Comprendre un projet](../guides/fr/understand-a-project.md) |
 | `state` | 1.2 | `state.toml` : dossiers récents, session, dossiers approuvés | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `api-keys` | 1.0 | Les clés des fournisseurs, quand le trousseau du système manque | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
@@ -29,7 +29,7 @@
 | `remote-copy` | 1.0 | La copie d'un dossier d'une autre machine : d'où elle vient, ce qu'il y a là-bas, chaque fichier tel qu'il est arrivé, et ceux qui attendent d'être envoyés | VYRON | [Un projet sur une autre machine](remote-projects.md) |
 | `project-history` | 1.2 | Par projet : le journal, la courbe de santé, les tests passés, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `ai-journal` | 1.0 | `ai-journal/`, ce que l'IA a fait et ce que vous avez répondu : une base SQLite et le repère de sa fin | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
-| `workflow-history` | 1.2 | `workflows/`, chaque enchaînement lancé : ses étapes, comment elles ont fini et leurs dernières lignes | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
+| `workflow-history` | 1.3 | `workflows/`, chaque enchaînement lancé : ses étapes, comment elles ont fini et leurs dernières lignes | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `workflows-alone` | 1.0 | `workflows/`, les enchaînements que vous laissez démarrer tout seuls, tels que vous les avez vus | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 
 ## Changer un contrat
@@ -75,6 +75,7 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `project-workflows` | 1.2 | 28/12/2026 | `ask` et `keys` d'une étape (P3-04). `FORMAT` reste à 1, pour la même raison |
 | `project-workflows` | 1.3 | 28/12/2026 | `start` d'un enchaînement (P3-05). `FORMAT` reste à 1, pour la même raison |
 | `project-workflows` | 1.4 | 28/12/2026 | `files` et `makes` d'une étape (P3-06). `FORMAT` reste à 1, pour la même raison |
+| `project-workflows` | 1.5 | 28/12/2026 | `writes` et `internet` d'une étape (P3-07). `FORMAT` reste à 1, pour la même raison |
 | `project-memory` | 1.0 | 27/12/2026 | Première version suivie par le test |
 | `state` | 1.0 | 27/12/2026 | Première version suivie par le test |
 | `api-keys` | 1.0 | 27/12/2026 | Première version suivie par le test |
@@ -110,4 +111,5 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `workflow-history` | 1.0 | 28/12/2026 | Première version : un fichier par exécution, une ligne par événement (P3-03) |
 | `workflow-history` | 1.1 | 28/12/2026 | `ask` et les noms de `keys` d'une étape, les fins `refused` et `no_key` (P3-04) |
 | `workflow-history` | 1.2 | 28/12/2026 | Les fichiers d'une étape, leur empreinte (`print`) et la fin `unchanged` (P3-06) |
+| `workflow-history` | 1.3 | 28/12/2026 | `writes` et `internet` d'une étape, la fin `no_wall` (P3-07) |
 | `workflows-alone` | 1.0 | 28/12/2026 | Première version : un fichier par projet (P3-05) |

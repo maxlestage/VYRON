@@ -184,6 +184,13 @@ pub(crate) fn read(step: &Step, root: &Path, stop: &AtomicBool) -> Option<Result
         sum.adds(text.as_bytes());
     }
     // What it makes is not what it reads, even in the same folder.
+    // Behind a wall or not, it does not do the same work.
+    if let Some(inside) = &step.inside {
+        sum.adds(&[u8::from(inside.internet)]);
+        for text in &inside.writes {
+            sum.adds(text.as_bytes());
+        }
+    }
     let mut names = step.files.names();
     names.but.extend(step.makes.names().these);
     look(sum, &names, &step.files, root, stop).transpose()

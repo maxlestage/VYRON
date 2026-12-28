@@ -314,6 +314,12 @@ const KNOWN: &[Known] = &[
         why: "the runs of the workflows, kept in the folder of VYRON",
     },
     Known {
+        file: "vyron-workflow/src/walled.rs",
+        functions: &["drop", "made", "private_folder"],
+        settled: true,
+        why: "the empty folders of a step behind its wall, and those its file names",
+    },
+    Known {
         file: "vyron-workflow/src/alone.rs",
         functions: &["say"],
         settled: true,

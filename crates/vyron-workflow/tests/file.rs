@@ -4,7 +4,9 @@ use std::path::Path;
 use std::time::Duration;
 use vyron_core::i18n::Locale;
 use vyron_filesystem::tasks::{self, Task};
-use vyron_workflow::{Act, Check, Fault, Step, System, When, Workflow, Wrong, read, starter};
+use vyron_workflow::{
+    Act, Check, Fault, Inside, Step, System, When, Workflow, Wrong, read, starter,
+};
 
 /// The tasks of a project of Cargo.
 fn cargo(name: &str) -> Vec<Task> {
@@ -161,7 +163,7 @@ fn a_word_that_is_not_known_is_a_fault_not_a_silence() {
     let text = chain(&[("a", None)]) + "need = [\"b\"]\n";
     let known = [
         "id", "name", "run", "task", "check", "needs", "when", "on", "limit", "tries", "ask",
-        "keys", "files", "makes",
+        "keys", "files", "makes", "writes", "internet",
     ];
     let known = known.map(str::to_owned).to_vec();
     assert_eq!(wrong(&text), [(9, Wrong::NoWord(word("need"), known))]);
@@ -218,12 +220,32 @@ fn vyron_builds_itself_so() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let text = std::fs::read_to_string(root.join(vyron_workflow::FILE)).unwrap();
     let all = read(&text, &tasks::detect(&root).0).unwrap();
-    let steps = ["format", "secrets", "scripts", "analysis", "tests", "build"];
-    assert_eq!(ids(&all[0]), steps);
-    // The program is built only from what passed all the rest.
-    let build = all[0].steps.last().unwrap();
-    for at in 0..5 {
-        assert!(comes_before(&all[0], at, build), "{at}");
+    let first = ["format", "secrets", "scripts", "fetch"];
+    let steps = [
+        "analysis",
+        "analysis-windows",
+        "tests",
+        "build",
+        "build-windows",
+    ];
+    assert_eq!(ids(&all[0]), [&first[..], &steps[..]].concat());
+    // The program is built only from what passed all the rest, whatever the
+    // system.
+    let builds = all[0].steps.iter().filter(|s| s.id.starts_with("build"));
+    for build in builds {
+        for at in 0..7 {
+            assert!(comes_before(&all[0], at, build), "{at} {}", build.id);
+        }
+    }
+    // What runs the code of the dependencies does it behind a wall, wherever
+    // there is one, and without the Internet.
+    for id in ["analysis", "build"] {
+        let step = all[0].steps.iter().find(|s| s.id == id).unwrap();
+        let inside = step.inside.as_ref().expect(id);
+        assert!(!inside.internet && inside.writes == ["target"], "{id}");
+        let without = format!("{id}-windows");
+        let without = all[0].steps.iter().find(|s| s.id == without).unwrap();
+        assert_eq!(step.act, without.act, "{id}");
     }
 }
 
@@ -320,4 +342,56 @@ fn a_step_names_its_keys_and_what_it_asks() {
     let check = "format = 1\n[[workflow]]\nid = \"w\"\n[[workflow.step]]\nid = \"a\"\n\
                  check = \"secrets\"\nask = \"Go?\"\nkeys = [\"TOKEN\"]\n";
     assert_eq!(wrong(check), [(8, Wrong::OnlyCommand("keys"))]);
+}
+
+#[test]
+fn a_step_behind_a_wall_names_folders_of_the_project() {
+    let one = |more: &str| chain(&[("a", None)]) + more;
+    let step = |more: &str| read(&one(more), &[]).unwrap()[0].steps[0].clone();
+    assert_eq!(step("").inside, None);
+    let inside = |writes: &[&str], internet| {
+        let writes = writes.iter().map(|w| (*w).to_owned()).collect();
+        Some(Inside { writes, internet })
+    };
+    assert_eq!(step("writes = []\n").inside, inside(&[], false));
+    let more = "writes = [\"target\", \"site/out/\"]\ninternet = true\n";
+    assert_eq!(step(more).inside, inside(&["target", "site/out/"], true));
+    // Neither the whole project, nor out of it, nor what runs by itself later.
+    for bad in [
+        "",
+        ".",
+        "/",
+        "..",
+        "../out",
+        "out/..",
+        "/tmp",
+        "C:/out",
+        "a\\\\b",
+        "a//b",
+        "out/*",
+        ".git",
+        ".git/hooks",
+        ".GIT",
+        ".git.",
+        "a/.vyron",
+        ".vyron",
+        "~/a",
+        "GIT~1",
+        " .git",
+    ] {
+        let faults = wrong(&one(&format!("writes = [\"{bad}\"]\n")));
+        assert!(
+            matches!(&faults[..], [(9, Wrong::BadValue("writes", _, _))]),
+            "{bad}: {faults:?}"
+        );
+    }
+    let alone = wrong(&one("internet = true\n"));
+    assert_eq!(alone, [(9, Wrong::Missing("writes".to_owned()))]);
+}
+
+#[test]
+fn a_check_has_no_wall() {
+    let text = "format = 1\n[[workflow]]\nid = \"w\"\n[[workflow.step]]\nid = \"a\"\n\
+                check = \"secrets\"\nwrites = []\n";
+    assert_eq!(wrong(text), [(7, Wrong::OnlyCommand("writes"))]);
 }

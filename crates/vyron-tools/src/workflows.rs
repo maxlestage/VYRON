@@ -332,6 +332,7 @@ impl WorkflowsState {
             exclude,
             (place, record, part),
             (keys, answers.clone()),
+            host.wall(),
             &host.repaint(),
         );
         self.step = None;
@@ -460,6 +461,7 @@ fn go(
     exclude: Exclude,
     (place, record, part): (Place, Record, Part),
     (keys, answers): (Keys, Answers),
+    wall: Option<PathBuf>,
     repaint: &Repaint,
 ) -> Task<Given, Vec<Said>> {
     Task::spawn("vyron-workflow", repaint, move |w| {
@@ -483,6 +485,7 @@ fn go(
             keys: &keys,
             answers: Some(&answers),
             passed: passed.as_ref(),
+            wall: wall.as_deref(),
         };
         let mut all = Vec::new();
         let mut given = Instant::now();

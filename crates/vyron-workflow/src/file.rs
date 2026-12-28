@@ -103,8 +103,37 @@ pub struct Step {
     /// What its command makes: it runs again when that is gone, or not as it
     /// left it.
     pub makes: Files,
+    /// The wall its command works behind; none when it runs as any program of
+    /// the person.
+    pub inside: Option<Inside>,
     /// The line of the file it starts at, from 1.
     pub line: usize,
+}
+
+/// A step behind a wall: it reads the project but for its private files, none
+/// of those of the person, and writes only where it is said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inside {
+    /// The folders of the project it writes in, from its root.
+    pub writes: Vec<String>,
+    /// Whether it reaches the Internet.
+    pub internet: bool,
+}
+
+impl Inside {
+    /// Whether a step can be let to write there: a folder of the project, by
+    /// its name. Neither its root nor what Git and VYRON run by themselves,
+    /// from which a command would come out of the wall later.
+    fn is_place(text: &str) -> bool {
+        let part = |part: &str| {
+            !part.is_empty()
+                && !part.starts_with(' ')
+                && !part.ends_with([' ', '.'])
+                && ![".git", ".vyron"].contains(&&*part.to_ascii_lowercase())
+        };
+        let text = text.strip_suffix('/').unwrap_or(text);
+        text.split('/').all(part) && !text.contains(['\\', ':', '*', '?', '!', '~', '\0'])
+    }
 }
 
 /// What a step does.
@@ -132,6 +161,7 @@ impl Step {
             keys: Vec::new(),
             files: Files::default(),
             makes: Files::default(),
+            inside: None,
             line: 1,
         }
     }
@@ -359,6 +389,9 @@ struct WrittenStep {
     files: Vec<Spanned<String>>,
     #[serde(default)]
     makes: Vec<Spanned<String>>,
+    /// Said, even empty, it puts the step behind a wall.
+    writes: Option<Spanned<Vec<Spanned<String>>>>,
+    internet: Option<Spanned<bool>>,
 }
 
 /// The workflows of a file, or all that is wrong in it. `tasks`: those of the
@@ -568,6 +601,20 @@ impl Reader<'_> {
         Files::new(said.into_iter().map(Spanned::into_inner).collect())
     }
 
+    /// Folders of the project to write in.
+    fn places(&mut self, said: Vec<Spanned<String>>) -> Vec<String> {
+        if let Some(more) = said.get(MOST_NAMES) {
+            self.fault(&more.span(), Wrong::TooMany(MOST_NAMES));
+            return Vec::new();
+        }
+        for text in said.iter().filter(|text| !Inside::is_place(text.get_ref())) {
+            let can = "target, dist, build/out…".to_owned();
+            let wrong = Wrong::BadValue("writes", text.get_ref().clone(), can);
+            self.fault(&text.span(), wrong);
+        }
+        said.into_iter().map(Spanned::into_inner).collect()
+    }
+
     /// One of the values a word can have.
     fn one_of<T: Copy>(
         &mut self,
@@ -634,6 +681,8 @@ impl Reader<'_> {
             let lists = lists
                 .into_iter()
                 .filter_map(|(word, all)| Some((word, all.first()?.span())));
+            let writes = written.writes.as_ref().map(|said| ("writes", said.span()));
+            let lists = lists.chain(writes);
             for (word, at) in limit.into_iter().chain(tries).chain(lists) {
                 self.fault(&at, Wrong::OnlyCommand(word));
             }
@@ -655,6 +704,18 @@ impl Reader<'_> {
         }
         let files = self.files("files", written.files);
         let makes = self.files("makes", written.makes);
+        if let Some(internet) = written
+            .internet
+            .as_ref()
+            .filter(|_| written.writes.is_none())
+        {
+            self.fault(&internet.span(), Wrong::Missing("writes".to_owned()));
+        }
+        let internet = written.internet.is_some_and(Spanned::into_inner);
+        let inside = written.writes.map(|said| Inside {
+            writes: self.places(said.into_inner()),
+            internet,
+        });
         let ask = written.ask.map(|said| {
             let text = said.get_ref().trim().to_owned();
             if text.is_empty() {
@@ -714,6 +775,7 @@ impl Reader<'_> {
             keys,
             files,
             makes,
+            inside,
             line: self.place.line(&written.id.span()),
         }
     }

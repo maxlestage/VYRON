@@ -6,7 +6,7 @@
 //! or killed half-way, [`Book::resume`] gives what is left to do. One that
 //! runs holds a lock, that the system takes back when its VYRON is gone.
 
-use crate::file::{Act, Check, Step, System, When, Workflow};
+use crate::file::{Act, Check, Inside, Step, System, When, Workflow};
 use crate::print::{Files, Print};
 use crate::run::{Aside, Before, Found, How, Left, Over, Said, Seen, Was};
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,7 @@ use vyron_core::safe_file::{self, Held};
 use vyron_filesystem::Exclude;
 use vyron_filesystem::project::list_files;
 use vyron_platform_core::TaskId;
+use vyron_sandbox::Lack;
 use vyron_security::{secrets, security};
 
 /// The format of the files.
@@ -89,6 +90,11 @@ struct StepKept {
     files: Vec<String>,
     #[serde(default)]
     makes: Vec<String>,
+    /// The folders it writes in from behind its wall; none without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    writes: Option<Vec<String>>,
+    #[serde(default)]
+    internet: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -128,11 +134,19 @@ enum HowKept {
     Stopped,
     Refused,
     NoKey(String),
+    NoWall(LackKept),
     NotStarted(String),
     Lost,
     Skipped(usize),
     Elsewhere,
     NoFailure,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum LackKept {
+    System,
+    Kernel,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -163,6 +177,8 @@ impl From<&Workflow> for WorkflowKept {
                 keys: step.keys.clone(),
                 files: step.files.written().to_vec(),
                 makes: step.makes.written().to_vec(),
+                writes: step.inside.as_ref().map(|inside| inside.writes.clone()),
+                internet: step.inside.as_ref().is_some_and(|inside| inside.internet),
             }
         };
         WorkflowKept {
@@ -204,6 +220,10 @@ impl WorkflowKept {
                 keys: step.keys,
                 files: Files::new(step.files),
                 makes: Files::new(step.makes),
+                inside: step.writes.map(|writes| Inside {
+                    writes,
+                    internet: step.internet,
+                }),
                 line: 1,
             })
         };
@@ -244,6 +264,8 @@ impl From<&How> for HowKept {
             How::Stopped => HowKept::Stopped,
             How::Refused => HowKept::Refused,
             How::NoKey(name) => HowKept::NoKey(name.clone()),
+            How::NoWall(Lack::System) => HowKept::NoWall(LackKept::System),
+            How::NoWall(Lack::Kernel) => HowKept::NoWall(LackKept::Kernel),
             How::NotStarted(why) => HowKept::NotStarted(why.clone()),
             How::Lost => HowKept::Lost,
             How::Skipped(at) => HowKept::Skipped(*at),
@@ -275,6 +297,8 @@ impl HowKept {
             HowKept::Stopped => How::Stopped,
             HowKept::Refused => How::Refused,
             HowKept::NoKey(name) => How::NoKey(name),
+            HowKept::NoWall(LackKept::System) => How::NoWall(Lack::System),
+            HowKept::NoWall(LackKept::Kernel) => How::NoWall(Lack::Kernel),
             HowKept::NotStarted(why) => How::NotStarted(why),
             HowKept::Lost => How::Lost,
             HowKept::Skipped(at) => How::Skipped(at),
@@ -388,6 +412,7 @@ impl Past {
                 | How::Found(..)
                 | How::NotAll
                 | How::TimedOut(_)
+                | How::NoWall(_)
                 | How::NotStarted(_)
                 | How::Lost => Was::Over(left.clone()),
             },

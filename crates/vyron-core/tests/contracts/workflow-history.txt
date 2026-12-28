@@ -1,4 +1,4 @@
-version 1.2
+version 1.3
 End.at: i64
 End.cut: bool
 End.how: HowKept
@@ -20,6 +20,7 @@ HowKept::Found {first:Vec<FoundKept>,all:usize}
 HowKept::Lost 
 HowKept::NoFailure 
 HowKept::NoKey (String)
+HowKept::NoWall (LackKept)
 HowKept::NotAll 
 HowKept::NotStarted (String)
 HowKept::Passed 
@@ -28,6 +29,8 @@ HowKept::Skipped (usize)
 HowKept::Stopped 
 HowKept::TimedOut (Duration)
 HowKept::Unchanged (i64)
+LackKept::Kernel 
+LackKept::System 
 Line::Ends (Box<End>)
 Line::Over {at:i64,took:u64}
 Line::Resumes {at:i64}
@@ -39,6 +42,7 @@ StepKept.ask: Option<String> #[serde(default)]
 StepKept.check: Option<String>
 StepKept.files: Vec<String> #[serde(default)]
 StepKept.id: String
+StepKept.internet: bool #[serde(default)]
 StepKept.keys: Vec<String> #[serde(default)]
 StepKept.limit: Option<Duration>
 StepKept.makes: Vec<String> #[serde(default)]
@@ -48,11 +52,13 @@ StepKept.on: Vec<String>
 StepKept.run: Option<String>
 StepKept.tries: u32
 StepKept.when: String
+StepKept.writes: Option<Vec<String>> #[serde(default,skip_serializing_if="Option::is_none")]
 WorkflowKept.at_once: Option<usize>
 WorkflowKept.id: String
 WorkflowKept.name: String
 WorkflowKept.steps: Vec<StepKept>
 enum HowKept #[serde(rename_all="snake_case")]
+enum LackKept #[serde(rename_all="snake_case")]
 enum Line #[serde(rename_all="snake_case")]
 struct End
 struct FoundKept

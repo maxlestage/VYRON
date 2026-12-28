@@ -88,28 +88,35 @@ pub(crate) fn become_it(asked: &Asked) -> String {
 fn list(asked: &Asked) -> Result<(String, Vec<(String, PathBuf)>), String> {
     let mut rules = RULES.to_owned();
     let mut folders = Vec::new();
+    // The last rule that knows a file decides: what is read, then what is
+    // hidden of it, then what is written, whatever it holds.
+    const READ: &str = "file-read* file-map-executable process-exec*";
+    let mut rule = |what: &str, kind: &str, path: PathBuf| {
+        let name = format!("{kind}{}", folders.len());
+        rules.push_str(&format!("({what} (subpath (param \"{name}\")))\n"));
+        folders.push((name, path));
+    };
     // The system knows a folder by its real path: `/tmp` is `/private/tmp`.
+    // One that went away since is left out.
+    for path in asked.read.iter().filter_map(|p| p.canonicalize().ok()) {
+        rule(&format!("allow {READ}"), "READ", path);
+    }
+    for path in asked.hide.iter().filter_map(|p| p.canonicalize().ok()) {
+        let closed = "deny file-read-data file-read-xattr file-map-executable process-exec*";
+        rule(closed, "HIDE", path);
+    }
     for path in &asked.write {
-        let path = path.canonicalize();
-        let path = path.map_err(|e| format!("a folder to write in: {e}"))?;
-        folders.push((format!("WRITE{}", folders.len()), path));
-    }
-    let written = folders.len();
-    for path in &asked.read {
-        // One that went away since is left out.
-        if let Ok(path) = path.canonicalize() {
-            folders.push((format!("READ{}", folders.len()), path));
+        let there = path.canonicalize();
+        let there = there.map_err(|e| format!("a folder to write in: {e}"))?;
+        // A program still going on could have put a link there.
+        if there != *path {
+            return Err(format!("{} is reached through a link", path.display()));
         }
-    }
-    for (at, (name, _)) in folders.iter().enumerate() {
-        let more = if at < written {
-            " file-write* file-ioctl"
-        } else {
-            ""
-        };
-        rules.push_str(&format!(
-            "(allow file-read* file-map-executable process-exec*{more} (subpath (param \"{name}\")))\n"
-        ));
+        rule(
+            &format!("allow {READ} file-write* file-ioctl"),
+            "WRITE",
+            there,
+        );
     }
     if asked.network == Network::Computer {
         rules.push_str(ONLINE);
@@ -128,9 +135,11 @@ mod tests {
             std::process::id()
         ));
         std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
         let mut asked = Asked {
             write: vec![dir.clone()],
             read: vec!["/usr/bin".into(), "/not/there".into()],
+            hide: vec!["/usr/bin/true".into()],
             network: Network::Own,
             program: "/usr/bin/true".into(),
             args: Vec::new(),
@@ -138,9 +147,19 @@ mod tests {
         let (rules, folders) = list(&asked).unwrap();
         assert!(!rules.contains("allow default"), "{rules}");
         assert!(!rules.contains("network"), "{rules}");
-        assert_eq!(folders[0].1, dir.canonicalize().unwrap());
-        assert_eq!(folders[1], ("READ1".to_owned(), "/usr/bin".into()));
-        assert_eq!(folders.len(), 2);
+        assert_eq!(folders[0], ("READ0".to_owned(), "/usr/bin".into()));
+        assert_eq!(folders[1], ("HIDE1".to_owned(), "/usr/bin/true".into()));
+        assert_eq!(folders[2], ("WRITE2".to_owned(), dir.clone()));
+        assert_eq!(folders.len(), 3);
+        let place = |word: &str| rules.find(word).unwrap();
+        assert!(place("READ0") < place("HIDE1") && place("HIDE1") < place("WRITE2"));
+        // A name that leads elsewhere gives nothing to write in.
+        let link = dir.with_extension("link");
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        asked.write = vec![link.clone()];
+        assert!(list(&asked).is_err());
+        std::fs::remove_file(link).unwrap();
+        asked.write = vec![dir.clone()];
         asked.network = Network::Computer;
         assert!(list(&asked).unwrap().0.contains("network-outbound"));
         std::fs::remove_dir_all(&dir).unwrap();

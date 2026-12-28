@@ -18,8 +18,8 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::{modal, spinner};
 use vyron_understand::observatory::duration;
 use vyron_workflow::{
-    Act, Alone, Aside, Check, Doubt, FILE, Fault, Found, How, Past, Stands, Start, Step, When,
-    Workflow,
+    Act, Alone, Aside, Check, Doubt, FILE, Fault, Found, How, Inside, Lack, Past, Stands, Start,
+    Step, When, Workflow,
 };
 
 /// The height of a line of an output: all the same, so that only those in
@@ -606,6 +606,8 @@ fn how(how: &How, t: &Strings, colors: &Palette) -> (&'static str, String, Color
         How::Found(_, 1) => failed(t.wf_h_found_one.to_owned()),
         How::Found(_, all) => failed(fill(t.wf_h_found, &[&t.count(*all)])),
         How::NotAll => failed(t.wf_h_not_all.to_owned()),
+        How::NoWall(Lack::System) => failed(t.wf_h_no_wall.to_owned()),
+        How::NoWall(Lack::Kernel) => failed(t.wf_h_old_kernel.to_owned()),
         How::NotStarted(why) => failed(fill(t.wf_h_not_started, &[&t.plain(why)])),
         How::Lost => failed(t.wf_h_lost.to_owned()),
         How::TimedOut(limit) => failed(fill(t.wf_h_timed_out, &[&time(t, *limit)])),
@@ -625,6 +627,19 @@ fn how(how: &How, t: &Strings, colors: &Palette) -> (&'static str, String, Color
             (icons::CIRCLE_SLASH, why.to_owned(), colors.text_muted)
         }
     }
+}
+
+/// The wall a step works behind.
+pub(super) fn sheltered(inside: &Inside, t: &Strings) -> String {
+    let mut said = match inside.writes.is_empty() {
+        true => t.wf_t_wall_still.to_owned(),
+        false => fill(t.wf_t_wall, &[&inside.writes.join(", ")]),
+    };
+    if inside.internet {
+        said.push_str(" · ");
+        said.push_str(t.wf_t_internet);
+    }
+    said
 }
 
 /// A time a person wrote: whole, without its zeros.
@@ -672,6 +687,9 @@ fn terms(workflow: &Workflow, at: usize, t: &Strings) -> String {
         .collect();
     if !files.is_empty() {
         said.push(fill(t.wf_t_files, &[&files.join(", ")]));
+    }
+    if let Some(inside) = &step.inside {
+        said.push(sheltered(inside, t));
     }
     if step.ask.is_some() {
         said.push(t.wf_t_ask.to_owned());
@@ -732,6 +750,7 @@ fn row(
                                 | How::Aside(_)
                                 | How::Refused
                                 | How::NoKey(_)
+                                | How::NoWall(_)
                         );
                         let took = ran.then(|| duration(t, left.took));
                         Some((
@@ -802,6 +821,10 @@ fn agreement(ui: &mut Ui, step: &Step, t: &Strings, colors: &Palette) -> Option<
         does = does.monospace();
     }
     ui.add(Label::new(does).wrap());
+    if let Some(inside) = &step.inside {
+        let wall = RichText::new(sheltered(inside, t)).size(12.0);
+        ui.add(Label::new(wall.color(colors.text_muted)).wrap());
+    }
     if !step.keys.is_empty() {
         let keys = fill(t.wf_t_keys, &[&step.keys.join(", ")]);
         ui.add(Label::new(RichText::new(keys).size(12.0).color(colors.text_muted)).wrap());
@@ -843,6 +866,10 @@ fn said(
         Some(vyron_workflow::Seen::Doubt(doubt)) => Some((doubted(doubt, t), colors.warning)),
         _ if left.is_some_and(|left| matches!(left.how, How::Unchanged(_))) => {
             Some((t.wf_unchanged_why.to_owned(), colors.text))
+        }
+        // What it was refused looks like a fault of its own.
+        _ if step.inside.is_some() && left.is_some_and(|l| matches!(l.how, How::Failed(_))) => {
+            Some((t.wf_wall_why.to_owned(), colors.text))
         }
         _ => None,
     };

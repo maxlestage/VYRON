@@ -4,6 +4,7 @@ use crate::file::{Act, Check, Step, When, Workflow};
 use crate::history::Passed;
 use crate::keys::Keys;
 use crate::print::{self, Doubt, Print};
+use crate::walled;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,6 +14,7 @@ use std::time::{Duration, Instant};
 use vyron_core::process::{self, Ended, Order, Outputs};
 use vyron_filesystem::Exclude;
 use vyron_platform_core::TaskId;
+use vyron_sandbox::Lack;
 use vyron_security::security::{self, Severity};
 
 /// The most places a check names: past that, its window says the rest.
@@ -34,6 +36,9 @@ pub struct With<'a> {
     /// What passed already: a step whose files are still the same is not done
     /// again. With none, all are.
     pub passed: Option<&'a Passed>,
+    /// The program of VYRON, that puts up the wall around a step; none where
+    /// there is no wall, and such a step is not run.
+    pub wall: Option<&'a Path>,
 }
 
 /// What the person answers to the steps that wait for an agreement. A clone
@@ -100,6 +105,8 @@ pub enum How {
     Refused,
     /// It asks for this key, that was not given.
     NoKey(String),
+    /// It works behind a wall, and there is none on this computer.
+    NoWall(Lack),
     /// Its command did not start, and why.
     NotStarted(String),
     /// The system lost its command from sight: nobody knows how it ended.
@@ -131,6 +138,7 @@ impl How {
             | How::Stopped
             | How::Refused
             | How::NoKey(_)
+            | How::NoWall(_)
             | How::NotStarted(_)
             | How::Lost
             | How::Skipped(_) => false,
@@ -644,13 +652,33 @@ fn once(
     // By the environment: a command line is seen by every program.
     let key = |name: &String| (name.into(), with.keys.get(name).map(Into::into));
     let mut veil = with.keys.veil();
+    let walled = match (&step.inside, with.wall) {
+        (None, _) => None,
+        // Never without: it is why the file says so.
+        (Some(_), None) => {
+            let lack = vyron_sandbox::possible().err().unwrap_or(Lack::System);
+            return Left::nothing(How::NoWall(lack));
+        }
+        (Some(inside), Some(vyron)) => match walled::start(step, inside, with.root, vyron, stop) {
+            Ok(Some(start)) => Some(start),
+            Ok(None) => return Left::nothing(How::Stopped),
+            Err(e) => return Left::nothing(How::NotStarted(e.to_string())),
+        },
+    };
+    // Its home goes away once it is over.
+    let (mut through, mut env) = (Vec::new(), Vec::new());
+    if let Some(start) = &walled {
+        through.clone_from(&start.through);
+        env.clone_from(&start.env);
+    }
+    env.extend(step.keys.iter().map(key));
     let order = Order {
         id,
         command: command.to_owned(),
-        through: Vec::new(),
+        through,
         folder: with.root.to_path_buf(),
         limit: step.limit,
-        env: step.keys.iter().map(key).collect(),
+        env,
         outputs: Outputs::Together,
         may: with.may,
     };

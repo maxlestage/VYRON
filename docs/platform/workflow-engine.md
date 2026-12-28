@@ -54,6 +54,8 @@ Ici, `tests` et `notes` n'attendent que `secrets` : elles avancent en même temp
 | `keys` | les noms des clés que sa commande reçoit, chacune dans une variable de ce nom. Leur valeur n'a pas de place dans le fichier |
 | `files` | tout ce que sa commande lit. Tant que rien n'y change, l'étape n'est pas refaite. Sans lui, elle l'est chaque fois |
 | `makes` | ce que sa commande fabrique : si cela manque ou a changé, elle est refaite |
+| `writes` | les dossiers du projet où sa commande écrit. Dit, même vide (`[]`), il met l'étape [à l'abri](#construire-à-labri) |
+| `internet` | avec `writes` : `true` lui laisse Internet. Sans lui, elle ne l'a pas |
 | `at_once` | dans l'enchaînement : combien d'étapes en même temps, de 1 à 16. Sans lui, quatre, ou moins sur un petit ordinateur |
 | `start` | dans l'enchaînement : ce qui peut le démarrer tout seul, `save` (vous enregistrez un fichier du projet) ou `commit` (vous faites un commit). Sans lui, votre clic seulement |
 
@@ -104,6 +106,35 @@ makes = ["dist"]
 - **Refusé** avec `ask`, `keys`, `check` et `when` : publier, prévenir ou contrôler se fait chaque fois.
 - **Les limites** : VYRON croit ce que dit `files`. Une étape qui lit autre chose (un fichier oublié, le résultat d'une étape d'avant, un serveur, une variable, un outil mis à jour) ne sera pas refaite pour cela avant sept jours. Nommez aussi ce que les étapes d'avant fabriquent pour elle.
 
+## Construire à l'abri
+Une construction lance du code que personne n'a lu : celui de chaque dépendance. Il voit d'ordinaire tout ce que vous voyez. Une étape qui dit où elle écrit travaille derrière [le mur](../security/sandboxing.md) des commandes de l'agent :
+
+```toml
+[[workflow.step]]
+id = "fetch"
+run = "cargo fetch --locked"
+
+[[workflow.step]]
+id = "build"
+run = "cargo build --release --locked"
+writes = ["target"]
+```
+
+| | Ce que fait une étape à l'abri |
+|---|---|
+| Lire | le projet, sauf ses fichiers privés (`.env`, une clé, un mot de passe dans les réglages de Git), le système, vos outils, et les réglages de Cargo des dossiers au-dessus s'ils ne contiennent pas de clé |
+| Écrire | les dossiers de `writes`, et deux dossiers vides à elle, effacés à la fin |
+| Vos fichiers, vos clés, vos autres projets | rien |
+| Vos variables | le chemin des programmes, la langue, les réglages d'un compilateur ; aucune autre |
+| Internet | non, sauf `internet = true` |
+
+- Un dossier de `writes` qui n'existe pas est créé. Ce ne peut être ni le projet entier, ni un lien, ni `.git` ou `.vyron` : une commande qui y écrirait serait lancée plus tard, sans mur.
+- Une étape qui a besoin d'un fichier privé le nomme en entier dans `files`. Avec `keys`, elle reçoit sa clé comme les autres.
+- Téléchargez dans une étape, construisez dans la suivante : la construction n'a alors pas besoin d'Internet.
+- **Sans mur, l'étape n'est pas lancée**, et l'enchaînement échoue en le disant : c'est le cas sous Windows, et avec un Linux d'avant 6.2. Un projet peut y prévoir une autre étape, avec `on = ["windows"]`.
+
+**Les limites** : le mur protège votre ordinateur, pas le résultat. Un programme construit à l'abri par une dépendance piégée peut l'être aussi ; le lancer vous-même le met hors du mur, comme une étape sans `writes` qui reprend le même dossier. Avec `internet = true`, ce que contient le projet peut partir. Dans un second dossier de travail de Git (*worktree*), une construction qui interroge Git n'a pas de réponse.
+
 ## Donner une clé à une étape
 ```toml
 [[workflow.step]]
@@ -142,12 +173,12 @@ Avec `start = ["save", "commit"]`, la fenêtre montre une case, *Démarrer tout 
 VYRON l'apprend par l'événement [`PersonDid`](../architecture/event-system.md#un-geste-de-la-personne), et votre choix est dans [`alone.json`](../architecture/storage-architecture.md#les-enchaînements-lancés).
 
 ## VYRON se construit ainsi
-Le dépôt a son propre `vyron.workflow.toml` : mise en forme, analyse, secrets, tests, tests des scripts, programme. Sans la fenêtre :
+Le dépôt a son propre `vyron.workflow.toml` : mise en forme, dépendances, analyse, secrets, tests, tests des scripts, programme. L'analyse et le programme se font à l'abri. Sans la fenêtre :
 
 ```sh
 cargo run -p vyron-workflow --example run -- .
 ```
 
 ## Ce qui n'y est pas encore
-- Partir sans les variables de VYRON : une étape reçoit les mêmes que lui, et ses clés en plus. Les murs de P3-07 y viendront.
+- Un mur sous Windows. Une étape sans `writes` n'en a nulle part : elle reçoit les variables de VYRON, et ses clés en plus.
 - Partir à l'enregistrement d'un fichier précis, ou à l'ouverture du projet. Dans un projet en ligne, publier ne compte pas comme un commit.

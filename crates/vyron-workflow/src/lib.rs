@@ -20,6 +20,9 @@
 //! A step that names its [`Files`] is not done again while they are the same
 //! ([`Passed`]); in doubt, it is.
 //!
+//! A step that says where it writes works behind a wall ([`Inside`]): it reads
+//! none of the files of the person, and changes nothing else of the project.
+//!
 //! [`starter`] writes a first file from what the project already does.
 
 mod alone;
@@ -29,11 +32,15 @@ mod keys;
 mod print;
 mod run;
 mod start;
+mod walled;
 
 pub use alone::{Agreed, Alone};
-pub use file::{Act, Check, FILE, FORMAT, Fault, Start, Step, System, When, Workflow, Wrong, read};
+pub use file::{
+    Act, Check, FILE, FORMAT, Fault, Inside, Start, Step, System, When, Workflow, Wrong, read,
+};
 pub use history::{Book, Passed, Past, PastStep, Pen, Stands};
 pub use keys::Keys;
 pub use print::{Doubt, Files, Print};
 pub use run::{Answers, Aside, Before, Found, How, Left, Over, Said, Seen, Was, With, go_on, run};
 pub use start::starter;
+pub use vyron_sandbox::Lack;

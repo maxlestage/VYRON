@@ -57,6 +57,9 @@ pub trait Host {
     /// Where VYRON keeps a file of its own, beside its state; `None`
     /// when it keeps no files (as in the tests).
     fn kept_file(&self, name: &str) -> Option<PathBuf>;
+    /// The program of VYRON that puts up a wall around a command; `None`
+    /// where this computer has none.
+    fn wall(&self) -> Option<PathBuf>;
     /// Which project a folder is: what is kept of it is named after its
     /// identity. It is looked for on a thread, and may be known later.
     fn project(&self, root: &Path) -> Known;

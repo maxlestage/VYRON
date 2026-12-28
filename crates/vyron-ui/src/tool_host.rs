@@ -179,6 +179,10 @@ impl Host for Workbench {
         Some(self.paths.as_ref()?.state.with_file_name(name))
     }
 
+    fn wall(&self) -> Option<PathBuf> {
+        self.app.wall.clone()
+    }
+
     fn project(&self, root: &Path) -> vyron_filesystem::projects::Known {
         self.identity_of(root)
     }

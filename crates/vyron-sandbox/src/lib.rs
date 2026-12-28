@@ -1,10 +1,14 @@
-//! A wall around what the agent runs.
+//! A wall around what the agent runs, and around a build.
 //!
 //! A copy of the project keeps the project safe, not the rest of the
 //! computer: a command started there reads what the person reads. Behind a
 //! [`Wall`], it writes only in the copy and in two folders of its own, reads
 //! the programs of the system but none of the files of the person, and
 //! reaches no network but one of its own, where it is alone.
+//!
+//! A build works in the project itself ([`Wall::in_project`]): it reads it,
+//! but for the files kept from it, and writes only in the folders it was
+//! given.
 //!
 //! The system holds the wall, not VYRON: a program put behind it cannot take
 //! it down, nor can what it starts. VYRON starts itself again with [`FLAG`];
@@ -53,6 +57,43 @@ const LEADS_OUT: &[&str] = &[
     "XDG_STATE_HOME",
 ];
 
+/// The variables a build is given of those of VYRON: how the person writes,
+/// where the programs are, how a compiler is set. Any other may be a key,
+/// whatever its name is.
+const GIVEN: &[&str] = &[
+    "AR",
+    "CC",
+    "CFLAGS",
+    "CI",
+    "CLICOLOR",
+    "COLORTERM",
+    "CPPFLAGS",
+    "CXX",
+    "CXXFLAGS",
+    "DEVELOPER_DIR",
+    "GOFLAGS",
+    "JAVA_HOME",
+    "LANG",
+    "LANGUAGE",
+    "LD_LIBRARY_PATH",
+    "LDFLAGS",
+    "LOGNAME",
+    "MACOSX_DEPLOYMENT_TARGET",
+    "NO_COLOR",
+    "PATH",
+    "PKG_CONFIG_PATH",
+    "RUSTFLAGS",
+    "SDKROOT",
+    "SHELL",
+    "SOURCE_DATE_EPOCH",
+    "TERM",
+    "TZ",
+    "USER",
+];
+
+/// Those that lead to the Internet, given with it.
+const PROXIES: &[&str] = &["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"];
+
 /// Why this computer has no wall.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lack {
@@ -91,8 +132,24 @@ pub struct Wall {
     temp: PathBuf,
     write: Vec<PathBuf>,
     read: Vec<PathBuf>,
+    /// Files and folders of those that stay closed. One in a folder it writes
+    /// in does not: what is there is its own.
+    hide: Vec<PathBuf>,
     network: Network,
     env: Vec<(OsString, Option<OsString>)>,
+}
+
+/// A project a build works in, where it is.
+pub struct Project<'a> {
+    /// Its folder, by its real path.
+    pub root: &'a Path,
+    /// The folders of it the build writes in: they are there, and none of
+    /// them is reached through a link.
+    pub writes: Vec<PathBuf>,
+    /// The files kept from it.
+    pub hides: Vec<PathBuf>,
+    /// The names of the variables of VYRON.
+    pub variables: Vec<OsString>,
 }
 
 /// Where the person keeps what a program needs: the folder of the person, and
@@ -113,11 +170,40 @@ impl Wall {
         person: &Person,
         network: Network,
     ) -> std::io::Result<Wall> {
+        let mut wall = Wall::alone(own, person, network)?;
+        wall.write.insert(0, real(copy)?);
+        Ok(wall)
+    }
+
+    /// A wall around a build of `project`, whose programs get `own` as in
+    /// [`Wall::around`]. It is given none of the variables of VYRON but those
+    /// a compiler needs.
+    pub fn in_project(
+        project: Project,
+        own: &Path,
+        person: &Person,
+        network: Network,
+    ) -> std::io::Result<Wall> {
+        let mut wall = Wall::alone(own, person, network)?;
+        wall.read.push(project.root.to_path_buf());
+        wall.read.extend(tools::above(project.root));
+        wall.write.splice(0..0, project.writes);
+        wall.hide = project.hides;
+        let closed = |name: &OsString| {
+            let value = name.to_str().and_then(person.var);
+            !is_given(name, value.as_deref(), network) && !wall.env.iter().any(|(n, _)| n == name)
+        };
+        let closed: Vec<OsString> = project.variables.into_iter().filter(closed).collect();
+        wall.env.extend(closed.into_iter().map(|name| (name, None)));
+        Ok(wall)
+    }
+
+    /// What any program behind a wall has.
+    fn alone(own: &Path, person: &Person, network: Network) -> std::io::Result<Wall> {
         let (home, temp) = (own.join("home"), own.join("tmp"));
         std::fs::create_dir_all(&home)?;
         std::fs::create_dir_all(&temp)?;
-        #[cfg(windows)]
-        let (home, temp) = (windows::plain(&home), windows::plain(&temp));
+        let (home, temp) = (real(&home)?, real(&temp)?);
         let mut env = vec![("HOME".into(), Some(home.clone().into()))];
         for name in ["TMPDIR", "TMP", "TEMP"] {
             env.push((name.into(), Some(temp.clone().into())));
@@ -131,9 +217,10 @@ impl Wall {
         let found = tools::of(person, network);
         env.extend(found.env.into_iter().map(|(n, v)| (n.into(), Some(v))));
         Ok(Wall {
-            write: vec![copy.to_path_buf(), home, temp.clone()],
+            write: vec![home, temp.clone()],
             temp,
             read: found.folders,
+            hide: Vec::new(),
             network,
             env,
         })
@@ -156,7 +243,12 @@ impl Wall {
         if self.network == Network::Computer {
             line.push("--network".into());
         }
-        for (flag, folders) in [("--write", &self.write), ("--read", &self.read)] {
+        let lists = [
+            ("--write", &self.write),
+            ("--read", &self.read),
+            ("--hide", &self.hide),
+        ];
+        for (flag, folders) in lists {
             for folder in folders {
                 line.push(flag.into());
                 line.push(folder.into());
@@ -167,11 +259,35 @@ impl Wall {
     }
 }
 
+/// A folder by the path the system knows it by: what puts up the wall gives
+/// nothing to write in that is reached through a link.
+fn real(folder: &Path) -> std::io::Result<PathBuf> {
+    let folder = folder.canonicalize()?;
+    #[cfg(windows)]
+    let folder = windows::plain(&folder);
+    Ok(folder)
+}
+
+/// Whether a build is given this variable of VYRON.
+fn is_given(name: &OsStr, value: Option<&OsStr>, network: Network) -> bool {
+    let Some(name) = name.to_str() else {
+        return false;
+    };
+    // A password is written in the address of some.
+    let open = |value: &OsStr| !value.to_string_lossy().contains('@');
+    GIVEN.contains(&name)
+        || name.starts_with("LC_")
+        || (network == Network::Computer
+            && (tools::CERTIFICATES.contains(&name)
+                || PROXIES.contains(&&*name.to_ascii_uppercase()) && value.is_some_and(open)))
+}
+
 /// What [`Wall::before`] wrote, read by the program that puts up the wall.
 #[derive(Debug, PartialEq, Eq)]
 struct Asked {
     write: Vec<PathBuf>,
     read: Vec<PathBuf>,
+    hide: Vec<PathBuf>,
     network: Network,
     program: OsString,
     args: Vec<OsString>,
@@ -181,11 +297,13 @@ impl Asked {
     /// None when it is not understood: nothing is run then, rather than with
     /// less of a wall.
     fn read(mut args: impl Iterator<Item = OsString>) -> Option<Asked> {
-        let (mut write, mut read, mut network) = (Vec::new(), Vec::new(), Network::Own);
+        let (mut write, mut read, mut hide) = (Vec::new(), Vec::new(), Vec::new());
+        let mut network = Network::Own;
         loop {
             match args.next()?.to_str()? {
                 "--write" => write.push(args.next()?.into()),
                 "--read" => read.push(args.next()?.into()),
+                "--hide" => hide.push(args.next()?.into()),
                 "--network" => network = Network::Computer,
                 "--" => break,
                 _ => return None,
@@ -194,6 +312,7 @@ impl Asked {
         Some(Asked {
             write,
             read,
+            hide,
             network,
             program: args.next()?,
             args: args.collect(),
@@ -251,6 +370,7 @@ mod tests {
             temp: "/own/tmp".into(),
             write: vec!["/copy of it".into(), "/own/home".into()],
             read: vec!["--".into(), "/usr".into()],
+            hide: vec!["/copy of it/.env".into()],
             network: Network::Computer,
             env: Vec::new(),
         };
@@ -261,6 +381,7 @@ mod tests {
         let asked = Asked::read(line.into_iter().skip(2)).unwrap();
         assert_eq!(asked.write, wall.write);
         assert_eq!(asked.read, wall.read);
+        assert_eq!(asked.hide, wall.hide);
         assert_eq!(asked.network, Network::Computer);
         assert_eq!(asked.program, "/bin/sh");
         assert_eq!(asked.args, ["-c", "--write /"]);
@@ -287,7 +408,9 @@ mod tests {
             home: Path::new("/home/nora"),
             var: &none,
         };
-        let wall = Wall::around(Path::new("/copy"), &own, &person, Network::Own).unwrap();
+        let copy = std::env::temp_dir();
+        let wall = Wall::around(&copy, &own, &person, Network::Own).unwrap();
+        let own = own.canonicalize().unwrap();
         let of = |name: &str| wall.env().iter().find(|(n, _)| n == name).unwrap();
         assert_eq!(of("HOME").1, Some(own.join("home").into()));
         assert_eq!(of("TMPDIR").1, Some(own.join("tmp").into()));
