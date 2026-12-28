@@ -1,6 +1,6 @@
 # VYRON — les enchaînements
 
-*P3-01 à P3-07, P3-16 et P3-17 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre).*
+*P3-01 à P3-07 et P3-16 à P3-18 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre ; le dessin est dans `workflows/drawing.rs`).*
 
 ## Ce que cela change
 Mise en forme, analyse, recherche de secrets, tests, construction : chacun se lançait à part, et c'était à vous de penser à tous. Un geste les lance maintenant dans l'ordre, et s'arrête au premier qui échoue ; ce qui n'attend personne avance en même temps. Le projet le décrit dans un fichier, que toute l'équipe partage.
@@ -77,6 +77,14 @@ Le fichier est lu en entier d'abord. **Toutes** ses erreurs sont montrées, chac
 - **Ce qui se lance est ce que vous avez vu.** Si le fichier a changé depuis, la fenêtre montre le nouveau et attend un second clic.
 - **La confiance** : rien ne part d'un dossier que vous n'avez pas approuvé.
 - Un enchaînement continue pendant un court passage dans un autre projet, comme Build Flow : trente minutes au plus. Une commande de l'agent attend qu'il ait fini.
+
+## Le dessin
+- Chaque étape est une carte, à droite de celles qu'elle attend ; une flèche va de l'une à l'autre. Celles qui partent ensemble sont l'une sous l'autre.
+- **Tout se lit en mots**, jamais à la couleur seule : en cours et depuis quand, passée, en échec et avec quel code, attend votre accord, pas lancée, laissée de côté et pourquoi. Un lecteur d'écran lit la même chose.
+- Une flèche en pointillés mène à une étape qui ne part pas seulement quand tout s'est bien passé (`when`).
+- Une attente déjà dite par une autre n'a pas de flèche : si C attend B et que B attend A, « C attend A » n'ajoute rien.
+- Cliquez sur une carte : dessous, sa commande en entier, ses réglages, sa fin et ce qu'elle écrit, ou la question qu'elle vous pose. Sans choix de votre part, VYRON montre l'étape qui tourne, qui attend ou qui a échoué.
+- *Voir en liste* remet les étapes l'une sous l'autre ; *Voir le dessin* revient. Le choix vaut jusqu'à la fermeture de VYRON.
 
 ## Reprendre, et retrouver
 - Chaque étape partie ou finie est notée aussitôt [sur le disque](../architecture/storage-architecture.md), avant que la suivante parte.
@@ -183,5 +191,6 @@ cargo run -p vyron-workflow --example run -- .
 Le programme fabriqué est alors gardé dans le dossier temporaire du système, sous `vyron-kept`.
 
 ## Ce qui n'y est pas encore
+- Modifier les étapes sur le dessin : il montre, le fichier décide (P3-19).
 - Un mur sous Windows. Une étape sans `writes` n'en a nulle part : elle reçoit les variables de VYRON, et ses clés en plus.
 - Partir à l'enregistrement d'un fichier précis, ou à l'ouverture du projet. Dans un projet en ligne, publier ne compte pas comme un commit.

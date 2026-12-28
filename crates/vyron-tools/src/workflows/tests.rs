@@ -4,6 +4,7 @@ use super::*;
 use crate::stage::{self, Folder, Stage};
 use vyron_panel::fake::Fake;
 
+mod drawn;
 mod kept_files;
 
 /// Two workflows: one that passes with a check, one that fails in its
@@ -269,6 +270,8 @@ fn several_steps_run_at_the_same_time_and_say_when_they_run() {
          [[workflow.step]]\nid = \"end\"\nneeds = [\"a\", \"b\"]\nwhen = \"always\"\nrun = \"echo end\"\n"
     );
     let (folder, mut stage) = open(&[(FILE, &text)]);
+    stage.click("See as a list");
+    stage.draw();
     stage.assert_shows(&[
         "from the start · at most 2 min · 3 tries at most",
         "after a, b · even after a failure",

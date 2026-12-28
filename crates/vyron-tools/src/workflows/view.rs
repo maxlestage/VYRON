@@ -1,5 +1,6 @@
 //! What the window of the workflows shows.
 
+use super::drawing::{self, Drawing};
 use super::given;
 use super::past::{Seen, when};
 use super::shelf;
@@ -61,6 +62,8 @@ enum Asked {
     Forget,
     /// A file of the project, at this line, from 1.
     Open(PathBuf, usize),
+    /// The steps in a list, or drawn.
+    Listed(bool),
 }
 
 /// Shows the window.
@@ -165,6 +168,7 @@ pub(super) fn window(
             me.step = None;
         }
         Some(Asked::Step(at)) => me.step = Some(at),
+        Some(Asked::Listed(listed)) => me.listed = listed,
         Some(Asked::Open(file, line)) => {
             if let Some(root) = &me.root {
                 host.open_file(root.join(file), line.saturating_sub(1), 0);
@@ -341,6 +345,9 @@ fn chain(
                 asked = Some(Asked::History(true));
             }
             ui.label(RichText::new(when).size(12.5).color(colors.text_muted));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                asked = other_way(ui, me, t).or(asked.take());
+            });
             return;
         }
         let (icon, text, fill, ask) = if running {
@@ -374,6 +381,7 @@ fn chain(
                 let line = workflow.steps.get(looked).map_or(1, |step| step.line);
                 asked = Some(Asked::Open(FILE.into(), line));
             }
+            asked = other_way(ui, me, t).or(asked.take());
             if !running && given::needs(workflow) && ui.button(t.wf_keys).clicked() {
                 asked = Some(Asked::Keys);
             }
@@ -405,45 +413,78 @@ fn chain(
         ui.add(Label::new(note).wrap());
     }
     ui.add_space(8.0);
-    let (width, height) = (ui.available_width(), ui.available_height());
-    ui.horizontal_top(|ui| {
-        let left = vec2(width * 0.42, height);
-        ui.allocate_ui_with_layout(left, Layout::top_down(Align::Min), |ui| {
-            ui.set_width(left.x);
-            ScrollArea::vertical()
-                .id_salt("wf-steps")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    for (at, step) in workflow.steps.iter().enumerate() {
-                        let shown = going.and_then(|g| g.steps.get(at));
-                        let terms = terms(workflow, at, t);
-                        if row(ui, step, &terms, shown, at == looked, t, colors) {
-                            asked = Some(Asked::Step(at));
+    let place = ui.available_size();
+    if me.listed {
+        ui.horizontal_top(|ui| {
+            let left = vec2(place.x * 0.42, place.y);
+            ui.allocate_ui_with_layout(left, Layout::top_down(Align::Min), |ui| {
+                ui.set_width(left.x);
+                ScrollArea::vertical()
+                    .id_salt("wf-steps")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        for (at, step) in workflow.steps.iter().enumerate() {
+                            let shown = going.and_then(|g| g.steps.get(at));
+                            let terms = terms(workflow, at, t);
+                            if row(ui, step, &terms, shown, at == looked, t, colors) {
+                                asked = Some(Asked::Step(at));
+                            }
+                            ui.add_space(4.0);
                         }
-                        ui.add_space(4.0);
-                    }
-                });
-        });
-        let right = vec2(ui.available_width(), height);
-        ui.allocate_ui_with_layout(right, Layout::top_down(Align::Min), |ui| {
-            let Some(step) = workflow.steps.get(looked) else {
-                return;
-            };
-            let shown = going.and_then(|g| g.steps.get(looked));
-            framed(ui, colors, |ui| {
-                // As large as its place, whatever it holds.
-                ui.set_min_size(ui.available_size());
-                if running && shown.is_some_and(|s| s.asks) {
-                    if let Some(yes) = agreement(ui, step, t, colors) {
-                        asked = Some(Asked::Answer(looked, yes));
-                    }
-                } else if let Some(open) = said(ui, step, shown, t, colors) {
-                    asked = Some(open);
-                }
+                    });
+            });
+            let right = vec2(ui.available_width(), place.y);
+            ui.allocate_ui_with_layout(right, Layout::top_down(Align::Min), |ui| {
+                asked = one(ui, me, workflow, going, looked, t, colors).or(asked.take());
             });
         });
+        return asked;
+    }
+    let top = Drawing::of(&workflow.steps).height(place.x, place.y * 0.55);
+    ui.allocate_ui(vec2(place.x, top), |ui| {
+        ui.set_min_size(vec2(place.x, top));
+        if let Some(at) = drawing::show(ui, workflow, going, looked, t, colors) {
+            asked = Some(Asked::Step(at));
+        }
+    });
+    ui.add_space(8.0);
+    one(ui, me, workflow, going, looked, t, colors).or(asked)
+}
+
+/// The step that is looked at: what it said, or what it asks; and, under the
+/// drawing, what its card has no room for.
+fn one(
+    ui: &mut Ui,
+    me: &WorkflowsState,
+    workflow: &Workflow,
+    going: Option<&Going>,
+    looked: usize,
+    t: &Strings,
+    colors: &Palette,
+) -> Option<Asked> {
+    let step = workflow.steps.get(looked)?;
+    let shown = going.and_then(|g| g.steps.get(looked));
+    let terms = (!me.listed).then(|| terms(workflow, looked, t));
+    let mut asked = None;
+    framed(ui, colors, |ui| {
+        // As large as its place, whatever it holds.
+        ui.set_min_size(ui.available_size());
+        if me.running() && shown.is_some_and(|s| s.asks) {
+            if let Some(yes) = agreement(ui, step, t, colors) {
+                asked = Some(Asked::Answer(looked, yes));
+            }
+        } else {
+            asked = said(ui, step, shown, terms.as_deref(), t, colors);
+        }
     });
     asked
+}
+
+/// Shows the steps the other way: drawn, or in a list.
+fn other_way(ui: &mut Ui, me: &WorkflowsState, t: &Strings) -> Option<Asked> {
+    let text = if me.listed { t.wf_drawn } else { t.wf_listed };
+    let clicked = ui.button(text).clicked();
+    clicked.then_some(Asked::Listed(!me.listed))
 }
 
 /// Whether it starts by itself: the person says so here, and nowhere else.
@@ -781,6 +822,125 @@ fn mark(ui: &mut Ui, draw: impl FnOnce(&mut Ui) -> egui::Response) {
     });
 }
 
+/// What is drawn in front of a step.
+pub(super) enum Sign {
+    /// It runs.
+    Turns,
+    Is(&'static str, Color32),
+}
+
+impl Sign {
+    fn draw(&self, ui: &mut Ui) {
+        match self {
+            Sign::Turns => mark(ui, spinner::spinner),
+            Sign::Is(icon, color) => {
+                mark(ui, |ui| ui.label(RichText::new(*icon).color(*color)));
+            }
+        }
+    }
+}
+
+/// Where a step is: its sign, its words and their colour; no word for one
+/// that has not started.
+pub(super) fn stands(
+    shown: Option<&Shown>,
+    t: &Strings,
+    colors: &Palette,
+) -> (Sign, Option<(String, Color32)>) {
+    let waits = (Sign::Is(icons::PLAY, colors.text_muted), None);
+    let Some(shown) = shown else {
+        return waits;
+    };
+    if let Some(left) = &shown.left {
+        let (icon, mut text, color) = how(&left.how, t, colors);
+        if left.tries > 1 {
+            let tries = left.tries.to_string();
+            text = fill(t.wf_h_tries, &[&text, &tries]);
+        }
+        let ran = !matches!(
+            left.how,
+            How::Unchanged(_)
+                | How::Skipped(_)
+                | How::Aside(_)
+                | How::Refused
+                | How::NoKey(_)
+                | How::NoWall(_)
+        );
+        if ran {
+            text = format!("{text} · {}", duration(t, left.took));
+        }
+        if left.kept.is_some() {
+            text = format!("{text} · {}", t.wf_h_kept);
+        }
+        return (Sign::Is(icon, color), Some((text, color)));
+    }
+    let color = colors.warning;
+    if shown.interrupted {
+        let said = t.wf_h_interrupted.to_owned();
+        return (Sign::Is(icons::STOP, color), Some((said, color)));
+    }
+    if shown.asks {
+        let said = t.wf_h_asks.to_owned();
+        return (Sign::Is(icons::QUESTION, color), Some((said, color)));
+    }
+    let Some(started) = shown.started else {
+        return waits;
+    };
+    let took = duration(t, started.elapsed());
+    let said = format!("{} · {took}", t.wf_h_going);
+    (Sign::Turns, Some((said, colors.accent)))
+}
+
+/// A step as its card says it: its name, then where it is, or what it does
+/// until it starts.
+pub(super) fn summary(
+    ui: &mut Ui,
+    step: &Step,
+    sign: &Sign,
+    state: Option<&(String, Color32)>,
+    t: &Strings,
+    colors: &Palette,
+) {
+    ui.horizontal_top(|ui| {
+        sign.draw(ui);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            let name = RichText::new(&step.name).size(13.0).strong();
+            ui.add(Label::new(name).truncate());
+            ui.add(doing(step, t, colors).truncate());
+            let when = match step.when {
+                When::Passed => None,
+                When::Failed => Some(t.wf_t_failed),
+                When::Always => Some(t.wf_t_always),
+            };
+            let when = when.or(step.ask.is_some().then_some(t.wf_t_ask));
+            if let Some((state, color)) = state {
+                let state = RichText::new(state).size(11.5).color(*color);
+                ui.add(Label::new(state).wrap());
+            } else if let Some(when) = when {
+                let when = RichText::new(when).size(11.0).color(colors.text_muted);
+                ui.add(Label::new(when).wrap());
+            }
+        });
+    });
+}
+
+/// What a step does, small under its name.
+fn doing(step: &Step, t: &Strings, colors: &Palette) -> Label {
+    let mut does = RichText::new(does(step, t)).size(11.0);
+    if matches!(step.act, Act::Command(_)) {
+        does = does.monospace();
+    }
+    Label::new(does.color(colors.text_muted))
+}
+
+/// Whether a step was clicked, wherever it is drawn.
+pub(super) fn clicked(ui: &Ui, rect: egui::Rect, id: egui::Id, name: &str, looked: bool) -> bool {
+    let click = ui.interact(rect, id, Sense::click());
+    click.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, looked, name));
+    click.clicked()
+}
+
 /// A step in the list; whether it was clicked.
 fn row(
     ui: &mut Ui,
@@ -803,63 +963,13 @@ fn row(
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                let left = shown.and_then(|s| s.left.as_ref());
-                let started = shown.and_then(|s| s.started);
-                let state = match (left, started) {
-                    (Some(left), _) => {
-                        let (icon, mut text, color) = how(&left.how, t, colors);
-                        if left.tries > 1 {
-                            let tries = left.tries.to_string();
-                            text = fill(t.wf_h_tries, &[&text, &tries]);
-                        }
-                        mark(ui, |ui| ui.label(RichText::new(icon).color(color)));
-                        let ran = !matches!(
-                            left.how,
-                            How::Unchanged(_)
-                                | How::Skipped(_)
-                                | How::Aside(_)
-                                | How::Refused
-                                | How::NoKey(_)
-                                | How::NoWall(_)
-                        );
-                        if ran {
-                            text = format!("{text} · {}", duration(t, left.took));
-                        }
-                        if left.kept.is_some() {
-                            text = format!("{text} · {}", t.wf_h_kept);
-                        }
-                        Some((text, color))
-                    }
-                    _ if shown.is_some_and(|s| s.interrupted) => {
-                        let stop = RichText::new(icons::STOP).color(colors.warning);
-                        mark(ui, |ui| ui.label(stop));
-                        Some((t.wf_h_interrupted.to_owned(), colors.warning))
-                    }
-                    _ if shown.is_some_and(|s| s.asks) => {
-                        let asks = RichText::new(icons::QUESTION).color(colors.warning);
-                        mark(ui, |ui| ui.label(asks));
-                        Some((t.wf_h_asks.to_owned(), colors.warning))
-                    }
-                    (None, Some(started)) => {
-                        mark(ui, spinner::spinner);
-                        let took = duration(t, started.elapsed());
-                        Some((format!("{} · {took}", t.wf_h_going), colors.accent))
-                    }
-                    (None, None) => {
-                        let play = RichText::new(icons::PLAY).color(colors.text_muted);
-                        mark(ui, |ui| ui.label(play));
-                        None
-                    }
-                };
+                let (sign, state) = stands(shown, t, colors);
+                sign.draw(ui);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     let name = RichText::new(&step.name).size(13.0).strong();
                     ui.add(Label::new(name).truncate());
-                    let mut does = RichText::new(does(step, t)).size(11.0);
-                    if matches!(step.act, Act::Command(_)) {
-                        does = does.monospace();
-                    }
-                    ui.add(Label::new(does.color(colors.text_muted)).truncate());
+                    ui.add(doing(step, t, colors).truncate());
                     if !terms.is_empty() {
                         let terms = RichText::new(terms).size(11.0);
                         ui.add(Label::new(terms.color(colors.text_muted)).wrap());
@@ -872,11 +982,7 @@ fn row(
             });
         });
     let id = ui.scope_id().with(("wf-step", &step.id));
-    let click = ui.interact(drawn.response.rect, id, Sense::click());
-    click.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, looked, &step.name)
-    });
-    click.clicked()
+    clicked(ui, drawn.response.rect, id, &step.name, looked)
 }
 
 /// A step that waits for the person: what it asks, what it would run, and
@@ -922,12 +1028,23 @@ fn said(
     ui: &mut Ui,
     step: &Step,
     shown: Option<&Shown>,
+    terms: Option<&str>,
     t: &Strings,
     colors: &Palette,
 ) -> Option<Asked> {
     ui.add(Label::new(RichText::new(&step.name).size(13.0).strong()).truncate());
     let does = RichText::new(does(step, t)).size(12.0);
     ui.add(Label::new(does.color(colors.text_muted)).wrap());
+    if let Some(terms) = terms {
+        if !terms.is_empty() {
+            let terms = RichText::new(terms).size(12.0);
+            ui.add(Label::new(terms.color(colors.text_muted)).wrap());
+        }
+        // Its card has little room: whole here.
+        if let (_, Some((state, color))) = stands(shown, t, colors) {
+            ui.add(Label::new(RichText::new(state).size(12.5).color(color)).wrap());
+        }
+    }
     ui.add_space(6.0);
     let shown = shown?;
     if let Some(How::Found(found, all)) = shown.left.as_ref().map(|left| &left.how) {

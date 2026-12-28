@@ -7,6 +7,7 @@
 //! cut goes on from where it was.
 
 mod alone;
+mod drawing;
 mod given;
 mod past;
 mod shelf;
@@ -153,6 +154,8 @@ pub struct WorkflowsState {
     pub chosen: Option<String>,
     /// The step whose output is shown: the one that runs until then.
     pub step: Option<usize>,
+    /// Whether its steps are in a list, rather than drawn.
+    pub listed: bool,
     /// What to say over the steps, and whether it is a warning.
     note: Option<(Level, String)>,
     root: Option<PathBuf>,

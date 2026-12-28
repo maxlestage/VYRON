@@ -9721,6 +9721,10 @@ pub struct Strings {
     pub wf_unkept_why: &'static str,
     /// Workflows: The button that shows the files kept.
     pub wf_see_kept: &'static str,
+    /// Workflows: The button that draws the steps.
+    pub wf_drawn: &'static str,
+    /// Workflows: The button that shows the steps in a list.
+    pub wf_listed: &'static str,
     /// Files kept: Nothing has this name ({}).
     pub kf_nothing: &'static str,
     /// Files kept: This file ({}) cannot be read, or is a link.
