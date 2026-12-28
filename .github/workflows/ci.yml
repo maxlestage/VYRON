@@ -551,8 +551,7 @@ jobs:
       # paths, and how VYRON replaces itself, differ on each system: tried
       # here too (Windows has jobs of its own). Last: the packages are
       # already kept. A test that hangs does not hold the machine for hours.
-      # Not required until it was seen to pass there. Linux asks an
-      # administrator before anything is recorded.
+      # Not on Linux, which asks an administrator before anything is recorded.
       - name: Which function takes the time, with the real samply
         if: ${{ runner.os != 'Linux' && !startsWith(github.ref, 'refs/tags/') }}
         shell: bash
@@ -561,9 +560,8 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: 0
           VYRON_TEST_RECORDERS: required
         run: |
-          { cargo install --locked samply@0.13.1 &&
-            cargo test --locked -p vyron-understand --test real_costs -- --ignored --nocapture time; } ||
-            echo "::warning::samply did not name the slow function on ${{ matrix.name }}"
+          cargo install --locked samply@0.13.1
+          cargo test --locked -p vyron-understand --test real_costs -- --ignored --nocapture time
       - name: The tests pass on macOS
         id: tests
         if: matrix.name == 'macos'
