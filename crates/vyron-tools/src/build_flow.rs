@@ -745,13 +745,13 @@ fn tiles(ui: &mut Ui, report: &Report, critical: &HashSet<usize>, t: &Strings, c
 
 /// The units shown, in the order they started.
 fn shown<'a>(state: &BuildFlowState, report: &'a Report) -> Vec<&'a Unit> {
-    let filter = state.filter.trim().to_lowercase();
+    let filter = vyron_core::folded(state.filter.trim());
     report
         .units
         .iter()
         .filter(|u| !state.critical_only || state.critical.contains(&u.id))
         .filter(|u| state.show_fresh || u.duration > 0.0)
-        .filter(|u| filter.is_empty() || u.label().to_lowercase().contains(&filter))
+        .filter(|u| filter.is_empty() || vyron_core::folded(&u.label()).contains(&filter))
         .collect()
 }
 

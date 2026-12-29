@@ -88,15 +88,15 @@ pub(crate) fn step(rows: &[Visible], at: Option<usize>, m: Move) -> Option<usize
     })
 }
 
-/// The next row after `at` whose name starts with `typed` (any case); the
+/// The next row after `at` whose name starts with `typed` (whatever the case and the accents); the
 /// row itself only when nothing else does.
 pub(crate) fn find_typed(rows: &[Visible], at: Option<usize>, typed: &str) -> Option<usize> {
-    let typed = typed.to_lowercase();
+    let typed = vyron_core::folded(typed);
     let starts = |k: usize| {
         rows[k]
             .path
             .file_name()
-            .is_some_and(|n| n.to_string_lossy().to_lowercase().starts_with(&typed))
+            .is_some_and(|n| vyron_core::folded(&n.to_string_lossy()).starts_with(&typed))
     };
     let n = rows.len();
     let from = at.unwrap_or(n.saturating_sub(1));

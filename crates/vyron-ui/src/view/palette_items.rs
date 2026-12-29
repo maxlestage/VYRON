@@ -65,30 +65,34 @@ fn command_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> F
             .iter()
             .map(|c| (format!("{}: {}", c.name, c.title), Some(c), None)),
     );
-    let items = filter(&state.query, &all, |(title, _, _)| title.as_str())
-        .into_iter()
-        .filter_map(|(_, ext, command)| match (ext, command) {
-            (Some(c), _) => Some(Item {
-                category: format!("{}:", c.name),
-                name: c.title.clone(),
-                detail: String::new(),
-                keys: None,
-                choice: Choice::Extension(c.extension.clone(), c.command.clone()),
-            }),
-            (None, &None) => None,
-            (None, &Some(c)) => Some(Item {
-                category: format!("{}:", category_of(c, t)),
-                name: t.command(c).to_owned(),
-                detail: if used.contains(&c) {
-                    t.recently_used.to_owned()
-                } else {
-                    String::new()
-                },
-                keys: wb.config.keymap.label(c).map(str::to_owned),
-                choice: Choice::Command(c),
-            }),
-        })
-        .collect();
+    let english = Locale::En.strings();
+    let abroad = |c: CommandId| (!std::ptr::eq(english, t)).then(|| english.command(c));
+    let items = crate::palette::filter_named(&state.query, &all, |(title, _, command)| {
+        (title.as_str(), command.and_then(abroad))
+    })
+    .into_iter()
+    .filter_map(|(_, ext, command)| match (ext, command) {
+        (Some(c), _) => Some(Item {
+            category: format!("{}:", c.name),
+            name: c.title.clone(),
+            detail: String::new(),
+            keys: None,
+            choice: Choice::Extension(c.extension.clone(), c.command.clone()),
+        }),
+        (None, &None) => None,
+        (None, &Some(c)) => Some(Item {
+            category: format!("{}:", category_of(c, t)),
+            name: t.command(c).to_owned(),
+            detail: if used.contains(&c) {
+                t.recently_used.to_owned()
+            } else {
+                String::new()
+            },
+            keys: wb.config.keymap.label(c).map(str::to_owned),
+            choice: Choice::Command(c),
+        }),
+    })
+    .collect();
     (items, None)
 }
 

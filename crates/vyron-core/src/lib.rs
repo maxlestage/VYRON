@@ -29,6 +29,7 @@ pub mod crash;
 pub mod csv;
 pub mod emmet;
 pub mod facile;
+mod folded;
 pub mod go;
 pub mod i18n;
 pub mod json;
@@ -57,6 +58,7 @@ pub mod snippet;
 pub mod tags;
 
 pub use command::CommandId;
+pub use folded::folded;
 pub use i18n::{Locale, Strings};
 pub use language::Language;
 pub use shortcut::Shortcut;

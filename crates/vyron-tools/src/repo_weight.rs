@@ -98,7 +98,7 @@ impl RepoWeightState {
         let Some(data) = &self.data else {
             return Vec::new();
         };
-        let find = self.find.to_lowercase();
+        let find = vyron_core::folded(&self.find);
         data.files
             .iter()
             .filter(|f| match self.only {
@@ -107,7 +107,7 @@ impl RepoWeightState {
                 Only::Binary => f.binary,
                 Only::Generated => f.generated,
             })
-            .filter(|f| find.is_empty() || f.path.to_lowercase().contains(&find))
+            .filter(|f| find.is_empty() || vyron_core::folded(&f.path).contains(&find))
             .collect()
     }
 }

@@ -6,7 +6,7 @@ use crate::icons;
 use crate::look::{Palette, mix, strong};
 use crate::workbench::Workbench;
 use egui::{Align, Frame, Id, Layout, Margin, RichText, ScrollArea, Sense, Ui, vec2};
-use vyron_core::{CommandId, Strings};
+use vyron_core::{CommandId, Strings, folded};
 
 /// The guide, while it is open.
 #[derive(Debug, Clone, Default)]
@@ -640,9 +640,8 @@ pub(crate) const ALL: usize = TOPICS.len();
 /// Whether a command matches what is looked for: by its name, its
 /// identifier or its keys, every word somewhere.
 fn matches(query: &str, name: &str, id: &str, keys: Option<&str>) -> bool {
-    let hay = format!("{name} {id} {}", keys.unwrap_or_default()).to_lowercase();
-    query
-        .to_lowercase()
+    let hay = folded(&format!("{name} {id} {}", keys.unwrap_or_default()));
+    folded(query)
         .split_whitespace()
         .all(|word| hay.contains(word))
 }
@@ -650,14 +649,14 @@ fn matches(query: &str, name: &str, id: &str, keys: Option<&str>) -> bool {
 /// How well a command matches: lower comes first. A key typed exactly
 /// wins, then a name with a word that starts with what was typed.
 fn rank(query: &str, name: &str, keys: Option<&str>) -> u8 {
-    let q = query.trim().to_lowercase();
+    let q = folded(query.trim());
     if q.is_empty() {
         return 0;
     }
-    if keys.is_some_and(|k| k.to_lowercase() == q) {
+    if keys.is_some_and(|k| folded(k) == q) {
         return 0;
     }
-    let name = name.to_lowercase();
+    let name = folded(name);
     if name.starts_with(&q) {
         1
     } else if name.split_whitespace().any(|w| w.starts_with(&q)) {

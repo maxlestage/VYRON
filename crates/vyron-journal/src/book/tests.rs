@@ -247,7 +247,7 @@ fn a_search_brings_the_whole_task() {
         .write(&[
             of("t1", "/a", did("src/Cart.rs")),
             of("t1", "/a", did("cargo test")),
-            of("t2", "/b", did("notes.md")),
+            of("t2", "/b", did("Écran d'accueil.md")),
         ])
         .unwrap();
     let book = place.open();
@@ -260,11 +260,19 @@ fn a_search_brings_the_whole_task() {
         ..all()
     };
     assert_eq!(on(text), ["cargo test", "src/Cart.rs"]);
+    // Whatever the case and the accents, on both sides.
+    for text in ["écran", "ECRAN", "Écran"] {
+        let text = Search {
+            text: text.into(),
+            ..all()
+        };
+        assert_eq!(on(text), ["Écran d'accueil.md"]);
+    }
     let project = Search {
         project: Some("/b".into()),
         ..all()
     };
-    assert_eq!(on(project), ["notes.md"]);
+    assert_eq!(on(project), ["Écran d'accueil.md"]);
     let older = Search {
         before: Some(3),
         most: 1,

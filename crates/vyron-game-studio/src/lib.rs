@@ -141,11 +141,13 @@ impl GameStudioState {
         let Some(data) = &self.data else {
             return Vec::new();
         };
-        let find = self.find.to_lowercase();
+        let find = vyron_core::folded(&self.find);
         data.assets
             .iter()
             .filter(|a| !self.unused_only || !a.used)
-            .filter(|a| find.is_empty() || a.path.to_string_lossy().to_lowercase().contains(&find))
+            .filter(|a| {
+                find.is_empty() || vyron_core::folded(&a.path.to_string_lossy()).contains(&find)
+            })
             .collect()
     }
 

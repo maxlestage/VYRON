@@ -8,6 +8,7 @@ use egui::{
 };
 use std::path::PathBuf;
 use vyron_core::Strings;
+use vyron_core::folded;
 use vyron_core::i18n::fill;
 use vyron_filesystem::project::Job;
 use vyron_git::history::{GraphCommit, Ref, Row};
@@ -195,7 +196,7 @@ impl GitHistoryState {
 
     /// The commits shown: all of them, or those that match the search.
     fn shown(&self) -> Vec<usize> {
-        let find = self.find.trim().to_lowercase();
+        let find = folded(self.find.trim());
         if find.is_empty() {
             return (0..self.commits.len()).collect();
         }
@@ -208,16 +209,14 @@ impl GitHistoryState {
     }
 }
 
-/// Whether a commit holds `find` (in lower case): in its message, its
+/// Whether a commit holds `find` (see [`folded`]): in its message, its
 /// author, its hash or the names at it.
 pub fn matches(c: &GraphCommit, find: &str) -> bool {
-    c.subject.to_lowercase().contains(find)
-        || c.author.to_lowercase().contains(find)
-        || c.email.to_lowercase().contains(find)
+    folded(&c.subject).contains(find)
+        || folded(&c.author).contains(find)
+        || folded(&c.email).contains(find)
         || c.hash.starts_with(find)
-        || c.refs
-            .iter()
-            .any(|r| ref_name(r).to_lowercase().contains(find))
+        || c.refs.iter().any(|r| folded(ref_name(r)).contains(find))
 }
 
 /// The name of a branch or a tag, as shown.

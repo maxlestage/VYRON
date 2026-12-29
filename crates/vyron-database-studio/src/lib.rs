@@ -1224,14 +1224,14 @@ fn tables(
             .hint_text(t.db_find_table)
             .desired_width(220.0),
     );
-    let find = state.table_find.to_lowercase();
+    let find = vyron_core::folded(&state.table_find);
     ScrollArea::vertical()
         .id_salt("vyron-db-tables")
         .max_height(ui.available_height() - 4.0)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             for table in &state.tables {
-                if !find.is_empty() && !table.name.to_lowercase().contains(&find) {
+                if !find.is_empty() && !vyron_core::folded(&table.name).contains(&find) {
                     continue;
                 }
                 let picked = state.selected.as_deref() == Some(table.name.as_str());

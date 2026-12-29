@@ -1,6 +1,7 @@
 //! The command palette: every command, found by typing a few letters.
 
 use std::sync::Arc;
+use vyron_core::folded;
 use vyron_panel::task::{Ended, Repaint, Task, Worker};
 
 /// How well a query matches a title, if it does: higher is better.
@@ -10,16 +11,14 @@ use vyron_panel::task::{Ended, Repaint, Task, Worker};
 /// the query found whole in the title, most. Case and accents do not
 /// matter.
 pub fn score(query: &str, title: &str) -> Option<i32> {
-    let whole: Vec<char> = query.trim().chars().map(fold).collect();
-    let query: Vec<char> = query
-        .chars()
+    let whole: Vec<char> = folded(query.trim()).chars().collect();
+    let query: Vec<char> = (whole.iter().copied())
         .filter(|c| !c.is_whitespace())
-        .map(fold)
         .collect();
     if query.is_empty() {
         return Some(0);
     }
-    let title: Vec<char> = title.chars().map(fold).collect();
+    let title: Vec<char> = folded(title).chars().collect();
     let mut score = 0;
     let mut q = 0;
     let mut last: Option<usize> = None;
@@ -57,27 +56,39 @@ pub fn score(query: &str, title: &str) -> Option<i32> {
     Some(score * 4 - title.len() as i32 / 4)
 }
 
-/// A letter without its case or accent.
-fn fold(c: char) -> char {
-    let c = c.to_lowercase().next().unwrap_or(c);
-    match c {
-        'à' | 'á' | 'â' | 'ä' | 'ã' => 'a',
-        'é' | 'è' | 'ê' | 'ë' => 'e',
-        'í' | 'ì' | 'î' | 'ï' => 'i',
-        'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
-        'ú' | 'ù' | 'û' | 'ü' => 'u',
-        'ç' => 'c',
-        'ñ' => 'n',
-        other => other,
-    }
-}
-
 /// The items that match a query, best first.
 pub fn filter<'a, T>(query: &str, items: &'a [T], title: impl Fn(&T) -> &str) -> Vec<&'a T> {
     let mut found: Vec<(i32, usize, &T)> = items
         .iter()
         .enumerate()
         .filter_map(|(i, item)| score(query, title(item)).map(|s| (s, i, item)))
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    found.into_iter().map(|(_, _, item)| item).collect()
+}
+
+/// The commands that match a query, best first: by their title, or by the
+/// name they have in English, that of the pages one reads about them. That
+/// one has to hold what was typed, whole: the letters of a word are in many
+/// names.
+pub fn filter_named<'a, T>(
+    query: &str,
+    items: &'a [T],
+    names: impl Fn(&T) -> (&str, Option<&str>),
+) -> Vec<&'a T> {
+    let whole = folded(query.trim());
+    let mut found: Vec<(i32, usize, &T)> = items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, item)| {
+            let (title, english) = names(item);
+            let english = english
+                .filter(|e| whole.chars().count() > 2 && folded(e).contains(&whole))
+                .and_then(|e| score(query, e));
+            // Between two that match as well, its own title.
+            let best = score(query, title).max(english.map(|s| s - 1))?;
+            Some((best, i, item))
+        })
         .collect();
     found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     found.into_iter().map(|(_, _, item)| item).collect()
@@ -309,6 +320,24 @@ mod tests {
             "accents do not matter"
         );
         assert!(score("OPEN", "open folder").is_some());
+    }
+
+    #[test]
+    fn a_command_is_found_by_its_name_in_english_too() {
+        let items = [
+            ("Enchaînements", Some("Workflows")),
+            ("Ouvrir un dossier", Some("Open Folder")),
+            ("Work flottant", None),
+        ];
+        let found = |query| {
+            let found = filter_named(query, &items, |(title, english)| (*title, *english));
+            found.into_iter().map(|i| i.0).collect::<Vec<_>>()
+        };
+        assert_eq!(found("workflow"), ["Enchaînements"]);
+        assert_eq!(found("enchainement"), ["Enchaînements"]);
+        // Its letters are in « Open Folder », but not together.
+        assert_eq!(found("opfo"), Vec::<&str>::new());
+        assert_eq!(found("work").len(), 2);
     }
 
     #[test]

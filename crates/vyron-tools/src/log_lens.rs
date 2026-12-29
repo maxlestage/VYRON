@@ -10,6 +10,7 @@ use egui::{
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
+use vyron_core::folded;
 use vyron_core::i18n::fill;
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
@@ -111,7 +112,7 @@ impl LogLensState {
             return &[];
         };
         let key = (
-            self.search.to_lowercase(),
+            folded(&self.search),
             self.levels,
             self.pattern.clone(),
             self.range,
@@ -136,11 +137,11 @@ impl LogLensState {
     }
 }
 
-/// Whether an entry passes the level and text filters (`search` in lower
-/// case).
+/// Whether an entry passes the level and text filters (`search` is
+/// [`folded`]).
 fn keeps(e: &Entry, search: &str, levels: &[bool; 7]) -> bool {
     levels[e.level.map_or(6, Level::index)]
-        && (search.is_empty() || e.text.to_lowercase().contains(search))
+        && (search.is_empty() || folded(&e.text).contains(search))
 }
 
 impl LogLensState {
@@ -612,7 +613,7 @@ fn histogram(ui: &mut Ui, state: &mut LogLensState, t: &Strings, colors: &Palett
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 6.0, mix(colors.surface, colors.background, 0.5));
     let buckets = ((width / 7.0) as usize).clamp(10, 160);
-    let search = state.search.to_lowercase();
+    let search = folded(&state.search);
     let levels = state.levels;
     let pattern = state.pattern.clone();
     let bars = log.histogram(buckets, |e| {

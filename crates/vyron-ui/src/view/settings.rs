@@ -196,7 +196,7 @@ impl Rows<'_> {
         }
         // Each word typed, in any order and any of the texts: « tool server »
         // finds the servers of tools.
-        let all = words.join("\n").to_lowercase();
+        let all = vyron_core::folded(&words.join("\n"));
         self.search.split_whitespace().all(|w| all.contains(w))
     }
 
@@ -446,7 +446,7 @@ pub(super) fn preferences(
                                 .inner_margin(Margin::symmetric(18, 14))
                                 .show(ui, |ui| {
                                     ui.set_width(ui.available_width());
-                                    let search = prefs.search.trim().to_lowercase();
+                                    let search = vyron_core::folded(prefs.search.trim());
                                     if search.is_empty() {
                                         ui.horizontal(|ui| {
                                             ui.label(

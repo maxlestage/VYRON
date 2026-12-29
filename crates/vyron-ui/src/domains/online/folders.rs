@@ -11,6 +11,7 @@ use crate::workbench::Workbench;
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use vyron_core::folded;
 use vyron_core::log::Level;
 use vyron_filesystem::Away;
 use vyron_git::online::{Fault, FolderSize};
@@ -100,14 +101,6 @@ impl List {
     fn has_more(&self, at: usize) -> bool {
         self.folders.get(at).is_some_and(|f| f.end > at + 1)
     }
-}
-
-/// A text to be searched without the case nor the accents: `ecran` finds
-/// `Écrans`, also where the accent is stored apart from its letter.
-fn folded(text: &str) -> String {
-    let apart = |c: &char| !('\u{300}'..='\u{36f}').contains(c);
-    let text: String = text.chars().filter(apart).collect();
-    vyron_editor::buffer::without_accents(&text).to_lowercase()
 }
 
 /// The names a path is made of, without the case first.

@@ -1,6 +1,7 @@
 //! The file of the journal: written at its end, read, checked, erased.
 
 use crate::entry::{Entry, Line, What, Who};
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -207,6 +208,11 @@ impl Book {
             return Err(Trouble::Damaged(said));
         }
         base.prepare(&format!("SELECT {COLUMNS} FROM line LIMIT 0"))?;
+        // `lower` of SQLite leaves `É` as it is.
+        let how = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+        base.create_scalar_function("folded", 1, how, |given| {
+            Ok(vyron_core::folded(&given.get::<String>(0)?))
+        })?;
         Ok(base)
     }
 
@@ -247,13 +253,13 @@ impl Book {
             "SELECT {COLUMNS} FROM line
              WHERE n < ?1 AND (?2 IS NULL OR project = ?2)
                AND (?3 = '' OR task IN (SELECT task FROM line WHERE task <> ''
-                      AND (instr(lower(about), ?3) OR instr(lower(said), ?3)))
-                    OR instr(lower(about), ?3) OR instr(lower(said), ?3))
+                      AND (instr(folded(about), ?3) OR instr(folded(said), ?3)))
+                    OR instr(folded(about), ?3) OR instr(folded(said), ?3))
              ORDER BY n DESC LIMIT ?4"
         ))?;
         let before = search.before.map_or(i64::MAX, signed);
         let most = i64::try_from(search.most).unwrap_or(i64::MAX);
-        let text = search.text.trim().to_lowercase();
+        let text = vyron_core::folded(search.text.trim());
         let found = ask.query_map((before, &search.project, text, most), |r| Ok(kept(r)?.0))?;
         Ok(found.collect::<Result<_, _>>()?)
     }

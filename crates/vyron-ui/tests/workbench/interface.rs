@@ -319,6 +319,35 @@ fn speaks_french_and_spanish() {
 }
 
 #[test]
+fn what_is_looked_for_is_found_without_its_accents() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut()
+        .change_settings(|s| s.appearance.locale = Some(Locale::Fr));
+    h.run();
+    let t = Locale::Fr.strings();
+    // A command, also by the name it has in English.
+    let title = t.command(CommandId::ShowWorkflows);
+    for typed in ["workflows", "enchainements"] {
+        h.state_mut().run(CommandId::CommandPalette);
+        h.run();
+        h.event(Event::Text(typed.into()));
+        h.run();
+        h.get_by_label(title);
+        h.key_press(Key::Escape);
+        h.run();
+    }
+    // A setting: « … un bloc sur le caractère suivant ».
+    h.state_mut().run(CommandId::OpenSettings);
+    settle(&mut h);
+    h.get_by_role(Role::TextInput).focus();
+    h.run();
+    h.event(Event::Text("caractere".into()));
+    h.run();
+    assert!(h.query_all_by_label(t.l_cursor_style).next().is_some());
+    assert!(h.query_all_by_label(t.l_auto_save).next().is_none());
+}
+
+#[test]
 fn focus_mode_shows_only_the_code() {
     let dir = project();
     let mut h = harness(Options::default(), vec![Some(dir.clone())]);

@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
+use vyron_core::folded;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_panel::host::Host;
@@ -89,17 +90,16 @@ impl PortMonitorState {
 
     /// The ports listed.
     fn shown(&self) -> Vec<&Port> {
-        let find = self.find.trim().to_lowercase();
+        let find = folded(self.find.trim());
         self.ports
             .iter()
             .filter(|p| !self.only_mine || p.mine)
             .filter(|p| {
                 find.is_empty()
                     || p.port.to_string().contains(&find)
-                    || p.usual.is_some_and(|u| u.to_lowercase().contains(&find))
+                    || p.usual.is_some_and(|u| folded(u).contains(&find))
                     || p.process.as_ref().is_some_and(|pr| {
-                        pr.name.to_lowercase().contains(&find)
-                            || pr.command.to_lowercase().contains(&find)
+                        folded(&pr.name).contains(&find) || folded(&pr.command).contains(&find)
                     })
             })
             .collect()

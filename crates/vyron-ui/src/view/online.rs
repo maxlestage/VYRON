@@ -512,8 +512,8 @@ fn branches(
     let mut found = false;
     let first = std::mem::take(&mut o.focus);
     let wanted = |find: &str| {
-        let find = find.trim().to_lowercase();
-        let has = |b: &&String| b.to_lowercase().contains(&find);
+        let find = vyron_core::folded(find.trim());
+        let has = |b: &&String| vyron_core::folded(b).contains(&find);
         // The first one of the project comes first.
         let mut list: Vec<&String> = remote.branches.iter().filter(has).collect();
         list.sort_by_key(|b| **b != remote.default);

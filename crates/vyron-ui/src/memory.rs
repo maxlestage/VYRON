@@ -15,6 +15,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 use vyron_core::Strings;
+use vyron_core::folded;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_filesystem::{By, Changes, Door};
@@ -633,14 +634,14 @@ fn form_ui(
 
 /// Whether an entry matches the search, in its title, text, file or author.
 fn matches(e: &Entry, search: &str) -> bool {
-    let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
+    let words: Vec<String> = search.split_whitespace().map(folded).collect();
     if words.is_empty() {
         return true;
     }
-    let mut text = format!("{} {} {}", e.title, e.body, e.author).to_lowercase();
+    let mut text = folded(&format!("{} {} {}", e.title, e.body, e.author));
     if let Some(pin) = &e.pin {
         text.push(' ');
-        text.push_str(&pin.file.to_lowercase());
+        text.push_str(&folded(&pin.file));
     }
     words.iter().all(|w| text.contains(w.as_str()))
 }

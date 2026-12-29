@@ -848,7 +848,7 @@ fn history_tab(
         );
     });
     let height = ui.available_height();
-    let filter = s.filter.to_lowercase();
+    let filter = vyron_core::folded(&s.filter);
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width(520.0);
@@ -859,7 +859,7 @@ fn history_tab(
                 .show(ui, |ui| {
                     for (i, ex) in s.exchanges.iter().enumerate() {
                         if !filter.is_empty()
-                            && !ex.url.to_lowercase().contains(&filter)
+                            && !vyron_core::folded(&ex.url).contains(&filter)
                             && !ex.status.to_string().contains(&filter)
                         {
                             continue;

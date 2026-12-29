@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::paths::readable;
-use vyron_core::{Language, Strings};
+use vyron_core::{Language, Strings, folded};
 use vyron_filesystem::copies::{
     Copies, Did, FileKept, Forget, Keeper, NotKept, Now, PutBack, TaskId, TaskKept,
 };
@@ -259,18 +259,18 @@ impl AgentFilesState {
 
     /// What the list shows of them.
     fn lines(&self) -> Vec<Line<'_>> {
-        let part = self.search.trim().to_lowercase();
+        let part = folded(self.search.trim());
         let mut lines = Vec::new();
         for block in self.chosen() {
             // Found by its request, a task shows all its files.
-            let whole = block.task.request.to_lowercase().contains(&part);
+            let whole = folded(&block.task.request).contains(&part);
             if block.task.newer {
                 if whole {
                     lines.extend([Line::Task(block), Line::Newer]);
                 }
                 continue;
             }
-            let found = |f: &&FileKept| whole || f.path.to_lowercase().contains(&part);
+            let found = |f: &&FileKept| whole || folded(&f.path).contains(&part);
             let start = lines.len();
             lines.extend(
                 block

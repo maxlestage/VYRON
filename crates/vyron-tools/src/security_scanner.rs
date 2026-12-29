@@ -6,6 +6,7 @@
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::path::PathBuf;
 use vyron_core::Strings;
+use vyron_core::folded;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::paths::readable;
@@ -83,7 +84,7 @@ impl SecurityScannerState {
         let Some(data) = &self.data else {
             return Vec::new();
         };
-        let find = self.find.trim().to_lowercase();
+        let find = folded(self.find.trim());
         (0..data.findings.len())
             .filter(|&i| {
                 let f = &data.findings[i];
@@ -91,10 +92,10 @@ impl SecurityScannerState {
                     && self.owasp.is_none_or(|o| f.rule.owasp == o)
                     && !(self.hide_tests && f.in_tests)
                     && (find.is_empty()
-                        || f.file.to_string_lossy().to_lowercase().contains(&find)
+                        || folded(&f.file.to_string_lossy()).contains(&find)
                         || f.rule.id.contains(&find)
                         || format!("cwe-{}", f.rule.cwe).contains(&find)
-                        || title(t, f.rule.id).to_lowercase().contains(&find))
+                        || folded(title(t, f.rule.id)).contains(&find))
             })
             .collect()
     }

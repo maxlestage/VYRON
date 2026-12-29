@@ -231,15 +231,15 @@ impl Table {
         }
     }
 
-    /// The rows whose cells hold `text` (any case), as indexes.
+    /// The rows whose cells hold `text` (whatever the case and the accents), as indexes.
     pub fn filter(&self, text: &str) -> Vec<usize> {
-        let needle = text.trim().to_lowercase();
+        let needle = vyron_core::folded(text.trim());
         (0..self.rows.len())
             .filter(|&r| {
                 needle.is_empty()
                     || self.rows[r]
                         .iter()
-                        .any(|c| c.to_lowercase().contains(&needle))
+                        .any(|c| vyron_core::folded(c).contains(&needle))
             })
             .collect()
     }
