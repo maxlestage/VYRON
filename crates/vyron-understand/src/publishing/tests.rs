@@ -271,6 +271,8 @@ fn a_crate_shows_what_would_leave() {
     assert!(names.iter().all(|name| !name.contains(' ')), "{names:?}");
     assert_eq!(ready.private, ["cle.pem"]);
     assert_eq!(ready.secrets, [("src/lib.rs".to_owned(), 2)]);
+    // Looking leaves nothing in the project.
+    assert!(!folder.folder().join("target").exists());
     // Another version has nothing to give.
     assert!(made(&folder, "1.5.0").is_empty());
 }

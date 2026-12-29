@@ -213,6 +213,10 @@ impl Making<'_> {
         let one = self.named();
         let mut args = vec!["package", "--list", "--quiet"];
         args.extend(["--manifest-path", &manifest, "-p", &one]);
+        // Even to list, it makes this folder: in the project, Git would see
+        // a file more, and nothing could be published any more.
+        let target = text(&self.aside.join("target"));
+        args.extend(["--target-dir", &target]);
         args.extend(locked(self.package));
         let mut seen = Seen::default();
         // What it warns of is mixed with the names: those that are there, and
