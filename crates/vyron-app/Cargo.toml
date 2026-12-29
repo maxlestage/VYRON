@@ -36,6 +36,7 @@ vyron-update = { workspace = true, optional = true }
 
 # Whether the desktop is dark or light: those the keychain already brings.
 [target.'cfg(target_os = "linux")'.dependencies]
+mimalloc.workspace = true
 zbus.workspace = true
 zruntime.workspace = true
 

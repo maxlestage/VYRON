@@ -98,6 +98,7 @@ quick-xml = { version = "0.43.0", default-features = false }
 pulldown-cmark = { version = "0.13.6", default-features = false }
 base64 = "0.23.1"
 md-5 = "0.11.0"
+mimalloc = "3.7.3"
 sha1 = "0.11.0"
 sha2 = "0.11.3"
 ureq = { version = "3.6.0", default-features = false, features = ["rustls", "platform-verifier"] }

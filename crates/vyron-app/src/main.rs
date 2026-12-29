@@ -23,6 +23,13 @@ use vyron_extensions::signature;
 use vyron_settings::Paths;
 use vyron_ui::{Options, Workbench};
 
+/// The memory of VYRON. The one of the C library of Linux keeps what each
+/// thread let go: every large reading of a project, made in the background,
+/// left some more.
+#[cfg(target_os = "linux")]
+#[global_allocator]
+static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// The commit this program is built from, as `build.rs` found it; an empty
 /// one is not known.
 const COMMIT: Origin = Origin {
