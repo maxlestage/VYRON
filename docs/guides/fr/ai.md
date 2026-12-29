@@ -102,7 +102,7 @@ Le serveur démarre avec une mission qui peut agir, dans un dossier approuvé, e
 
 ## Travailler avec un agent externe
 
-Un agent externe est un programme déjà installé sur votre ordinateur, qui sait travailler avec un éditeur (protocole ACP). VYRON n'en installe aucun et n'en choisit aucun pour vous.
+Un agent externe est un programme de votre ordinateur, qui sait travailler avec un éditeur (protocole ACP). VYRON n'en choisit aucun pour vous. *Voir la liste publique…*, au même endroit, en [installe un après votre accord](../../ai/external-agents.md#la-liste-publique).
 
 1. Dans *Préférences*, *Assistant*, *Agents externes*, choisissez *Ajouter un agent…*. Donnez-lui un nom, puis écrivez le nom de son programme : VYRON le cherche et montre où il l'a trouvé. S'il trouve OpenCode ou Gemini CLI, [essayés tous les deux](../../ai/external-agents.md), il propose de remplir le formulaire. Sa notice dit quels arguments il faut pour le protocole ACP ; écrivez-en un par ligne. Un projet ne peut ni en ajouter, ni en changer un.
 2. Cliquez sur *Vérifier*. VYRON lance l'agent un moment dans un dossier vide, sans votre projet, et dit ce qui ne va pas : programme introuvable, argument oublié, connexion à faire. Si l'agent demande que vous vous connectiez, choisissez comment.

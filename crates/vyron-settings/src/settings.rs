@@ -39,6 +39,9 @@ pub struct Paths {
     /// The copies of the projects external agents work in, there only while
     /// they do. They stay on this computer too.
     pub agent_copies: PathBuf,
+    /// The external agents installed from the public list. They are programs
+    /// for this computer.
+    pub agents: PathBuf,
     /// The copies of the files the agent changes or deletes, to find them
     /// again. They stay on this computer too.
     pub copies: PathBuf,
@@ -60,6 +63,7 @@ impl Paths {
             online: dirs.data_local_dir().join("online"),
             remote: dirs.data_local_dir().join("remote"),
             agent_copies: dirs.data_local_dir().join("agent-copies"),
+            agents: dirs.data_local_dir().join("agents"),
             copies: dirs.data_local_dir().join(COPIES),
             conversations: dirs.data_local_dir().join("conversations"),
             ai_journal: dirs.data_local_dir().join("ai-journal"),
@@ -80,6 +84,7 @@ impl Paths {
             online: data.join("online"),
             remote: data.join("remote"),
             agent_copies: data.join("agent-copies"),
+            agents: data.join("agents"),
             copies: data.join(COPIES),
             conversations: data.join("conversations"),
             ai_journal: data.join("ai-journal"),

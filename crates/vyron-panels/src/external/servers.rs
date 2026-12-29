@@ -446,7 +446,7 @@ impl Servers {
             let off = (!server.on).then_some(t.ts_off);
             (server.name.as_str(), server.program.as_str(), off)
         });
-        match listed(ui, shown, &mut self.removing, t, colors) {
+        match listed(ui, shown, &mut self.removing, &|_| false, t, colors) {
             Some(Click::Edit(name)) => {
                 let server = all.iter().find(|server| server.name == name);
                 self.form = server.map(Form::of);

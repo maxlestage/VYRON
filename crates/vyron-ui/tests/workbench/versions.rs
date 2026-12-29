@@ -337,6 +337,7 @@ fn every_file_kept_has_a_case() {
         online: _,
         remote: _,
         agent_copies: _,
+        agents: _,
         copies: _,
         conversations: _,
         ai_journal: _,

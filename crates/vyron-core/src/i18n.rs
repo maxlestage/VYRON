@@ -9013,6 +9013,68 @@ pub struct Strings {
     pub xc_found_title: &'static str,
     /// Fills the form for one of them: its name.
     pub xc_found_use: &'static str,
+    /// Public list of agents: the button that reads the public list of agents.
+    pub xp_see: &'static str,
+    /// Public list of agents: what that button does.
+    pub xp_see_help: &'static str,
+    /// Public list of agents: the title of the list.
+    pub xp_title: &'static str,
+    /// Public list of agents: the list is being read.
+    pub xp_reading: &'static str,
+    /// Public list of agents: the button that reads it again.
+    pub xp_again: &'static str,
+    /// Public list of agents: the button that goes back to the agents added.
+    pub xp_close: &'static str,
+    /// Public list of agents: the hint of the search.
+    pub xp_search: &'static str,
+    /// Public list of agents: no agent has these words.
+    pub xp_none: &'static str,
+    /// Public list of agents: the link to the page of an agent.
+    pub xp_page: &'static str,
+    /// Public list of agents: an agent VYRON cannot install.
+    pub xp_not_here: &'static str,
+    /// Public list of agents: the button that starts an installation.
+    pub xp_install: &'static str,
+    /// Public list of agents: the question before: its name, its version.
+    pub xp_sure: &'static str,
+    /// Public list of agents: where the file comes from.
+    pub xp_from_file: &'static str,
+    /// Public list of agents: the package of npm.
+    pub xp_from_npm: &'static str,
+    /// Public list of agents: the print will be checked.
+    pub xp_print: &'static str,
+    /// Public list of agents: there is no print.
+    pub xp_no_print: &'static str,
+    /// Public list of agents: npm checks the package.
+    pub xp_npm_print: &'static str,
+    /// Public list of agents: what it means to install it.
+    pub xp_rights: &'static str,
+    /// Public list of agents: the button that installs it.
+    pub xp_go: &'static str,
+    /// Public list of agents: it is about to download.
+    pub xp_starting: &'static str,
+    /// Public list of agents: how much is downloaded: {}.
+    pub xp_downloading: &'static str,
+    /// Public list of agents: it is unpacked, or npm installs it.
+    pub xp_installing: &'static str,
+    /// Public list of agents: the list or the file did not come: {}.
+    pub xp_bad_net: &'static str,
+    /// Public list of agents: another file came.
+    pub xp_bad_print: &'static str,
+    /// Public list of agents: it is too large.
+    pub xp_bad_large: &'static str,
+    /// Public list of agents: npm is missing.
+    pub xp_bad_npm: &'static str,
+    /// Public list of agents: it could not be installed: {}.
+    pub xp_bad_install: &'static str,
+    /// Public list of agents: its program is missing.
+    pub xp_bad_program: &'static str,
+    /// Public list of agents: the disk refused: {}.
+    pub xp_bad_disk: &'static str,
+    /// Public list of agents: the person stopped it.
+    pub xp_stopped: &'static str,
+    /// Public list of agents: the question before one VYRON installed is taken away.
+    pub xp_remove_sure: &'static str,
     /// Title of the part of the settings about the servers of tools.
     pub ts_title: &'static str,
     /// What they are, under it.

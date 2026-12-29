@@ -25,6 +25,7 @@ pub mod permit;
 mod private_run;
 pub mod proof;
 pub mod protocol;
+pub mod public;
 pub mod relay;
 pub mod review;
 mod rule;

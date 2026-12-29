@@ -9,7 +9,7 @@ use crate::workbench::Workbench;
 use egui::containers::menu::MenuButton;
 use egui::{Align, Button, Label, Layout, RichText, Ui};
 use vyron_agent::external::{Check, Leash};
-use vyron_agent::servers;
+use vyron_agent::{public, servers};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::task::Task;
@@ -224,6 +224,11 @@ impl Workbench {
                 None => form.leave(),
             }
         }
+        let agents = &mut self.ai.assistant.agents;
+        if agents.store.is_none() {
+            agents.store = self.paths.as_ref().map(|paths| paths.agents.clone());
+        }
+        agents.public_poll(&self.config.user.ai.external);
         let Some(form) = &mut self.ai.assistant.agents.form else {
             return;
         };
@@ -243,6 +248,22 @@ impl Workbench {
         }
     }
 
+    /// Erases the agents VYRON installed that no setting names any more.
+    fn agents_sweep(&mut self) {
+        let Some(store) = self.paths.as_ref().map(|paths| paths.agents.clone()) else {
+            return;
+        };
+        let used = self.config.user.ai.external.iter();
+        let used: Vec<_> = used.map(|agent| agent.program.clone().into()).collect();
+        self.ai.assistant.agents.sweeping = Some(Task::spawn(
+            "vyron-agents-sweep",
+            &self.repaint,
+            move |_| {
+                public::sweep(&store, &used);
+            },
+        ));
+    }
+
     /// A terminal, where an agent that has a screen can be opened. Never in
     /// the project: it would work there without a copy.
     pub(super) fn agent_terminal(&mut self) {
@@ -256,6 +277,7 @@ impl Workbench {
     pub(crate) fn agents_after(&mut self) -> bool {
         let mut leaves = false;
         let root = self.open_root();
+        let store = self.paths.as_ref().map(|paths| paths.agents.clone());
         let agents = &mut self.ai.assistant.agents;
         let all = &self.config.user.ai.external;
         match agents.wants.take() {
@@ -290,12 +312,33 @@ impl Workbench {
                     self.save_state();
                     self.ai.assistant.blocked = None;
                     self.change_settings(|s| s.ai.put_agent(old.as_deref(), agent));
+                    self.agents_sweep();
+                }
+            }
+            Some(Wants::List) => {
+                let address = agents.list_at.clone();
+                let address = address.unwrap_or_else(|| public::LIST.to_owned());
+                let work = Task::spawn("vyron-agents-list", &self.repaint, move |_| {
+                    public::list(&address)
+                });
+                if let Some(list) = &mut agents.public {
+                    list.reads(work);
+                }
+            }
+            Some(Wants::Install(offer)) => {
+                if let (Some(list), Some(store)) = (&mut agents.public, store) {
+                    let one = offer.clone();
+                    let work = Task::spawn("vyron-agent-install", &self.repaint, move |w| {
+                        public::install(&one, &store, w.stop_flag(), &mut |doing| w.send(doing))
+                    });
+                    list.installs(*offer, work);
                 }
             }
             Some(Wants::Remove(name)) => {
                 self.state.forget_agent(&name);
                 self.save_state();
                 self.change_settings(|s| s.ai.remove_agent(&name));
+                self.agents_sweep();
             }
             None => {}
         }

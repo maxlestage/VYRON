@@ -1351,7 +1351,7 @@ pub(crate) fn safe(text: &str) -> String {
 
 /// A name or a sentence of the agent, for a line where VYRON speaks too: with
 /// line ends, it could look like a sentence of VYRON.
-fn safe_line(text: &str) -> String {
+pub(crate) fn safe_line(text: &str) -> String {
     let ends = |c: char| {
         matches!(
             c,
@@ -1468,7 +1468,7 @@ fn on_disk(path: &Path) -> Option<PathBuf> {
 
 /// The variables of VYRON kept from the agent: those that hold a secret, by
 /// their name or by their value, but the ones to `keep`.
-fn secret_variables(keep: &[String]) -> Vec<String> {
+pub(crate) fn secret_variables(keep: &[String]) -> Vec<String> {
     let same = |a: &str, b: &str| {
         // Windows does not tell `Path` from `PATH`.
         if cfg!(windows) {

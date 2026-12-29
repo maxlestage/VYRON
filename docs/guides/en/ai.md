@@ -102,7 +102,7 @@ The server starts with a mission that may act, in a trusted folder, and stops wi
 
 ## Work with an external agent
 
-An external agent is a program already installed on your computer that can work with an editor (ACP protocol). VYRON installs none and chooses none for you.
+An external agent is a program of your computer that can work with an editor (ACP protocol). VYRON chooses none for you. *See the public list…*, at the same place, [installs one after your yes](../../ai/external-agents.md#la-liste-publique).
 
 1. In *Preferences*, *Assistant*, *External agents*, choose *Add an agent…*. Give it a name, then type the name of its program: VYRON looks for it and shows where it found it. When it finds OpenCode or Gemini CLI, [both tried](../../ai/external-agents.md), it offers to fill in the form. Its documentation says which arguments the ACP protocol needs; write one per line. A project can neither add one nor change one.
 2. Click *Check*. VYRON starts the agent for a moment in an empty folder, without your project, and says what is wrong: program not found, argument forgotten, sign-in needed. If the agent needs you to sign in, choose how.

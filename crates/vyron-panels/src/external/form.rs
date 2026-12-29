@@ -5,16 +5,19 @@
 //! agent, and keeps what is saved.
 
 use super::check::{Checking, Checks, Given, Over, Shown, ToCheck};
+use super::public::{Click as OnPublic, Public};
 use super::small;
 use crate::agent::fold;
 use egui::{Align, FontId, Label, Layout, Response, RichText, TextEdit, Ui};
 use std::path::{Path, PathBuf};
 use vyron_agent::external as engine;
 use vyron_agent::known::{self, KNOWN_AGENTS, KnownAgent};
+use vyron_agent::public::{self, Offer};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::icons;
 use vyron_panel::look::Palette;
+use vyron_panel::task::Task;
 use vyron_settings::ExternalAgent;
 
 /// The longest name, in characters: it is on a button of the panel.
@@ -34,6 +37,14 @@ pub struct Agents {
     pub wants: Option<Wants>,
     /// A terminal can be opened out of the project.
     pub terminal: bool,
+    /// The public list, in place of the agents added.
+    pub public: Option<Public>,
+    /// Where VYRON installs those of that list; none where it cannot.
+    pub store: Option<PathBuf>,
+    /// Another list than the public one.
+    pub list_at: Option<String>,
+    /// What erases the agents installed that no setting names any more.
+    pub sweeping: Option<Task<()>>,
     /// The one about to be taken away, by its name: the person is asked.
     removing: Option<String>,
     /// The settings scroll to this part when they are drawn.
@@ -54,6 +65,10 @@ pub enum Wants {
     Terminal,
     /// Take the agent of this name away.
     Remove(String),
+    /// Read the public list: see [`Public::reads`].
+    List,
+    /// Install this one of it: see [`Public::installs`].
+    Install(Box<Offer>),
 }
 
 /// What is wrong with what is typed.
@@ -225,6 +240,13 @@ impl Form {
         self.args = agent.args.join("\n");
         self.keep = agent.keep.join("\n");
         self.advanced |= !agent.keep.is_empty();
+        self.choose(program);
+    }
+
+    /// The same, for an agent of the public list just installed.
+    fn fill_with(&mut self, offer: &Offer, program: &Path) {
+        self.name = offer.name.chars().take(LONGEST).collect();
+        self.args = offer.args.join("\n");
         self.choose(program);
     }
 
@@ -550,6 +572,35 @@ impl Agents {
         });
     }
 
+    /// Takes what came of the public list. An agent just installed fills the
+    /// form: that of the one of this name when there is one, so that an update
+    /// keeps what the person chose for it.
+    pub fn public_poll(&mut self, all: &[ExternalAgent]) {
+        let Some((offer, program)) = self.public.as_mut().and_then(Public::poll) else {
+            return;
+        };
+        self.public = None;
+        let home = program.ancestors().find(|at| at.ends_with(&offer.id));
+        let same = |agent: &&ExternalAgent| {
+            home.is_some_and(|home| Path::new(&agent.program).starts_with(home))
+        };
+        match all.iter().find(same) {
+            Some(agent) => {
+                self.edit(&agent.name, all);
+                if let Some(form) = &mut self.form {
+                    form.args = offer.args.join("\n");
+                    form.choose(&program);
+                }
+            }
+            None => {
+                self.set_aside();
+                let mut form = Form::default();
+                form.fill_with(&offer, &program);
+                self.form = Some(form);
+            }
+        }
+    }
+
     /// Opens the form of this agent, or the list when it is none of them.
     pub fn edit(&mut self, name: &str, all: &[ExternalAgent]) {
         self.set_aside();
@@ -587,6 +638,13 @@ impl Agents {
             if cancel {
                 self.form = None;
             }
+        } else if let Some(public) = &mut self.public {
+            match public.show(ui, t, colors) {
+                Some(OnPublic::Read) => self.wants = Some(Wants::List),
+                Some(OnPublic::Install(offer)) => self.wants = Some(Wants::Install(offer)),
+                Some(OnPublic::Close) => self.public = None,
+                None => {}
+            }
         } else {
             self.list(ui, all, t, colors);
         }
@@ -604,7 +662,11 @@ impl Agents {
         let mut edit = None;
         let shown = all.iter();
         let shown = shown.map(|a| (a.name.as_str(), a.program.as_str(), None));
-        match listed(ui, shown, &mut self.removing, t, colors) {
+        let ours = |path: &str| {
+            let store = self.store.as_deref();
+            store.is_some_and(|store| public::is_here(store, Path::new(path)))
+        };
+        match listed(ui, shown, &mut self.removing, &ours, t, colors) {
             Some(Click::Edit(name)) => edit = Some(name),
             Some(Click::Remove(name)) => {
                 // With what was typed about it.
@@ -614,9 +676,18 @@ impl Agents {
             None => {}
         }
         ui.add_space(4.0);
-        if ui.button(format!("{}  {}", icons::ADD, t.xa_add)).clicked() {
-            self.add();
-        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(format!("{}  {}", icons::ADD, t.xa_add)).clicked() {
+                self.add();
+            }
+            if self.store.is_some() {
+                let see = ui.button(t.xp_see).on_hover_text(t.xp_see_help);
+                if see.clicked() {
+                    self.public = Some(Public::default());
+                    self.wants = Some(Wants::List);
+                }
+            }
+        });
         if let Some(name) = edit {
             self.edit(&name, all);
         }
@@ -636,6 +707,8 @@ pub(super) fn listed<'a>(
     ui: &mut Ui,
     all: impl Iterator<Item = (&'a str, &'a str, Option<&'a str>)>,
     removing: &mut Option<String>,
+    // Whether VYRON installed the program at this path: it erases it too.
+    ours: &dyn Fn(&str) -> bool,
     t: &Strings,
     colors: &Palette,
 ) -> Option<Click> {
@@ -645,7 +718,11 @@ pub(super) fn listed<'a>(
         any = true;
         ui.separator();
         if removing.as_deref() == Some(name) {
-            small(ui, fill(t.xa_remove_sure, &[&name]), colors.text);
+            let sure = match ours(path) {
+                true => t.xp_remove_sure,
+                false => t.xa_remove_sure,
+            };
+            small(ui, fill(sure, &[&name]), colors.text);
             ui.horizontal_wrapped(|ui| {
                 if ui.button(t.xa_remove).clicked() {
                     click = Some(Click::Remove(name.to_owned()));
@@ -716,6 +793,8 @@ mod tests {
         saved: Vec<(Option<String>, ExternalAgent)>,
         removed: Vec<String>,
         to_check: Vec<ToCheck>,
+        listed: bool,
+        installed: Option<Offer>,
         t: &'static Strings,
         wide: f32,
     }
@@ -728,6 +807,8 @@ mod tests {
             saved: Vec::new(),
             removed: Vec::new(),
             to_check: Vec::new(),
+            listed: false,
+            installed: None,
             t: locale.strings(),
             wide: 560.0,
         }
@@ -748,6 +829,8 @@ mod tests {
                     let form = part.agents.form.as_mut().unwrap();
                     part.to_check.extend(form.to_check(&part.all, root, way));
                 }
+                Some(Wants::List) => part.listed = true,
+                Some(Wants::Install(offer)) => part.installed = Some(*offer),
                 Some(Wants::Choose | Wants::Terminal) | None => {}
             }
             if let Some(form) = &mut part.agents.form {
@@ -1057,6 +1140,96 @@ mod tests {
             }
             assert!(t.xa_form_kept.contains(t.cancel), "{locale:?}");
         }
+    }
+
+    fn offer(id: &str, how: Option<public::How>) -> Offer {
+        Offer {
+            id: id.into(),
+            name: format!("Helper {id}"),
+            version: "1.2.0".into(),
+            about: "It helps".into(),
+            license: "MIT".into(),
+            page: Some("https://example.com/helper".into()),
+            how,
+            args: vec!["acp".into()],
+        }
+    }
+
+    /// The public list is asked for on a click, an agent is installed after a
+    /// yes that says where it comes from, and the person still has to save it.
+    #[test]
+    fn one_of_the_public_list_is_installed_after_a_yes() {
+        let t = Locale::En.strings();
+        let mut stage = drawn(part(Locale::En, vec![nora()]));
+        stage.assert_hides(&[t.xp_see]);
+        let store = PathBuf::from(here()).parent().unwrap().to_path_buf();
+        stage.view().agents.store = Some(store.join("agents"));
+        stage.draw();
+        stage.click(t.xp_see);
+        assert!(stage.view().listed, "it is asked for once clicked");
+        let file = public::How::File {
+            url: "https://files.example.com/a.tar.gz".into(),
+            print: None,
+            program: "a".into(),
+        };
+        let list = vec![
+            offer("a", Some(file)),
+            offer("b", Some(public::How::Npm("@nora/b@1.2.0".into()))),
+            offer("c", None),
+        ];
+        let work = Task::spawn("list", &Default::default(), move |_| Ok(list));
+        stage.view().agents.public.as_mut().unwrap().reads(work);
+        stage.wait(|p| {
+            p.view.agents.public_poll(&[]);
+            p.view.agents.public.as_ref().unwrap().is_read()
+        });
+        stage.draw();
+        stage.assert_shows(&["Helper a", "Helper b", "Helper c", t.xp_not_here]);
+        stage.click(t.xp_install);
+        stage.assert_shows(&[
+            "Install Helper a 1.2.0?",
+            "A file from files.example.com.",
+            t.xp_no_print,
+        ]);
+        assert!(stage.view().installed.is_none(), "not before the yes");
+        stage.click(t.xp_go);
+        assert_eq!(stage.view().installed.as_ref().unwrap().id, "a");
+        // It is there: the form is filled, and nothing is saved.
+        let program = here();
+        let work = Task::spawn("install", &Default::default(), move |_| Ok(program.into()));
+        let one = stage.view().installed.take().unwrap();
+        stage
+            .view()
+            .agents
+            .public
+            .as_mut()
+            .unwrap()
+            .installs(one, work);
+        stage.wait(|p| {
+            p.view.agents.public_poll(&p.view.all);
+            p.view.agents.form.is_some()
+        });
+        stage.draw();
+        let view = stage.view();
+        assert!(view.saved.is_empty() && view.to_check.is_empty());
+        let typed = view.agents.form.as_ref().unwrap().typed();
+        assert_eq!(
+            (typed.name.as_str(), typed.args),
+            ("Helper a", vec!["acp".to_owned()])
+        );
+        assert_eq!(typed.program, here());
+    }
+
+    /// What VYRON installed is erased with it, and the person is told before.
+    #[test]
+    fn taking_away_what_vyron_installed_says_that_it_is_erased() {
+        let t = Locale::En.strings();
+        let mut stage = drawn(part(Locale::En, vec![nora()]));
+        stage.click(t.xa_remove);
+        stage.assert_shows(&[&fill(t.xa_remove_sure, &[&"Agent of Nora"])]);
+        stage.view().agents.store = PathBuf::from(here()).parent().map(Into::into);
+        stage.draw();
+        stage.assert_shows(&[&fill(t.xp_remove_sure, &[&"Agent of Nora"])]);
     }
 
     #[test]

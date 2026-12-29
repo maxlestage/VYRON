@@ -165,6 +165,13 @@ const KNOWN: &[Known] = &[
               has its permit to run commands",
     },
     Known {
+        file: "vyron-agent/src/public.rs",
+        functions: &["run"],
+        settled: true,
+        why: "unpacks, or asks npm, for an agent the person said yes to: in a folder of \
+              VYRON, and nothing of a project is read",
+    },
+    Known {
         file: "vyron-agent/src/servers.rs",
         functions: &["open"],
         settled: false,
