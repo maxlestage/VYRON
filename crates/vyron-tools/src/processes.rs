@@ -100,6 +100,14 @@ pub(crate) fn belongs(p: &Process, root: Option<&Path>, parents: &HashMap<u32, u
     })
 }
 
+/// Whether a program is in a container: it has another number there, and other
+/// names for its files. Only Linux shows them among its own.
+fn is_in_a_container(pid: u32) -> bool {
+    let of = |who: &str| std::fs::read_link(format!("/proc/{who}/ns/pid")).ok();
+    let own = cfg!(target_os = "linux").then(|| of("self").zip(of(&pid.to_string())));
+    own.flatten().is_some_and(|(mine, its)| mine != its)
+}
+
 /// The programs of the person that run, without VYRON nor what led to it: a
 /// debugger that holds the terminal it was started from would stop both.
 pub fn running() -> Vec<Process> {
@@ -114,6 +122,7 @@ pub fn running() -> Vec<Process> {
         at = parent;
     }
     all.remove(&at);
+    all.retain(|pid, _| !is_in_a_container(*pid));
     let mut list: Vec<Process> = all.into_values().collect();
     // The last one started is the one just started for that.
     list.sort_by_key(|p| (std::cmp::Reverse(p.started), std::cmp::Reverse(p.pid)));

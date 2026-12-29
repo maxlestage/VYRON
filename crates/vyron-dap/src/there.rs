@@ -32,7 +32,7 @@ done
 const RELAY: &str = include_str!("relay.go");
 
 /// Where it is built there.
-const RELAY_AT: &str = "/tmp/vyron-debug/relay";
+pub(crate) const RELAY_AT: &str = "/tmp/vyron-debug/relay";
 
 /// Where a program is built there: out of the project, under a name of its
 /// own.
@@ -90,7 +90,7 @@ impl There<'_> {
     }
 
     /// What a command writes, by lines.
-    fn answer(&self, command: &str, folder: &Path) -> Result<Vec<String>, Problem> {
+    pub(crate) fn answer(&self, command: &str, folder: &Path) -> Result<Vec<String>, Problem> {
         let mut said = Vec::new();
         // Not found is an end like another: what it wrote says it.
         let _ = self.run(command.to_owned(), folder, &mut |line| said.push(line))?;
@@ -188,6 +188,37 @@ impl There<'_> {
             program: PathBuf::from(&said[0]),
             args,
         })
+    }
+
+    /// debugpy enters a Python that runs with the help of GDB.
+    pub(crate) fn gdb(&self, folder: &Path) -> Result<(), Problem> {
+        let found = self.which(&["gdb"], folder)?;
+        found.map(drop).ok_or(Problem::MissingThere {
+            adapter: "GDB",
+            install: "apt-get install gdb".to_owned(),
+        })
+    }
+
+    /// Whether a program that runs there was made by Go.
+    pub(crate) fn is_of_go(&self, pid: u32, folder: &Path) -> Result<bool, Problem> {
+        let command = format!("grep -q ' Go buildinf:' /proc/{pid}/exe && echo yes");
+        Ok(!self.answer(&command, folder)?.is_empty())
+    }
+
+    /// Has a program of Node open its inspector.
+    pub(crate) fn open_inspector(
+        &self,
+        node: &str,
+        pid: u32,
+        folder: &Path,
+    ) -> Result<(), Problem> {
+        let opens = word(crate::node::reach::OPENS);
+        let command = format!("NODE_OPTIONS= {} -e {opens} {pid}", word(node));
+        let mut said = Vec::new();
+        match self.run(command, folder, &mut |line| said.push(line))? {
+            Ended::Succeeded => Ok(()),
+            _ => Err(crate::node::reach::not_open(&said.join("\n"))),
+        }
     }
 
     /// The debugger of Rythme.

@@ -57,8 +57,9 @@ pub(super) enum Choice {
     EncodeAs(vyron_security::decoder::Step),
     /// A value to write at each caret.
     InsertValue(crate::insert_value::Value),
-    /// A program that runs, to debug it: its number.
-    Attach(u32),
+    /// A program that runs, to debug it: its number, and whether it is one of
+    /// the container.
+    Attach(u32, bool),
     /// A command of an extension: the extension, the command.
     Extension(String, String),
 }
@@ -444,7 +445,7 @@ fn palette_choose(wb: &mut Workbench, mode: Mode, choice: Choice) {
         Choice::LineEnding(e) => wb.set_line_ending(e),
         Choice::EncodeAs(step) => wb.encode_selection(step),
         Choice::InsertValue(v) => wb.insert_value(v),
-        Choice::Attach(pid) => wb.attach_to(pid),
+        Choice::Attach(pid, there) => wb.attach_to(pid, there),
         Choice::Extension(id, command) => wb.run_extension(&id, &command),
         Choice::Task(i) => {
             if let Some(task) = wb.running.tasks.list.get(i).cloned() {

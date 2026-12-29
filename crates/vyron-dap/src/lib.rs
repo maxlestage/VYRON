@@ -226,7 +226,9 @@ impl Session {
             let words = words.map(there::word).collect::<Vec<_>>().join(" ");
             let command = sides.command(&format!("exec {words}"), &plan.cwd, &[], &mark)?;
             let there = Some((sides.clone(), mark));
-            return Self::begin(command, None, there, false, Arc::new(wake));
+            let mut session = Self::begin(command, None, there, plan.attached, Arc::new(wake))?;
+            session.held = plan.attached.then(|| attach::Held::of(plan));
+            return Ok(session);
         }
         let line = kind.calls().then(call::Line::open).transpose()?;
         let command = command(program, args, &plan.cwd);

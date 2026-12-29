@@ -1,14 +1,17 @@
 //! Reaching a program that Node already runs: it is asked to open its
-//! inspector, which it does not do by itself, then it is found on its port.
+//! inspector, which it does not do by itself, then it is found on its port:
+//! one of this computer, or of the container where it runs.
 
-use super::socket;
+use super::{Away, socket};
 use crate::adapters::{Adapter, Kind, Plan, Problem};
 use crate::attach::Target;
+use crate::there::There;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 use vyron_core::process::no_window;
 
@@ -23,7 +26,7 @@ const WITHIN: Duration = Duration::from_secs(5);
 const ANSWER: Duration = Duration::from_secs(2);
 
 /// Has the program whose number is given open its inspector.
-const OPENS: &str = "process._debugProcess(Number(process.argv[1]))";
+pub(crate) const OPENS: &str = "process._debugProcess(Number(process.argv[1]))";
 
 /// Tells the number of the program, and what becomes of its inspector. One
 /// that was about to close, after a session of VYRON, stays open for the next.
@@ -70,15 +73,19 @@ fn listens(port: u16) -> Option<String> {
     let at = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let mut stream = TcpStream::connect_timeout(&at, ANSWER).ok()?;
     stream.set_read_timeout(Some(ANSWER)).ok()?;
-    write!(
-        stream,
-        "GET /json/list HTTP/1.1\r\nHost: {at}\r\nConnection: close\r\n\r\n"
-    )
-    .ok()?;
+    let from = stream.try_clone().ok()?;
+    tells(at, &mut stream, from)
+}
+
+/// The address of an inspector, asked by these two ends.
+fn tells(at: SocketAddr, to: &mut impl Write, mut from: impl Read) -> Option<String> {
+    let asked = format!("GET /json/list HTTP/1.1\r\nHost: {at}\r\nConnection: close\r\n\r\n");
+    to.write_all(asked.as_bytes()).ok()?;
+    to.flush().ok()?;
     let mut text = Vec::new();
     // It may keep the line open: what came is enough.
     let mut bytes = [0; 4096];
-    while let Ok(n @ 1..) = stream.read(&mut bytes) {
+    while let Ok(n @ 1..) = from.read(&mut bytes) {
         text.extend(&bytes[..n]);
         if text.len() > 1 << 20 {
             return None;
@@ -100,7 +107,10 @@ fn address(answer: &str) -> Option<String> {
 
 /// The program behind an inspector.
 fn behind(url: &str) -> Option<(u32, Becomes)> {
-    let (mut reader, mut writer) = socket::connect_within(url, ANSWER).ok()?;
+    asks(socket::connect_within(url, ANSWER).ok()?)
+}
+
+fn asks((mut reader, mut writer): (socket::Reader, socket::Writer)) -> Option<(u32, Becomes)> {
     let asked = json!({
         "id": 1, "method": "Runtime.evaluate", "params": { "expression": WHOSE },
     });
@@ -130,17 +140,95 @@ fn whose_is(answer: &str) -> Option<(u32, Becomes)> {
     Some((pid.parse().ok()?, becomes))
 }
 
-/// Gets ready to debug a program that Node runs.
-pub(crate) fn reach(target: &Target, cwd: &Path) -> Result<Plan, Problem> {
+/// Where the inspectors are asked.
+enum Near<'a> {
+    Here,
+    /// In the container, from this folder of the project.
+    There(&'a There<'a>, Away, &'a Path),
+}
+
+impl Near<'_> {
+    fn listens(&self, port: u16) -> Option<String> {
+        let Near::There(_, away, folder) = self else {
+            return listens(port);
+        };
+        let at = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        by_relay(away, port, folder, move |mut to, from| {
+            tells(at, &mut to, from)
+        })
+    }
+
+    fn behind(&self, url: &str) -> Option<(u32, Becomes)> {
+        let Near::There(_, away, folder) = self else {
+            return behind(url);
+        };
+        let (at, _) = socket::place(url)?;
+        let url = url.to_owned();
+        by_relay(away, at.port(), folder, move |to, from| {
+            asks(socket::through(&url, to, from).ok()?)
+        })
+    }
+
+    fn open(&self, target: &Target) -> Result<(), Problem> {
+        match self {
+            Near::Here => open(target),
+            Near::There(there, _, folder) => {
+                there.open_inspector(&its_name(target, there), target.pid, folder)
+            }
+        }
+    }
+}
+
+impl Drop for Near<'_> {
+    fn drop(&mut self) {
+        if let Near::There(_, away, _) = self {
+            away.end();
+        }
+    }
+}
+
+/// How the file of a program is named in its container.
+fn its_name(target: &Target, there: &There) -> String {
+    let named = there.sides.there(&target.program);
+    named.unwrap_or_else(|| target.program.to_string_lossy().into_owned())
+}
+
+/// Asks something of a port of the container; none once it takes too long.
+fn by_relay<T: Send + 'static>(
+    away: &Away,
+    port: u16,
+    folder: &Path,
+    ask: impl FnOnce(ChildStdin, ChildStdout) -> Option<T> + Send + 'static,
+) -> Option<T> {
+    // It goes at the end: whoever still waits for an answer has its end.
+    let (_relay, to, from) = away.relay(port, folder).ok()?;
+    let (say, said) = channel();
+    super::thread("vyron-node-asks", move || {
+        let _ = say.send(ask(to, from));
+    })
+    .ok()?;
+    said.recv_timeout(WITHIN).ok()?
+}
+
+/// Gets ready to debug a program that Node runs, in the container of the
+/// project when `there` says so.
+pub(crate) fn reach(target: &Target, cwd: &Path, there: Option<&There>) -> Result<Plan, Problem> {
+    let near = match there {
+        Some(there) => {
+            let away = Away::of(there.sides).map_err(|e| Problem::Other(e.to_string()))?;
+            Near::There(there, away, cwd)
+        }
+        None => Near::Here,
+    };
     let port = port(&target.command);
     // Asked once of each: Node writes in the terminal of its program that
     // someone came.
     let mut asked: Option<(bool, String)> = None;
     let mut closes = false;
     let mut its = || {
-        let url = listens(port)?;
+        let url = near.listens(port)?;
         if asked.as_ref().is_none_or(|(_, known)| *known != url) {
-            let (pid, becomes) = behind(&url)?;
+            let (pid, becomes) = near.behind(&url)?;
             let its = pid == target.pid;
             if its && becomes == Becomes::Leaves {
                 return None;
@@ -153,15 +241,15 @@ pub(crate) fn reach(target: &Target, cwd: &Path) -> Result<Plan, Problem> {
     let first = its();
     // Closed again once the session is over, when it was VYRON that had it
     // opened: whoever reaches it can have the program run anything.
-    let there = matches!(first, Some((true, _)));
+    let open = matches!(first, Some((true, _)));
     let mut found = first;
-    if !there {
+    if !open {
         // Node opens none as long as the one before is not closed.
         let until = Instant::now() + ANSWER;
-        while found.is_none() && listens(port).is_some() && Instant::now() < until {
+        while found.is_none() && near.listens(port).is_some() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(50));
         }
-        open(target)?;
+        near.open(target)?;
         // The port of someone else is not given back.
         let taken = found.is_some();
         let until = Instant::now() + if taken { ANSWER } else { WITHIN };
@@ -176,16 +264,19 @@ pub(crate) fn reach(target: &Target, cwd: &Path) -> Result<Plan, Problem> {
     }
     match found {
         Some((true, url)) => Ok(Plan {
-            launch: json!({ "inspector": url, "closes": !there || closes, "processId": target.pid }),
+            launch: json!({ "inspector": url, "closes": !open || closes, "processId": target.pid }),
             adapter: Adapter {
                 kind: Kind::Node,
-                program: target.program.clone(),
+                program: match there {
+                    Some(there) => its_name(target, there).into(),
+                    None => target.program.clone(),
+                },
                 args: Vec::new(),
             },
             cwd: cwd.to_path_buf(),
             built: None,
             attached: true,
-            there: None,
+            there: there.map(|there| there.sides.clone()),
         }),
         Some((false, _)) => Err(Problem::PortTaken(port)),
         None => Err(Problem::Other(format!(
@@ -206,10 +297,14 @@ fn open(target: &Target) -> Result<(), Problem> {
     if out.status.success() {
         return Ok(());
     }
-    let text = String::from_utf8_lossy(&out.stderr);
+    Err(not_open(&String::from_utf8_lossy(&out.stderr)))
+}
+
+/// Why, from what Node wrote.
+pub(crate) fn not_open(text: &str) -> Problem {
     let why = text.lines().find(|line| line.contains("Error"));
     let why = why.unwrap_or("it does not open its inspector");
-    Err(Problem::Other(format!("Node: {why}")))
+    Problem::Other(format!("Node: {why}"))
 }
 
 #[cfg(test)]

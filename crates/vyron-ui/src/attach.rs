@@ -1,12 +1,14 @@
-//! Debugging a program that already runs: the list of those of this
-//! computer, the ones of the project first, then the session, which leaves
+//! Debugging a program that already runs: the list of those of this computer
+//! and of the container of the project, the ones of the project first, then the session, which leaves
 //! the program running once it is over.
 
 use crate::debug::{Phase, Run, Voice};
 use crate::palette::Mode;
 use crate::workbench::Workbench;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use vyron_core::i18n::fill;
+use vyron_core::process::Sides;
 use vyron_dap::attach::{Runner, Target};
 use vyron_panel::task::{Ended, Task};
 use vyron_tools::processes::Process;
@@ -51,6 +53,9 @@ impl Programs {
     }
 }
 
+/// The same where the container of a project keeps them.
+const INSTALLED_THERE: &[&str] = &["/usr/", "/bin/", "/sbin/", "/lib", "/opt/"];
+
 /// Where the systems keep their own programs, and what is installed.
 const INSTALLED: &[&str] = if cfg!(target_os = "macos") {
     &[
@@ -69,8 +74,11 @@ const INSTALLED: &[&str] = if cfg!(target_os = "macos") {
 };
 
 /// Whether a program was installed, rather than built by the person.
-fn is_installed(program: &Path) -> bool {
-    let text = program.to_string_lossy();
+fn is_installed(target: &Target) -> bool {
+    let text = target.program.to_string_lossy();
+    if target.there.is_some() {
+        return INSTALLED_THERE.iter().any(|f| text.starts_with(f));
+    }
     let text = match cfg!(windows) {
         true => text.to_lowercase(),
         false => text.into_owned(),
@@ -92,19 +100,26 @@ fn shown(command: &str) -> String {
     }
 }
 
-/// Those that can be debugged, the ones of the project first.
-fn to_debug(running: Vec<Process>, root: Option<&Path>) -> Vec<Program> {
+/// A program of this computer, and since when it runs.
+fn of_here(process: Process) -> Option<(Target, u64)> {
+    let target = Target {
+        pid: process.pid,
+        program: process.program?,
+        command: process.words,
+        cwd: process.cwd,
+        there: None,
+    };
+    Some((target, process.started))
+}
+
+/// Those that can be debugged, the ones of the project first, and those of
+/// its container before the others.
+fn to_debug(running: Vec<(Target, u64)>, root: Option<&Path>) -> Vec<Program> {
     let mut all: Vec<Program> = running
         .into_iter()
-        .filter_map(|process| {
-            let target = Target {
-                pid: process.pid,
-                program: process.program?,
-                command: process.words,
-                cwd: process.cwd,
-            };
+        .filter_map(|(target, started)| {
             let here = root.is_some_and(|root| target.is_of(root));
-            let built = target.runner() != Runner::Nothing || !is_installed(&target.program);
+            let built = target.runner() != Runner::Nothing || !is_installed(&target);
             if target.is_a_tool() || !(here || built) {
                 return None;
             }
@@ -116,14 +131,14 @@ fn to_debug(running: Vec<Process>, root: Option<&Path>) -> Vec<Program> {
             };
             Some(Program {
                 name,
-                command: shown(&process.command),
-                started: process.started,
+                command: shown(&target.command.join(" ")),
+                started,
                 here,
                 target,
             })
         })
         .collect();
-    all.sort_by_key(|program| !program.here);
+    all.sort_by_key(|program| (!program.here, program.target.there.is_none()));
     all
 }
 
@@ -142,11 +157,31 @@ impl Workbench {
         }
         let root = self.open_root();
         self.running.programs.list = None;
+        let trusted = root.clone().filter(|root| !self.is_held(root));
+        let there = trusted.and_then(|root| self.debugs_in(&root));
         self.running.programs.reading =
-            Some(Task::spawn("vyron-programs", &self.repaint, move |_| {
-                to_debug(vyron_tools::processes::running(), root.as_deref())
+            Some(Task::spawn("vyron-programs", &self.repaint, move |w| {
+                let here = vyron_tools::processes::running();
+                let mut all: Vec<_> = here.into_iter().filter_map(of_here).collect();
+                if let Some((sides, root)) = there.zip(root.as_deref()) {
+                    match vyron_dap::attach::running_there(&sides, root, w.stop_flag()) {
+                        Ok(inside) => all.extend(inside),
+                        Err(e) => tracing::warn!("the programs of the container: {e:?}"),
+                    }
+                }
+                to_debug(all, root.as_deref())
             }));
         self.open_palette(Mode::Attach);
+    }
+
+    /// The container where the programs of this file or folder run, unless
+    /// its project is not trusted.
+    pub(crate) fn debugs_in(&mut self, path: &Path) -> Option<Arc<Sides>> {
+        let joined = self.running.rooms.of(path)?;
+        match self.is_held(&joined.root) {
+            true => None,
+            false => self.lsp_place_of(&joined),
+        }
     }
 
     /// Follows the reading of the list.
@@ -161,10 +196,12 @@ impl Workbench {
         }
     }
 
-    /// Debugs a program of the list.
-    pub(crate) fn attach_to(&mut self, pid: u32) {
+    /// Debugs a program of the list: its number, and whether it is one of the
+    /// container, where numbers are others.
+    pub(crate) fn attach_to(&mut self, pid: u32, there: bool) {
         let list = self.running.programs.list.take().unwrap_or_default();
-        if let Some(program) = list.into_iter().find(|p| p.target.pid == pid) {
+        let its = |p: &Program| (p.target.pid, p.target.there.is_some()) == (pid, there);
+        if let Some(program) = list.into_iter().find(its) {
             self.debug_running(program.target);
         }
     }
@@ -180,6 +217,10 @@ impl Workbench {
         self.show_debugger();
         self.running.debug.console.clear();
         self.running.debug.unended = None;
+        if target.there.is_some() {
+            let said = self.strings().dbg_there;
+            self.running.debug.say(Voice::Info, said);
+        }
         let mut run = Run::new(main);
         run.target = Some(target);
         self.running.debug.run = Some(run);
@@ -307,6 +348,7 @@ mod tests {
             process(7, python, "python3 -m debugpy --listen 5678 shop.py", &root),
             process(8, python, "python3 nowhere.py", &elsewhere),
         ];
+        let running = running.into_iter().filter_map(of_here).collect();
         let list = to_debug(running, Some(&root));
         let names: Vec<(&str, bool)> = list.iter().map(|p| (p.name.as_str(), p.here)).collect();
         let shop = Path::new("target").join("debug").join("shop");

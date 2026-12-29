@@ -528,14 +528,15 @@ fn program_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> F
             let since = i64::try_from(now.saturating_sub(program.started)).unwrap_or(0);
             let since = vyron_panel::ago(t, since);
             Item {
-                category: match program.here {
-                    true => t.dbg_attach_here.to_owned(),
-                    false => String::new(),
+                category: match (&program.target.there, program.here) {
+                    (Some(_), _) => t.dbg_attach_there.to_owned(),
+                    (None, true) => t.dbg_attach_here.to_owned(),
+                    (None, false) => String::new(),
                 },
                 name: program.name.clone(),
                 detail: format!("{} · {since} · {}", program.target.pid, program.command),
                 keys: None,
-                choice: Choice::Attach(program.target.pid),
+                choice: Choice::Attach(program.target.pid, program.target.there.is_some()),
             }
         })
         .collect();

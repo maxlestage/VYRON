@@ -1,19 +1,29 @@
 //! Debugging a program that already runs, started by the person or by
 //! anything else: the debugger holds it, and lets it go on once the session
 //! is over. Nothing is built and nothing is started again.
+//!
+//! In the container of a project, both are asked there: its programs have
+//! other numbers than here.
 
 use crate::adapters::{self, Adapter, Kind, Plan, Problem};
+use crate::node::RELAY;
+use crate::there::There;
 use serde_json::{Value, json};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use vyron_core::Language;
+use vyron_core::process::Sides;
 
-/// The numbers of the programs a debugger holds.
-static HELD: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+/// A program: the container it runs in, if any, and its number there.
+type Its = (Option<String>, u32);
 
-fn held() -> MutexGuard<'static, Vec<u32>> {
+/// The programs a debugger holds.
+static HELD: Mutex<Vec<Its>> = Mutex::new(Vec::new());
+
+fn held() -> MutexGuard<'static, Vec<Its>> {
     HELD.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -21,7 +31,7 @@ fn held() -> MutexGuard<'static, Vec<u32>> {
 const GOODBYE: Duration = Duration::from_secs(2);
 
 /// The programs of Python that were let go lately, and when: see [`SETTLES`].
-static LEFT: Mutex<Vec<(u32, Instant)>> = Mutex::new(Vec::new());
+static LEFT: Mutex<Vec<(Its, Instant)>> = Mutex::new(Vec::new());
 
 /// How long debugpy may take to leave a program once its session is over:
 /// half a second for what it still has to say, as much for its threads.
@@ -31,7 +41,7 @@ const SETTLES: Duration = Duration::from_millis(1500);
 
 /// A program held by a debugger, until this is dropped.
 pub(crate) struct Held {
-    pid: u32,
+    its: Its,
     /// It is a program of Python.
     python: bool,
 }
@@ -42,10 +52,10 @@ impl Held {
         let number = |name: &str| plan.launch[name].as_u64();
         let pid = number("processId").or_else(|| number("pid"));
         let pid = pid.and_then(|pid| u32::try_from(pid).ok());
-        let pid = pid.unwrap_or_default();
-        held().push(pid);
+        let its = its(plan.there.as_ref(), pid.unwrap_or_default());
+        held().push(its.clone());
         Held {
-            pid,
+            its,
             python: plan.adapter.kind == Kind::Debugpy,
         }
     }
@@ -56,19 +66,23 @@ impl Drop for Held {
         if self.python {
             let mut left = LEFT.lock().unwrap_or_else(PoisonError::into_inner);
             left.retain(|(_, when)| when.elapsed() < SETTLES);
-            left.push((self.pid, Instant::now()));
+            left.push((self.its.clone(), Instant::now()));
         }
         let mut held = held();
-        if let Some(at) = held.iter().position(|pid| *pid == self.pid) {
+        if let Some(at) = held.iter().position(|its| *its == self.its) {
             held.swap_remove(at);
         }
     }
 }
 
-/// How long until the last session has left the program `pid`.
-fn still_leaving(pid: u32) -> Duration {
+fn its(there: Option<&Arc<Sides>>, pid: u32) -> Its {
+    (there.map(|sides| sides.room().name()), pid)
+}
+
+/// How long until the last session has left a program.
+fn still_leaving(program: &Its) -> Duration {
     let left = LEFT.lock().unwrap_or_else(PoisonError::into_inner);
-    let last = left.iter().rev().find(|(its, _)| *its == pid);
+    let last = left.iter().rev().find(|(its, _)| its == program);
     last.map_or(Duration::ZERO, |(_, when)| {
         SETTLES.saturating_sub(when.elapsed())
     })
@@ -89,12 +103,15 @@ pub fn let_go(most: Duration) {
 pub struct Target {
     /// Its number.
     pub pid: u32,
-    /// The file it runs from.
+    /// The file it runs from. In a container, those that are not of the
+    /// project have their names of there.
     pub program: PathBuf,
     /// Its command line, word by word.
     pub command: Vec<String>,
     /// The folder it runs in.
     pub cwd: Option<PathBuf>,
+    /// The container it runs in, when it is not on this computer.
+    pub there: Option<Arc<Sides>>,
 }
 
 /// What runs the program.
@@ -147,6 +164,17 @@ impl Target {
             _ => words.find_map(|word| (!word.starts_with('-')).then(|| self.file(word))?),
         };
         script.unwrap_or_else(|| self.program.clone())
+    }
+
+    fn its(&self) -> Its {
+        its(self.there.as_ref(), self.pid)
+    }
+
+    /// The folder of its file, when it is in the folder open.
+    fn folder(&self, top: &Path) -> PathBuf {
+        let main = self.main();
+        let own = main.parent().filter(|p| p.starts_with(top));
+        own.unwrap_or(top).to_path_buf()
     }
 
     /// Whether it is a program of the project in `root`: its file is there,
@@ -209,23 +237,77 @@ fn holds(mut from: impl Read, words: &[u8]) -> bool {
     false
 }
 
+/// Tells the programs that run, one by line: its number, its file, its folder,
+/// since when it runs, and its words. Those of someone else do not tell their
+/// file. This shell and what it starts are not to be debugged.
+const RUNNING: &str = r#"
+tick=$(getconf CLK_TCK 2>/dev/null || echo 100)
+boot=$(sed -n 's/^btime //p' /proc/stat)
+for at in /proc/[0-9]*
+do file=$(readlink "$at/exe" 2>/dev/null) && test -e "$file" || continue
+test "${at#/proc/}" = $$ && continue
+set -- $(sed 's/.*) //' "$at/stat" 2>/dev/null)
+test -n "${20}" || continue
+printf '%s\001' "${at#/proc/}" "$file" "$(readlink "$at/cwd" 2>/dev/null)" $((boot + ${20} / tick))
+tr '\n\000' ' \001' < "$at/cmdline" 2>/dev/null
+echo
+done
+"#;
+
+/// The programs that run in the container of the project open in `root`, and
+/// since when, in seconds since 1970.
+pub fn running_there(
+    sides: &Arc<Sides>,
+    root: &Path,
+    cancel: &AtomicBool,
+) -> Result<Vec<(Target, u64)>, Problem> {
+    let there = There { sides, cancel };
+    let said = there.answer(RUNNING, root)?;
+    let one = |line: &String| {
+        let mut fields = line.trim_end_matches('\u{1}').split('\u{1}');
+        let pid = fields.next()?.parse().ok()?;
+        let program = PathBuf::from(fields.next()?);
+        let cwd = fields.next().filter(|cwd| !cwd.is_empty());
+        let cwd = cwd.map(PathBuf::from);
+        let started = fields.next()?.parse().ok()?;
+        let command: Vec<String> = fields.map(str::to_owned).collect();
+        // What VYRON has there for its own needs.
+        if program.starts_with(crate::there::RELAY_AT) || command.iter().any(|w| w == RELAY) {
+            return None;
+        }
+        let target = Target {
+            pid,
+            program,
+            command,
+            cwd,
+            there: Some(sides.clone()),
+        };
+        Some((target, started))
+    };
+    let mut found: Vec<(Target, u64)> = said.iter().filter_map(one).collect();
+    found.sort_by_key(|(target, started)| std::cmp::Reverse((*started, target.pid)));
+    Ok(found)
+}
+
 /// Gets ready to debug a program that runs. `top` is the folder open. Blocks:
-/// run it on a thread of its own.
-pub fn prepare(target: &Target, top: Option<&Path>) -> Result<Plan, Problem> {
+/// run it on a thread of its own, that `cancel` stops when it asks a
+/// container.
+pub fn prepare(target: &Target, top: Option<&Path>, cancel: &AtomicBool) -> Result<Plan, Problem> {
     let folder = target.cwd.clone().or_else(|| top.map(Path::to_path_buf));
     let folder = folder.unwrap_or_else(std::env::temp_dir);
     let cwd = top.map_or_else(|| folder.clone(), Path::to_path_buf);
     let until = Instant::now() + GOODBYE;
-    while held().contains(&target.pid) && Instant::now() < until {
+    while held().contains(&target.its()) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(10));
     }
+    let there = target.there.as_ref();
+    if let Some(there) = there.map(|sides| There { sides, cancel }) {
+        return prepare_there(target, &there, cwd);
+    }
     let (adapter, launch) = match target.runner() {
-        Runner::Node => return crate::node::reach::reach(target, &cwd),
+        Runner::Node => return crate::node::reach::reach(target, &cwd, None),
         Runner::Python => python(target, top.unwrap_or(&folder))?,
-        Runner::Nothing if target.is_of_go() => (
-            crate::go::delve()?,
-            json!({ "mode": "local", "processId": target.pid, "stopOnEntry": false }),
-        ),
+        Runner::Nothing if target.is_of_go() => (crate::go::delve()?, of_go(target.pid)),
         Runner::Nothing => {
             let adapter = adapters::native()?;
             let mut asked = json!({ "pid": target.pid });
@@ -245,6 +327,46 @@ pub fn prepare(target: &Target, top: Option<&Path>) -> Result<Plan, Problem> {
     })
 }
 
+/// The same in the container of the project, open in `top`.
+fn prepare_there(target: &Target, there: &There, top: PathBuf) -> Result<Plan, Problem> {
+    let pid = target.pid;
+    let (adapter, launch) = match target.runner() {
+        Runner::Node => return crate::node::reach::reach(target, &top, Some(there)),
+        Runner::Python => {
+            there.gdb(&top)?;
+            let (adapter, _) = there.debugpy(&target.folder(&top), &top)?;
+            std::thread::sleep(still_leaving(&target.its()));
+            (adapter, of_python(pid))
+        }
+        Runner::Nothing if there.is_of_go(pid, &top)? => {
+            let (_, adapter) = there.go(&top)?;
+            (adapter, of_go(pid))
+        }
+        Runner::Nothing => (there.native(&top)?, json!({ "pid": pid })),
+    };
+    Ok(Plan {
+        adapter,
+        launch,
+        cwd: top,
+        built: None,
+        attached: true,
+        there: Some(there.sides.clone()),
+    })
+}
+
+/// What Delve is asked.
+fn of_go(pid: u32) -> Value {
+    json!({ "mode": "local", "processId": pid, "stopOnEntry": false })
+}
+
+/// What debugpy is asked.
+fn of_python(pid: u32) -> Value {
+    json!({
+        "processId": pid, "justMyCode": true, "redirectOutput": true,
+        "subProcess": false,
+    })
+}
+
 /// debugpy enters a Python that runs with the help of the debugger of the
 /// system, except on Windows.
 fn python(target: &Target, top: &Path) -> Result<(Adapter, Value), Problem> {
@@ -254,15 +376,9 @@ fn python(target: &Target, top: &Path) -> Result<(Adapter, Value), Problem> {
             install: "sudo apt install gdb".into(),
         });
     }
-    let main = target.main();
-    let folder = main.parent().filter(|p| p.starts_with(top)).unwrap_or(top);
-    let (adapter, _) = adapters::debugpy(folder, top)?;
-    std::thread::sleep(still_leaving(target.pid));
-    let asked = json!({
-        "processId": target.pid, "justMyCode": true, "redirectOutput": true,
-        "subProcess": false,
-    });
-    Ok((adapter, asked))
+    let (adapter, _) = adapters::debugpy(&target.folder(top), top)?;
+    std::thread::sleep(still_leaving(&target.its()));
+    Ok((adapter, of_python(target.pid)))
 }
 
 /// The language of what is debugged, when its program tells it.
@@ -292,6 +408,7 @@ mod tests {
             program: program.into(),
             command: line.split(' ').map(str::to_owned).collect(),
             cwd: cwd.map(Path::to_path_buf),
+            there: None,
         }
     }
 
@@ -330,18 +447,18 @@ mod tests {
         };
         let python = plan(Kind::Debugpy, json!({ "processId": 4_000_000_001_u32 }));
         let held = Held::of(&python);
-        assert_eq!(still_leaving(4_000_000_001), Duration::ZERO);
+        assert_eq!(still_leaving(&(None, 4_000_000_001)), Duration::ZERO);
         drop(held);
-        let wait = still_leaving(4_000_000_001);
+        let wait = still_leaving(&(None, 4_000_000_001));
         assert!(
             wait > SETTLES / 2 && wait <= SETTLES,
             "{wait:?} right after it"
         );
-        assert_eq!(still_leaving(4_000_000_002), Duration::ZERO);
+        assert_eq!(still_leaving(&(None, 4_000_000_002)), Duration::ZERO);
         // The others leave at once.
         let go = plan(Kind::Delve, json!({ "processId": 4_000_000_003_u32 }));
         drop(Held::of(&go));
-        assert_eq!(still_leaving(4_000_000_003), Duration::ZERO);
+        assert_eq!(still_leaving(&(None, 4_000_000_003)), Duration::ZERO);
     }
 
     #[test]

@@ -153,6 +153,8 @@ impl PartialEq for Sides {
     }
 }
 
+impl Eq for Sides {}
+
 impl Drop for Sides {
     fn drop(&mut self) {
         self.clear();

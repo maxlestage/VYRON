@@ -436,7 +436,9 @@ impl Workbench {
                             attached: target.is_some(),
                             there: None,
                         }),
-                        (None, Some(target)) => attach::prepare(&target, top.as_deref()),
+                        (None, Some(target)) => {
+                            attach::prepare(&target, top.as_deref(), w.stop_flag())
+                        }
                         (None, None) => {
                             let (top, stop) = (top.as_deref(), w.stop_flag());
                             let say = &mut say;
@@ -468,12 +470,8 @@ impl Workbench {
     /// The container where a file is debugged, when its project runs in one;
     /// the console says where it is.
     fn debug_away(&mut self, file: &Path, language: Language) -> Option<Arc<Sides>> {
-        let joined = self.running.rooms.of(file)?;
-        if self.is_held(&joined.root) {
-            return None;
-        }
         // The one of a text says only that there is none.
-        let sides = vyron_dap::adapters::debugs(language).then(|| self.lsp_place_of(&joined))??;
+        let sides = vyron_dap::adapters::debugs(language).then(|| self.debugs_in(file))??;
         let said = self.strings().dbg_there;
         self.running.debug.say(Voice::Info, said);
         Some(sides)

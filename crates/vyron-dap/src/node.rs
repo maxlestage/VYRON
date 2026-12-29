@@ -31,7 +31,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
@@ -74,7 +74,7 @@ const SAYS: &str = "__vyronSays";
 const GIVEN: [&str; 5] = ["exports", "require", "module", "__filename", "__dirname"];
 
 /// Hands on what is said to the inspector that listens on the port given.
-const RELAY: &str = "const s = require('net').connect(+process.argv[1], '127.0.0.1'); \
+pub(crate) const RELAY: &str = "const s = require('net').connect(+process.argv[1], '127.0.0.1'); \
     process.stdin.pipe(s); s.pipe(process.stdout); \
     s.on('error', () => {}); s.on('close', () => process.stdin.destroy())";
 
@@ -117,6 +117,48 @@ impl Away {
     fn end(&self) {
         self.sides.room().end(&self.mark);
     }
+
+    /// What hands on to what listens on this port there, and its two ends.
+    fn relay(&self, port: u16, folder: &Path) -> std::io::Result<(Relay, ChildStdin, ChildStdout)> {
+        // What the project asks of every Node is not for this one.
+        let env = [("NODE_OPTIONS".into(), None)];
+        let port = port.to_string();
+        let mut command = self.command(&["node", "-e", RELAY, &port], folder, &env)?;
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let (mut child, tie) = process::start(&mut command)?;
+        let ends = child.stdin.take().zip(child.stdout.take());
+        let relay = Relay(Some((child, tie)));
+        let (input, output) = ends.ok_or_else(unreached)?;
+        Ok((relay, input, output))
+    }
+}
+
+/// What hands on to an inspector of there: it goes with this.
+struct Relay(Option<(Child, Tie)>);
+
+impl Relay {
+    /// Lets it hand on what was said last, then calls `after`.
+    fn leave(mut self, after: impl FnOnce() + Send + 'static) {
+        match self.0.take() {
+            Some((child, tie)) => process::let_go_then(child, tie, GRACE, move |_| after()),
+            None => after(),
+        }
+    }
+}
+
+impl Drop for Relay {
+    fn drop(&mut self) {
+        if let Some((child, tie)) = self.0.take() {
+            process::let_go(child, tie, Duration::ZERO);
+        }
+    }
+}
+
+fn unreached() -> std::io::Error {
+    std::io::Error::other("the inspector cannot be reached")
 }
 
 /// The path in an address, or the address as it is.
@@ -348,7 +390,7 @@ struct Bridge<T: FnMut(Incoming)> {
     /// The program runs in the container of its project.
     away: Option<Away>,
     /// What hands on to its inspector there.
-    relay: Option<(Child, Tie)>,
+    relay: Option<Relay>,
 }
 
 /// Starts Node and what stands between it and VYRON. `asked` gives the
@@ -432,6 +474,7 @@ fn join(
     pass_on(asked, say.clone())?;
     let cwd = plan.cwd.clone();
     let closes = plan.launch["closes"] == true;
+    let away = plan.there.as_ref().map(Away::of).transpose()?;
     let held = Held::of(plan);
     thread("vyron-node", move || {
         let real = real(&cwd);
@@ -439,8 +482,8 @@ fn join(
         bridge.attached = Some(closes);
         // It is past what Node does first.
         bridge.began = true;
-        bridge.follow(&url, &said, &say);
-        drop(held);
+        bridge.away = away;
+        bridge.follow(&url, &said, &say, held);
         tell(Incoming::Closed(String::new()));
     })
 }
@@ -592,9 +635,7 @@ impl<T: FnMut(Incoming)> Bridge<T> {
                         if let Some(away) = away {
                             away.end();
                         }
-                        if let Some((child, tie)) = relay {
-                            process::let_go(child, tie, Duration::ZERO);
-                        }
+                        drop(relay);
                     });
                     return;
                 }
@@ -640,16 +681,30 @@ impl<T: FnMut(Incoming)> Bridge<T> {
         }
         drop(tie);
         self.to = None;
-        if let Some((child, tie)) = self.relay.take() {
-            process::let_go(child, tie, GRACE);
+        if let Some(relay) = self.relay.take() {
+            relay.leave(|| ());
         }
     }
 
     /// Goes on until the program that ran before is let go, or gone.
-    fn follow(mut self, url: &str, said: &Receiver<Said>, say: &Sender<Said>) {
-        self.connect(url, say);
-        while self.to.is_some() {
+    fn follow(mut self, url: &str, said: &Receiver<Said>, say: &Sender<Said>, held: Held) {
+        // What stands before the inspector there takes a moment to answer.
+        let mut comes = self.away.is_some();
+        match comes.then(|| self.reach(url.to_owned(), say)) {
+            None => self.connect(url, say),
+            Some(Ok(())) => {}
+            Some(Err(e)) => {
+                comes = false;
+                self.reached(Err(e));
+            }
+        }
+        while comes || self.to.is_some() {
             match said.recv() {
+                Ok(Said::Reached(writer)) => {
+                    comes = false;
+                    self.reached(writer);
+                }
+                Ok(Said::Over) | Err(_) if comes => break,
                 Ok(Said::Asked(request)) => self.asked(request),
                 Ok(Said::Node(message)) => self.heard(message),
                 Ok(Said::HungUp) => self.to = None,
@@ -659,6 +714,12 @@ impl<T: FnMut(Incoming)> Bridge<T> {
         }
         for request in std::mem::take(&mut self.early) {
             self.refuse(&request, "Node left");
+        }
+        if let Some((away, relay)) = self.away.take().zip(self.relay.take()) {
+            relay.leave(move || {
+                away.end();
+                drop(held);
+            });
         }
         self.event("terminated", json!({}));
     }
@@ -712,21 +773,10 @@ impl<T: FnMut(Incoming)> Bridge<T> {
     /// The same in the container, by a Node of there. It takes a moment,
     /// during which the session can end: [`Said::Reached`] tells its end.
     fn reach(&mut self, url: String, say: &Sender<Said>) -> std::io::Result<()> {
-        let none = || std::io::Error::other("the inspector cannot be reached");
-        let away = self.away.as_ref().ok_or_else(none)?;
-        let (at, _) = socket::place(&url).ok_or_else(none)?;
-        let port = at.port().to_string();
-        // What the project asks of every Node is not for this one.
-        let env = [("NODE_OPTIONS".into(), None)];
-        let mut command = away.command(&["node", "-e", RELAY, &port], &self.folder.0, &env)?;
-        command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        let (mut child, tie) = process::start(&mut command)?;
-        let ends = child.stdin.take().zip(child.stdout.take());
-        self.relay = Some((child, tie));
-        let (input, output) = ends.ok_or_else(none)?;
+        let away = self.away.as_ref().ok_or_else(unreached)?;
+        let (at, _) = socket::place(&url).ok_or_else(unreached)?;
+        let (relay, input, output) = away.relay(at.port(), &self.folder.0)?;
+        self.relay = Some(relay);
         let to = say.clone();
         thread("vyron-node-read", move || {
             match socket::through(&url, input, output) {

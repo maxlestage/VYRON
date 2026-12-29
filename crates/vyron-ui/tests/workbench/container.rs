@@ -308,6 +308,82 @@ fn the_language_server_is_that_of_the_container() {
     assert!(!brought.exists());
 }
 
+/// Gives the container a debugger of Python, made up: the folder of its
+/// programs, and the source of the library where it stops.
+fn with_a_debugger(root: &std::path::Path, docker: &std::path::Path) -> (PathBuf, PathBuf) {
+    let there = docker.with_file_name("there");
+    std::fs::create_dir(&there).unwrap();
+    let library = root.with_file_name("json.py");
+    std::fs::write(&library, "def loads(): ...\n").unwrap();
+    std::fs::write(there.join("library"), library.to_str().unwrap()).unwrap();
+    let python = there.join("python3");
+    std::fs::write(&python, include_str!("container_debugger.py")).unwrap();
+    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (there, library)
+}
+
+/// The programs that run in the container are in the list, under their
+/// numbers of there; one is debugged there, and let go.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_program_that_runs_in_the_container_is_debugged() {
+    let (root, docker) = shop("container-attach");
+    let (there, _) = with_a_debugger(&root, &docker);
+    let gdb = there.join("gdb");
+    std::fs::write(&gdb, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&gdb, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let till = root.join("till.py");
+    std::fs::write(&till, "import time\ntime.sleep(100)\n").unwrap();
+    let mut program = std::process::Command::new("python3")
+        .arg("till.py")
+        .current_dir(&root)
+        .spawn()
+        .unwrap();
+    let pid = program.id().to_string();
+    let mut h = window(&root, docker.clone());
+    let list = |h: &mut Harness<'static, Workbench>| {
+        h.state_mut().run(CommandId::AttachDebugger);
+        let start = std::time::Instant::now();
+        let mut list = String::new();
+        while !list.contains(&format!("{pid} · ")) {
+            assert!(start.elapsed().as_secs() < 30, "not in the list: {list}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            h.step();
+            list = drawn(h);
+        }
+        // Whose they are is written beside them.
+        let said = |what: &str| list.lines().any(|line| line == what);
+        (said("This project"), said("Container"))
+    };
+    assert_eq!(list(&mut h), (true, false));
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+
+    start(&mut h);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    h.state_mut().open_path(till);
+    settle(&mut h);
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.set_caret(14, false);
+    h.state_mut().run(CommandId::ToggleBreakpoint);
+    assert_eq!(list(&mut h), (true, true));
+    h.event(egui::Event::Text(pid.clone()));
+    settle(&mut h);
+    h.key_press(egui::Key::Enter);
+    wait_for(&mut h, &format!("container yes, {pid}"));
+    wait_for(&mut h, "Paused: breakpoint");
+    h.get_by_label_contains("The program and its debugger run in the container");
+    h.state_mut().run(CommandId::StopDebugging);
+    wait_for(&mut h, "Detached: ");
+    vyron_ui::debug::let_go(std::time::Duration::from_secs(20));
+    let ends = std::fs::read_to_string(there.join("ends")).unwrap();
+    assert_eq!(ends, "false");
+    assert!(program.try_wait().unwrap().is_none(), "it still runs");
+    program.kill().unwrap();
+    program.wait().unwrap();
+}
+
 /// The debugger of the container runs the program there and speaks of its
 /// files: the window shows those of here, and the source of a library where
 /// the program stops, only to be read.
@@ -317,14 +393,8 @@ fn the_debugger_is_that_of_the_container() {
     let till = root.join("till.py");
     std::fs::write(&till, "import json\njson.loads()\n").unwrap();
     std::fs::write(root.join("till.js"), "console.log(1);\n").unwrap();
-    let there = docker.with_file_name("there");
-    std::fs::create_dir(&there).unwrap();
-    let library = root.with_file_name("json.py");
-    std::fs::write(&library, "def loads(): ...\n").unwrap();
-    std::fs::write(there.join("library"), library.to_str().unwrap()).unwrap();
+    let (there, library) = with_a_debugger(&root, &docker);
     let python = there.join("python3");
-    std::fs::write(&python, include_str!("container_debugger.py")).unwrap();
-    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let mut h = window(&root, docker.clone());
     start(&mut h);

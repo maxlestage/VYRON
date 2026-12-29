@@ -68,7 +68,8 @@ Un projet peut décrire son environnement dans `.devcontainer/devcontainer.json`
 - **Le débogueur est celui du conteneur, ou aucun** : le programme y est compilé et lancé. S'il manque, la console donne la commande qui l'y installe ; VYRON ne revient pas de lui-même à celui de l'ordinateur. Les valeurs du programme restent telles qu'il les voit, avec les noms de là-bas.
 - **Rien n'y est joint par le réseau.** Delve et Node ne se laissent parler que par une connexion, et la porte du conteneur reste fermée. Un petit programme démarré à côté d'eux, là-bas, fait passer ce qui se dit par l'entrée et la sortie de `docker exec` : `relay.go`, compilé avec le Go du projet, et une ligne pour Node.
 - **Podman répond presque aux mêmes mots.** Ce qui diffère tient dans `engine.rs`. Lancé sans droits d'administrateur, il compte autrement les personnes du conteneur : `OfPodman` lui dit que celle qui y travaille est celle d'ici, sinon ce qu'elle écrit dans le projet n'appartiendrait à personne. Ceux qui partagent un réseau partagent aussi ce compte.
-- **Pas encore dans le conteneur** : s'attacher à un programme déjà lancé, Performance Observatory, Build Flow, les agents externes. La fenêtre le dit.
+- **Un programme déjà lancé là-bas se débogue là-bas.** Un petit script lit `/proc` dans le conteneur et rend les programmes sous leurs numéros de là-bas ; ceux de l'ordinateur ne les répètent pas. Le débogueur est choisi selon le programme, comme ici, et le laisse en vie à la fin.
+- **Pas encore dans le conteneur** : Performance Observatory, Build Flow, les agents externes. La fenêtre le dit.
 
 ## Une seule fin
 Quand un outil finit, il le dit par `Host::run_over` : tout le dossier est annoncé comme changé ([les événements](event-system.md)), et la barre du bas dit la fin, avec le nom du projet si un autre est affiché. Un arrêt demandé ne dit rien : vous le savez.

@@ -49,7 +49,7 @@ No hay nada que ajustar: lo que escribes en el contenedor también es tuyo aquí
 - Lo que creas en el contenedor también es tuyo aquí.
 - Test Radar, Build Center y los flujos también lo siguen, una vez unido el contenedor. Sus errores siguen llevando a tus archivos.
 - Si hay un servidor de lenguaje instalado en el contenedor, es el que completa y subraya: conoce las bibliotecas de allí. *Ir a la definición* abre su código, en solo lectura. Si no, VYRON conserva el de tu ordenador, y la barra de estado lo dice.
-- El depurador (F5) ejecuta tu programa en el contenedor y se detiene en tus archivos. Si no está instalado allí, la consola da el comando: añádelo a la imagen para no repetirlo. Conectarse a un programa ya iniciado todavía se hace solo en tu ordenador.
+- El depurador (F5) ejecuta tu programa en el contenedor y se detiene en tus archivos. Si no está instalado allí, la consola da el comando: añádelo a la imagen para no repetirlo. *Conectarse a un programa en marcha* muestra también los programas del contenedor, marcados *Contenedor*; al detener, el programa continúa. Si el sistema lo rechaza, añade `"capAdd": ["SYS_PTRACE"]` a la descripción y rehaz el contenedor: VYRON nunca da ese derecho por sí solo.
 - Un paso hecho en tu ordenador se rehace en el contenedor: sus herramientas son otras.
 - Un paso que pide protección (`writes` o `internet`) no se lanza allí: VYRON no la pone dentro de un contenedor, y lo dice.
 - Los comandos que prepara VYRON son los del contenedor: el Python de su `.venv`, sus programas, su shell. Un `.venv` creado en tu ordenador no funciona allí: VYRON lo deja de lado, créalo de nuevo allí.

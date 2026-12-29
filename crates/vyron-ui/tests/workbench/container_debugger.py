@@ -3,7 +3,8 @@
 
 Asked whether it has a package, it has it. As a debugger, it says where it
 runs, then stops the program in the library that the file `library` beside it
-names, called by the first line with a breakpoint.
+names, called by the first line with a breakpoint. The file `ends` says at
+last whether its program is to end with it.
 """
 
 import json
@@ -69,13 +70,16 @@ def main():
             body = {"variables": [value]}
         done = {"request_seq": message["seq"], "command": command, "success": True}
         write(type="response", body=body, **done)
-        if command == "launch":
+        if command in ("launch", "attach"):
             place = os.environ.get("IN_THE_CONTAINER", "")
-            tell("output", output=f"container {place}, {asked['program']}\n")
+            what = asked.get("program") or asked["processId"]
+            tell("output", output=f"container {place}, {what}\n")
             tell("initialized")
         elif command == "configurationDone":
             tell("stopped", reason="breakpoint", threadId=1)
         elif command == "disconnect":
+            ends = json.dumps(asked["terminateDebuggee"])
+            LIBRARY.with_name("ends").write_text(ends, encoding="utf-8")
             return
 
 

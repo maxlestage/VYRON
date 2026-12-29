@@ -8316,6 +8316,8 @@ pub struct Strings {
     pub dbg_attach_none: &'static str,
     /// Before a program of the project.
     pub dbg_attach_here: &'static str,
+    /// Before a program of its container.
+    pub dbg_attach_there: &'static str,
     /// A program that ran before is held: its name, its number.
     pub dbg_attached: &'static str,
     /// It is let go: its name.

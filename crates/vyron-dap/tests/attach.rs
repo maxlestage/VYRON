@@ -2,14 +2,22 @@
 //! stop there, and the programs go on once the session is over. Ignored by
 //! default: `cargo test -p vyron-dap --test attach -- --ignored`.
 
+#[cfg(target_os = "linux")]
+#[path = "../../vyron-core/tests/elsewhere/mod.rs"]
+mod elsewhere;
+
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use vyron_dap::adapters::{self, Kind, Plan};
 use vyron_dap::attach::{self, Target};
 use vyron_dap::{Incoming, Session, Value, json};
+
+/// Nothing stops what gets ready.
+static GO_ON: AtomicBool = AtomicBool::new(false);
 
 /// A program that counts for ever, and what it writes; it ends with this.
 struct Counts {
@@ -60,6 +68,7 @@ impl Counts {
             program: program.to_path_buf(),
             command,
             cwd: Some(dir.clone()),
+            there: None,
         };
         let counts = Counts {
             child,
@@ -166,7 +175,7 @@ fn stopped(plan: &Plan, file: &Path, line: i64) -> Session {
 fn is_debugged(counts: &Counts, file: &str, line: i64, kind: Option<Kind>) {
     let file = counts.dir.join(file);
     for _ in 0..2 {
-        let plan = attach::prepare(&counts.target, Some(&counts.dir));
+        let plan = attach::prepare(&counts.target, Some(&counts.dir), &GO_ON);
         let mut plan = plan.unwrap_or_else(|p| panic!("{p:?}"));
         if let Some(kind) = kind
             && plan.adapter.kind != kind
@@ -226,22 +235,29 @@ fn a_c_program_that_runs_is_debugged_with_gdb() {
 #[test]
 #[ignore = "needs Python with debugpy, and gdb on Linux"]
 fn a_python_program_that_runs_is_debugged() {
+    is_debugged(&of_python("python"), "count.py", 6, None);
+}
+
+fn of_python(name: &str) -> Counts {
     let text = "import time\n\n\ndef turn(n):\n    twice = n * 2\n    return twice\n\n\n\
         i = 0\nwhile True:\n    print(turn(i), flush=True)\n    i += 1\n    time.sleep(0.05)\n";
-    let dir = folder("python", &[("count.py", text)]);
+    let dir = folder(name, &[("count.py", text)]);
     let python = vyron_core::process::which("python3").unwrap();
     let python = python.canonicalize().unwrap();
-    let counts = Counts::start(dir, &python, &["count.py"]);
-    is_debugged(&counts, "count.py", 6, None);
+    Counts::start(dir, &python, &["count.py"])
 }
 
 #[test]
 #[ignore = "needs Go and Delve"]
 fn a_go_program_that_runs_is_debugged() {
+    is_debugged(&of_go("go"), "count.go", 10, None);
+}
+
+fn of_go(name: &str) -> Counts {
     let text = "package main\n\nimport (\n\t\"fmt\"\n\t\"time\"\n)\n\nfunc turn(n int) int {\n\t\
         twice := n * 2\n\treturn twice\n}\n\nfunc main() {\n\tfor i := 0; ; i++ {\n\t\t\
         fmt.Println(turn(i))\n\t\ttime.Sleep(50 * time.Millisecond)\n\t}\n}\n";
-    let dir = folder("go", &[("count.go", text), ("go.mod", "module count\n")]);
+    let dir = folder(name, &[("count.go", text), ("go.mod", "module count\n")]);
     let program = dir.join(format!("count{}", std::env::consts::EXE_SUFFIX));
     let made = Command::new("go")
         .args(["build", "-gcflags=all=-N -l", "-o"])
@@ -250,8 +266,7 @@ fn a_go_program_that_runs_is_debugged() {
         .current_dir(&dir)
         .status();
     assert!(made.unwrap().success());
-    let counts = Counts::start(dir, &program, &[]);
-    is_debugged(&counts, "count.go", 10, None);
+    Counts::start(dir, &program, &[])
 }
 
 const JS: &str = "function turn(n) {\n  const twice = n * 2;\n  return twice;\n}\n\n\
@@ -306,7 +321,8 @@ fn a_busy_javascript_program_is_debugged_again_at_once() {
     let counts = Counts::start(dir, &node, &["--inspect-port=9344", "count.js"]);
     let file = counts.dir.join("count.js");
     for _ in 0..4 {
-        let plan = attach::prepare(&counts.target, None).unwrap_or_else(|p| panic!("{p:?}"));
+        let plan =
+            attach::prepare(&counts.target, None, &GO_ON).unwrap_or_else(|p| panic!("{p:?}"));
         assert_eq!(plan.launch["closes"], true, "it is a new one");
         drop(stopped(&plan, &file, 3));
     }
@@ -325,7 +341,7 @@ fn the_inspector_of_someone_else_stays_as_it_is() {
     std::thread::sleep(Duration::from_millis(500));
     assert!(std::net::TcpStream::connect(("127.0.0.1", 9342)).is_ok());
     let second = of_node("node-second", &["--inspect-port=9342"]);
-    let plan = attach::prepare(&second.target, Some(&second.dir));
+    let plan = attach::prepare(&second.target, Some(&second.dir), &GO_ON);
     assert_eq!(plan, Err(adapters::Problem::PortTaken(9342)));
     first.goes_on();
     second.goes_on();
@@ -344,11 +360,88 @@ fn the_end_of_a_javascript_program_is_told() {
     );
     let node = vyron_core::process::which("node").unwrap();
     let mut counts = Counts::start(dir, &node, &["--inspect-port=9343", "count.js"]);
-    let plan = attach::prepare(&counts.target, None).unwrap();
+    let plan = attach::prepare(&counts.target, None, &GO_ON).unwrap();
     let mut session = Session::start_for(&plan, || {}).unwrap();
     let mut seen = Vec::new();
     session.request("attach", plan.launch.clone());
     session.request("configurationDone", json!({}));
     event(&mut session, &mut seen, "terminated");
     assert_eq!(counts.child.wait().unwrap().code(), Some(3));
+}
+
+/// The same programs, that run in the container of the project: made up, its
+/// files have other names.
+#[cfg(target_os = "linux")]
+mod there {
+    use super::*;
+    use elsewhere::Elsewhere;
+    use std::sync::Arc;
+    use vyron_core::process::Sides;
+
+    /// The program, with the names it has there: found among those that run,
+    /// and debugged by the names of here.
+    fn is_debugged_there(counts: Counts, file: &str, line: i64) {
+        let beside = counts.dir.with_extension("beside");
+        let _ = std::fs::remove_dir_all(&beside);
+        std::fs::create_dir_all(&beside).unwrap();
+        // The project here is a link to that of there.
+        let root = beside.join("shop");
+        std::os::unix::fs::symlink(&counts.dir, &root).unwrap();
+        std::os::unix::fs::symlink(&counts.dir, beside.join("there")).unwrap();
+        let mut room = Elsewhere::of(&root, &beside);
+        room.there = counts.dir.to_string_lossy().into_owned();
+        let sides = Arc::new(Sides::new(Arc::new(room), beside.join("shelf")));
+
+        let running = attach::running_there(&sides, &root, &GO_ON).unwrap();
+        let its = |(target, _): &&(Target, u64)| target.pid == counts.target.pid;
+        let (target, started) = running.iter().find(its).expect("it runs there");
+        assert_eq!(target.cwd.as_deref(), Some(&*root));
+        assert!(target.is_of(&root), "{target:?}");
+        let now = std::time::SystemTime::now();
+        let now = now.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        assert!(now.abs_diff(*started) < 120, "{started}, and it is {now}");
+        let me = std::process::id();
+        assert!(running.iter().any(|(target, _)| target.pid == me));
+
+        for _ in 0..2 {
+            let plan = attach::prepare(target, Some(&root), &GO_ON);
+            let plan = plan.unwrap_or_else(|p| panic!("{p:?}"));
+            assert_eq!(plan.there.as_ref(), Some(&sides));
+            let session = stopped(&plan, &root.join(file), line);
+            let _ = counts.lines.try_iter().count();
+            std::thread::sleep(Duration::from_millis(500));
+            assert_eq!(counts.lines.try_iter().count(), 0, "it is stopped");
+            drop(session);
+            let_go();
+            counts.goes_on();
+        }
+        drop(counts);
+        std::fs::remove_dir_all(&beside).unwrap();
+    }
+
+    #[test]
+    #[ignore = "needs a C compiler and lldb-dap or gdb, on Linux"]
+    fn a_c_program_of_the_container_is_debugged() {
+        is_debugged_there(of_c("there-c"), "count.c", 6);
+    }
+
+    #[test]
+    #[ignore = "needs Python with debugpy, and gdb"]
+    fn a_python_program_of_the_container_is_debugged() {
+        is_debugged_there(of_python("there-python"), "count.py", 6);
+    }
+
+    #[test]
+    #[ignore = "needs Go and Delve"]
+    fn a_go_program_of_the_container_is_debugged() {
+        is_debugged_there(of_go("there-go"), "count.go", 10);
+    }
+
+    #[test]
+    #[ignore = "needs Node"]
+    fn a_javascript_program_of_the_container_is_debugged() {
+        let counts = of_node("there-node", &["--inspect-port=9345"]);
+        is_debugged_there(counts, "count.js", 3);
+        closes(9345);
+    }
 }
