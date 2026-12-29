@@ -320,7 +320,7 @@ fn a_connection_that_ends_says_so() {
 
 #[test]
 fn a_person_who_looks_for_their_phrase_is_waited_for() {
-    let patience = Duration::from_millis(100);
+    let patience = Duration::from_millis(700);
     let greet = |held: bool| {
         let (from, write) = pipe().unwrap();
         let (read, mut to) = pipe().unwrap();

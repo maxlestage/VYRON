@@ -25,6 +25,9 @@ impl Shop {
         let base = std::env::temp_dir().join(format!("vyron-wfe-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("shop")).unwrap();
+        // On macOS, the folder of the tests is reached by a link, and a
+        // project is opened by its real name.
+        let base = base.canonicalize().unwrap();
         let elsewhere = Arc::new(Elsewhere::of(&base.join("shop"), &base));
         Shop { base, elsewhere }
     }

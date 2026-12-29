@@ -285,6 +285,11 @@ impl Project {
         self.line.is_some() || self.job.is_some()
     }
 
+    /// Whether there is no connection, even while one is tried again.
+    pub(crate) fn is_cut(&self) -> bool {
+        self.state() == State::Lost || self.fell && !self.is_connected()
+    }
+
     pub(crate) fn state(&self) -> State {
         match self.job.as_ref().map(|job| &job.doing) {
             Some(Doing::Sending) => State::Sending(self.sendable().max(1)),

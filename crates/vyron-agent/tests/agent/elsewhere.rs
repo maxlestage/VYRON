@@ -23,7 +23,9 @@ struct Done {
 }
 
 fn work(name: &str, in_copy: bool, refuses: Option<String>) -> Done {
-    let base = project(name);
+    // The project is opened by its real name: on macOS, the folder of the
+    // tests is reached by a link.
+    let base = project(name).canonicalize().unwrap();
     let root = base.join("shop");
     std::fs::create_dir(&root).unwrap();
     std::fs::write(root.join("deploy.sh"), "#!/bin/sh\necho Nora\n").unwrap();
@@ -31,6 +33,9 @@ fn work(name: &str, in_copy: bool, refuses: Option<String>) -> Done {
     place.refuses = refuses;
     let place = Arc::new(place);
     let (endpoint, server) = model(vec![WHERE, TESTS, END]);
+    // The folder of VYRON may be reached by a link, as the home of the person.
+    std::fs::create_dir(base.join("kept")).unwrap();
+    std::os::unix::fs::symlink(base.join("kept"), base.join("copies")).unwrap();
     let task = Task {
         elsewhere: Some(place.clone()),
         copy: in_copy.then(|| Store {

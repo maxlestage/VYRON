@@ -434,14 +434,22 @@ fn double(file: &Path, name: &Path, how: How) -> io::Result<()> {
     fill(name, &bytes, how, file)
 }
 
+/// How long the writing of another is waited for.
+const SOON: Duration = Duration::from_millis(100);
+
 /// Writes the bytes in `new`, whole and on the disk, for the place of `file`.
 fn prepare(new: &Path, bytes: &[u8], how: How, file: &Path) -> io::Result<()> {
     // Another window may be writing it now: it holds its lock, and what it
-    // writes is not to be taken away. Otherwise a cut left it.
-    if let Ok(left) = File::options().write(true).open(new)
-        && matches!(left.try_lock(), Err(TryLockError::WouldBlock))
-    {
-        return Err(io::ErrorKind::WouldBlock.into());
+    // writes is not to be taken away. Otherwise a cut left it, and a program
+    // that was being started then may still hold it, for an instant.
+    if let Ok(left) = File::options().write(true).open(new) {
+        let start = Instant::now();
+        while matches!(left.try_lock(), Err(TryLockError::WouldBlock)) {
+            if start.elapsed() > SOON {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
     let _ = std::fs::remove_file(new);
     fill(new, bytes, how, file)
@@ -804,7 +812,14 @@ mod tests {
         let error = save(&path, "[mine]").unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
         assert!(new.exists());
-        theirs.unlock().unwrap();
+        // One that ends soon is waited for.
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            drop(theirs);
+        });
+        save(&path, "[mine]").unwrap();
+        ends.join().unwrap();
+        std::fs::remove_file(&path).unwrap();
         // A disk that is full leaves nothing half written.
         refused("half written", || save(&path, "[mine]")).unwrap_err();
         assert_eq!(names(&dir), [""; 0]);

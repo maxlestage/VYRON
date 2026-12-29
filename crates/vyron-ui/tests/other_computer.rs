@@ -771,6 +771,22 @@ fn a_name_changes_there_and_the_tabs_follow(server: &Path) {
     // Without a connection, nothing is renamed only here.
     bench.relay.cut();
     until(&mut h, "that it fell", |h| shows(h, EN.ss_s_lost));
+    settle(&mut h, 100);
+    // It is tried again after a second, then two more: the files do not move
+    // under the pointer meanwhile.
+    let place = |h: &Window| {
+        let rows = h.query_all(by().label("tax.py"));
+        let of_tree = |n: &egui_kittest::Node<'_>| n.rect().center().x < 330.0;
+        rows.map(|n| (of_tree(&n), n.rect().top()))
+            .find(|row| row.0)
+    };
+    let (before, start) = (place(&h), Instant::now());
+    assert!(before.is_some());
+    while start.elapsed() < Duration::from_secs(4) {
+        h.step();
+        assert_eq!(place(&h), before, "{:?}", start.elapsed());
+        std::thread::sleep(Duration::from_millis(2));
+    }
     menu(&mut h, "tax.py", EN.ex_rename);
     let why = told(EN.ss_needs_line, &["workshop"]);
     assert!(shows(&h, &why), "{:?}", texts(&h));

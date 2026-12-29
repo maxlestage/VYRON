@@ -209,8 +209,16 @@ fn the_measures_are_those_of_the_container() {
     let observed = |h: &mut Harness<'static, Workbench>, runs: usize| {
         h.state_mut().run(CommandId::ShowObservatory);
         settle(h);
-        let work = "i=0; while [ $i -lt 1500000 ]; do i=$((i+1)); done; echo \"$IN_THE_CONTAINER\"";
-        h.state_mut().understand.observatory.command = work.into();
+        // Long enough to be measured; the shell of macOS counts far slower.
+        let times = if cfg!(target_os = "linux") {
+            1_500_000
+        } else {
+            100_000
+        };
+        let work = format!(
+            "i=0; while [ $i -lt {times} ]; do i=$((i+1)); done; echo \"$IN_THE_CONTAINER\""
+        );
+        h.state_mut().understand.observatory.command = work;
         settle(h);
         h.query_all_by_label_contains("Observe")
             .last()

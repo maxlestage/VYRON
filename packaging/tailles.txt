@@ -3,10 +3,8 @@
 # build, prints how far the new one is from it, and is red when it
 # is more than 3 % bigger. A program that has a reason to grow gets its new
 # size here, in the commit that makes it grow; one that shrinks, too.
-# The two of macOS were not measured last time, for lack of a machine: they
-# were raised by 3.2 %, like the others.
 linux-x86_64 91715984
 linux-arm64 77378184
 windows-x86_64 94894592
-macos-arm64 68837290
-macos-x86_64 78144287
+macos-arm64 68891264
+macos-x86_64 78139808

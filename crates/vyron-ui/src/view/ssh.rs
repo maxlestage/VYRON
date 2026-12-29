@@ -853,7 +853,10 @@ pub(super) fn banner(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, color
     };
     let mut open = false;
     ui.add_space(6.0);
-    if p.state() == State::Lost || !p.stuck().is_empty() {
+    // It stays while the connection is tried again: the files under it would
+    // move each time, under the pointer of the person.
+    let cut = p.is_cut();
+    if cut || !p.stuck().is_empty() {
         let text = match p.stuck().iter().next() {
             Some((file, went)) => words::stuck(file, went, p.computer(), t),
             None => match (p.trouble(), p.waiting()) {
@@ -870,7 +873,7 @@ pub(super) fn banner(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, color
         ui.add_space(6.0);
     }
     let reads = matches!(p.state(), State::Bringing(..) | State::Connecting);
-    if reads && p.is_wanted() || matches!(p.state(), State::Bringing(_, 2..)) {
+    if reads && !cut && p.is_wanted() || matches!(p.state(), State::Bringing(_, 2..)) {
         ui.horizontal(|ui| {
             crate::spinner::spinner(ui);
             let text = RichText::new(where_it_is(p, t)).color(colors.text_muted);

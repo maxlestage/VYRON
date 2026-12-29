@@ -52,7 +52,9 @@ fn shop() -> Bench {
                 "-c",
                 "user.email=nora@example.com",
             ])
-            .args(["-c", "commit.gpgsign=false"])
+            // Nothing goes on in the repository once the command has ended.
+            .args(["-c", "commit.gpgsign=false", "-c", "gc.auto=0"])
+            .args(["-c", "maintenance.auto=false"])
             .args(args)
             .current_dir(&bench.project)
             .status();

@@ -694,7 +694,7 @@ pub fn run(
     let mut ws = Workspace::new(copy.root(), &task.exclude);
     ws.set_copy_of(&task.root, copy.left().iter().map(|l| l.path.clone()));
     let wanted = task.elsewhere.as_ref().filter(|_| task.commands.may_run());
-    if let Some(made) = wanted.map(|room| room.of_copy(copy.root(), cancel)) {
+    if let Some(made) = wanted.map(|room| room.of_copy(ws.root(), cancel)) {
         let apart = made.map(|room| ws.set_elsewhere(Some(room)));
         if !cancel.load(Ordering::Relaxed) {
             send(Update::Apart(apart));
