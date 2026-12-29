@@ -1536,9 +1536,9 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                         // The one that only reads has no level to choose.
                         let assistant = &wb.ai.assistant;
                         let goes = vyron_agent::relay::most(assistant.specialty, &assistant.then);
-                        if on && external.is_none() && goes == Autonomy::Act {
+                        if on && external.is_none() && goes.acts() {
                             let now = mission::autonomy(&wb.config.settings.ai);
-                            let first = now != Autonomy::Act;
+                            let first = !now.acts();
                             // An icon: the row keeps room for the button that sends.
                             let text = RichText::new(icons::EYE).size(12.0).color(if first {
                                 colors.text

@@ -40,6 +40,8 @@ fn main() -> ExitCode {
         its_commands_stay_in_the_copy,
         git_does_not_follow_what_a_command_wrote,
         the_network_is_asked_of_the_person,
+        alone_it_asks_for_the_network_only,
+        without_a_wall_it_is_not_alone,
     ];
     let wanted = std::env::args().skip(1).find(|arg| !arg.starts_with('-'));
     let mut passed = 0;
@@ -72,6 +74,8 @@ struct Seen {
     results: Vec<(bool, String)>,
     /// What the model was sent first.
     first: String,
+    /// The files it changed, that wait for the person.
+    changed: Vec<String>,
 }
 
 impl Bench {
@@ -88,6 +92,17 @@ impl Bench {
 
     /// Does a mission of these actions, `answer` given to each question.
     fn mission(&self, actions: &[serde_json::Value], answer: Approval) -> Seen {
+        self.mission_at(Autonomy::Act, true, actions, answer)
+    }
+
+    /// The same at this level, with a wall around its commands or not.
+    fn mission_at(
+        &self,
+        level: Autonomy,
+        walled: bool,
+        actions: &[serde_json::Value],
+        answer: Approval,
+    ) -> Seen {
         let mut replies: Vec<String> = actions.iter().map(action).collect();
         replies.push(action(
             &serde_json::json!({ "tool": "finish", "summary": "Done." }),
@@ -111,7 +126,7 @@ impl Bench {
             semantic: None,
             sources: Default::default(),
             then: Vec::new(),
-            reach: Reach::at(Autonomy::Act),
+            reach: Reach::at(level),
             commands: Permit::new(true),
             memory: None,
             copies: Keeper::nowhere(),
@@ -123,18 +138,26 @@ impl Bench {
                 folder: self.dir.join("work"),
                 away: None,
             }),
-            wall: Some(std::env::current_exe().unwrap()),
+            wall: walled.then(|| std::env::current_exe().unwrap()),
             elsewhere: None,
         };
         let (say, answers) = mpsc::channel();
         let (mut asked, mut results, mut end) = (Vec::new(), Vec::new(), None);
+        let mut changed = Vec::new();
         run(task, &AtomicBool::new(false), &answers, |u| match u {
             Update::Approve { copies, .. } => {
                 asked.push(copies);
                 say.send(answer).unwrap();
             }
             Update::Result(ok, text) => results.push((ok, text)),
-            Update::End(outcome, _) => end = Some(outcome),
+            Update::End(outcome, changes) => {
+                end = Some(outcome);
+                changed = changes;
+            }
+            Update::ApproveFile(path) | Update::ApproveRead(path) => {
+                panic!("nobody answers for {path}");
+            }
+            Update::ApproveTouch { path, .. } => panic!("nobody answers for {path}"),
             _ => {}
         });
         assert!(matches!(end, Some(Outcome::Done(_))), "{end:?} {results:?}");
@@ -143,6 +166,7 @@ impl Bench {
             asked,
             results,
             first,
+            changed: changed.into_iter().map(|c| c.path).collect(),
         }
     }
 }
@@ -264,6 +288,52 @@ fn git_does_not_follow_what_a_command_wrote() {
     assert!(seen.results[0].0, "{:?}", seen.results[0]);
     assert!(seen.results[1].0, "{:?}", seen.results[1]);
     assert!(!out.exists(), "git ran what the command chose");
+}
+
+/// At the last level, nobody is asked: the wall is there for that. What leaves
+/// it still is, and the project changes only with what the person accepts.
+fn alone_it_asks_for_the_network_only() {
+    let b = Bench::new("alone");
+    let at = |p: &str| b.root.join(p).display().to_string();
+    let build = serde_json::json!({
+        "tool": "write_file", "path": "build.rs", "content": "fn main() {}\n",
+    });
+    let online = serde_json::json!({ "tool": "run", "command": "echo out", "network": true });
+    let seen = b.mission_at(
+        Autonomy::Alone,
+        true,
+        &[
+            command(&format!("cat {}", at(".env"))),
+            command(&format!("echo new > {}", at("new"))),
+            build,
+            command("echo kept > made && cat build.rs"),
+            serde_json::json!({ "tool": "run_tests", "command": "echo test adds ... ok" }),
+            online,
+            command("echo after"),
+        ],
+        Approval::Refused,
+    );
+    assert_eq!(seen.asked, [Copying::Walled { online: true }]);
+    let worked: Vec<bool> = seen.results.iter().take(7).map(|(ok, _)| *ok).collect();
+    let expected = [false, false, true, true, true, false, true];
+    assert_eq!(worked, expected, "{:?}", seen.results);
+    assert!(!seen.results[0].1.contains(PRIVATE));
+    // It is all there to be read, and nothing of it is in the project.
+    assert_eq!(seen.changed, ["build.rs", "made"]);
+    for path in ["new", "build.rs", "made"] {
+        assert!(!b.root.join(path).exists(), "{path}");
+    }
+    assert!(seen.first.contains("You work without the person"));
+    assert!(!seen.first.contains("once the person allows it"));
+}
+
+/// Where the system has no wall, each command is asked about as before.
+fn without_a_wall_it_is_not_alone() {
+    let b = Bench::new("open");
+    let actions = [command("echo one"), command("echo two")];
+    let seen = b.mission_at(Autonomy::Alone, false, &actions, Approval::Once);
+    assert_eq!(seen.asked, [Copying::Aside, Copying::Aside]);
+    assert!(!seen.first.contains("You work without the person"));
 }
 
 fn the_network_is_asked_of_the_person() {

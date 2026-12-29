@@ -100,6 +100,9 @@ pub enum Wish {
         /// Something the program can change has no copy that the person was
         /// not told of.
         at_risk: bool,
+        /// It is behind the wall of the system, in a copy that the person
+        /// reviews, and without the network of the computer.
+        enclosed: bool,
     },
     /// Give the text of a file to a model.
     Send {
@@ -120,8 +123,8 @@ pub enum Wish {
 }
 
 /// How far an agent goes by itself, as the person chose for its mission. A
-/// level takes from what the rule allows, and never adds to it: see
-/// [`held_back`].
+/// level takes from what the rule allows: see [`held_back`]. Only the last
+/// one is also a yes, given once for one question: see [`agreed_before`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Autonomy {
     /// It reads, explains and advises: it changes nothing, and runs nothing.
@@ -130,11 +133,24 @@ pub enum Autonomy {
     Propose,
     /// It changes the files and runs what the person agrees to.
     Act,
+    /// The same, in a copy, and what runs behind the wall of the system runs
+    /// without a question.
+    Alone,
 }
 
 impl Autonomy {
     /// Each of them, from the one that may the least.
-    pub const ALL: [Autonomy; 3] = [Autonomy::Advise, Autonomy::Propose, Autonomy::Act];
+    pub const ALL: [Autonomy; 4] = [
+        Autonomy::Advise,
+        Autonomy::Propose,
+        Autonomy::Act,
+        Autonomy::Alone,
+    ];
+
+    /// Whether it changes files and runs programs, once allowed.
+    pub fn acts(self) -> bool {
+        self >= Autonomy::Act
+    }
 }
 
 /// What an agent is there for. As a level, it takes from what the rule
@@ -222,7 +238,7 @@ impl Specialty {
             | Specialty::Developer
             | Specialty::Debug
             | Specialty::Tests
-            | Specialty::Performance => Autonomy::Act,
+            | Specialty::Performance => Autonomy::Alone,
         }
     }
 
@@ -345,12 +361,26 @@ pub fn held_back(level: Autonomy, given: bool, wish: &Wish) -> Option<Why> {
     }
 }
 
+/// What the person said yes to when they chose this level: what is enclosed
+/// touches nothing but a copy, and they review it before it comes out. Nothing
+/// else, whatever the level.
+pub fn agreed_before(level: Autonomy, wish: &Wish) -> Option<Why> {
+    match (level, *wish) {
+        (Autonomy::Alone, Wish::Run { enclosed: true, .. }) => Some(Why::Command),
+        _ => None,
+    }
+}
+
 /// What the rule says to an agent whose mission has this level: what
 /// [`decide`] says, or a refusal.
 pub fn decide_at(level: Autonomy, given: bool, who: Actor, wish: &Wish, agreed: &[Why]) -> Answer {
     match refusal(who, wish).or_else(|| held_back(level, given, wish)) {
         Some(why) => Answer::Refused(why),
-        None => decide(who, wish, agreed),
+        None => {
+            let mut agreed = agreed.to_vec();
+            agreed.extend(agreed_before(level, wish));
+            decide(who, wish, &agreed)
+        }
     }
 }
 

@@ -364,7 +364,8 @@ pub enum Update {
 fn system(task: &Task, others: bool, semantic: bool, ws: &Workspace, servers: &str) -> String {
     let specialty = task.reach.specialty;
     let level = task.reach.level;
-    let acts = level == Autonomy::Act;
+    let acts = level.acts();
+    let alone = level == Autonomy::Alone && ws.is_walled();
     let (os, shell) = match ws.is_elsewhere() {
         // The containers of a project are of Linux.
         true => ("linux", "sh"),
@@ -431,8 +432,12 @@ Rules:
             String::new()
         } else {
             format!(
-                "- {{\"tool\":\"run_tests\",\"path\":\"src/cart.rs\"}}: runs the tests about a file (all of them without path) with the runner of the project, once the person allows it; with \"command\" instead, the command the project runs its tests with, when it has its own. Says what passed and failed, what changed since your first run of the same tests, and what Test Radar knows of them: unstable, slow. For a script of a shell, it checks its syntax without running it, then the tests of bats and ShellCheck when they are there: never run the script itself to prove a change.\n- {{\"tool\":\"run\",\"command\":\"cargo test\"}}: runs a command with {shell} at the root, on {os}, for {limit} s at most, once the person allows it. To build, test, format, check. Never something that waits for input or never ends (a server, a watcher).\n",
-                limit = COMMAND_LIMIT.as_secs()
+                "- {{\"tool\":\"run_tests\",\"path\":\"src/cart.rs\"}}: runs the tests about a file (all of them without path) with the runner of the project{once}; with \"command\" instead, the command the project runs its tests with, when it has its own. Says what passed and failed, what changed since your first run of the same tests, and what Test Radar knows of them: unstable, slow. For a script of a shell, it checks its syntax without running it, then the tests of bats and ShellCheck when they are there: never run the script itself to prove a change.\n- {{\"tool\":\"run\",\"command\":\"cargo test\"}}: runs a command with {shell} at the root, on {os}, for {limit} s at most{once}. To build, test, format, check. Never something that waits for input or never ends (a server, a watcher).\n",
+                limit = COMMAND_LIMIT.as_secs(),
+                once = match alone {
+                    true => "",
+                    false => ", once the person allows it",
+                },
             )
         },
         after = if level == Autonomy::Advise {
@@ -449,7 +454,10 @@ Rules:
         copied = match (ws.is_copy(), ws.is_walled()) {
             (false, _) => String::new(),
             (true, false) => IN_COPY.to_owned(),
-            (true, true) => format!("{IN_COPY}{WALLED}"),
+            (true, true) => {
+                let alone = if alone { ALONE } else { "" };
+                format!("{IN_COPY}{WALLED}{alone}")
+            }
         },
         there = match (&task.elsewhere, ws.is_elsewhere()) {
             _ if !acts || !task.commands.may_run() => "",
@@ -535,6 +543,9 @@ const IN_TWIN: &str = "- Commands and tests run in a container made for this cop
 
 /// What the model is told of it when its work is in a copy.
 const NOT_IN_CONTAINER: &str = "- The project has a development container, and the commands of this copy do not run in it, but on the computer of the person: a tool or a version may be missing. When one is, say so in the summary; do not install it for the whole computer.\n";
+
+/// What the model is told of a mission that goes on without the person.
+const ALONE: &str = "- You work without the person: commands and tests start at once, and nobody answers until the end, except for \"network\": true, that waits for them. Ask for the network only when nothing else can do. Go to the end by yourself: when something fails, find out why and correct it. The person reviews every change before it reaches the project.\n";
 
 /// What the model is told of a wall.
 const WALLED: &str = "- Commands and tests run behind a wall. They write only in the copy, in $HOME and in $TMPDIR, which are empty folders of their own; they read neither the files nor the keys of the person; they have no network, but for the servers they start themselves. A \"permission denied\" out of the copy is this wall: do not look for a way around it. When a command needs the Internet, to install packages for example, add \"network\":true to its action: the person is told, and decides.\n";
@@ -1746,7 +1757,10 @@ fn allowed_file(
         path,
         matches!(wish(rule::here(), Backup::Later), Wish::Delete(..)),
     )?;
-    let copy = match ws.is_reviewed() {
+    // Alone, what would run it is behind the wall too, and it is not ticked
+    // for the person at the end.
+    let alone = ws.is_copy() && ws.is_walled() && ws.level() == Autonomy::Alone;
+    let copy = match ws.is_reviewed() || alone {
         true => Backup::Reviewed,
         false => Backup::Later,
     };

@@ -43,7 +43,7 @@ pub(crate) fn legs(reach: &Reach, then: &[Specialty], in_copy: bool) -> Vec<Reac
     all.extend(then.iter().take(MOST - 1));
     let most = match all.len() > 1 && !in_copy {
         true => Autonomy::Propose,
-        false => Autonomy::Act,
+        false => Autonomy::Alone,
     };
     let each = all.into_iter().map(|specialty| {
         let leg = Reach {
@@ -104,7 +104,7 @@ impl Relay {
 
     /// Whether any of them acts.
     pub(crate) fn acts(&self) -> bool {
-        self.legs.iter().any(|leg| leg.level == Autonomy::Act)
+        self.legs.iter().any(|leg| leg.level.acts())
     }
 
     /// The one the whole mission is judged by, of those that worked: the last
@@ -268,7 +268,7 @@ mod tests {
                     // accepts it: never in the project itself.
                     assert!(in_copy || leg.level < Autonomy::Act);
                 }
-                assert_eq!(relay.acts(), in_copy && level == Autonomy::Act);
+                assert_eq!(relay.acts(), in_copy && level.acts());
             }
         }
         let alone = legs(&Reach::at(Autonomy::Act), &[], false);

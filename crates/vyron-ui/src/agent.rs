@@ -182,6 +182,8 @@ impl Workbench {
         let specialty = self.ai.assistant.specialty;
         let then = self.ai.assistant.then.clone();
         let chosen = vyron_panels::mission::autonomy(&self.config.settings.ai);
+        let container = self.running.rooms.room(&root).is_some();
+        let chosen = vyron_panels::mission::here(chosen, self.app.wall.is_some(), container);
         let reach = Reach {
             level: chosen.min(vyron_agent::relay::most(specialty, &then)),
             folders: self.state.agent_folders(&root).to_vec(),
@@ -210,13 +212,12 @@ impl Workbench {
         // several agents do one after the other is accepted at the end.
         let compared = self.ai.assistant.other.is_some() || !then.is_empty();
         // What one that writes tests changes beside them stays in its copy.
-        let compared = compared || specialty == Specialty::Tests;
+        let compared = compared || specialty == Specialty::Tests || chosen == Autonomy::Alone;
         // Beside others, it does not write under them.
         let claims = self.team_of(&root);
         let compared = compared || claims.at_work() > 0;
-        let aside =
-            reach.level == Autonomy::Act && (compared || self.config.settings.ai.agent_copy);
-        let acts = reach.level == Autonomy::Act;
+        let aside = reach.level.acts() && (compared || self.config.settings.ai.agent_copy);
+        let acts = reach.level.acts();
         let copy = aside.then(|| self.agent_copies());
         let wall = self.app.wall.clone();
         let elsewhere = self.running.rooms.room(&root);

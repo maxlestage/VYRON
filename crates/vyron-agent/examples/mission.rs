@@ -52,6 +52,7 @@ fn main() -> ExitCode {
     let level = match level.as_str() {
         "1" => Autonomy::Advise,
         "2" => Autonomy::Propose,
+        "4" => Autonomy::Alone,
         _ => Autonomy::Act,
     };
     let Some(specialty) = Specialty::from_id(agent) else {
@@ -92,7 +93,7 @@ fn main() -> ExitCode {
         runs: Default::default(),
         among: None,
         servers: Vec::new(),
-        copy: (level == Autonomy::Act).then(|| Store {
+        copy: level.acts().then(|| Store {
             folder: out.join(".work"),
             away: None,
         }),

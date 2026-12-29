@@ -6,7 +6,7 @@
 
 | Contrat | Version | Ce que c'est | Qui compte dessus | Sa page |
 |---|---|---|---|---|
-| `platform-names` | 4.1 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
+| `platform-names` | 5.0 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `platform-events` | 1.2 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
 | `extension-api` | 1.9 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Écrire une extension](../guides/fr/write-an-extension.md) |
 | `extension-catalog` | 1.4 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
@@ -15,7 +15,7 @@
 | `extension-data` | 1.0 | `extensions-kept/`, ce que chaque extension garde : un dossier par extension, un fichier pour tous les projets et un par projet | VYRON | [Écrire une extension](../guides/fr/write-an-extension.md#garder-des-données) |
 | `extension-uses` | 1.0 | `extensions-used/`, ce que chaque extension a fait de ses permissions : un dossier par extension, un fichier dedans | VYRON | [Le guide des extensions](../guides/fr/extensions.md#ce-quelle-a-fait-de-ses-droits) |
 | `update` | 1.0 | Le fichier signé `vyron-update.json` d'une version | VYRON et la publication | [Ce qu'une version doit passer](../quality/release-criteria.md) |
-| `settings` | 1.13 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
+| `settings` | 1.14 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
 | `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
 | `project-workflows` | 1.8 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
@@ -163,3 +163,5 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `extension-choices` | 1.2 | 29/12/2026 | `from`, facultatif : l'adresse du catalogue ajouté dont vient l'extension (P9-06). Sans elle, l'extension vient d'un dossier, de VYRON ou de son catalogue |
 | `extension-catalog` | 1.4 | 29/12/2026 | Rien de nouveau dans le fichier : VYRON retient, une fois le catalogue lu, l'adresse d'où il vient (P9-06) |
 | `settings` | 1.13 | 29/12/2026 | `terminal.theme`, facultatif : le nom du thème du terminal, une palette ou un thème de VYRON. Vide ou inconnu, le terminal suit VYRON. Seulement dans vos réglages : un projet n'en décide pas |
+| `settings` | 1.14 | 29/12/2026 | `ai.agent_alone`, facultatif : le niveau 4, seul dans une copie et derrière le mur (P2-10, P2-11). Un VYRON plus ancien l'ignore et demande avant chaque commande |
+| `platform-names` | 5.0 | 29/12/2026 | Le niveau `Autonomy::Alone`, et `enclosed` dans `Wish::Run` : derrière le mur, dans une copie, sans Internet. Chaque partie qui demande à lancer un programme dit ce qu'il en est |

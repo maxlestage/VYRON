@@ -48,21 +48,32 @@ pub fn autonomy(ai: &AiSettings) -> Autonomy {
     match (ai.agent_advice, ai.agent_review) {
         (true, _) => Autonomy::Advise,
         (false, true) => Autonomy::Propose,
+        (false, false) if ai.agent_alone => Autonomy::Alone,
         (false, false) => Autonomy::Act,
+    }
+}
+
+/// How far a mission goes here: alone only where the system puts up a wall
+/// around its commands. Those of a container have none.
+pub fn here(level: Autonomy, walled: bool, container: bool) -> Autonomy {
+    match walled && !container {
+        true => level,
+        false => level.min(Autonomy::Act),
     }
 }
 
 /// Keeps how far a mission goes in the settings.
 pub fn choose(ai: &mut AiSettings, level: Autonomy) {
     ai.agent_advice = level == Autonomy::Advise;
-    ai.agent_review = level != Autonomy::Act;
+    ai.agent_review = !level.acts();
+    ai.agent_alone = level == Autonomy::Alone;
 }
 
 /// The level the button beside the agent gives: review first, or not any
 /// more. From the lowest it goes up one at a time.
 pub fn next(level: Autonomy) -> Autonomy {
     match level {
-        Autonomy::Advise | Autonomy::Act => Autonomy::Propose,
+        Autonomy::Advise | Autonomy::Act | Autonomy::Alone => Autonomy::Propose,
         Autonomy::Propose => Autonomy::Act,
     }
 }
@@ -73,6 +84,7 @@ pub fn level(level: Autonomy, t: &Strings) -> (&'static str, &'static str) {
         Autonomy::Advise => (t.mission_level_1, t.mission_level_1_hint),
         Autonomy::Propose => (t.mission_level_2, t.agent_review_hint),
         Autonomy::Act => (t.mission_level_3, t.mission_level_3_hint),
+        Autonomy::Alone => (t.mission_level_4, t.mission_level_4_hint),
     }
 }
 
@@ -169,7 +181,7 @@ fn all(mission: &Mission, t: &Strings) -> String {
     // What its level never does has no limit to tell.
     let limits = LIMITS.iter().filter(|limit| match limit {
         Limit::Files => mission.goes() != Autonomy::Advise,
-        Limit::Commands => mission.goes() == Autonomy::Act,
+        Limit::Commands => mission.goes().acts(),
         _ => true,
     });
     let each = copy
@@ -225,14 +237,16 @@ impl Mission<'_> {
     /// Whether a copy is made: only what acts needs one.
     fn is_copied(&self) -> bool {
         let copied = self.in_copy || self.has_no_choice();
-        copied && self.goes() == Autonomy::Act
+        copied && self.goes().acts()
     }
 
     /// Whether it acts in a copy whatever the person chose: several agents
     /// work on the same changes before the person accepts them, and one that
-    /// writes tests leaves the rest there.
+    /// writes tests leaves the rest there. One that goes on alone too.
     fn has_no_choice(&self) -> bool {
-        !self.then.is_empty() || self.specialty == Specialty::Tests
+        !self.then.is_empty()
+            || self.specialty == Specialty::Tests
+            || self.goes() == Autonomy::Alone
     }
 
     /// How far it goes: as chosen, and no further than its agents.
@@ -241,7 +255,8 @@ impl Mission<'_> {
     }
 
     fn most(&self) -> Autonomy {
-        relay::most(self.specialty, self.then)
+        let most = relay::most(self.specialty, self.then);
+        here(most, self.walled, self.container)
     }
 
     /// Its agents, in their order.
@@ -421,7 +436,7 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
         }
     });
     // Without a choice, it is told that it works in a copy.
-    if mission.goes() == Autonomy::Act && !mission.has_no_choice() {
+    if mission.goes().acts() && !mission.has_no_choice() {
         ui.horizontal_wrapped(|ui| {
             for (copy, text) in [(false, t.mission_in_project), (true, t.mission_in_copy)] {
                 let text = RichText::new(text).size(11.5);
@@ -439,11 +454,14 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
                 (false, true) => t.mission_copy_walled,
                 (false, false) => t.mission_copy_open,
             };
-            format!("{} {kept}", t.mission_in_copy_hint)
+            match mission.goes() == Autonomy::Alone {
+                true => format!("{} {kept}", t.mission_level_4_hint),
+                false => format!("{} {kept}", t.mission_in_copy_hint),
+            }
         }
         false => {
             let detail = level(mission.goes(), t).1;
-            match mission.container && mission.goes() == Autonomy::Act {
+            match mission.container && mission.goes().acts() {
                 true => format!("{detail} {}", t.mission_there),
                 false => detail.to_owned(),
             }
@@ -464,18 +482,20 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
     title(ui, t.mission_tools);
     let runs = match (mission.goes(), mission.held) {
         (Autonomy::Advise | Autonomy::Propose, _) => t.mission_runs_not,
-        (Autonomy::Act, true) => t.mission_runs_held,
+        (Autonomy::Act | Autonomy::Alone, true) => t.mission_runs_held,
         (Autonomy::Act, false) => t.mission_runs,
+        (Autonomy::Alone, false) => t.mission_runs_alone,
     };
     let writes = match mission.goes() {
         Autonomy::Advise => t.mission_writes_not,
-        Autonomy::Act if !mission.then.is_empty() => t.mission_writes_copy,
+        Autonomy::Act | Autonomy::Alone if !mission.then.is_empty() => t.mission_writes_copy,
         Autonomy::Propose if !mission.then.is_empty() => t.mission_proposes,
         _ if mission.specialty == Specialty::Tests => t.mission_writes_tests,
         _ if mission.specialty == Specialty::Documentation => t.mission_writes_documents,
         _ if mission.specialty == Specialty::Release => t.mission_writes_release,
         Autonomy::Propose => t.mission_proposes,
         Autonomy::Act if mission.in_copy => t.mission_writes_copy,
+        Autonomy::Alone => t.mission_writes_copy,
         Autonomy::Act => t.mission_writes,
     };
     let reads = match mission.is_copied() {
@@ -784,6 +804,52 @@ mod tests {
         }
     }
 
+    /// The last level is offered where the system has a wall, and nowhere else;
+    /// what it does without a question is read before it starts.
+    #[test]
+    fn it_works_alone_only_behind_a_wall() {
+        let mut stage = on_stage(About {
+            open: true,
+            autonomy: Autonomy::Alone,
+            ..About::default()
+        });
+        stage.tall(4000.0);
+        // Chosen on another computer, or before: here it asks.
+        for (walled, container) in [(false, false), (true, true)] {
+            (stage.view().walled, stage.view().container) = (walled, container);
+            stage.draw();
+            stage.assert_shows(&["Mission: level 3, it acts", "each one if you agree"]);
+            stage.assert_hides(&["level 4"]);
+        }
+        (stage.view().walled, stage.view().container) = (true, false);
+        stage.draw();
+        stage.assert_shows(&[
+            "Mission: level 4, it works alone",
+            "In a copy\u{a0}· Steps: 40",
+            "The agent goes to the end without you",
+            "Your project only changes with what you accept at the end.",
+            "they read neither your other files nor your keys",
+            "behind the wall, without asking you",
+            "You review everything at the end.",
+        ]);
+        // The copy is not a choice.
+        stage.assert_hides(&["In the project", "each one if you agree"]);
+        stage.view().held = true;
+        stage.draw();
+        stage.assert_shows(&["this folder is not trusted yet"]);
+        stage.view().held = false;
+        // No agent goes further than its work.
+        stage.view().specialty = Specialty::Documentation;
+        stage.draw();
+        stage.assert_shows(&["level 2, it proposes"]);
+        stage.assert_hides(&["level 3", "level 4"]);
+        stage.view().specialty = Specialty::General;
+        stage.view().autonomy = Autonomy::Act;
+        stage.draw();
+        stage.click("level 4, it works alone");
+        assert_eq!(stage.view().changed, [Change::Level(Autonomy::Alone)]);
+    }
+
     /// The person chooses who does it, and reads what that one never does,
     /// whatever the level kept in the settings.
     #[test]
@@ -957,8 +1023,14 @@ mod tests {
             let mut ai = AiSettings::default();
             choose(&mut ai, level);
             assert_eq!(autonomy(&ai), level);
-            assert_eq!(ai.agent_review, level != Autonomy::Act);
+            assert_eq!(ai.agent_review, !level.acts());
+            // One that does not know the last level asks, as at the third.
+            assert_eq!(ai.agent_alone, level == Autonomy::Alone);
         }
+        let mut ai = AiSettings::default();
+        choose(&mut ai, Autonomy::Alone);
+        choose(&mut ai, next(Autonomy::Alone));
+        assert_eq!(autonomy(&ai), Autonomy::Propose);
         assert_eq!(autonomy(&AiSettings::default()), Autonomy::Act);
     }
 

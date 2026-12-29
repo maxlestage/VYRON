@@ -78,11 +78,14 @@ fn wishes() -> Vec<Wish> {
     for trusted in BOTH {
         for late in BOTH {
             for at_risk in BOTH {
-                all.push(Wish::Run {
-                    trusted,
-                    late,
-                    at_risk,
-                });
+                for enclosed in BOTH {
+                    all.push(Wish::Run {
+                        trusted,
+                        late,
+                        at_risk,
+                        enclosed,
+                    });
+                }
             }
         }
     }
@@ -180,21 +183,31 @@ fn worse(wish: Wish) -> Vec<Wish> {
             trusted,
             late,
             at_risk,
+            enclosed,
         } => vec![
             Wish::Run {
                 trusted: false,
                 late,
                 at_risk,
+                enclosed,
             },
             Wish::Run {
                 trusted,
                 late: true,
                 at_risk,
+                enclosed,
             },
             Wish::Run {
                 trusted,
                 late,
                 at_risk: true,
+                enclosed,
+            },
+            Wish::Run {
+                trusted,
+                late,
+                at_risk,
+                enclosed: false,
             },
         ],
     }
@@ -278,11 +291,12 @@ fn nothing_runs_without_trust() {
 }
 
 /// Whatever was agreed to: at each level, an agent is told what the rule
-/// says, or no. Going up a level gives nothing the rule does not.
+/// says, or no. Going up a level gives nothing the rule does not; the last one
+/// is read below.
 #[test]
 fn a_level_only_takes_away() {
     for wish in wishes() {
-        for level in Autonomy::ALL {
+        for level in [Autonomy::Advise, Autonomy::Propose, Autonomy::Act] {
             for given in BOTH {
                 for agreed in [&[][..], &[Why::Command], &[Why::RunsCode], &WHYS] {
                     let alone = decide(Actor::Agent, &wish, agreed);
@@ -299,6 +313,42 @@ fn a_level_only_takes_away() {
         let top = decide_at(Autonomy::Act, true, Actor::Agent, &wish, &[]);
         assert_eq!(top, decide(Actor::Agent, &wish, &[]), "{wish:?}");
     }
+}
+
+/// The last level answers one question in the place of the person, and one
+/// only: whether a program starts behind the wall, in a copy, without the
+/// network. All the rest is asked or refused as at the level before.
+#[test]
+fn the_last_level_answers_one_question() {
+    let mut answered = 0;
+    for wish in wishes() {
+        for given in BOTH {
+            for agreed in [&[][..], &[Why::Command], &[Why::NoCopy], &WHYS] {
+                let at = |level| decide_at(level, given, Actor::Agent, &wish, agreed);
+                let (before, alone) = (at(Autonomy::Act), at(Autonomy::Alone));
+                if alone == before {
+                    continue;
+                }
+                answered += 1;
+                assert_eq!(before, Answer::Ask(Why::Command), "{wish:?}");
+                let Wish::Run {
+                    trusted: true,
+                    late: false,
+                    enclosed: true,
+                    at_risk,
+                } = wish
+                else {
+                    panic!("{wish:?}: {before:?}, then {alone:?}");
+                };
+                let left = match at_risk && !agreed.contains(&Why::NoCopy) {
+                    true => Answer::Ask(Why::NoCopy),
+                    false => Answer::Allowed,
+                };
+                assert_eq!(alone, left, "{wish:?}");
+            }
+        }
+    }
+    assert!(answered > 0);
 }
 
 /// As a level, what an agent is there for gives nothing: it only refuses.
@@ -360,7 +410,7 @@ fn an_agent_keeps_to_its_work() {
         };
         let held = |wish: &Wish| each.held_back(all, wish).is_some();
         let held = wishes().iter().any(held);
-        assert_eq!(held, each.most() != Autonomy::Act, "{each:?}");
+        assert_eq!(held, each.most() != Autonomy::Alone, "{each:?}");
     }
 }
 

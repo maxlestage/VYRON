@@ -8121,6 +8121,10 @@ pub struct Strings {
     /// Third level: it works in the project, what is risky is asked.
     pub mission_level_3: &'static str,
     pub mission_level_3_hint: &'static str,
+    /// The last one, behind the wall of the system.
+    pub mission_level_4: &'static str,
+    /// What it means.
+    pub mission_level_4_hint: &'static str,
     /// Where a mission that acts works.
     pub mission_in_project: &'static str,
     /// The same, beside the project.
@@ -8160,6 +8164,8 @@ pub struct Strings {
     pub mission_writes_not: &'static str,
     pub mission_proposes: &'static str,
     pub mission_runs: &'static str,
+    /// The same for a mission that goes on alone.
+    pub mission_runs_alone: &'static str,
     pub mission_runs_not: &'static str,
     pub mission_runs_held: &'static str,
     pub mission_limits: &'static str,

@@ -48,7 +48,7 @@ Si une partie qui compte ne peut pas être posée, **la commande n'est pas lanc�
 - **La place et le temps du processeur** ne sont pas comptés : une commande peut remplir le disque. Elle a une durée maximale, et vous pouvez l'arrêter.
 - **Une faille du noyau** ouvrirait le mur. Gardez votre système à jour.
 - **Un agent externe** n'est pas derrière ce mur : il a besoin de votre compte chez son fournisseur.
-- **Le niveau 4**, où l'agent lance ses commandes sans demander, n'est pas encore ouvert.
+- **Le niveau 4** s'appuie dessus : l'agent y lance ses commandes sans demander, sauf avec Internet ([les niveaux](../ai/autonomy-levels.md#le-niveau-4)).
 
 ## Ce qui empêche un retour en arrière
 - `nothing_leaves_the_wall` : un programme hostile essaie de lire une clé, d'écrire hors de la copie, de joindre un serveur, de regarder un autre programme. Tout échoue.

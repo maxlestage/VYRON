@@ -519,6 +519,10 @@ pub struct AiSettings {
     /// accepts or refuses its changes at the end. Off by default: a copy has
     /// neither what Git ignores nor the packages installed.
     pub agent_copy: bool,
+    /// A mission that acts goes on alone: in a copy, whatever `agent_copy` says,
+    /// and its commands start without a question behind the wall of the system.
+    /// Where there is no wall, each is asked about.
+    pub agent_alone: bool,
     /// The agent of the panel: empty, that of VYRON; otherwise the name of
     /// one of `external`.
     pub agent: String,
@@ -728,6 +732,7 @@ impl Default for AiSettings {
             agent_review: false,
             agent_advice: false,
             agent_copy: false,
+            agent_alone: false,
             agent: String::new(),
             mission: MissionSettings::default(),
             external: Vec::new(),

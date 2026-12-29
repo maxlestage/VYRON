@@ -927,6 +927,11 @@ impl Workspace {
         }
     }
 
+    /// How far the mission goes by itself.
+    pub(crate) fn level(&self) -> Autonomy {
+        self.reach.level
+    }
+
     /// Whether a file that is there is read-only by the settings of the person.
     fn is_kept_as_it_is(&self, full: &Path, rel: &str) -> bool {
         let files = self.sources.read_only.as_ref();

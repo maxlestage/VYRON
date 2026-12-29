@@ -60,6 +60,7 @@ const fn run(trusted: bool, late: bool, at_risk: bool) -> Wish {
         trusted,
         late,
         at_risk,
+        enclosed: false,
     }
 }
 

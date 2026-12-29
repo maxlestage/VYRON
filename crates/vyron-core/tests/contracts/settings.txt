@@ -1,7 +1,8 @@
-version 1.13
+version 1.14
 AiSettings.addresses: BTreeMap<String,String>
 AiSettings.agent: String
 AiSettings.agent_advice: bool
+AiSettings.agent_alone: bool
 AiSettings.agent_copy: bool
 AiSettings.agent_review: bool
 AiSettings.embeddings: String

@@ -14,6 +14,7 @@ pub(crate) fn may_run(trusted: bool) -> bool {
         trusted,
         late: false,
         at_risk: false,
+        enclosed: false,
     })
 }
 

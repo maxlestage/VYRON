@@ -3,7 +3,7 @@
 *P2-08, P2-09 et P2-15 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 27/12/2026. Le code : `crates/vyron-platform-core/src/permission.rs` (la règle), `crates/vyron-agent/src/rule.rs` et `tools.rs` (où elle arrête), `crates/vyron-panels/src/mission.rs` (où vous choisissez), `crates/vyron-agent/src/aside.rs` (la copie).*
 
 ## La règle
-**Un niveau retire des droits ; il n'en donne jamais.** Ce que l'agent peut faire est décidé par une seule règle, la même pour tous les outils. Le niveau passe après elle : il répond comme elle, ou il refuse. Monter de niveau ne peut donc pas ouvrir un fichier que la règle ferme, ni supprimer une question qu'elle pose.
+**Un niveau retire des droits ; il n'en donne jamais**, sauf une seule réponse, dite plus bas : au niveau 4, vous avez accepté d'avance ce qui tourne derrière le mur. Ce que l'agent peut faire est décidé par une seule règle, la même pour tous les outils. Le niveau passe après elle : il répond comme elle, ou il refuse. Monter de niveau ne peut donc pas ouvrir un fichier que la règle ferme, ni supprimer une question qu'elle pose.
 
 ## Les niveaux
 | Niveau | Ce que fait l'agent seul | Ce qui est refusé, quoi qu'il essaie |
@@ -11,10 +11,18 @@
 | 1. Elle conseille | lire, chercher, expliquer | changer un fichier, lancer un programme |
 | 2. Elle propose | la même chose, et préparer des changements | écrire sur le disque, lancer un programme |
 | 3. Elle agit | changer les fichiers des dossiers que vous lui donnez | changer un fichier ailleurs |
-| 4. Elle travaille seule | — | pas encore ouvert : il lui faut un vrai mur autour de sa copie. Il est là sous Linux et macOS ([le mur](../security/sandboxing.md)) ; Windows : P2-12 |
+| 4. Elle travaille seule | dans une copie : changer les fichiers des dossiers donnés, lancer ses commandes et ses tests derrière [le mur](../security/sandboxing.md) | la même chose qu'au niveau 3 ; et rien n'entre dans le projet avant votre relecture |
 | 5. Plusieurs agents | — | pas encore ouvert : VYRON ne partage pas une mission seul. Vous pouvez déjà en confier plusieurs à la fois, chacune à son niveau, ou en faire passer une d'un agent au suivant, dans l'ordre que vous choisissez : [plusieurs agents](multi-agent-system.md) |
 
 Au niveau 3, une commande, un fichier privé et un fichier qui exécute du code demandent encore votre accord, un par un.
+
+## Le niveau 4
+Choisir ce niveau, c'est répondre d'avance à **une** question : « cette commande peut-elle partir ? », et seulement quand elle est **derrière le mur, dans la copie, sans Internet**. Une commande n'y lit ni vos fichiers ni vos clés, et ne change que la copie, que vous relisez.
+
+- **Ce qui vous est encore demandé** : Internet, vos serveurs d'outils, une limite atteinte. L'agent attend alors votre réponse ; VYRON vous prévient si vous êtes dans une autre fenêtre.
+- **Un fichier qui exécute du code** se change sans question dans la copie. À la relecture, il n'est pas coché d'avance.
+- **Où il existe** : sous Linux et macOS, quand le système a son mur. Ailleurs, sous Windows ou dans un conteneur de développement, il n'est pas proposé ; un réglage venu d'un autre ordinateur se comporte alors comme le niveau 3.
+- **Ses limites sont celles de toute mission** : étapes, temps, jetons, fichiers, commandes. La place prise sur le disque n'est pas comptée.
 
 ## Les rôles
 Sous la question, vous choisissez aussi à qui la mission est donnée. Comme un niveau, un rôle retire des droits et n'en donne jamais.
@@ -49,7 +57,7 @@ Sans choix de votre part, une mission a tout le projet. Vous pouvez la limiter �
 Le chemin comparé est le vrai : un lien dans un dossier donné ne mène pas dehors, et un dossier qui sort du projet ne donne rien.
 
 ## Dans le projet, ou dans une copie
-Au niveau 3, vous choisissez où l'agent travaille. **Dans le projet**, chaque changement est écrit tout de suite, et s'annule. **Dans une copie**, il change les fichiers et lance les tests à côté ; à la fin, VYRON compare, et vous relisez : rien n'est écrit avant votre accord.
+Au niveau 4, c'est toujours une copie. Au niveau 3, vous choisissez où l'agent travaille. **Dans le projet**, chaque changement est écrit tout de suite, et s'annule. **Dans une copie**, il change les fichiers et lance les tests à côté ; à la fin, VYRON compare, et vous relisez : rien n'est écrit avant votre accord.
 
 - **Ce que la copie n'a pas** : les fichiers privés, `.git`, ce que Git ignore, et ce qu'un outil peut refaire (un environnement Python, un cache marqué comme tel). La liste est montrée au début. Si les tests ont besoin de paquets, l'agent demande de les y installer.
 - **Ce qui ne revient pas** : ces mêmes fichiers, et ce qu'une commande change hors des dossiers donnés. Chacun est nommé.
@@ -70,7 +78,9 @@ Le modèle est aussi prévenu, et ne reçoit pas les outils qui ne lui serviraie
 - **Le niveau ne change pas en route** : il vaut pour la mission entière. Arrêtez-la pour en choisir un autre.
 
 ## Ce qui empêche un retour en arrière
-- `a_level_only_takes_away` : pour tout ce qui peut être voulu, à chaque niveau, la réponse est celle de la règle ou un refus.
+- `a_level_only_takes_away` : pour tout ce qui peut être voulu, aux trois premiers niveaux, la réponse est celle de la règle ou un refus.
+- `the_last_level_answers_one_question` : le quatrième ne répond à votre place qu'à une question, et la réponse au reste est celle du troisième.
+- `alone_it_asks_for_the_network_only`, `without_a_wall_it_is_not_alone` : une mission entière avec le vrai mur, où personne n'est là pour répondre.
 - `each_level_keeps_its_promise` : aucun accord ne fait dépasser un niveau.
 - `a_mission_that_advises_changes_nothing`, `a_mission_that_proposes_leaves_the_disk_alone`, `a_mission_that_acts_stays_in_its_folders` : un faux modèle essaie tout, et l'accord est toujours donné.
 - `an_agent_keeps_to_its_work` : un rôle ne fait que refuser, quoi qu'il soit voulu.

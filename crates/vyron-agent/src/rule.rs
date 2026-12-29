@@ -2,7 +2,7 @@
 //! its own words.
 
 use vyron_platform_core::permission::{
-    Actor, Answer, Lock, Place, Why, decide, held_back, refusal,
+    Actor, Answer, Lock, Place, Why, decide, decide_at, held_back, refusal,
 };
 pub use vyron_platform_core::permission::{Autonomy, Specialty};
 pub(crate) use vyron_platform_core::permission::{Backup, Kind, Target, Wish};
@@ -142,6 +142,18 @@ pub(crate) fn may_propose(in_copy: bool) -> bool {
     decide(Actor::External, &Wish::Write(target, Backup::Reviewed), &[]) == Answer::Allowed
 }
 
+/// Whether a command starts without a question, in the copy of a mission that
+/// goes on alone: `enclosed` behind the wall, without the network.
+pub(crate) fn may_go_alone(level: Autonomy, enclosed: bool) -> bool {
+    let wish = Wish::Run {
+        trusted: true,
+        late: false,
+        at_risk: false,
+        enclosed,
+    };
+    decide_at(level, true, Actor::Agent, &wish, &[]) == Answer::Allowed
+}
+
 /// Whether a command the person said yes to starts: not while something it
 /// can change has no copy that they were not told of.
 pub(crate) fn may_go_on(told_of_all: bool) -> bool {
@@ -154,5 +166,6 @@ fn run(trusted: bool, late: bool, at_risk: bool) -> Wish {
         trusted,
         late,
         at_risk,
+        enclosed: false,
     }
 }

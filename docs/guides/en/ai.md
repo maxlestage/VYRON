@@ -40,7 +40,7 @@ The *Agent* toggle by the question gives it a task. It reads, searches and edits
 
 Before it starts, *Mission* under the question tells how far it goes: the objective, the level, the folders, what it may use and its limits. You set these limits right there: steps, time, tokens, files changed, commands and tests. At one of them, it stops and asks you: *Go on* gives it as much again, *End here* keeps what is done. The time you take to answer does not count.
 
-The level says what the agent may do, and VYRON stops it when it tries more. At level 1, it advises: it changes no file and runs nothing. At level 2, it proposes, and you accept each change. At level 3, it acts, and still asks you before a command, a private file or a file that runs code.
+The level says what the agent may do, and VYRON stops it when it tries more. At level 1, it advises: it changes no file and runs nothing. At level 2, it proposes, and you accept each change. At level 3, it acts, and still asks you before a command, a private file or a file that runs code. At level 4, on Linux and macOS, it works alone in a copy: its commands start without a question, behind [a wall](../../security/sandboxing.md) that keeps them there. The Internet is still asked of you, and you review everything at the end.
 
 At the end, VYRON says what is proved, from what it saw by itself and not from the words of the agent. *Done · proved by the tests* appears only when tests passed after the last change. Otherwise it says *not proved*, and why: no test, tests that are too old, or stopped before their end. The card also says whether a secret was added, which files to read first, what nobody checked, and the files that usually change with these and were left as they are.
 

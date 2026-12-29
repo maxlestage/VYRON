@@ -138,6 +138,11 @@ pub(crate) fn allowed(
     }
     let key = this.key();
     let mut known = always.commands.get(&key).cloned();
+    // Told by the steps of the mission, and reviewed with its copy.
+    let enclosed = ws.is_copy() && this.walled == Some(false);
+    if known.is_none() && rule::may_go_alone(ws.level(), enclosed) {
+        known = Some(Accepted::default());
+    }
     let asked = known.is_none();
     // The files whose copy failed, and that the person gives up.
     let mut lost: BTreeSet<String> = BTreeSet::new();
