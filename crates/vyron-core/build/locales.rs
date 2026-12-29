@@ -60,10 +60,28 @@ pub fn locale(
         match (table.get(key), shape) {
             (None, _) => errors.push(format!("{file}: the key `{key}` is missing")),
             (Some(toml::Value::String(s)), Shape::Text) => {
+                let s = match counted(tag, s) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        errors.push(format!("{file}: `{key}`: {e}"));
+                        continue;
+                    }
+                };
                 let _ = writeln!(out, "    {key}: {s:?},");
             }
             (Some(toml::Value::Array(items)), Shape::List(n)) => {
-                let texts: Vec<&str> = items.iter().filter_map(toml::Value::as_str).collect();
+                let texts: Result<Vec<String>, String> = items
+                    .iter()
+                    .filter_map(toml::Value::as_str)
+                    .map(|s| counted(tag, s))
+                    .collect();
+                let texts = match texts {
+                    Ok(texts) => texts,
+                    Err(e) => {
+                        errors.push(format!("{file}: `{key}`: {e}"));
+                        continue;
+                    }
+                };
                 if texts.len() != items.len() || texts.len() != *n {
                     errors.push(format!("{file}: `{key}` must be {shape}"));
                     continue;
@@ -84,4 +102,45 @@ pub fn locale(
     } else {
         Err(errors)
     }
+}
+
+/// The text with the forms of its words (`file{|s}`) as `i18n::fill` reads
+/// them, or what is wrong with them. In French the form of one is that of
+/// nothing too: it is written once in the file, and twice here.
+fn counted(tag: &str, text: &str) -> Result<String, String> {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut a_count = false;
+    while let Some(i) = rest.find('{') {
+        out.push_str(&rest[..=i]);
+        rest = &rest[i + 1..];
+        let Some(inside) = rest.find('}').map(|end| &rest[..end]) else {
+            break;
+        };
+        a_count |= inside.is_empty();
+        let forms = inside.matches('|').count();
+        if forms == 0
+            || inside
+                .chars()
+                .any(|c| !(c.is_alphabetic() || matches!(c, '|' | ' ' | '\'')))
+        {
+            continue;
+        }
+        if !a_count {
+            return Err(format!("`{{{inside}}}` comes before any count"));
+        }
+        match (forms, tag) {
+            (1, "fr") => {
+                let one = inside.split('|').next().unwrap_or_default();
+                out.push_str(one);
+                out.push('|');
+            }
+            (1 | 2, _) => {}
+            _ => return Err(format!("`{{{inside}}}` has too many forms")),
+        }
+        out.push_str(inside);
+        rest = &rest[inside.len()..];
+    }
+    out.push_str(rest);
+    Ok(out)
 }

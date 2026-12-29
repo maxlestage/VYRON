@@ -911,7 +911,7 @@ mod tests {
             said,
             [
                 "sbom.cdx.json written: 4 components (check online to add the vulnerabilities).",
-                "sbom.cdx.json written: 4 components, 1 known vulnerabilities.",
+                "sbom.cdx.json written: 4 components, 1 known vulnerability.",
             ]
         );
         let text = std::fs::read_to_string(folder.0.join("sbom.cdx.json")).unwrap();

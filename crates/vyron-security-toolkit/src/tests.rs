@@ -514,7 +514,7 @@ fn the_ports_tab_tries_this_computer_and_shows_what_answers() {
     greeter.join().unwrap();
     let line = format!("{port}/tcp");
     stage.assert_shows(&[
-        "1 open ports out of 2 tried",
+        "1 open port out of 2 tried",
         &line,
         "220 mail.nora.test ready",
     ]);
@@ -904,7 +904,7 @@ fn the_traces_tab_reads_a_log_and_writes_the_rules_that_block() {
     stage.wait(|p| p.view.traces_report.is_some());
     stage.assert_shows(&[
         "auth.log",
-        "20 lines read: 19 logins, 1 web requests",
+        "20 lines read: 19 logins, 1 web request",
         "A login succeeded after many failures",
         "nora ← 203.0.113.50 (12)",
         "/.env → 200",

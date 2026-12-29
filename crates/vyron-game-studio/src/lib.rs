@@ -1599,7 +1599,7 @@ mod tests {
         stage.click("hero.png");
         stage.assert_shows(&[
             "Used by the code or a scene.",
-            "Frame of 8 × 4 px · 1 frames",
+            "Frame of 8 × 4 px · 1 frame",
         ]);
         stage.write("1", "4");
         stage.key(Key::Enter, Modifiers::NONE);

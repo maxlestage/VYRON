@@ -1370,7 +1370,7 @@ mod tests {
             // A line with a name in it is known by what follows the name.
             let known = texts(locale.strings());
             let known: Vec<&str> = (known.iter())
-                .map(|text| text.rsplit("{}").next().unwrap().trim())
+                .map(|text| text.rsplit('}').next().unwrap().trim())
                 .collect();
             stage.assert_shows(&known);
         }

@@ -565,7 +565,7 @@ mod tests {
         assert_eq!(level, Level::Warn);
         assert!(text.starts_with("Could not save a.js: "), "{text}");
         assert!(
-            text.ends_with(". 1 characters put right in 1 files."),
+            text.ends_with(". 1 character put right in 1 file."),
             "{text}"
         );
         std::fs::set_permissions(&a, before).unwrap();

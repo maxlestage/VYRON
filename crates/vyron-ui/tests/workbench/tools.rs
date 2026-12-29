@@ -2663,7 +2663,7 @@ fn test_radar_runs_the_tests_and_keeps_their_history() {
     // The test chosen: its history and its failure.
     h.get_by_label("TestB").click();
     h.run();
-    h.get_by_label("Failed 1 times in 2 runs");
+    h.get_by_label("Failed 1 time in 2 runs");
     h.get_by_label("    calc_test.go:3: wrong");
     run(&mut h);
     run(&mut h);
@@ -2729,13 +2729,13 @@ fn color_studio_gathers_the_palette_and_merges_colours() {
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::C);
     wait(&mut h);
     assert!(h.state().everyday.color_studio.open);
-    h.get_by_label("4 colours · 5 uses · 1 files read");
+    h.get_by_label("4 colours · 5 uses · 1 file read");
     h.get_by_label("Pick a colour to see where it is written.");
     h.get_by_label("#1e90ff").click();
     h.run();
-    h.get_by_label("Written 2 times in 1 files");
+    h.get_by_label("Written 2 times in 1 file");
     h.get_by_label("Named --brand");
-    h.get_by_label("1 uses in style sheets could go through var(--brand)");
+    h.get_by_label("1 use in style sheets could go through var(--brand)");
     h.get_by_label("Almost the same: the eye cannot tell them apart");
     h.get_by_label("On white");
     // The colour almost the same, merged into this one.
@@ -2744,7 +2744,7 @@ fn color_studio_gathers_the_palette_and_merges_colours() {
     wait(&mut h);
     let css = || std::fs::read_to_string(root.join("src/app.css")).unwrap();
     assert!(css().contains(".link { color: #1e90ff; }"));
-    h.get_by_label("3 colours · 5 uses · 1 files read");
+    h.get_by_label("3 colours · 5 uses · 1 file read");
     // The literals written through the variable.
     h.get_by_label("2 uses in style sheets could go through var(--brand)");
     h.get_by_label("Write var(--brand)").click();
@@ -4144,7 +4144,7 @@ fn security_toolkit_scans_measures_and_recognises() {
     assert_eq!(open.len(), 1, "{open:?}");
     assert_eq!(open[0].port, port);
     h.get_by_label("220 demo-ftpd ready");
-    h.get_by_label_contains("1 open ports out of 2 tried");
+    h.get_by_label_contains("1 open port out of 2 tried");
 
     // A password measured, never kept.
     h.get_by_label("Passwords").click();
@@ -4583,7 +4583,7 @@ fn what_an_extension_logs_shows_in_its_card_even_when_it_fails() {
     assert!(!failed(h.state()));
     palette_run(&mut h, "log and fail");
     wait_for_extension(&mut h, failed);
-    h.get_by_label("Log · 1 lines").click();
+    h.get_by_label("Log · 1 line").click();
     h.run();
     h.get_by_label("Nora Petit was here");
 

@@ -2315,7 +2315,7 @@ mod tests {
         let rows = |sql: &str| ask(&path, sql);
         let mut stage = opened(&folder, false);
         type_in(&mut stage, "Nantes", "Brest");
-        stage.assert_shows(&["Brest", "1 changes waiting"]);
+        stage.assert_shows(&["Brest", "1 change waiting"]);
         // A click on the number of a row deletes it: the row of Anna.
         let anna = stage.placed();
         let anna = &anna.iter().find(|(s, _)| s == "Anna Roux").unwrap().1;
@@ -2345,7 +2345,7 @@ mod tests {
         stage.click("Apply (in one transaction)");
         settled(&mut stage);
         assert_eq!(rows("SELECT city FROM customers WHERE id = 2"), [["Brest"]]);
-        assert_eq!(stage.host().said[1].1, "1 rows changed.");
+        assert_eq!(stage.host().said[1].1, "1 row changed.");
         stage.assert_shows(&["Brest"]);
         stage.assert_hides(&["changes waiting", "Nantes"]);
     }
@@ -2535,7 +2535,7 @@ mod tests {
             "UPDATE orders SET total = 1 WHERE id = 10; SELECT nope FROM orders;
              UPDATE orders SET total = 2 WHERE id = 11",
         );
-        stage.assert_shows(&["1 rows changed", "no such column: nope"]);
+        stage.assert_shows(&["1 row changed", "no such column: nope"]);
         assert_eq!(
             ask(&path, "SELECT total FROM orders WHERE id < 12"),
             [["1"], ["7.25"]]
@@ -2723,12 +2723,12 @@ mod tests {
             "INSERT INTO customers VALUES (0, 'Lea Morel', NULL, 'Metz')",
         );
         stage.click("Data");
-        stage.assert_shows(&["1 changes waiting", "Brest", "Metz"]);
+        stage.assert_shows(&["1 change waiting", "Brest", "Metz"]);
         stage.assert_hides(&["Nantes", "Changes left out"]);
         // So does it when the tables are read again.
         stage.view().studio.send(Job::Tables);
         settled(&mut stage);
-        stage.assert_shows(&["1 changes waiting", "Brest"]);
+        stage.assert_shows(&["1 change waiting", "Brest"]);
         stage.click("Apply (in one transaction)");
         settled(&mut stage);
         assert_eq!(city(), [["Metz"], ["Lyon"], ["Brest"], ["Lyon"]]);
@@ -2746,7 +2746,7 @@ mod tests {
         // A script that fails leaves it, and its row.
         run(&mut stage, "DELETE FROM customers WHERE id = 2");
         stage.click("Data");
-        stage.assert_shows(&["FOREIGN KEY constraint failed", "1 changes waiting"]);
+        stage.assert_shows(&["FOREIGN KEY constraint failed", "1 change waiting"]);
         run(
             &mut stage,
             "DELETE FROM orders WHERE customer_id = 2; DELETE FROM customers WHERE id = 2",
@@ -2787,7 +2787,7 @@ mod tests {
             stage.view().studio.send(Job::Tables);
         }
         settled(&mut stage);
-        stage.assert_shows(&["1 changes waiting", "Brest"]);
+        stage.assert_shows(&["1 change waiting", "Brest"]);
     }
 
     #[test]
@@ -2843,7 +2843,7 @@ mod tests {
         settled(&mut stage);
         stage.assert_shows(&["attempt to write a readonly database"]);
         // The change waiting is kept, and cannot be applied.
-        stage.assert_shows(&["1 changes waiting", "Brest"]);
+        stage.assert_shows(&["1 change waiting", "Brest"]);
         stage.click("Apply (in one transaction)");
         settled(&mut stage);
         assert_eq!(city(), [["Nantes"]]);

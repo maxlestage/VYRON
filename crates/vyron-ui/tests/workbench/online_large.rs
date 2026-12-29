@@ -1121,7 +1121,7 @@ fn replacing_in_the_project_leaves_what_stands_for_the_large_files() {
         "The first release.\n"
     );
     let says = message(&h);
-    assert!(says.contains("1 matches replaced in 1 files"), "{says}");
+    assert!(says.contains("1 match replaced in 1 file"), "{says}");
     // The person is told of the others.
     assert!(says.contains(&native(FILM)), "{says}");
     assert!(says.contains(PAGE), "{says}");

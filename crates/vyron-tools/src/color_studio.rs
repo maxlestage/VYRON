@@ -925,7 +925,7 @@ mod tests {
         stage.assert_shows(&[
             "rgb(30, 144, 255)",
             "hsl(210, 100%, 56%)",
-            "Written 2 times in 1 files",
+            "Written 2 times in 1 file",
             "Named --brand",
             "3.24:1",
             "6.49:1",
@@ -954,7 +954,7 @@ mod tests {
             std::fs::read_to_string(&page).unwrap(),
             ".link { border-color: var(--brand); }\n"
         );
-        stage.assert_shows(&["Written 1 times in 1 files"]);
+        stage.assert_shows(&["Written 1 time in 1 file"]);
     }
 
     /// What another button asks while files are written would be dropped

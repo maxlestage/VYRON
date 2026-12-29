@@ -1,7 +1,8 @@
 //! The languages of the interface: French, English and Spanish.
 //!
 //! Every text of the interface lives here, once per language. A text with
-//! holes takes its values in order: `fill("Ln {}, Col {}", &[3, 14])`.
+//! holes takes its values in order: `fill("Ln {}, Col {}", &[3, 14])`, and a
+//! word after a count has its forms: `{} file{|s}`.
 
 use crate::CommandId;
 use serde::{Deserialize, Serialize};
@@ -74,21 +75,58 @@ impl Locale {
     }
 }
 
-/// Puts the values in the holes (`{}`) of a text, in order.
+/// Puts the values in the holes (`{}`) of a text, in order, and gives the
+/// words that follow a count the form it asks for: `{} file{|s}`, one then
+/// several. In French nothing goes as one does (`0 fichier`): build.rs writes
+/// the form of nothing before the two others.
 pub fn fill(template: &str, values: &[&dyn std::fmt::Display]) -> String {
     let mut out = String::with_capacity(template.len() + 16);
     let mut values = values.iter();
+    let mut last = String::new();
     let mut rest = template;
-    while let Some(i) = rest.find("{}") {
+    while let Some(i) = rest.find('{') {
         out.push_str(&rest[..i]);
-        match values.next() {
-            Some(v) => out.push_str(&v.to_string()),
-            None => out.push_str("{}"),
+        rest = &rest[i + 1..];
+        let inside = rest.find('}').map(|end| &rest[..end]);
+        match inside {
+            Some("") => match values.next() {
+                Some(v) => {
+                    last = v.to_string();
+                    out.push_str(&last);
+                }
+                None => out.push_str("{}"),
+            },
+            Some(forms) if is_forms(forms) => out.push_str(form(forms, &last)),
+            _ => {
+                out.push('{');
+                continue;
+            }
         }
-        rest = &rest[i + 2..];
+        rest = &rest[inside.map_or(0, str::len) + 1..];
     }
     out.push_str(rest);
     out
+}
+
+/// Whether what is between two braces is the forms of a word.
+fn is_forms(inside: &str) -> bool {
+    inside.contains('|')
+        && inside
+            .chars()
+            .all(|c| c == '|' || c == ' ' || c == '\'' || c.is_alphabetic())
+}
+
+/// The form of a word for this count: its forms are for one and for several,
+/// or for nothing, for one and for several.
+fn form<'a>(forms: &'a str, count: &str) -> &'a str {
+    let mut all = forms.rsplit('|');
+    let several = all.next().unwrap_or_default();
+    let one = all.next().unwrap_or(several);
+    match count {
+        "0" => all.next().unwrap_or(several),
+        "1" => one,
+        _ => several,
+    }
 }
 
 impl Strings {
@@ -10566,6 +10604,33 @@ mod tests {
         assert_eq!(fill("Ln {}, Col {}", &[&3, &14]), "Ln 3, Col 14");
         assert_eq!(fill("{} and {}", &[&"a"]), "a and {}");
         assert_eq!(fill("none", &[&1]), "none");
+        // Braces that are no hole stay.
+        assert_eq!(fill("{ a } {} {", &[&1]), "{ a } 1 {");
+        assert_eq!(
+            fill("a{2,3} {\"x\": [1|2]} {}", &[&1]),
+            "a{2,3} {\"x\": [1|2]} 1"
+        );
+        // What a value holds is not read.
+        assert_eq!(fill("{} {}", &[&"{a|b} {}", &2]), "{a|b} {} 2");
+    }
+
+    #[test]
+    fn a_word_takes_the_form_of_its_count() {
+        let said = |t: &Strings, n: usize, files: usize| {
+            fill(t.search_results, &[&t.count(n), &t.count(files)])
+        };
+        assert_eq!(said(&EN, 0, 1), "0 results in 1 file");
+        assert_eq!(said(&EN, 1, 21), "1 result in 21 files");
+        assert_eq!(said(&FR, 0, 1), "0 résultat dans 1 fichier");
+        assert_eq!(
+            said(&FR, 2, 20_000),
+            "2 résultats dans 20\u{a0}000 fichiers"
+        );
+        assert_eq!(said(&ES, 0, 1), "0 resultados en 1 archivo");
+        assert_eq!(said(&ES, 1, 2), "1 resultado en 2 archivos");
+        // Not a number: as for several.
+        assert_eq!(fill("{} file{|s}", &[&"9 of 1"]), "9 of 1 files");
+        assert_eq!(fill("{} file{|s}", &[]), "{} files");
     }
 
     #[test]

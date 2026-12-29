@@ -482,7 +482,7 @@ mod tests {
         stage.assert_hides(&["Spoofing", "Save THREAT_MODEL.md"]);
         stage.click("Build the threat model");
         stage.wait(|p| !p.view.threats.is_empty());
-        stage.assert_shows(&["2 files · 2 routes · 1 sensitive files"]);
+        stage.assert_shows(&["2 files · 2 routes · 1 sensitive file"]);
         let texts = stage.texts().join("\n");
         assert!(
             texts.contains("S\n2\nSpoofing\nT\n1\nTampering\nR\n0\nRepudiation\n"),

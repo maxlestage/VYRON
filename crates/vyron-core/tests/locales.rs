@@ -79,3 +79,117 @@ fn texts_keep_their_escapes() {
     );
     assert!(code.starts_with("#[doc = \"Doc.\"]\npub static FR: Strings = Strings {\n"));
 }
+
+#[test]
+fn a_word_has_its_forms_after_a_count() {
+    let with = |tag: &str, text: &str| {
+        let name = "menu_edit = \"";
+        let real = real(tag);
+        let at = real.find(name).unwrap() + name.len();
+        let end = at + real[at..].find('"').unwrap();
+        let text = format!("{}{text}{}", &real[..at], &real[end..]);
+        locale(tag, "X", "Doc.", &text, &fields(SOURCE))
+    };
+    // French says nothing as it says one.
+    let french = with("fr", "{} fichier{|s} {est|sont} là").unwrap();
+    assert!(french.contains("menu_edit: \"{} fichier{||s} {est|est|sont} là\""));
+    let english = with("en", "{} file{|s} {is|are} here").unwrap();
+    assert!(english.contains("menu_edit: \"{} file{|s} {is|are} here\""));
+    // What is no form of a word stays as it is.
+    let braces = with("en", "{ \\\"a\\\" : 1 | 2 } a{2,3}").unwrap();
+    assert!(braces.contains(r#"{ \"a\" : 1 | 2 } a{2,3}"#));
+    assert_eq!(
+        with("en", "file{|s} {}").unwrap_err(),
+        ["locales/en.toml: `menu_edit`: `{|s}` comes before any count"]
+    );
+    assert_eq!(
+        with("en", "{} {a|b|c|d}").unwrap_err(),
+        ["locales/en.toml: `menu_edit`: `{a|b|c|d}` has too many forms"]
+    );
+}
+
+/// The texts whose word after a hole is no word that is counted, or that
+/// have another text for one.
+const NOT_COUNTED: [&str; 22] = [
+    "aj_missing_lines",
+    "bm_found",
+    "br_delete_lone_many",
+    "br_merged_many",
+    "cp_press_run",
+    "db_ai_explain_system",
+    "db_ai_plan_system",
+    "ext_back_many",
+    "ext_badge_many",
+    "ext_newer_many",
+    "oa_card",
+    "oa_not_searched",
+    "ol_unpublished",
+    "ph_worse_said",
+    "rw_a_lfs",
+    "ss_back_files",
+    "ss_forget_waits",
+    "ss_kept",
+    "ss_lost_files",
+    "ss_sending",
+    "wf_t_files",
+    "xa_version",
+];
+
+/// The first word of a text and, when it has forms, its whole for several.
+fn first_word(text: &str) -> (String, bool) {
+    let mut word = String::new();
+    let mut has_forms = false;
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        if c == '{' {
+            let Some((inside, after)) = rest[1..].split_once('}') else {
+                break;
+            };
+            let Some((_, several)) = inside.rsplit_once('|') else {
+                break;
+            };
+            word.push_str(several);
+            has_forms = true;
+            rest = after;
+        } else if c.is_alphabetic() {
+            word.push(c);
+            rest = &rest[c.len_utf8()..];
+        } else {
+            break;
+        }
+    }
+    (word, has_forms)
+}
+
+#[test]
+fn a_word_counted_somewhere_has_its_forms_everywhere() {
+    for tag in ["fr", "en", "es"] {
+        let table: toml::Table = real(tag).parse().unwrap();
+        let mut texts: Vec<(&str, &str)> = Vec::new();
+        for (key, value) in &table {
+            match value {
+                toml::Value::Array(all) => {
+                    texts.extend(all.iter().filter_map(|v| Some((key.as_str(), v.as_str()?))));
+                }
+                one => texts.extend(one.as_str().map(|text| (key.as_str(), text))),
+            }
+        }
+        let after_a_hole = || {
+            texts.iter().flat_map(|(key, text)| {
+                (text.split("{} ").skip(1)).map(move |after| (*key, first_word(after)))
+            })
+        };
+        let counted: std::collections::HashSet<String> = after_a_hole()
+            .filter(|(_, (_, has_forms))| *has_forms)
+            .map(|(_, (word, _))| word)
+            .collect();
+        assert!(counted.len() > 50, "{tag}: {}", counted.len());
+        let plain: Vec<_> = after_a_hole()
+            .filter(|(key, (word, has_forms))| {
+                !has_forms && counted.contains(word) && !NOT_COUNTED.contains(key)
+            })
+            .map(|(key, (word, _))| format!("{key}: {word}"))
+            .collect();
+        assert!(plain.is_empty(), "{tag}: write their forms: {plain:#?}");
+    }
+}

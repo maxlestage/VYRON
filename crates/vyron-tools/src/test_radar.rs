@@ -1397,7 +1397,7 @@ mod tests {
 
         stage.click("test_total");
         stage.assert_shows(&[
-            "Failed 1 times in 4 runs",
+            "Failed 1 time in 4 runs",
             "Median time: 300 ms",
             "E assert 3 == 4",
         ]);
