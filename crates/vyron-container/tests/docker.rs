@@ -281,7 +281,9 @@ fn what_a_run_left_there_ends_with_it() {
     shop.write(".devcontainer/devcontainer.json", &description);
     let inside = shop.start(Again::AsItIs).unwrap();
     let running = |mark: &str| {
-        let script = "for p in /proc/[0-9]*; do tr '\\0' '\\n' < $p/environ 2>/dev/null; done";
+        // One of them may end between its name and its reading.
+        let script =
+            "for p in /proc/[0-9]*; do tr '\\0' '\\n' < $p/environ; done 2>/dev/null; true";
         let all = shop.run(&inside, script);
         all.lines().any(|l| l == format!("VYRON_RUN={mark}"))
     };
