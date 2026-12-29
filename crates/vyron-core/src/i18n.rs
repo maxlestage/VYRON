@@ -6640,6 +6640,50 @@ pub struct Strings {
     pub nv_page_left: &'static str,
     /// Changelog Writer, the release: a file cannot be read any more.
     pub nv_page_no_file: &'static str,
+    /// Changelog Writer, the packages: the page of the release, rather than its packages.
+    pub pk_page: &'static str,
+    /// Changelog Writer, the packages: its packages, rather than its page.
+    pub pk_tab: &'static str,
+    /// Changelog Writer, the packages: above the packages it gives to others.
+    pub pk_intro: &'static str,
+    /// Changelog Writer, the packages: the files are not those of this tag.
+    pub pk_elsewhere: &'static str,
+    /// Changelog Writer, the packages: files that Git does not have would leave too.
+    pub pk_changed: &'static str,
+    /// Changelog Writer, the packages: reads the project again.
+    pub pk_again: &'static str,
+    /// Changelog Writer, the packages: shows the files that would leave, without sending them.
+    pub pk_see: &'static str,
+    /// Changelog Writer, the packages: what this does.
+    pub pk_see_hint: &'static str,
+    /// Changelog Writer, the packages: this package is being made ready.
+    pub pk_making: &'static str,
+    /// Changelog Writer, the packages: its packages are ready to be looked at.
+    pub pk_ready: &'static str,
+    /// Changelog Writer, the packages: the person stopped the making.
+    pub pk_stopped: &'static str,
+    /// Changelog Writer, the packages: this package is not ready, and why.
+    pub pk_not_ready: &'static str,
+    /// Changelog Writer, the packages: what was made says this name and this version instead.
+    pub pk_other: &'static str,
+    /// Changelog Writer, the packages: this is not the address of a registry.
+    pub pk_nowhere: &'static str,
+    /// Changelog Writer, the packages: how many files an archive has, and their size.
+    pub pk_files: &'static str,
+    /// Changelog Writer, the packages: this file stops the package.
+    pub pk_private: &'static str,
+    /// Changelog Writer, the packages: a secret seems to be in this file, at this line.
+    pub pk_secret: &'static str,
+    /// Changelog Writer, the packages: a package, and where it goes.
+    pub pk_one: &'static str,
+    /// Changelog Writer, the packages: the question before these are published.
+    pub pk_ask: &'static str,
+    /// Changelog Writer, the packages: publishes them.
+    pub pk_yes: &'static str,
+    /// Changelog Writer, the packages: the name of the terminal that publishes this release.
+    pub pk_run: &'static str,
+    /// Changelog Writer, the packages: the terminal of this name goes on with it.
+    pub pk_sent: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
     /// The guide on Regex Lab.

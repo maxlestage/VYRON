@@ -156,7 +156,7 @@ fn the_page_is_made_after_a_yes_with_the_notes_of_the_project() {
     assert_eq!(stage.host().said.last().unwrap().0, Level::Info);
     // From the notes too, where there is no new commit.
     stage.click("Back to the notes");
-    stage.click("Page of v1.3.0…");
+    stage.click("Publish v1.3.0…");
     ends(&mut stage);
     stage.draw();
     ends(&mut stage);
@@ -238,7 +238,7 @@ fn a_service_without_such_pages_is_offered_none() {
     stage.assert_shows(&["v1.3.0 is sent"]);
     stage.assert_hides(&["Page of the release"]);
     stage.click("Back to the notes");
-    stage.click("Page of v1.3.0…");
+    stage.click("Publish v1.3.0…");
     ends(&mut stage);
     stage.assert_shows(&["This project is not on a server where VYRON can show releases"]);
     assert!(hub.server.seen().is_empty());
@@ -663,4 +663,21 @@ fn a_yes_said_too_early_does_not_hide_what_is_found() {
         ready(&mut page, host, root);
         assert_eq!(!hub.posts().is_empty(), goes, "{file}");
     }
+}
+
+/// The packages of the release are beside its page, which stays where it is
+/// when they come.
+#[test]
+fn the_page_and_the_packages_are_side_by_side() {
+    let hub = hub();
+    let (_folder, _there, mut stage) = sent(&hub, Some("nora"));
+    stage.wait(|p| !p.view.is_busy());
+    stage.draw();
+    stage.assert_shows(&["Page of the release on"]);
+    stage.click("Packages");
+    stage.assert_shows(&["shop 1.3.0  ·  crates.io"]);
+    stage.assert_hides(&["Page of the release on"]);
+    stage.click("Page of the release");
+    stage.assert_shows(&["Page of the release on"]);
+    assert!(hub.server.seen().is_empty());
 }

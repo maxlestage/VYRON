@@ -316,6 +316,14 @@ impl Host for Workbench {
         self.terminal_task(title, command);
     }
 
+    fn run_here_in_terminal(&mut self, folder: &Path, title: String, commands: &[String]) -> bool {
+        if !self.may_run(folder) {
+            return false;
+        }
+        let commands: Vec<&str> = commands.iter().map(String::as_str).collect();
+        self.terminal_task_here(Some(folder.to_path_buf()), title, &commands)
+    }
+
     fn send_http_at_caret(&mut self) {
         Workbench::send_http_at_caret(self);
     }

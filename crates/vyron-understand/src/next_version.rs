@@ -187,7 +187,7 @@ impl Manifests {
 }
 
 /// Whether a file is in a folder that is not the project itself.
-fn is_apart(rel: &Path) -> bool {
+pub(crate) fn is_apart(rel: &Path) -> bool {
     let folders = rel.parent().into_iter().flat_map(Path::components);
     folders
         .map(|part| part.as_os_str().to_string_lossy().to_ascii_lowercase())

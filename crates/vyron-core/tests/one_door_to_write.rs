@@ -408,9 +408,21 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-understand/src/signing.rs",
-        functions: &["new", "drop", "sign"],
+        functions: &["sign"],
         settled: true,
         why: "a list to sign, in a temporary folder, gone once it is signed",
+    },
+    Known {
+        file: "vyron-understand/src/aside.rs",
+        functions: &["new", "drop", "sweep"],
+        settled: true,
+        why: "a temporary folder of VYRON, for the person alone, and gone after",
+    },
+    Known {
+        file: "vyron-understand/src/publishing.rs",
+        functions: &["make_ready"],
+        settled: true,
+        why: "a folder for the archives of a package, in the temporary one",
     },
     Known {
         file: "vyron-understand/src/speeds.rs",

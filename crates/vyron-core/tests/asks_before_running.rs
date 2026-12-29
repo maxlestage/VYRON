@@ -48,6 +48,8 @@ const STARTS: &[&str] = &[
     "Kernel::start",
     // The key of the person, on what a release gives.
     "signing::sign(",
+    // The tools of the project, which make its packages ready.
+    "make_ready(",
     // The programs that know the keys the person accepted.
     "of_whom(",
     "process::run_on(",
@@ -370,6 +372,12 @@ const KNOWN: &[Known] = &[
         functions: &["lines"],
         settled: false,
         why: "what recorded it, asked for the lines: the same tool asked",
+    },
+    Known {
+        file: "vyron-understand/src/publishing.rs",
+        functions: &["ran"],
+        settled: false,
+        why: "the tools that make the packages ready: whoever calls `make_ready` asked",
     },
     Known {
         file: "vyron-understand/src/signing.rs",

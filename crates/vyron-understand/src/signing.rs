@@ -4,6 +4,7 @@
 
 pub mod check;
 
+use crate::aside::Aside;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io;
@@ -46,28 +47,6 @@ pub fn ending(kind: Kind) -> &'static str {
     match kind {
         Kind::Ssh => ".sig",
         Kind::OpenPgp => ".asc",
-    }
-}
-
-/// A folder of the person alone, gone with it.
-struct Aside(PathBuf);
-
-impl Aside {
-    fn new() -> io::Result<Aside> {
-        let id = TaskId::random().map_err(io::Error::other)?;
-        let folder = std::env::temp_dir().join(format!("vyron-sign-{id}"));
-        #[cfg_attr(not(unix), allow(unused_mut))]
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(&folder)?;
-        Ok(Aside(folder))
-    }
-}
-
-impl Drop for Aside {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -156,14 +135,14 @@ pub fn sign(
     stop: &AtomicBool,
 ) -> Result<Vec<u8>, Unsigned> {
     let program = program(&key.program)?;
-    let aside = Aside::new()?;
-    std::fs::write(aside.0.join(name), content)?;
+    let aside = Aside::new("sign")?;
+    std::fs::write(aside.folder().join(name), content)?;
     if let Some(itself) = key.itself() {
-        std::fs::write(aside.0.join("key.pub"), format!("{itself}\n"))?;
+        std::fs::write(aside.folder().join("key.pub"), format!("{itself}\n"))?;
     }
     let mut through = vec![program.into_os_string()];
     through.extend(arguments(key, name, root));
-    let (ended, lines) = ran(through, (&aside.0, None), may, stop)?;
+    let (ended, lines) = ran(through, (aside.folder(), None), may, stop)?;
     if ended != Ended::Succeeded {
         let last = &lines[lines.len().saturating_sub(LAST)..];
         return Err(Unsigned::Failed(match last {
@@ -171,7 +150,7 @@ pub fn sign(
             last => last.join(" "),
         }));
     }
-    let signature = aside.0.join(format!("{name}{}", ending(key.kind)));
+    let signature = aside.folder().join(format!("{name}{}", ending(key.kind)));
     let signature = std::fs::read(signature)?;
     match signature.starts_with(b"-----BEGIN ") {
         true => Ok(signature),
@@ -216,39 +195,41 @@ mod tests {
 
     #[test]
     fn a_key_of_ssh_signs_what_ssh_then_checks() {
-        let aside = Aside::new().unwrap();
-        let Some(mut key) = made(&aside.0, "") else {
+        let aside = Aside::new("sign").unwrap();
+        let Some(mut key) = made(aside.folder(), "") else {
             return;
         };
-        let good = signs(&key, &aside.0).unwrap();
+        let good = signs(&key, aside.folder()).unwrap();
         let text = String::from_utf8(good.clone()).unwrap();
         assert!(text.starts_with("-----BEGIN SSH SIGNATURE-----"), "{text}");
         // Another file is not what was signed.
-        std::fs::write(aside.0.join("SHA256SUMS.sig"), good).unwrap();
+        std::fs::write(aside.folder().join("SHA256SUMS.sig"), good).unwrap();
         for (content, right) in [(SUMS, true), (&b"4567  shop.zip\n"[..], false)] {
-            let file = aside.0.join("SHA256SUMS");
+            let file = aside.folder().join("SHA256SUMS");
             std::fs::write(&file, content).unwrap();
             let args = ["-Y", "check-novalidate", "-n", "file"];
             let mut command = Command::new("ssh-keygen");
             let command = process::no_window(&mut command).args(args);
-            let command = command.args(["-s", "SHA256SUMS.sig"]).current_dir(&aside.0);
+            let command = command
+                .args(["-s", "SHA256SUMS.sig"])
+                .current_dir(aside.folder());
             let command = command.stdin(std::fs::File::open(file).unwrap());
             let done = command.output().unwrap();
             assert_eq!(done.status.success(), right, "{done:?}");
         }
         // Named from the project.
         key.key = "nora.pub".into();
-        assert!(signs(&key, &aside.0).is_ok());
+        assert!(signs(&key, aside.folder()).is_ok());
     }
 
     #[test]
     fn what_the_program_says_is_told() {
-        let aside = Aside::new().unwrap();
-        let Some(mut key) = made(&aside.0, "") else {
+        let aside = Aside::new("sign").unwrap();
+        let Some(mut key) = made(aside.folder(), "") else {
             return;
         };
         key.key = "nobody.pub".into();
-        let Err(Unsigned::Failed(why)) = signs(&key, &aside.0) else {
+        let Err(Unsigned::Failed(why)) = signs(&key, aside.folder()) else {
             panic!()
         };
         assert!(why.contains("nobody.pub"), "{why}");

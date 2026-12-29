@@ -9,6 +9,7 @@
 //! as a software bill of materials (CycloneDX).
 
 pub mod licence;
+pub mod packages;
 pub mod sbom;
 pub mod scan;
 pub mod version;

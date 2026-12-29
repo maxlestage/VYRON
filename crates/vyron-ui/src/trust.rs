@@ -753,12 +753,21 @@ mod tests {
         let (mut wb, dir) = stranger("studio", &[]);
         Host::run_in_terminal(&mut wb, "The game".into(), "echo hello".into());
         refused(&mut wb);
+        // The packages of a release, on this computer whatever is joined.
+        let send = |wb: &mut Workbench| {
+            let commands = ["echo one".to_owned(), "echo two".to_owned()];
+            Host::run_here_in_terminal(wb, &dir, "Publish".into(), &commands)
+        };
+        assert!(!send(&mut wb));
+        refused(&mut wb);
         assert!(!Host::may_run(&mut wb, &dir));
         refused(&mut wb);
         wb.trust_folder();
         assert!(Host::may_run(&mut wb, &dir));
         Host::run_in_terminal(&mut wb, "The game".into(), "echo hello".into());
         assert_eq!(wb.running.terminal.tabs.len(), 1);
+        assert!(send(&mut wb));
+        assert_eq!(wb.running.terminal.tabs.len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

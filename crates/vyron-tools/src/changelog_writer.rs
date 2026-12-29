@@ -1,6 +1,7 @@
 //! Changelog Writer: the notes of the next release written from the
 //! commits since the last tag (`vyron-understand`).
 
+mod packages;
 mod page;
 mod release;
 
@@ -251,6 +252,11 @@ impl ChangelogState {
             Some(asked) => {
                 if let Some(release) = &mut self.release {
                     release.act(host, asked);
+                    // The terminal asks for their account: it is under this
+                    // window.
+                    if release.is_in_terminal() {
+                        self.open = false;
+                    }
                 }
             }
             None => {}

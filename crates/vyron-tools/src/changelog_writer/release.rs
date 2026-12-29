@@ -2,6 +2,7 @@
 //! say it, their commit and its tag, then, once the person said yes, both sent.
 //! Its page on the server comes after: see [`super::page`].
 
+use super::packages::{self, Packages};
 use super::page::{self, Page};
 use crate::rewrite::{Rewriting, rewrite_file};
 use egui::{Button, RichText, ScrollArea, Ui, vec2};
@@ -108,6 +109,10 @@ pub(super) struct Release {
     for_page: bool,
     /// Whether it was looked at.
     looked: bool,
+    /// Its packages, for those who use them.
+    packages: Option<Packages>,
+    /// Whether they are shown, rather than its page.
+    on_packages: bool,
 }
 
 /// What the person asked for.
@@ -118,6 +123,7 @@ pub(super) enum Asked {
     Go(bool),
     Send,
     Page(page::Asked),
+    Packages(packages::Asked),
 }
 
 /// Where a project is in its repository.
@@ -184,6 +190,8 @@ impl Release {
             page: None,
             for_page: false,
             looked: false,
+            packages: None,
+            on_packages: false,
         }
     }
 
@@ -204,7 +212,8 @@ impl Release {
     /// The same, or whether the project is being read.
     pub(super) fn is_waited(&self) -> bool {
         let looks = self.page.as_ref().is_some_and(Page::is_waited);
-        self.is_busy() || self.reading.is_some() || looks
+        let packs = self.packages.as_ref().is_some_and(Packages::is_waited);
+        self.is_busy() || self.reading.is_some() || looks || packs
     }
 
     /// Whether the tag was sent from here, or was there before.
@@ -236,6 +245,34 @@ impl Release {
         let known = self.server.as_ref().is_some_and(Server::has_releases);
         if self.for_page && known && !std::mem::replace(&mut self.looked, true) {
             self.act_on_page(host, page::Asked::Look);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn packages(&self) -> Option<&Packages> {
+        self.packages.as_ref()
+    }
+
+    /// Reads the packages of the release, once its tag is there.
+    fn poll_packages(&mut self, host: &mut dyn Host) {
+        if let Some(packages) = &mut self.packages {
+            packages.poll(host, &self.root);
+        } else if self.may_be_given() && host.root().as_ref() == Some(&self.root) {
+            self.packages = Packages::look(host, &self.root, &self.tag);
+        }
+    }
+
+    /// Whether the terminal has just taken its packages.
+    pub(super) fn is_in_terminal(&mut self) -> bool {
+        self.packages.as_mut().is_some_and(Packages::was_sent)
+    }
+
+    /// Whether its packages can be given: its tag is there, and sent when it
+    /// goes somewhere.
+    fn may_be_given(&self) -> bool {
+        match &self.ready {
+            Some(ready) => ready.sent || ready.to.is_none(),
+            None => self.for_page && self.read.as_ref().is_some_and(|read| read.taken),
         }
     }
 
@@ -280,6 +317,7 @@ impl Release {
     /// Takes what is over; `true` when Git has something new.
     pub(super) fn poll(&mut self, host: &mut dyn Host) -> bool {
         self.poll_page(host);
+        self.poll_packages(host);
         if let Some(read) = task::take(&mut self.reading, host, |t| t.cw_title).flatten() {
             let from = read.manifests.current(self.since.as_deref());
             self.numbers = from.zip(of_tag(&self.tag));
@@ -438,6 +476,11 @@ impl Release {
             Asked::Go(commit) => self.go(host, commit),
             Asked::Send => self.send(host),
             Asked::Page(asked) => self.act_on_page(host, asked),
+            Asked::Packages(asked) => {
+                if let Some(packages) = &mut self.packages {
+                    packages.act(host, &self.root, asked);
+                }
+            }
         }
     }
 
@@ -690,14 +733,50 @@ impl Release {
         if !self.for_page {
             let text = RichText::new(fill(t.nv_taken, &[&self.tag]));
             ui.label(text.color(colors.error));
-        } else if self.server.is_none() {
-            ui.label(RichText::new(t.nv_page_nowhere).color(colors.text_muted));
+        } else {
+            if self.server.is_none() {
+                ui.label(RichText::new(t.nv_page_nowhere).color(colors.text_muted));
+            }
+            if self.draw_tabs(ui, t) {
+                return self.draw_packages(ui, t, colors);
+            }
         }
         let mut asked = None;
         if self.page.as_ref().is_some_and(Page::lacks_the_tag) {
             asked = self.draw_send(ui, t, colors);
         }
         asked.or(self.draw_page(ui, t, colors))
+    }
+
+    /// The page of the release and its packages, one at a time: gives whether
+    /// the packages are shown.
+    fn draw_tabs(&mut self, ui: &mut Ui, t: &Strings) -> bool {
+        let there = self.packages.as_ref().is_some_and(Packages::are_there);
+        // Without a server for the page, its packages are all there is.
+        if self.server.is_none() {
+            return there;
+        }
+        self.on_packages &= there;
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.on_packages, false, t.pk_page);
+            // They are read after the page is shown: their name comes beside
+            // the other, and moves nothing.
+            if there {
+                ui.selectable_value(&mut self.on_packages, true, t.pk_tab);
+            }
+        });
+        ui.add_space(4.0);
+        self.on_packages
+    }
+
+    fn draw_packages(
+        &mut self,
+        ui: &mut Ui,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> Option<Asked> {
+        let packages = self.packages.as_mut()?;
+        packages.draw(ui, t, colors).map(Asked::Packages)
     }
 
     fn draw_page(&mut self, ui: &mut Ui, t: &'static Strings, colors: &Palette) -> Option<Asked> {
@@ -712,12 +791,16 @@ impl Release {
         let Some(to) = &ready.to else {
             ui.label(text(fill(t.nv_ready, &[&self.tag, &ready.commit])));
             ui.label(RichText::new(t.nv_no_remote).color(colors.text_muted));
-            return None;
+            let there = self.packages.as_ref().is_some_and(Packages::are_there);
+            return there.then(|| self.draw_packages(ui, t, colors)).flatten();
         };
         if ready.sent {
             let said = fill(t.nv_sent, &[&self.tag, &to.branch, &to.remote]);
             ui.label(text(said));
-            return self.draw_page(ui, t, colors);
+            return match self.draw_tabs(ui, t) {
+                true => self.draw_packages(ui, t, colors),
+                false => self.draw_page(ui, t, colors),
+            };
         }
         ui.label(text(fill(t.nv_ready, &[&self.tag, &ready.commit])));
         self.draw_send(ui, t, colors)

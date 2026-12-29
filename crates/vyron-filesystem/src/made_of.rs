@@ -115,7 +115,7 @@ impl Manager {
 
     /// The one whose lock file is in `folder`, or above it up to `root`: the
     /// packages of a workspace share theirs.
-    pub(crate) fn of(folder: &Path, root: &Path) -> Manager {
+    pub fn of(folder: &Path, root: &Path) -> Manager {
         let locks = [
             ("pnpm-lock.yaml", Manager::Pnpm),
             ("yarn.lock", Manager::Yarn),

@@ -43,6 +43,7 @@
 //! - [`release`]: the notes of a release, written from the commits since
 //!   the version before it.
 
+pub mod aside;
 pub mod bats;
 pub mod brief;
 pub mod build_flow;
@@ -67,6 +68,7 @@ pub mod memory;
 pub mod next_version;
 pub mod observatory;
 pub mod pipeline;
+pub mod publishing;
 pub mod radar;
 pub mod release;
 pub mod repo_weight;

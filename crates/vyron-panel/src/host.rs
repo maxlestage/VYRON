@@ -244,6 +244,10 @@ pub trait Host {
     /// Runs a command in a new tab of the terminal, unless the folder open
     /// is not trusted: the window then says so.
     fn run_in_terminal(&mut self, title: String, command: String);
+    /// The same for several that go on while they succeed, from `folder`, and
+    /// on this computer even when the project has joined a container: for what
+    /// needs the accounts of the person. Gives whether they started.
+    fn run_here_in_terminal(&mut self, folder: &Path, title: String, commands: &[String]) -> bool;
     /// Sends the HTTP request under the caret of the document shown.
     fn send_http_at_caret(&mut self);
     /// The agents at work in the project, and those whose changes wait for

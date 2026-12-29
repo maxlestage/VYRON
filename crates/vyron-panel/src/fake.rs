@@ -336,5 +336,12 @@ impl Host for Fake {
     fn run_in_terminal(&mut self, title: String, command: String) {
         self.terminal.push((title, command));
     }
+    fn run_here_in_terminal(&mut self, folder: &Path, title: String, commands: &[String]) -> bool {
+        let may = self.may_run(folder);
+        if may {
+            self.terminal.push((title, commands.join("\n")));
+        }
+        may
+    }
     fn send_http_at_caret(&mut self) {}
 }

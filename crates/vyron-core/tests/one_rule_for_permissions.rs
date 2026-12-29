@@ -36,6 +36,11 @@ struct Known {
 
 const KNOWN: &[Known] = &[
     Known {
+        file: "vyron-understand/src/publishing.rs",
+        functions: &["cargo", "file"],
+        why: "names the private files of a package: the Changelog Writer asks the rule with them",
+    },
+    Known {
         file: "vyron-workflow/src/walled.rs",
         functions: &["goes_in"],
         why: "private files are hidden from a step behind its wall, whatever is allowed",
