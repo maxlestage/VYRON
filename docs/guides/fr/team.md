@@ -57,7 +57,7 @@ Tout continue. VYRON réessaie tout seul : ce que vous avez écrit part à ce mo
 
 ## Depuis un téléphone
 
-*Ouvrir la console*, en bas de la fenêtre *Équipe*, donne une adresse et un code. Dans n'importe quel navigateur, on voit les projets, qui y est, et les notes ; on y répond, et un propriétaire y invite ou retire quelqu'un. Le code sert une fois, pendant cinq minutes.
+*Ouvrir la console*, en bas de la fenêtre *Équipe*, donne une adresse et un code. Dans n'importe quel navigateur, on voit les projets, qui y est, et les notes ; on y répond, et un propriétaire y invite ou retire quelqu'un. Le code sert une fois, pendant cinq minutes. *Ajouter à l'écran d'accueil*, dans le menu du navigateur, en fait une application du téléphone, sans passer par un magasin.
 
 Cochez *Ma console montre ce qui tourne ici, et j'y réponds* : la page *Votre travail* montre alors, à vous seul, vos agents et vos enchaînements. Vous y lisez ce qu'ils demandent et ce qu'ils changent, vous refusez, arrêtez, ou autorisez une commande une fois. Ce qui pourrait se perdre se décide sur l'ordinateur. Qui fait tourner le serveur pourrait répondre à votre place, dans ces limites : [les détails](../../platform/server.md#votre-travail-de-loin).
 

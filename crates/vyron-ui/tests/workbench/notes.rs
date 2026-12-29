@@ -273,3 +273,72 @@ fn a_note_is_something_to_do_for_someone() {
     assert!(read(&dir).entries[1].settled.is_some());
     assert!(h.query_by_label("To do · Ada").is_none());
 }
+
+/// What became of a decision is read in the commits: whoever has the project
+/// has it, even once the entry is gone.
+#[test]
+fn the_past_of_a_decision_is_in_the_commits() {
+    let dir = temp("notes-past");
+    write(
+        &dir,
+        vec![
+            entry(1, "Prices in cents", "Ada"),
+            entry(2, "No cookies", "Nora"),
+        ],
+    );
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "What we agreed"]);
+    write(&dir, vec![entry(1, "Prices in euros", "Ada")]);
+    git(&dir, &["commit", "-q", "-am", "The bank wants euros"]);
+    let mut h = opened(&dir);
+    h.state_mut().run(CommandId::ShowMemory);
+    settle(&mut h);
+    assert!(h.query_by_label("No cookies").is_none());
+    let history = format!("{} History", vyron_ui::icons::HISTORY);
+    click(&mut h, &history);
+    settle(&mut h);
+    h.get_by_label("Before: Prices in cents");
+    assert_eq!(
+        h.query_all_by_label("No cookies").count(),
+        2,
+        "written, then taken out"
+    );
+    h.get_by_label("Taken out");
+    click(&mut h, &history);
+    // That of one entry, then all of it again.
+    click(&mut h, "History of this entry");
+    settle(&mut h);
+    h.get_by_label("Before: Prices in cents");
+    assert!(h.query_by_label("Taken out").is_none());
+    click(&mut h, "The whole history");
+    h.get_by_label("Taken out");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// In a folder not trusted, Git does not run: it is said, and the past is
+/// there once the person trusts it.
+#[test]
+fn the_past_waits_for_the_folder_to_be_trusted() {
+    let dir = std::fs::canonicalize(temp("notes-past-held")).unwrap();
+    write(&dir, vec![entry(1, "Prices in cents", "Ada")]);
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "What we agreed"]);
+    let options = Options {
+        trust_folders: true,
+        ..Options::default()
+    };
+    let mut h = harness(options, vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowMemory);
+    settle(&mut h);
+    click(&mut h, &format!("{} History", vyron_ui::icons::HISTORY));
+    settle(&mut h);
+    h.get_by_label_contains("VYRON does not run Git in it");
+    h.state_mut().run(CommandId::TrustFolder);
+    settle(&mut h);
+    h.get_by_label("Written");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -4,6 +4,8 @@
 //! changes. People answer an entry and settle it there; what the others wrote
 //! since is said, and what a merge of Git leaves in two is put together.
 
+mod past;
+
 pub use vyron_editor_view::memory::{DocPins, PinMark, kind_color, kind_icon};
 
 use crate::document::Document;
@@ -96,6 +98,8 @@ pub struct MemoryState {
     pub news: HashSet<u64>,
     /// The file as it was when its two sides were last put together.
     joined: Option<SystemTime>,
+    /// What became of the entries is shown, in place of them.
+    pub(crate) past: Option<past::View>,
 }
 
 /// A reply being written.
@@ -464,6 +468,10 @@ impl Workbench {
     /// Opens Project Memory, on an entry if one is given.
     pub(crate) fn show_memory(&mut self, focus: Option<u64>) {
         self.understand.memory.open = true;
+        // There may be more commits since.
+        if let Some(past) = &mut self.understand.memory.past {
+            past.again();
+        }
         self.understand.memory.people = self.memory_people();
         self.understand.memory.focus = focus;
         self.understand.memory.scroll = focus.is_some();
@@ -569,6 +577,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     } else {
         String::new()
     };
+    past::poll(wb);
     let mut asks = Vec::new();
     let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
     // Notes that are only online are not "no note". By the list and what was
@@ -606,6 +615,10 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             }
             toolbar(ui, state, t, colors);
             ui.add_space(6.0);
+            if state.past.is_some() {
+                past::show(ui, state, t, colors);
+                return;
+            }
             if let Some(form) = &mut state.form {
                 match form_ui(ui, form, (true, &state.people), t, colors) {
                     Some(true) => {
@@ -628,6 +641,9 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         close = false;
     }
     if header.refresh {
+        if let Some(past) = &mut wb.understand.memory.past {
+            past.again();
+        }
         wb.memory_load();
         wb.show_memory(None);
     }
@@ -765,6 +781,12 @@ fn toolbar(ui: &mut Ui, state: &mut MemoryState, t: &'static Strings, colors: &P
                 state.to_do = !state.to_do;
                 state.settled = false;
             }
+        }
+        let shown = state.past.is_some();
+        let text = format!("{} {}", crate::icons::HISTORY, t.pm_past);
+        let past = ui.selectable_label(shown, text);
+        if past.on_hover_text(t.pm_past_help).clicked() {
+            state.past = (!shown).then(past::View::default);
         }
         let settled = state.memory.those_settled(true).count();
         if settled > 0 || state.settled {
@@ -1113,6 +1135,18 @@ fn list(
                                     .clicked()
                                     {
                                         state.sure = Some(e.id);
+                                    }
+                                    if crate::chrome::icon_button(
+                                        ui,
+                                        crate::icons::HISTORY,
+                                        t.pm_past_of,
+                                        22.0,
+                                        false,
+                                        colors,
+                                    )
+                                    .clicked()
+                                    {
+                                        state.past = Some(past::View::of(e.id));
                                     }
                                     if crate::chrome::icon_button(
                                         ui,

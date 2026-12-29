@@ -4099,6 +4099,38 @@ pub struct Strings {
     pub pm_task_done: &'static str,
     /// Project Memory: who did it, and when.
     pub pm_task_done_by: &'static str,
+    /// Project Memory: the button that shows what became of the notes.
+    pub pm_past: &'static str,
+    /// Project Memory: what it shows.
+    pub pm_past_help: &'static str,
+    /// Project Memory: the button that shows what became of one note.
+    pub pm_past_of: &'static str,
+    /// Project Memory: the button that goes back to all the notes.
+    pub pm_past_all: &'static str,
+    /// Project Memory: a note was written.
+    pub pm_past_written: &'static str,
+    /// Project Memory: a note was changed.
+    pub pm_past_changed: &'static str,
+    /// Project Memory: someone answered.
+    pub pm_past_answered: &'static str,
+    /// Project Memory: a note was settled.
+    pub pm_past_settled: &'static str,
+    /// Project Memory: something to do was done.
+    pub pm_past_done: &'static str,
+    /// Project Memory: a note was opened again.
+    pub pm_past_reopened: &'static str,
+    /// Project Memory: a note was taken out.
+    pub pm_past_out: &'static str,
+    /// Project Memory: what a note said before; {} is that.
+    pub pm_past_before: &'static str,
+    /// Project Memory: older commits are not read.
+    pub pm_past_more: &'static str,
+    /// Project Memory: nothing is in a commit.
+    pub pm_past_empty: &'static str,
+    /// Project Memory: the commits are being read.
+    pub pm_past_reading: &'static str,
+    /// Project Memory: the commits cannot be read; {} is why.
+    pub pm_past_failed: &'static str,
     /// Project Memory: the button that answers an entry.
     pub pm_reply: &'static str,
     /// Project Memory: the hint of the field of a reply.

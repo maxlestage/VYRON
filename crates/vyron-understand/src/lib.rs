@@ -71,6 +71,7 @@ pub mod makers;
 pub mod memory;
 pub mod next_version;
 pub mod observatory;
+pub mod past;
 pub mod pipeline;
 pub mod publishing;
 pub mod radar;

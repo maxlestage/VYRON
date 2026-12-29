@@ -501,3 +501,30 @@ fn a_code_is_good_once_and_the_page_ends_with_its_computer() {
     up.store().remove_person(nora.joined.person).unwrap();
     assert_eq!(phone.get("/console").status, 401, "{device}");
 }
+
+/// A phone puts the console on its first screen: what it reads for that is
+/// there before anyone comes in, and says only the name of the server.
+#[test]
+fn a_phone_keeps_the_console_as_an_application() {
+    let up = Up::new();
+    let mut phone = Browser::new(&up);
+    let page = phone.get("/console");
+    page.shows(&[
+        "rel=\"manifest\" href=\"/console/app.webmanifest\"",
+        "rel=\"apple-touch-icon\" href=\"/console/pictures/180.png\"",
+    ]);
+    let said = phone.get("/console/app.webmanifest");
+    assert_eq!(said.status, 200);
+    let said: serde_json::Value = serde_json::from_str(&said.body).unwrap();
+    assert_eq!(said["name"], "VYRON · The shop");
+    assert_eq!(
+        (&said["start_url"], &said["display"]),
+        (&"/console".into(), &"standalone".into())
+    );
+    for picture in said["icons"].as_array().unwrap() {
+        let path = picture["src"].as_str().unwrap();
+        assert_eq!(phone.get(path).status, 200, "{path}");
+    }
+    assert_eq!(phone.get("/console/pictures/180.png").status, 200);
+    assert_eq!(phone.get("/console/pictures/other.png").status, 404);
+}

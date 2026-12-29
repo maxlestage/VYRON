@@ -26,6 +26,10 @@ Chaque note et chaque réponse a un numéro, la milliseconde où elle a été é
 
 Une note peut être **à faire**, par quelqu'un ou par personne encore : cochez-le en l'écrivant. *Project Memory* les montre à part, *C'est fait* les règle, et la console de l'équipe commence par les vôtres. Une tâche reste une note, avec ses réponses et les fichiers dont elle parle : elle voyage par Git, et un VYRON plus ancien la montre comme une autre.
 
+## L'histoire des décisions
+
+*Histoire*, dans *Project Memory*, dit ce que les notes et les décisions sont devenues : écrites, changées (avec ce qu'elles disaient avant), réglées, rouvertes, retirées, par qui et dans quel commit. Elle se lit dans les commits de `.vyron/memory.json` (`crates/vyron-understand/src/past.rs`) : quiconque a le projet a la même, et une décision retirée s'y retrouve. Les cinq cents derniers commits du fichier sont lus. Ce qui n'est dans aucun commit n'y est pas encore.
+
 ## Quand deux personnes écrivent en même temps
 
 Il n'y a pas de fusion automatique générale : chaque sorte de fichier a sa règle.

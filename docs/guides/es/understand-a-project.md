@@ -64,6 +64,6 @@ Cambia el nombre o el lugar de la carpeta de un proyecto: VYRON encuentra su cur
 
 ## Compartir lo que sabes
 
-- *Project Memory* (`Ctrl+Alt+M`): notas y decisiones, para el proyecto o fijadas a una línea (`Ctrl+Alt+K`), guardadas en `.vyron/memory.json`. El asistente las lee. Tu equipo responde ahí, y *Resolver* saca una nota de la lista sin perderla. Lo que los demás escribieron desde tu última lectura lleva la marca *Nuevo*. Si dos ramas escribieron notas por su lado, VYRON las conserva todas al fusionar, y resuelve él mismo el conflicto de este archivo.
+- *Project Memory* (`Ctrl+Alt+M`): notas y decisiones, para el proyecto o fijadas a una línea (`Ctrl+Alt+K`), guardadas en `.vyron/memory.json`. El asistente las lee. Tu equipo responde ahí, y *Resolver* saca una nota de la lista sin perderla. Lo que los demás escribieron desde tu última lectura lleva la marca *Nuevo*. Si dos ramas escribieron notas por su lado, VYRON las conserva todas al fusionar, y resuelve él mismo el conflicto de este archivo. *Historia* dice qué fue de cada una, leído en los commits: quién la escribió, qué decía antes, quién la cerró o la quitó.
 - *Code Tours* (`Ctrl+Alt+O`): un recorrido por el código, paso a paso, guardado en `.tours/`.
 - *Work Journal* (*Herramientas*, `Ctrl+Alt+A`): tus días, guardados en tu ordenador; el resumen diario se escribe solo.

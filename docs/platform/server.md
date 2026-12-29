@@ -108,6 +108,8 @@ Dans la fenêtre *Équipe*, *Lancer là-bas* donne un enchaînement du projet ou
 
 **Rien ne s'y exécute.** Le serveur fait des pages entières, sans un seul script, et le navigateur a l'ordre de n'en lancer aucun : une note qui contiendrait du code s'affiche comme du texte. Un autre site ne peut ni envoyer un formulaire à la place de la personne, ni enfermer la page dans la sienne.
 
+**Sur l'écran d'accueil d'un téléphone**, par le menu du navigateur (*Ajouter à l'écran d'accueil*), elle devient une application avec son icône et sa fenêtre. Elle reste la même page : rien ne s'installe d'un magasin, et sans réseau elle ne montre rien.
+
 La page ne se rafraîchit pas seule : une réponse que l'on écrit ne doit pas disparaître.
 
 ## Votre travail, de loin

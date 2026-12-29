@@ -20,6 +20,7 @@ pub mod sequence;
 pub mod signing;
 pub mod tagged;
 pub mod trust;
+mod versions;
 pub mod worktree;
 
 pub use blame::{Blame, Commit};
@@ -30,6 +31,8 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+pub use versions::Version;
 
 /// What happened to a file, on one side (the index or the working tree).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

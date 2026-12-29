@@ -57,7 +57,7 @@ Everything goes on. VYRON tries again by itself: what you wrote leaves then, and
 
 ## From a phone
 
-*Open the console*, at the bottom of the *Team* window, gives an address and a code. In any browser you see the projects, who is there, and the notes; you answer them, and an owner invites or takes someone out. The code is good once, for five minutes.
+*Open the console*, at the bottom of the *Team* window, gives an address and a code. In any browser you see the projects, who is there, and the notes; you answer them, and an owner invites or takes someone out. The code is good once, for five minutes. *Add to Home Screen*, in the menu of the browser, makes it an application of the phone, without a store.
 
 Tick *My console shows what goes on here, and I answer it*: the page *Your work* then shows your agents and your workflows, to you alone. You read what they ask and what they change; you refuse, stop, or allow a command once. What could be lost is decided on the computer. Whoever runs the server could answer in your place, within these limits: [the details](../../platform/server.md#votre-travail-de-loin).
 

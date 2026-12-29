@@ -31,9 +31,25 @@ pub(crate) use words::of as words;
 /// The name of the cookie that holds the session.
 const COOKIE: &str = "vyron_console";
 const STYLE: &str = include_str!("console/style.css");
+/// The pictures of the console on the first screen of a phone, by their name.
+const PICTURES: [(&str, &[u8]); 3] = [
+    (
+        "180.png",
+        include_bytes!("../../../site/public/img/apple-touch-icon.png"),
+    ),
+    (
+        "192.png",
+        include_bytes!("../../../site/public/img/icon-192.png"),
+    ),
+    (
+        "512.png",
+        include_bytes!("../../../site/public/img/icon-maskable-512.png"),
+    ),
+];
 /// Nothing runs, nothing is loaded from elsewhere, and no other page holds
 /// this one.
-const POLICY: &str = "default-src 'none'; style-src 'self'; form-action 'self'; \
+const POLICY: &str = "default-src 'none'; style-src 'self'; img-src 'self'; manifest-src 'self'; \
+                      form-action 'self'; \
                       base-uri 'none'; frame-ancestors 'none'";
 
 /// Its paths.
@@ -44,6 +60,8 @@ pub(crate) fn router(server: &Server) -> Router<Server> {
     Router::new()
         .route("/console", get(home))
         .route("/console/style.css", get(style))
+        .route("/console/app.webmanifest", get(application))
+        .route("/console/pictures/{name}", get(picture))
         .route("/console/leave", post(leave))
         .route("/console/work", get(work::show))
         .route(
@@ -83,6 +101,43 @@ async fn closed(mut response: Response) -> Response {
 async fn style() -> Response {
     let css = HeaderValue::from_static("text/css; charset=utf-8");
     ([(header::CONTENT_TYPE, css)], STYLE).into_response()
+}
+
+/// What a phone reads to put the console on its first screen, as an
+/// application: with the name of the server, in a window of its own.
+async fn application(State(server): State<Server>) -> Response {
+    let picture = |name: &str, size: &str, purpose: &str| {
+        serde_json::json!({
+            "src": format!("/console/pictures/{name}"),
+            "sizes": size,
+            "type": "image/png",
+            "purpose": purpose,
+        })
+    };
+    let said = serde_json::json!({
+        "name": format!("VYRON · {}", server.store.hello().name),
+        "short_name": "VYRON",
+        "start_url": "/console",
+        "scope": "/console",
+        "display": "standalone",
+        "background_color": "#0f1117",
+        "theme_color": "#0f1117",
+        "icons": [
+            picture("192.png", "192x192", "any"),
+            picture("512.png", "512x512", "maskable"),
+        ],
+    });
+    let kind = HeaderValue::from_static("application/manifest+json");
+    ([(header::CONTENT_TYPE, kind)], said.to_string()).into_response()
+}
+
+async fn picture(Path(name): Path<String>) -> Response {
+    let mut all = PICTURES.iter();
+    let Some((_, bytes)) = all.find(|(there, _)| *there == name) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let kind = HeaderValue::from_static("image/png");
+    ([(header::CONTENT_TYPE, kind)], *bytes).into_response()
 }
 
 /// A text of someone, in a page.
@@ -208,7 +263,10 @@ fn page(
     let html = format!(
         "<!doctype html>\n<html lang=\"{}\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <title>{title} · VYRON</title><link rel=\"stylesheet\" href=\"/console/style.css\"></head>\
+         <title>{title} · VYRON</title><link rel=\"stylesheet\" href=\"/console/style.css\">\
+         <link rel=\"manifest\" href=\"/console/app.webmanifest\">\
+         <link rel=\"icon\" href=\"/console/pictures/192.png\">\
+         <link rel=\"apple-touch-icon\" href=\"/console/pictures/180.png\"></head>\
          <body><a class=\"skip\" href=\"#main\">{title}</a><header>{top}</header>\
          <main id=\"main\"><h1>{title}</h1>{body}</main></body></html>\n",
         w.tag

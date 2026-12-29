@@ -269,7 +269,7 @@ Quand cette phase sera découpée, vos sept essais y auront chacun leur point : 
 | P5-06 | Revue de code, demandes de fusion comprises | **Écrite le 29/12/2026** : lire une demande fichier par fichier, commenter une ligne, répondre, approuver, fusionner après un oui, et proposer sa branche, sur GitHub, GitLab, Gitea et Forgejo. Essayée sur des sites imités. Reste : l'essayer avec de vrais comptes, Bitbucket et Azure DevOps |
 | P5-07 | Présence | **Écrite le 29/12/2026**, avec le serveur : qui est sur le projet, et le fichier regardé si la personne le veut |
 | P5-08 | Notifications | **Partie sans serveur : faite le 29/12/2026.** Un travail qui se termine ou un agent qui attend vous prévient dans une autre fenêtre : barre des tâches ou Dock, titre, et notification du bureau sous Linux, Windows et macOS. Les notes écrites par les autres depuis votre dernière lecture sont annoncées. Reste : la voir sur un vrai Windows et un vrai Mac ; sous macOS, elle ne porte pas encore le nom de VYRON, faute de signature d'Apple |
-| P5-09 | Historique partagé | Les décisions du projet |
+| P5-09 | Historique partagé | **Écrit le 29/12/2026** : [l'histoire des décisions](platform/collaboration.md#lhistoire-des-décisions), lue dans les commits ; ce que l'agent a fait reste dans votre journal, sur votre ordinateur |
 
 ### Phase 6 : le serveur
 
@@ -294,8 +294,8 @@ Quand cette phase sera découpée, vos sept essais y auront chacun leur point : 
 | Code | Point | Déjà là |
 |---|---|---|
 | P7-01 | Web Console | **Écrite le 29/12/2026** : servie par le serveur, sans script, pour un téléphone comme pour un grand écran. Reste : ce que P7-05 à P7-08 y ajoutent |
-| P7-02 | Application iOS | Rien |
-| P7-03 | Application Android | Rien |
+| P7-02 | Application iOS | **Première partie faite le 29/12/2026** : la console s'ajoute à l'écran d'accueil et s'ouvre comme une application. Reste : une application dans l'App Store, qui demande votre compte Apple payant, et un essai sur un vrai téléphone |
+| P7-03 | Application Android | **Première partie faite le 29/12/2026**, de la même façon. Reste : une application dans le Play Store, qui demande votre compte Google, et un essai sur un vrai téléphone |
 | P7-04 | Notifications | **Écrites le 29/12/2026** : un court texte vers une adresse de la personne, sur un serveur que l'hôte autorise ([comment](platform/server.md#votre-travail-de-loin)). Essayé avec un serveur imité, chiffré ; reste un vrai téléphone |
 | P7-05 | Validation des agents | **Écrite le 29/12/2026** : [votre travail, de loin](platform/server.md#votre-travail-de-loin). Refuser et arrêter toujours ; autoriser une commande une fois, dans des limites que VYRON garde |
 | P7-06 | Gestion des tâches | **Écrite le 29/12/2026** : [une note est à faire](platform/collaboration.md#les-tâches), par quelqu'un ; dans VYRON, dans Git et dans la console |
@@ -741,3 +741,5 @@ Répondez quand vous voulez, par le numéro. **« 3 oui » veut dire : je prends
 | 29/12/2026 | P7-06, les tâches | Une note disait quelque chose, sans dire que c'était à faire ni par qui. | Elle peut l'être : un filtre les réunit, *C'est fait* les règle, et la console s'ouvre sur les vôtres. Un VYRON d'avant la garde. | « Des ordinateurs qui travaillent pour l'équipe » |
 | 29/12/2026 | P6-07, les exécuteurs | Une longue série de tests occupait l'ordinateur de la personne, et un paquet pour un autre système demandait cet autre ordinateur. | `vyron-worker` prend au serveur un enchaînement du projet, le lance sur une copie neuve du commit, et rend ses lignes et ce qu'il a fabriqué. Seulement les projets nommés par son propriétaire ; jamais un déploiement. Une base du serveur faite avant est complétée à l'ouverture. | « Des ordinateurs qui travaillent pour l'équipe » |
 | 29/12/2026 | P5-08, Windows et macOS | La notification avec un texte n'existait que sous Linux : ailleurs, seuls la barre des tâches ou le Dock et le titre changeaient. | Windows et macOS l'affichent aussi, avec le seul nom du projet. Windows la retire à votre retour ; macOS ne le permet pas à un programme sans la signature d'Apple. | « Une notification sous Windows et macOS aussi » |
+| 29/12/2026 | P5-09, l'histoire des décisions | Une décision changée ou retirée ne laissait de trace que dans les commits, dans un fichier que personne ne lit. | *Histoire*, dans *Project Memory*, dit qui l'a écrite, ce qu'elle disait avant, qui l'a réglée ou retirée, et dans quel commit. Une fusion n'y dit que ce qu'elle a fait elle-même. | « L'histoire des décisions, et la console sur l'écran d'accueil » |
+| 29/12/2026 | P7-02 et P7-03, première partie | La console s'ouvrait dans un onglet du navigateur, à retrouver à chaque fois. | Elle s'ajoute à l'écran d'accueil, avec son icône et le nom du serveur, et s'ouvre dans sa fenêtre. Aucun script n'y entre pour autant. | « L'histoire des décisions, et la console sur l'écran d'accueil » |
