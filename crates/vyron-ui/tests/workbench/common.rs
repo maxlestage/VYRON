@@ -71,7 +71,12 @@ pub(crate) fn visitors(server: std::net::TcpListener) -> impl Iterator<Item = st
     };
     std::iter::from_fn(next).filter_map(|(visitor, _)| {
         let mut start = [0u8; 256];
-        let n = visitor.peek(&mut start).unwrap_or(0);
+        // One that is still there and cannot be read is told below, where its
+        // request is read.
+        let n = match visitor.peek(&mut start) {
+            Err(e) if e.kind() != std::io::ErrorKind::ConnectionReset => return Some(visitor),
+            read => read.unwrap_or(0),
+        };
         let start = String::from_utf8_lossy(&start[..n]);
         let monitor =
             start.starts_with("GET / HTTP/1.0\r\n") && start.contains("\r\nUser-Agent: vyron\r\n");

@@ -570,7 +570,8 @@ fn several_containers_start_and_stop_together() {
     let compose = format!(
         r#"services:
   web:
-    build: {{ context: ., network: host }}
+    build: {{ context: ., network: none }}
+    ipc: host
     volumes: ["..:/work", "kept:/kept"]
     network_mode: none
     environment: {{ WORD: "${{WORD}}", PRICE: "5$$" }}
@@ -596,7 +597,7 @@ volumes:
              "onCreateCommand": "echo create in $PWD", "postStartCommand": "echo start" }"#,
     );
     // What the files ask is shown first, and nothing is made before.
-    let ask = Ask::Option("web.build.network: host".into());
+    let ask = Ask::Option("web.ipc: host".into());
     let asked = shop.start(Again::AsItIs);
     assert_eq!(asked, Err(Fault::More(vec![ask.clone()])));
     assert_eq!(shop.there(), None);
@@ -732,7 +733,7 @@ fn who_shares_a_network_still_writes_for_the_person_here() {
         let compose = format!(
             r#"services:
   web:
-    build: {{ context: .devcontainer, network: host }}
+    build: {{ context: .devcontainer, network: none }}
     volumes: [".:/work"]
     network_mode: {web}
     command: ["sleep", "302"]
@@ -748,7 +749,6 @@ fn who_shares_a_network_still_writes_for_the_person_here() {
             r#"{ "dockerComposeFile": "../compose.yaml", "service": "web",
                  "runServices": ["web", "db"], "remoteUser": "nora" }"#,
         );
-        shop.asks = vec![Ask::Option("web.build.network: host".into())];
         let inside = shop.start(Again::AsItIs).unwrap();
         shop.run(&inside, "echo hello > mine.txt; echo hello > ~/mine.txt");
         assert_eq!(owner(&shop.root.join("mine.txt")), owner(&shop.root));
