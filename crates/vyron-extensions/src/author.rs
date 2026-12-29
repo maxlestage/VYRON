@@ -131,9 +131,10 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> std::io::Result<Scratch> {
-        let name = format!("vyron-try-{}", std::process::id());
+        // Two may be tried at the same time, by one program.
+        let name = format!("vyron-try-{}", vyron_platform_core::TaskId::random()?);
         let place = std::env::temp_dir().join(name);
-        // Only this one can be there before: never a folder of someone else.
+        // New, or nothing: never a folder of someone else.
         std::fs::create_dir(&place)?;
         Ok(Scratch(place))
     }

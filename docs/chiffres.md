@@ -1,6 +1,6 @@
 # Les chiffres de VYRON
 
-Mesurés le 29/12/2026 sur le commit `c000be4` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
+Mesurés le 29/12/2026 sur le commit `0b25f93` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
 
 Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires compris). Le **code** est tout fichier `.rs` d'une crate hors de son dossier `tests/` et de ses fichiers `tests.rs` ; les tests écrits dans un module (`mod tests`) restent comptés dans le code, comme dans les audits.
 
@@ -8,9 +8,9 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 
 | Mesure | Valeur |
 |---|---|
-| Commits | 891 |
+| Commits | 892 |
 | Crates | 44 |
-| Lignes de Rust | 591 127, dont 454 254 de code et 136 873 de tests à part |
+| Lignes de Rust | 591 128, dont 454 255 de code et 136 873 de tests à part |
 | `vyron-ui` | 95 422 lignes de code, 21 % du code |
 | Fonctions de test | 5 031, dont 144 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
 | Commandes | 415 |
@@ -41,7 +41,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-editor` | 7 654 | 0 | 85 | 19 | 0 | — |
 | `vyron-event-bus` | 268 | 0 | 4 | 1 | 0 | platform-core |
 | `vyron-extension-sdk` | 1 340 | 0 | 7 | 4 | 0 | — |
-| `vyron-extensions` | 7 714 | 5 644 | 152 | 21 | 1 | filesystem, net, platform-core, settings, update |
+| `vyron-extensions` | 7 715 | 5 644 | 152 | 21 | 1 | filesystem, net, platform-core, settings, update |
 | `vyron-filesystem` | 12 152 | 3 941 | 175 | 31 | 3 | core, editor, platform-core |
 | `vyron-forge` | 8 346 | 5 391 | 161 | 26 | 1 | git, net |
 | `vyron-game-studio` | 2 726 | 0 | 19 | 2 | 0 | core, filesystem, panel |
