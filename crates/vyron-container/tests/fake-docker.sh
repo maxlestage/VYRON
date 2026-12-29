@@ -6,7 +6,8 @@
 # `no-<command>` makes that command fail with what it holds. Compose answers
 # with the file `model`, where ROOT is the folder of the project. A container
 # made for a copy is `def`, the file `twin` names the copy, and what runs there
-# has IN_THE_CONTAINER=twin.
+# has IN_THE_CONTAINER=twin. What is copied from /only-there comes from the
+# folder of this name beside it.
 here=$(dirname "$0")
 said=$1
 echo "$*" >>"$here/asked"
@@ -95,7 +96,9 @@ rm)
     ;;
 cp)
     [ "$2" != -L ] || shift
-    cp -R "${2#abc:}" "${3#abc:}"
+    from=${2#abc:}
+    case $from in /only-there/*) from=$here$from ;; esac
+    cp -R "$from" "${3#abc:}"
     ;;
 exec)
     shift

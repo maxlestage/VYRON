@@ -289,3 +289,31 @@ fn an_image_gets_nothing_that_was_not_shown() {
     assert_eq!(image.remote_env[0].value.as_deref(), Some(""));
     assert!(of_image(&project.0, &described, "").inside.is_empty());
 }
+
+/// M-71: a folder is said to be only read when it is, and when nothing
+/// listens in it.
+#[cfg(unix)]
+#[test]
+fn a_folder_only_read_is_told_apart() {
+    let closed = |told: &str| is_closed(&format!("type=bind,source=/etc,target=/x,{told}"));
+    for told in [
+        "readonly",
+        "ro",
+        "readonly=true",
+        "RO=1",
+        "ro=false,readonly",
+    ] {
+        assert!(closed(told), "{told}");
+    }
+    let open = ["", "readonly=false", "readonly,ro=0", "ro,rw", "ro=perhaps"];
+    for told in open.into_iter().chain(["ro,bind-recursive=writable"]) {
+        assert!(!closed(told), "{told}");
+    }
+    let asked = |source: &str, closed| Ask::folder(source.to_owned(), closed);
+    assert_eq!(asked("/etc", true), Ask::Reads("/etc".into()));
+    assert!(asked("/etc", true).is_serious());
+    assert_eq!(asked("/etc", false), Ask::Folder("/etc".into()));
+    for place in ["/", "/var/run/docker.sock", "/run", "/nowhere-to-be-seen"] {
+        assert_eq!(asked(place, true), Ask::Folder(place.into()));
+    }
+}

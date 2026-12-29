@@ -535,6 +535,7 @@ fn asked(ask: &Ask, t: &Strings) -> String {
         Ask::RunsHere(command) => fill(t.cn_runs_here, &[command]),
         Ask::AllRights => t.cn_all_rights.to_owned(),
         Ask::Folder(folder) => fill(t.cn_mount, &[folder]),
+        Ask::Reads(folder) => fill(t.cn_mount_read, &[folder]),
         Ask::Option(option) => fill(t.cn_option, &[option]),
         Ask::Right(right) => fill(t.cn_right, &[right]),
         Ask::Variable(name) => fill(t.cn_variable, &[name]),

@@ -205,8 +205,16 @@ fn a_link_of_the_project_does_not_hide_where_it_leads() {
     let link = project.at("data/ssl");
     let more = json!({ "type": "bind", "source": link, "target": "/data" });
     volumes.as_array_mut().unwrap().push(more);
-    let whole = json!({ "services": { "web": { "volumes": volumes } } });
-    assert_eq!(project.asks(&whole), [Ask::Folder(link)]);
+    let whole = |volumes: &Value| json!({ "services": { "web": { "volumes": volumes } } });
+    assert_eq!(project.asks(&whole(&volumes)), [Ask::Folder(link.clone())]);
+    // Only read, except where another folder is mounted in it.
+    let last = volumes.as_array_mut().unwrap().last_mut().unwrap();
+    last["read_only"] = true.into();
+    let closed = volumes.clone();
+    assert_eq!(project.asks(&whole(&closed)), [Ask::Reads(link.clone())]);
+    let last = volumes.as_array_mut().unwrap().last_mut().unwrap();
+    last["bind"] = json!({ "recursive": "writable" });
+    assert_eq!(project.asks(&whole(&volumes)), [Ask::Folder(link)]);
 }
 
 #[test]

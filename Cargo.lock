@@ -6176,6 +6176,7 @@ dependencies = [
  "vyron-journal",
  "vyron-markdown",
  "vyron-panel",
+ "vyron-platform-core",
  "vyron-security",
  "vyron-settings",
  "vyron-understand",

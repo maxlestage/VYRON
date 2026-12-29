@@ -205,10 +205,19 @@ fn runs_are_kept_without_their_secrets_and_a_strange_file_is_left_alone() {
     assert_eq!(history.read().unwrap(), std::slice::from_ref(&run));
     // It is found by the command as it is typed.
     assert_eq!(states(&history.read().unwrap(), &key).len(), 1);
-    history.meant("other").unwrap();
+    history.meant("other", false).unwrap();
     assert!(!history.read().unwrap()[0].meant);
-    history.meant(&key).unwrap();
+    history.meant(&key, false).unwrap();
     assert!(history.read().unwrap()[0].meant);
+    // What ran in the container is apart.
+    let there = Taken {
+        contained: true,
+        ..run.clone()
+    };
+    history.add(there).unwrap();
+    history.meant(&key, true).unwrap();
+    let kept = history.read().unwrap();
+    assert!(kept.iter().all(|r| r.meant) && kept[1].contained);
     history.clear().unwrap();
     history.clear().unwrap();
     assert!(history.read().unwrap().is_empty());

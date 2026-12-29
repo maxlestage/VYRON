@@ -5,6 +5,7 @@
 mod lines;
 mod pictures;
 
+use crate::measured::room_of;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -221,11 +222,7 @@ struct Asked {
 }
 
 /// Where the tests of a project run, when it is not on this computer.
-fn room_of(host: &dyn Host, root: Option<&Path>) -> Option<Arc<dyn Room>> {
-    host.rooms().and_then(|rooms| rooms.room(root?))
-}
-
-fn name_of(room: &Option<Arc<dyn Room>>) -> Option<String> {
+pub(crate) fn name_of(room: &Option<Arc<dyn Room>>) -> Option<String> {
     room.as_ref().map(|room| room.name())
 }
 
@@ -408,7 +405,7 @@ impl TestRadarState {
         let folder = root.clone();
         let (known, dir) = (project.clone(), host.kept_file("tried-lines"));
         let shots = pictures::folder(host);
-        let room = host.rooms().and_then(|rooms| rooms.room(&root));
+        let room = room_of(host, Some(&root));
         let place = host.runs().enter(Who::TestRadar, &root);
         let task = Task::spawn("vyron-tests", &host.repaint(), move |w| {
             // Kept until they are over, even when they are stopped.

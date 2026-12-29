@@ -191,7 +191,7 @@ impl BuildCenterState {
             return;
         };
         self.unread = host.unread();
-        let room = host.rooms().and_then(|rooms| rooms.room(&root));
+        let room = measured::room_of(host, Some(&root));
         let (found, _) = written_for(room, || tasks::detect(&root));
         let found = found.into_iter().filter(|task| task.group == Group::Build);
         self.found = found
@@ -230,7 +230,7 @@ impl BuildCenterState {
         }
         self.shown = None;
         let (dir, project) = (host.kept_file("builds"), host.project_now(&asked.root));
-        let room = host.rooms().and_then(|rooms| rooms.room(&asked.root));
+        let room = measured::room_of(host, Some(&asked.root));
         let place = host.runs().enter(Who::BuildCenter, &asked.root);
         let build = asked.clone();
         let task = Task::spawn("vyron-build", &host.repaint(), move |w| {

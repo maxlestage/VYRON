@@ -185,6 +185,74 @@ fn the_tests_and_the_workflows_run_in_the_container() {
     assert!(why.count() > 0);
 }
 
+/// What is measured is what runs there, and the report of a build is found
+/// where only the container sees it.
+#[test]
+fn the_measures_are_those_of_the_container() {
+    let (root, docker) = shop("container-measures");
+    std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"shop\"\n").unwrap();
+    let bin = docker.parent().unwrap();
+    for folder in ["there", "only-there"] {
+        std::fs::create_dir_all(bin.join(folder)).unwrap();
+    }
+    let cargo = bin.join("there/cargo");
+    let says = "#!/bin/sh\necho \"Timing report saved to /only-there/timings.html\"\n";
+    std::fs::write(&cargo, says).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let report = "<table><tr><td>rustc:</td><td>rustc of the container</td></tr></table>\n\
+                  <script>\nDURATION = 2;\nconst UNIT_DATA = [\n\
+                  {\"i\": 0, \"name\": \"till\", \"version\": \"0.1.0\", \
+                  \"start\": 0.0, \"duration\": 2.0}\n];\n\
+                  const CONCURRENCY_DATA = [];\n</script>";
+    std::fs::write(bin.join("only-there/timings.html"), report).unwrap();
+    let mut h = window(&root, docker);
+    let observed = |h: &mut Harness<'static, Workbench>, runs: usize| {
+        h.state_mut().run(CommandId::ShowObservatory);
+        settle(h);
+        let work = "i=0; while [ $i -lt 1500000 ]; do i=$((i+1)); done; echo \"$IN_THE_CONTAINER\"";
+        h.state_mut().understand.observatory.command = work.into();
+        settle(h);
+        h.query_all_by_label_contains("Observe")
+            .last()
+            .unwrap()
+            .click();
+        h.run_steps(3);
+        until(h, "the command ends", |wb| {
+            let state = &wb.understand.observatory;
+            !state.running() && state.runs.len() == runs
+        });
+        settle(h);
+        h.state().understand.observatory.runs[runs - 1].clone()
+    };
+    let here = observed(&mut h, 1);
+    assert!(!here.contained && here.output != ["yes"], "{here:?}");
+    assert!(h.query_by_label("Container").is_none());
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    start(&mut h);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    let there = observed(&mut h, 2);
+    assert!(there.contained && there.output == ["yes"], "{there:?}");
+    if cfg!(target_os = "linux") {
+        let took = &there.summary;
+        assert!(took.cpu_time > 0 && took.peak_memory > 0, "{took:?}");
+    }
+    assert!(h.query_all_by_label("Container").count() > 0);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+
+    press(&mut h, CommandId::ShowBuildFlow, "Build and measure");
+    until(&mut h, "the build ends", |wb| {
+        !wb.understand.build_flow.building()
+    });
+    settle(&mut h);
+    let state = &h.state().understand.build_flow;
+    let report = state.report.as_ref();
+    let report = report.unwrap_or_else(|| panic!("{:?}", state.error));
+    assert_eq!(report.rustc, "rustc of the container");
+}
+
 /// The commands found for the tests are those of the place they run in: a
 /// Python environment made in the container leads nowhere here.
 #[test]

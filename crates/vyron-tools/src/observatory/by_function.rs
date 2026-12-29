@@ -269,6 +269,11 @@ pub(super) fn show(
             }
         }
     });
+    if state.there.is_some() {
+        ui.add_space(4.0);
+        let said = RichText::new(t.po_recorded_here).size(12.0);
+        ui.label(said.color(colors.text_muted));
+    }
     ui.add_space(8.0);
     if let Some(live) = &state.functions.live {
         ui.horizontal(|ui| {

@@ -425,6 +425,12 @@ const KNOWN: &[Known] = &[
         why: "lists kept in the folder of VYRON",
     },
     Known {
+        file: "vyron-tools/src/measured.rs",
+        functions: &["brought"],
+        settled: true,
+        why: "the report of a build of the container, in the temporary folder",
+    },
+    Known {
         file: "vyron-understand/src/test_radar.rs",
         functions: &["drop", "clear"],
         settled: true,

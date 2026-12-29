@@ -133,6 +133,8 @@ pub enum Ask {
     AllRights,
     /// A folder of this computer, other than the project.
     Folder(String),
+    /// The same, that the container cannot change.
+    Reads(String),
     /// An option given to Docker as it is.
     Option(String),
     /// A right that containers do not have.
@@ -144,6 +146,24 @@ pub enum Ask {
 }
 
 impl Ask {
+    /// A folder or a file of this computer, seen from the container, which
+    /// cannot change it when it is `closed`. A program that listens there is
+    /// reached all the same: such a place is never said to be only read.
+    pub(crate) fn folder(source: String, closed: bool) -> Ask {
+        let path = Path::new(&source);
+        let real = path.canonicalize().unwrap_or_default();
+        let is_plain = real.is_dir() || real.is_file();
+        let has_doors = ["/run", "/var/run"].iter().any(|place| {
+            let place = Path::new(place);
+            let place = place.canonicalize().unwrap_or_else(|_| place.into());
+            real.starts_with(&place) || place.starts_with(&real)
+        });
+        match closed && is_plain && !has_doors {
+            true => Ask::Reads(source),
+            false => Ask::Folder(source),
+        }
+    }
+
     /// Whether it opens this computer to what the container runs.
     pub fn is_serious(&self) -> bool {
         !matches!(self, Ask::Port(_) | Ask::Variable(_))
@@ -964,6 +984,22 @@ fn fields(told: &str) -> Vec<String> {
     fields
 }
 
+/// Whether a line for Docker says clearly that its folder is only read.
+pub(crate) fn is_closed(told: &str) -> bool {
+    let mut closed = false;
+    for field in fields(told) {
+        let field = field.trim().to_ascii_lowercase();
+        let (name, value) = field.split_once('=').unwrap_or((&field, "true"));
+        match name {
+            "readonly" | "ro" => closed = ["1", "t", "true"].contains(&value),
+            // What opens it again, in whole or in part.
+            "rw" | "bind-recursive" | "bind-nonrecursive" => return false,
+            _ => {}
+        }
+    }
+    closed
+}
+
 /// What a line for Docker says of a folder.
 pub(crate) fn mount(told: String) -> Mount {
     let (mut source, mut target, mut kind) = (None, None, None);
@@ -1002,7 +1038,7 @@ impl Description {
                 continue;
             };
             if Path::new(source) != own {
-                asks.push(Ask::Folder(source.clone()));
+                asks.push(Ask::folder(source.clone(), is_closed(&mount.told)));
             }
         }
         // The options for the build come from the same file.

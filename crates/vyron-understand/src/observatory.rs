@@ -5,14 +5,16 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use vyron_core::i18n::Strings;
-use vyron_core::process::{self, Ended, Order, Outputs, Step, descendants};
+use vyron_core::process::{self, Ended, Order, Outputs, Room, Step, descendants};
 use vyron_platform_core::TaskId;
+
+mod elsewhere;
 
 /// How often the processes are measured.
 pub const EVERY: Duration = Duration::from_millis(250);
@@ -110,11 +112,13 @@ pub fn cores() -> usize {
 }
 
 /// Runs `command` in `dir`, through the shell of the system, and watches it
-/// to its end, on the thread that calls it. `may` is asked again just before
-/// it starts. An error when nothing ran, and why.
+/// to its end, on the thread that calls it; in `room`, when the commands of
+/// the project run there. `may` is asked again just before it starts. An
+/// error when nothing ran, and why.
 pub fn observe(
     command: &str,
     dir: &Path,
+    room: Option<Arc<dyn Room>>,
     may: &dyn Fn() -> bool,
     stop: &AtomicBool,
     say: &mut dyn FnMut(Event),
@@ -127,18 +131,21 @@ pub fn observe(
         command: command.to_owned(),
         through: Vec::new(),
         folder: dir.to_path_buf(),
-        room: None,
+        room: room.clone(),
         limit: None,
         // Nothing is set: `CI`, for one, would change what is measured.
         env: Vec::new(),
         outputs: Outputs::Apart,
         may,
     };
-    let done = process::run(order, stop, &mut |step| match step {
-        Step::Started(pid) => watch.start(pid, say),
-        Step::Line(line) => say(Event::Output(said(line))),
-        Step::Tick => watch.look(say),
-    });
+    let done = match &room {
+        Some(room) => elsewhere::run(order, room, stop, &mut watch, say)?,
+        None => process::run(order, stop, &mut |step| match step {
+            Step::Started(pid) => watch.start(pid, say),
+            Step::Line(line) => say(Event::Output(said(line))),
+            Step::Tick => watch.look(say),
+        }),
+    };
     let (code, stopped) = match done.ended() {
         Ended::NotStarted(why) => return Err(why.clone()),
         Ended::Succeeded => (Some(0), false),
@@ -172,15 +179,37 @@ struct Seen {
     written: u64,
 }
 
+/// What a process of the command takes at a moment.
+struct Look {
+    pid: u32,
+    name: String,
+    detail: String,
+    /// In percent of one core, since the last look.
+    cpu: f32,
+    /// In milliseconds, since it started.
+    cpu_time: u64,
+    memory: u64,
+    /// Bytes, since the last look.
+    read: u64,
+    written: u64,
+    /// Bytes, since it started.
+    read_in_all: u64,
+    written_in_all: u64,
+}
+
 /// Measures the processes of a command while it runs.
 struct Watch {
     system: System,
     kind: ProcessRefreshKind,
-    /// The number of the command, and when it started.
-    root: Option<(u32, Instant)>,
+    /// The number of the command here.
+    root: Option<u32>,
+    /// When it started.
+    began: Instant,
+    /// The cores of the place it runs in, when it is not this computer.
+    cores: Option<usize>,
     /// When its processes are measured again.
     next: Instant,
-    seen: HashMap<Pid, Seen>,
+    seen: HashMap<u32, Seen>,
     samples: Vec<Sample>,
 }
 
@@ -194,20 +223,27 @@ impl Watch {
                 .with_disk_usage()
                 .with_cmd(UpdateKind::OnlyIfNotSet),
             root: None,
+            began: Instant::now(),
+            cores: None,
             next: Instant::now(),
             seen: HashMap::new(),
             samples: Vec::new(),
         })
     }
 
+    fn begins(&mut self) {
+        self.began = Instant::now();
+    }
+
     fn start(&mut self, pid: u32, say: &mut dyn FnMut(Event)) {
-        self.root = Some((pid, Instant::now()));
+        self.root = Some(pid);
+        self.begins();
         self.look(say);
     }
 
     /// Measures them, when it is time to.
     fn look(&mut self, say: &mut dyn FnMut(Event)) {
-        let Some((root, start)) = self.root else {
+        let Some(root) = self.root else {
             return;
         };
         if Instant::now() < self.next {
@@ -215,7 +251,6 @@ impl Watch {
         }
         self.system
             .refresh_processes_specifics(ProcessesToUpdate::All, true, self.kind);
-        let at = start.elapsed().as_secs_f32();
         let tree = descendants(
             self.system
                 .processes()
@@ -226,58 +261,75 @@ impl Watch {
                 .map(|(pid, p)| (pid.as_u32(), p.parent().map(Pid::as_u32))),
             root,
         );
+        let looks = tree.iter().filter_map(|pid| {
+            let p = self.system.process(Pid::from_u32(*pid))?;
+            let disk = p.disk_usage();
+            let words = p.cmd().iter().map(|a| a.to_string_lossy().into_owned());
+            Some(Look {
+                pid: *pid,
+                name: p.name().to_string_lossy().into_owned(),
+                detail: detail(&words.collect::<Vec<_>>()),
+                cpu: p.cpu_usage(),
+                cpu_time: p.accumulated_cpu_time(),
+                memory: p.memory(),
+                read: disk.read_bytes,
+                written: disk.written_bytes,
+                read_in_all: disk.total_read_bytes,
+                written_in_all: disk.total_written_bytes,
+            })
+        });
+        self.take(looks.collect(), say);
+        self.next = Instant::now() + EVERY;
+    }
+
+    /// What its processes take now.
+    fn take(&mut self, looks: Vec<Look>, say: &mut dyn FnMut(Event)) {
+        let at = self.began.elapsed().as_secs_f32();
         let mut sample = Sample {
             at,
             ..Sample::default()
         };
-        for pid in &tree {
-            let Some(p) = self.system.process(Pid::from_u32(*pid)) else {
-                continue;
-            };
-            let disk = p.disk_usage();
-            sample.cpu += p.cpu_usage();
-            sample.memory += p.memory();
+        for look in looks {
+            sample.cpu += look.cpu;
+            sample.memory += look.memory;
             sample.processes += 1;
-            sample.read += disk.read_bytes;
-            sample.written += disk.written_bytes;
-            let s = self
-                .seen
-                .entry(Pid::from_u32(*pid))
-                .or_insert_with(|| Seen {
-                    process: Process {
-                        name: p.name().to_string_lossy().into_owned(),
-                        detail: detail(
-                            &p.cmd()
-                                .iter()
-                                .map(|a| a.to_string_lossy().into_owned())
-                                .collect::<Vec<_>>(),
-                        ),
-                        from: at,
-                        ..Process::default()
-                    },
-                    ..Seen::default()
-                });
-            s.process.cpu_time = s.process.cpu_time.max(p.accumulated_cpu_time());
-            s.process.peak_memory = s.process.peak_memory.max(p.memory());
+            sample.read += look.read;
+            sample.written += look.written;
+            let s = self.seen.entry(look.pid).or_insert_with(|| Seen {
+                process: Process {
+                    from: at,
+                    ..Process::default()
+                },
+                ..Seen::default()
+            });
+            // It is another program once the shell that made it is gone.
+            if s.process.name != look.name {
+                (s.process.name, s.process.detail) = (look.name, look.detail);
+            }
+            s.process.cpu_time = s.process.cpu_time.max(look.cpu_time);
+            s.process.peak_memory = s.process.peak_memory.max(look.memory);
             s.process.to = at;
-            s.read = s.read.max(disk.total_read_bytes);
-            s.written = s.written.max(disk.total_written_bytes);
+            s.read = s.read.max(look.read_in_all);
+            s.written = s.written.max(look.written_in_all);
         }
         // The first measure of the processor is always zero: not sent.
         if !self.samples.is_empty() || sample.cpu > 0.0 || at > EVERY.as_secs_f32() {
             self.samples.push(sample);
             say(Event::Sample(sample));
         }
-        self.next = Instant::now() + EVERY;
     }
 
     fn sum_up(self, wall: Duration) -> Summary {
         let processes = self.seen.into_values();
-        summarize(
+        let summary = summarize(
             &self.samples,
             processes.map(|s| (s.process, s.read, s.written)).collect(),
             wall,
-        )
+        );
+        Summary {
+            cores: self.cores.unwrap_or(summary.cores),
+            ..summary
+        }
     }
 }
 
@@ -510,7 +562,9 @@ mod tests {
     fn watched(command: &str, dir: &Path) -> (Vec<Event>, Summary) {
         let mut events = Vec::new();
         let never = AtomicBool::new(false);
-        let summary = observe(command, dir, &|| true, &never, &mut |e| events.push(e));
+        let summary = observe(command, dir, None, &|| true, &never, &mut |e| {
+            events.push(e)
+        });
         (events, summary.unwrap())
     }
 
@@ -566,7 +620,9 @@ mod tests {
         let never = AtomicBool::new(false);
         let dir = std::env::temp_dir();
         let mut events = Vec::new();
-        let ran = observe("echo ran", &dir, &|| false, &never, &mut |e| events.push(e));
+        let ran = observe("echo ran", &dir, None, &|| false, &never, &mut |e| {
+            events.push(e)
+        });
         assert!(ran.unwrap_err().contains("Nothing was run"));
         assert!(events.is_empty(), "{events:?}");
     }
@@ -599,7 +655,14 @@ mod tests {
                 thread::sleep(Duration::from_millis(400));
                 stop.store(true, std::sync::atomic::Ordering::Relaxed);
             });
-            observe(command, &std::env::temp_dir(), &|| true, &stop, &mut |_| {})
+            observe(
+                command,
+                &std::env::temp_dir(),
+                None,
+                &|| true,
+                &stop,
+                &mut |_| {},
+            )
         });
         assert!(start.elapsed() < Duration::from_secs(10), "not stopped");
         let summary = summary.unwrap();

@@ -4,7 +4,7 @@
 
 Many projects describe their environment in a file, `.devcontainer/devcontainer.json`: which tools, in which versions. VYRON starts that environment with Docker or Podman. There is nothing else to install, and your files stay on your computer.
 
-**This is a beginning.** Terminals, tasks, tests, Build Center, workflows, the commands of the agent of VYRON, language servers and the debugger run in it. Performance Observatory, Build Flow and external agents still use the tools of your computer. It has been tried with a real Docker on Linux; not yet on Windows nor macOS.
+**This is a beginning.** Terminals, tasks, tests, Build Center, workflows, the commands of the agent of VYRON, language servers and the debugger run in it, and what you measure is measured there. External agents still use the tools of your computer. It has been tried with a real Docker on Linux; not yet on Windows nor macOS.
 
 ## Start it
 
@@ -19,7 +19,7 @@ Nothing starts without that click, nor in a folder you have not trusted.
 The window first shows what touches your computer:
 
 - a command run on your side, outside the container;
-- a folder of your computer that the container could read and change;
+- a folder of your computer that the container could read, and change if nothing prevents it;
 - one of your variables, of which only the name is shown;
 - an open port, and a right that containers do not usually have.
 
@@ -48,6 +48,7 @@ There is nothing to set up: what you write in the container is yours here too, e
 - A file named by a program of the container opens with a click, at its place here.
 - What you create in the container is yours here too.
 - Test Radar, Build Center and workflows follow too, once the container is joined. Their errors still lead to your files.
+- Performance Observatory and Build Flow measure what happens in the container; the word *Container* says so. These figures are never compared with those of your computer. Only the *By function* tab still measures here.
 - If a language server is installed in the container, it is the one that completes and underlines: it knows the libraries of there. *Go to definition* opens their source, read-only. Otherwise VYRON keeps the one of your computer, and the status bar says so.
 - The debugger (F5) runs your program in the container, and stops on your files. If it is not installed there, the console gives the command: add it to the image so as not to do it again. *Attach to a Running Program* also shows the programs of the container, marked *Container*; when you stop, the program goes on. If the system refuses, add `"capAdd": ["SYS_PTRACE"]` to the description and remake the container: VYRON never gives that right by itself.
 - When the agent of VYRON works in a copy of the project, a container like it is made for that copy, with what you had installed, and removed at the end. Of your files it sees only this copy; the volumes of the project are not there. But it has the same network: a command you allow can change the database of another container.

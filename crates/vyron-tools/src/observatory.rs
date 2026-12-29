@@ -6,6 +6,7 @@
 //! state to the next is told (`vyron_understand::speeds`).
 
 use crate::measured::{self, AWAY, Away, Figures};
+use crate::test_radar::name_of;
 use egui::{
     Align, Color32, FontId, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, Shape,
     Stroke, TextEdit, Ui, Widget, pos2, vec2,
@@ -13,11 +14,12 @@ use egui::{
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_core::process::Who;
+use vyron_core::process::{Room, Who, written_for};
 use vyron_filesystem::tasks::{self, Task};
 use vyron_panel::host::{Host, Slow};
 use vyron_panel::look::{Palette, mix};
@@ -53,6 +55,8 @@ pub struct Record {
     pub summary: Summary,
     /// Who ran something else meanwhile: its figures are then not compared.
     pub beside: Vec<Who>,
+    /// Whether it ran in the container of the project.
+    pub contained: bool,
 }
 
 /// A command going on, and what is kept of it at its end.
@@ -102,6 +106,7 @@ struct Live {
     command: String,
     run: Observed,
     series: Option<Series>,
+    contained: bool,
     samples: Vec<Sample>,
     output: VecDeque<String>,
     started: Instant,
@@ -156,6 +161,8 @@ pub struct ObservatoryState {
     /// The command field takes the keyboard at the next frame.
     pub focus: bool,
     root: Option<PathBuf>,
+    /// The container its commands run in, when it was joined.
+    there: Option<Arc<dyn Room>>,
     live: Option<Live>,
     /// What the runs kept took, whatever their command, oldest first.
     taken: Vec<Taken>,
@@ -191,7 +198,8 @@ impl ObservatoryState {
             .filter(|i| *i < self.runs.len())
             .or_else(|| self.runs.len().checked_sub(1))?;
         let run = &self.runs[i];
-        let alone = |r: &&Record| r.command == run.command && r.beside.is_empty();
+        let same = |r: &Record| r.command == run.command && r.contained == run.contained;
+        let alone = |r: &&Record| same(r) && r.beside.is_empty();
         let before = self.runs[..i].iter().rev().find(alone);
         let before = before.filter(|_| run.beside.is_empty());
         Some((i, before))
@@ -223,8 +231,17 @@ impl ObservatoryState {
             }
             state.root = root.clone();
         }
+        state.find_tasks(host);
+    }
+
+    /// Finds what can run where the commands of the project run now, and what
+    /// it took there.
+    fn find_tasks(&mut self, host: &mut dyn Host) {
+        let state = &mut *self;
+        let root = state.root.clone();
+        state.there = measured::room_of(host, root.as_deref());
         if let Some(root) = &root {
-            state.tasks = tasks::detect(root).0;
+            state.tasks = written_for(state.there.clone(), || tasks::detect(root)).0;
             // A project inside may not be trusted with this one.
             (state.tasks)
                 .retain(|task| task.place().is_none() || !host.is_held(&root.join(&task.folder)));
@@ -239,12 +256,13 @@ impl ObservatoryState {
 
     fn read_kept(&mut self, host: &mut dyn Host, root: &Path) {
         let (dir, project) = (host.kept_file("speeds"), host.project_now(root));
-        let root = root.to_path_buf();
+        let (root, contained) = (root.to_path_buf(), self.there.is_some());
         self.reading = Some(Work::spawn("vyron-speeds", &host.repaint(), move |_| {
             let Some((dir, project)) = dir.zip(project.wait()) else {
                 return Ok(Default::default());
             };
-            let taken = speeds::History::of(&dir, &project).read()?;
+            let mut taken = speeds::History::of(&dir, &project).read()?;
+            taken.retain(|run| run.contained == contained);
             let subjects = speeds::subjects(&root, &taken);
             Ok((taken, subjects))
         }));
@@ -273,7 +291,9 @@ impl ObservatoryState {
             Some(Ended::Done(Ok((kept, subjects)))) => {
                 // Those that ended meanwhile may not be in it.
                 let mine = std::mem::replace(&mut self.taken, kept);
-                let mine = mine.into_iter().filter(|run| !self.taken.contains(run));
+                let contained = self.there.is_some();
+                let mine = (mine.into_iter())
+                    .filter(|run| run.contained == contained && !self.taken.contains(run));
                 let mine: Vec<Taken> = mine.collect();
                 self.taken.extend(mine);
                 self.subjects.extend(subjects);
@@ -345,6 +365,8 @@ impl ObservatoryState {
         if state.view == Shown::ByFunction {
             state.view = Shown::Run;
         }
+        let room = measured::room_of(host, Some(&root));
+        let contained = room.is_some();
         let place = host.runs().enter(Who::Observatory, &root);
         let (dir, project) = (host.kept_file("speeds"), host.project_now(&root));
         let (line, known) = (
@@ -353,7 +375,7 @@ impl ObservatoryState {
         );
         let run = Work::spawn("vyron-observe", &host.repaint(), move |w| {
             let before = known.or_else(|| speeds::state(&root));
-            let figures = measured::watched(&line, &root, &place, w);
+            let figures = measured::watched(&line, &root, room, &place, w, &mut |_| {});
             let mut kept = Kept {
                 state: before,
                 ..Kept::default()
@@ -371,7 +393,10 @@ impl ObservatoryState {
                 speeds::state(&root).is_some_and(|now| speeds::same_code(before, &now))
             };
             let state = kept.state.clone().filter(still);
-            let taken = Taken::new(&line, state, summary);
+            let taken = Taken {
+                contained,
+                ..Taken::new(&line, state, summary)
+            };
             kept.subjects = speeds::subjects(&root, std::slice::from_ref(&taken));
             if let Some((dir, project)) = dir.zip(project.wait()) {
                 let added = speeds::History::of(&dir, &project).add(taken.clone());
@@ -383,6 +408,7 @@ impl ObservatoryState {
         state.live = Some(Live {
             run,
             series,
+            contained,
             command,
             samples: Vec::new(),
             output: VecDeque::new(),
@@ -412,9 +438,10 @@ impl ObservatoryState {
         let root = self.root.clone().unwrap_or_default();
         let (command, series) = (live.command.clone(), live.series.clone());
         let mut next = None;
+        let contained = self.there.is_some();
         let (taken, subjects) = (&mut self.taken, &mut self.subjects);
         let mut said = |summary: &Summary, kept: Kept| {
-            taken.extend(kept.taken);
+            taken.extend(kept.taken.filter(|run| run.contained == contained));
             subjects.extend(kept.subjects);
             let left = series.as_ref().filter(|s| s.at < s.of && summary.ok());
             if let Some(series) = left.filter(|_| !summary.stopped) {
@@ -510,6 +537,7 @@ impl Live {
                     output: self.output,
                     summary,
                     beside,
+                    contained: self.contained,
                 });
                 None
             }
@@ -651,6 +679,14 @@ fn window(
     if !me.open {
         return false;
     }
+    let there = measured::room_of(host, me.root.as_deref());
+    if name_of(&there) != name_of(&me.there) {
+        // The container was joined, or left: what ran elsewhere is not
+        // compared with what runs now.
+        me.taken.clear();
+        me.compare = Compare::default();
+        me.find_tasks(host);
+    }
     if me.running() {
         ctx.request_repaint_after(Duration::from_millis(100));
     }
@@ -706,7 +742,8 @@ fn window(
                 last.meant = true;
                 me.compare = Compare::default();
             }
-            me.write_kept(host, move |history| history.meant(&command));
+            let contained = me.there.is_some();
+            me.write_kept(host, move |history| history.meant(&command, contained));
         }
         Some(Action::Clear) => {
             me.taken.clear();
@@ -762,10 +799,11 @@ fn contents(
     ui.horizontal(|ui| {
         let running = state.running();
         let button_w = 110.0;
+        let chip_w = if state.there.is_some() { 110.0 } else { 0.0 };
         let field = TextEdit::singleline(&mut state.command)
             .font(FontId::monospace(13.0))
             .hint_text(t.po_hint)
-            .desired_width(ui.available_width() - 2.0 * (button_w + 16.0))
+            .desired_width(ui.available_width() - 2.0 * (button_w + 16.0) - chip_w)
             .margin(Margin::symmetric(8, 5))
             .interactive(!running)
             .ui(ui);
@@ -805,6 +843,9 @@ fn contents(
             .clicked()
         {
             action = Some(Action::Measure);
+        }
+        if state.there.is_some() {
+            chip(ui, t.cn_chip, colors.success, colors).on_hover_text(t.cn_measured);
         }
     });
     // The tasks of the project.
@@ -1480,6 +1521,7 @@ mod tests {
         stage.view().live = Some(Live {
             command: "make".to_owned(),
             series: None,
+            contained: false,
             run: Observed::spawn("vyron-test-lost", &Default::default(), |_| {
                 panic!("a bug in the work")
             }),
@@ -1576,6 +1618,7 @@ mod tests {
                 output: VecDeque::new(),
                 summary,
                 beside: Vec::new(),
+                contained: false,
             }
         };
         let measured = Sample {
@@ -1635,6 +1678,7 @@ mod tests {
                 output: VecDeque::from(["Finished".to_owned()]),
                 summary,
                 beside: Vec::new(),
+                contained: false,
             }
         };
         let view = ObservatoryState {
@@ -1697,11 +1741,36 @@ mod tests {
     }
 
     #[test]
+    fn what_ran_in_the_container_is_not_compared_with_this_computer() {
+        let run = |contained| Record {
+            command: "make".into(),
+            summary: Summary::default(),
+            beside: Vec::new(),
+            contained,
+            samples: Vec::new(),
+            output: VecDeque::new(),
+        };
+        let mut view = ObservatoryState {
+            runs: vec![run(false), run(true)],
+            ..ObservatoryState::default()
+        };
+        assert!(view.shown().unwrap().1.is_none());
+        view.runs.push(run(true));
+        assert!(
+            view.shown()
+                .unwrap()
+                .1
+                .is_some_and(|before| before.contained)
+        );
+    }
+
+    #[test]
     fn a_run_too_short_to_be_measured_no_longer_says_it_measures() {
         let run = |samples: Vec<Sample>| Record {
             command: "echo hi".into(),
             summary: observatory::summarize(&samples, Vec::new(), Duration::from_millis(5)),
             beside: Vec::new(),
+            contained: false,
             samples,
             output: VecDeque::new(),
         };

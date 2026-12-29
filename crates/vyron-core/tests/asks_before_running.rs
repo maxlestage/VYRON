@@ -373,6 +373,12 @@ const KNOWN: &[Known] = &[
         why: "runs a command under watch: the tools that call it ask",
     },
     Known {
+        file: "vyron-understand/src/observatory/elsewhere.rs",
+        functions: &["run"],
+        settled: false,
+        why: "the same in the container of the project, and what looks at it there",
+    },
+    Known {
         file: "vyron-understand/src/builds.rs",
         functions: &["build"],
         settled: false,

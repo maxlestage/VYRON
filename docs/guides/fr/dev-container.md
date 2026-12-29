@@ -4,7 +4,7 @@
 
 Beaucoup de projets décrivent leur environnement dans un fichier `.devcontainer/devcontainer.json` : quels outils, dans quelles versions. VYRON démarre cet environnement avec Docker ou Podman. Rien d'autre à installer, et vos fichiers restent sur votre ordinateur.
 
-**C'est un début.** Les terminaux, les tâches, les tests, Build Center, les enchaînements, les commandes de l'agent de VYRON, les serveurs de langage et le débogueur s'y lancent. Performance Observatory, Build Flow et les agents externes se servent encore des outils de votre ordinateur. Il a été essayé avec un vrai Docker sous Linux ; pas encore sous Windows ni macOS.
+**C'est un début.** Les terminaux, les tâches, les tests, Build Center, les enchaînements, les commandes de l'agent de VYRON, les serveurs de langage et le débogueur s'y lancent, et ce que vous mesurez y est mesuré. Les agents externes se servent encore des outils de votre ordinateur. Il a été essayé avec un vrai Docker sous Linux ; pas encore sous Windows ni macOS.
 
 ## Démarrer
 
@@ -19,7 +19,7 @@ Rien ne démarre sans ce clic, ni dans un dossier que vous n'avez pas approuvé.
 La fenêtre montre d'abord ce qui touche votre ordinateur :
 
 - une commande lancée chez vous, hors du conteneur ;
-- un dossier de votre ordinateur que le conteneur pourrait lire et changer ;
+- un dossier de votre ordinateur que le conteneur pourrait lire, et changer si rien ne l'en empêche ;
 - une de vos variables, dont seul le nom est affiché ;
 - un port ouvert, et un droit que les conteneurs n'ont pas d'habitude.
 
@@ -48,6 +48,7 @@ Rien n'est à régler : ce que vous écrivez dans le conteneur vous appartient a
 - Un fichier nommé par un programme du conteneur s'ouvre d'un clic, à sa place ici.
 - Ce que vous créez dans le conteneur vous appartient aussi ici.
 - Test Radar, Build Center et les enchaînements suivent aussi, dès que le conteneur est rejoint. Leurs erreurs mènent toujours à vos fichiers.
+- Performance Observatory et Build Flow mesurent ce qui se passe dans le conteneur ; le mot *Conteneur* le dit. Ces chiffres ne sont jamais comparés à ceux de votre ordinateur. Seul l'onglet *Par fonction* mesure encore ici.
 - Si un serveur de langage est installé dans le conteneur, c'est lui qui complète et souligne : il connaît les bibliothèques de là-bas. *Aller à la définition* ouvre leur source, en lecture seule. Sinon VYRON garde celui de votre ordinateur, et la barre d'état le dit.
 - Le débogueur (F5) lance votre programme dans le conteneur, et s'arrête sur vos fichiers. S'il n'y est pas installé, la console donne la commande : ajoutez-la à l'image pour ne pas recommencer. *Se brancher sur un programme en cours* montre aussi les programmes du conteneur, marqués *Conteneur* ; en arrêtant, le programme continue. Si le système refuse, ajoutez `"capAdd": ["SYS_PTRACE"]` à la description et refaites le conteneur : VYRON ne donne jamais ce droit de lui-même.
 - Quand l'agent de VYRON travaille dans une copie du projet, un conteneur pareil est fait pour elle, avec ce que vous aviez installé, et supprimé à la fin. De vos fichiers, il ne voit que cette copie ; les volumes du projet n'y sont pas. Mais il a le même réseau : une commande que vous acceptez peut changer la base de données d'un autre conteneur.

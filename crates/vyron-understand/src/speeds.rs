@@ -57,6 +57,10 @@ pub struct Taken {
     /// is no longer compared.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub meant: bool,
+    /// Whether it ran in the container of the project: its tools are others,
+    /// and nothing there is compared with what ran on this computer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub contained: bool,
 }
 
 /// A command as it is kept: it may hold a key.
@@ -74,6 +78,7 @@ impl Taken {
             time: summary.wall.as_micros().try_into().unwrap_or(u64::MAX),
             memory: summary.peak_memory,
             meant: false,
+            contained: false,
         }
     }
 }
@@ -365,11 +370,12 @@ impl History {
     }
 
     /// How a command is now is meant: what it took before the last state it
-    /// ran in is no longer compared.
-    pub fn meant(&self, command: &str) -> io::Result<()> {
+    /// ran in is no longer compared, where it ran: in the container or not.
+    pub fn meant(&self, command: &str, contained: bool) -> io::Result<()> {
         let command = named(command);
+        let same = |r: &Taken| r.command == command && r.contained == contained;
         self.write(|runs| {
-            let of = |line: &Line<Taken>| line.says.clone().filter(|r| r.command == command);
+            let of = |line: &Line<Taken>| line.says.clone().filter(same);
             if let Some((line, run)) = runs.iter_mut().rev().find_map(|l| of(l).map(|r| (l, r))) {
                 *line = Line::new(Taken { meant: true, ..run })?;
             }

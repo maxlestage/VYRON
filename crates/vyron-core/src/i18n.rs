@@ -4078,6 +4078,8 @@ pub struct Strings {
     pub po_record_help: &'static str,
     /// Before anything was recorded.
     pub po_functions_intro: &'static str,
+    /// The commands of the project run in its container, but not this one.
+    pub po_recorded_here: &'static str,
     /// The program is being built.
     pub po_building: &'static str,
     /// The program runs: what records it.
@@ -4308,6 +4310,8 @@ pub struct Strings {
     pub cn_all_rights: &'static str,
     /// Development container: asked: a folder.
     pub cn_mount: &'static str,
+    /// Development container: asked: a folder that it cannot change.
+    pub cn_mount_read: &'static str,
     /// Development container: asked: an option for Docker.
     pub cn_option: &'static str,
     /// Development container: asked: a right of the container.
@@ -4418,6 +4422,8 @@ pub struct Strings {
     pub cn_w_shape: &'static str,
     /// Development container: in the status bar: the project describes one, not started.
     pub cn_chip: &'static str,
+    /// Development container: over the same word, where commands are measured.
+    pub cn_measured: &'static str,
     /// Development container: over the tab of a terminal in it.
     pub cn_tab: &'static str,
     /// Title of the Parallel Workspaces window.

@@ -2,7 +2,7 @@
 //! waited and when it compiled, what it let start — with its critical path
 //! lit up and what could make it shorter (`vyron_understand::build_flow`).
 
-use crate::measured::{self, AWAY, Away, Figures, Measured};
+use crate::measured::{self, AWAY, Away, Built, Measured};
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Rect, RichText,
     ScrollArea, Sense, Shape, Stroke, TextEdit, Ui, Widget, pos2, vec2,
@@ -87,6 +87,8 @@ pub struct BuildFlowState {
     critical: HashSet<usize>,
     /// The builds of the projects left.
     elsewhere: HashMap<PathBuf, Waits>,
+    /// The project is built in its container.
+    contained: bool,
 }
 
 /// A build of a project left.
@@ -98,7 +100,7 @@ enum Waits {
 }
 
 impl Waits {
-    fn away<'a>(&'a self, project: &'a PathBuf) -> Option<Away<'a>> {
+    fn away<'a>(&'a self, project: &'a PathBuf) -> Option<Away<'a, Built>> {
         let Waits::Live(live, since) = self else {
             return None;
         };
@@ -224,11 +226,12 @@ impl BuildFlowState {
             return;
         }
         state.error = None;
+        let room = measured::room_of(host, Some(&root));
         let place = host.runs().enter(Who::BuildFlow, &root);
         let command = state.profile.command();
         state.live = Some(Live {
             command,
-            run: measured::measure(command, &root, &host.repaint(), place),
+            run: measured::measure(command, &root, room, &host.repaint(), place),
             output: VecDeque::new(),
             started: Instant::now(),
             saved: None,
@@ -290,7 +293,7 @@ impl BuildFlowState {
 
 impl Live {
     /// Takes what it said; how it ended, if it did.
-    fn listen(&mut self) -> Option<Ended<Figures>> {
+    fn listen(&mut self) -> Option<Ended<Built>> {
         let ended = self.run.poll();
         for event in self.run.items().into_iter().flatten() {
             match event {
@@ -314,11 +317,11 @@ impl Live {
     }
 
     /// It ended: its report is read, or why there is none.
-    fn over(self, ended: Ended<Figures>, root: &std::path::Path, host: &mut dyn Host) -> Over {
+    fn over(self, ended: Ended<Built>, root: &std::path::Path, host: &mut dyn Host) -> Over {
         let t = host.strings();
-        let (summary, beside) = match ended {
-            Ended::Done(Ok(done)) => done,
-            Ended::Done(Err(e)) => {
+        let ((summary, beside), brought) = match ended {
+            Ended::Done((Ok(done), brought)) => (done, brought),
+            Ended::Done((Err(e), _)) => {
                 return Over::without(fill(t.bf_failed_start, &[&t.plain(&e)]));
             }
             Ended::Lost => {
@@ -336,8 +339,9 @@ impl Live {
         // that of an older build.
         let latest = || summary.ok().then(|| build_flow::latest(root)).flatten();
         let path = self.saved.or_else(latest);
-        match path.map(|p| build_flow::load(&p)) {
-            Some(Ok(report)) => Over {
+        let read = || build_flow::load(&path?).ok();
+        match brought.or_else(read) {
+            Some(report) => Over {
                 report: Some(report),
                 stays: false,
                 beside,
@@ -442,6 +446,7 @@ fn window(
     if !me.open {
         return false;
     }
+    me.contained = measured::room_of(host, me.root.as_deref()).is_some();
     if me.building() {
         ctx.request_repaint_after(Duration::from_millis(150));
     }
@@ -553,6 +558,9 @@ fn contents(
             .clicked()
         {
             action = Some(Action::Latest);
+        }
+        if state.contained {
+            chip(ui, t.cn_chip, colors.success, colors).on_hover_text(t.cn_measured);
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             TextEdit::singleline(&mut state.filter)
@@ -1333,7 +1341,7 @@ const CONCURRENCY_DATA = [
     /// Any command, measured alone as Build Flow does.
     fn measure(command: &str, folder: &Folder) -> Measured {
         let place = Runs::default().enter(Who::BuildFlow, &folder.0);
-        measured::measure(command, &folder.0, &Default::default(), place)
+        measured::measure(command, &folder.0, None, &Default::default(), place)
     }
 
     /// A build going on, from any command.
@@ -1354,10 +1362,7 @@ const CONCURRENCY_DATA = [
     fn what_a_build_wrote_is_told_and_how_it_ended() {
         let folder = Folder::with(&[("Cargo.toml", "")]);
         let mut stage = Stage::<BuildFlowState>::open(Fake::on(&folder.0));
-        let measure = |command: &str| {
-            let place = Runs::default().enter(Who::BuildFlow, &folder.0);
-            measured::measure(command, &folder.0, &Default::default(), place)
-        };
+        let measure = |command: &str| measure(command, &folder);
         let changed = Changes::anything_in(By::Tool, real(&folder.0));
         stage.view().live = building(measure("exit 3"));
         stage.wait(|p| !p.view.building());
@@ -1422,7 +1427,7 @@ const CONCURRENCY_DATA = [
         let command = format!("echo Timing report saved to {}", report.display());
         let measured = |stage: &mut Stage<BuildFlowState>, runs: &Runs| {
             let place = runs.enter(Who::BuildFlow, &folder.0);
-            let run = measured::measure(&command, &folder.0, &Default::default(), place);
+            let run = measured::measure(&command, &folder.0, None, &Default::default(), place);
             stage.view().live = building(run);
             stage.wait(|p| !p.view.building());
         };

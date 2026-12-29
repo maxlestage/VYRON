@@ -4,7 +4,7 @@
 //! What was read is what starts: the containers are made from that answer,
 //! with what the description adds, not from the files.
 
-use crate::description::{Ask, Description, Mount, OfImage};
+use crate::description::{Ask, Description, Mount, OfImage, is_closed};
 use crate::engine::OfPodman;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -531,8 +531,7 @@ fn volume(mount: &Mount) -> (Value, Option<String>) {
     }
     let target = mount.target.as_deref().unwrap_or_default();
     parts.insert("target".into(), escaped(target).into());
-    let is_closed = |f: &str| ["readonly", "ro", "readonly=true", "ro=true"].contains(&f.trim());
-    if told.split(',').any(is_closed) {
+    if is_closed(&mount.told) {
         parts.insert("read_only".into(), true.into());
     }
     let volume = mount.source.clone().filter(|_| kind == "volume");
@@ -618,7 +617,11 @@ fn of_service(root: &Path, name: &str, service: &Map<String, Value>, asks: &mut 
                     let source = volume["source"].as_str().unwrap_or_default();
                     match volume["type"].as_str() {
                         Some("bind") if !is_outside(root, source) => {}
-                        Some("bind") => asks.push(Ask::Folder(source.replace("$$", "$"))),
+                        Some("bind") => {
+                            let closed = volume["read_only"] == true
+                                && volume["bind"]["recursive"].is_null();
+                            asks.push(Ask::folder(source.replace("$$", "$"), closed));
+                        }
                         Some("volume" | "tmpfs" | "image" | "cluster") => {}
                         _ => asks.push(option(&named, &volume)),
                     }
