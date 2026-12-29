@@ -837,6 +837,88 @@ fn act(wb: &mut Workbench, act: Act) {
     }
 }
 
+/// The room of a tab without its name: its icon, its cross, how its task ended.
+fn least(terminal: &TerminalState, index: usize) -> f32 {
+    if terminal.renaming.as_ref().is_some_and(|(i, _)| *i == index) {
+        return 162.0;
+    }
+    let over = terminal.tabs[index].over().is_some();
+    if over { 112.0 } else { 48.0 }
+}
+
+/// From which tab to which there is room for: the one in front, then those
+/// around it.
+fn shown_tabs(terminal: &TerminalState, room: f32) -> (usize, usize) {
+    let count = terminal.tabs.len();
+    let front = terminal.renaming.as_ref().map_or(terminal.active, |r| r.0);
+    let mut first = front.min(count.saturating_sub(1));
+    let mut last = (first + 1).min(count);
+    let mut left = room - (first..last).map(|i| least(terminal, i)).sum::<f32>();
+    loop {
+        let before = (first > 0).then(|| least(terminal, first - 1));
+        let after = (last < count).then(|| least(terminal, last));
+        if let Some(size) = after.filter(|size| *size <= left) {
+            last += 1;
+            left -= size;
+        } else if let Some(size) = before.filter(|size| *size <= left) {
+            first -= 1;
+            left -= size;
+        } else {
+            return (first, last);
+        }
+    }
+}
+
+/// The start of a name that fits in `width`; nothing when it would say nothing.
+fn cut(ui: &Ui, name: &str, width: f32) -> String {
+    let fits = |text: &str| {
+        let font = FontId::proportional(12.0);
+        let galley = ui
+            .painter()
+            .layout_no_wrap(text.to_owned(), font, egui::Color32::WHITE);
+        galley.size().x <= width
+    };
+    if fits(name) {
+        return name.to_owned();
+    }
+    // No tab has the room for more.
+    let letters: Vec<char> = name.chars().take(60).collect();
+    (3..letters.len())
+        .rev()
+        .map(|n| letters[..n].iter().collect::<String>() + "…")
+        .find(|text| fits(text))
+        .unwrap_or_default()
+}
+
+/// The room the head asks for, with every button and whole names.
+pub(crate) fn head_width(wb: &Workbench, ui: &Ui, t: &Strings) -> f32 {
+    let terminal = &wb.running.terminal;
+    let name = |i: usize| {
+        let font = FontId::proportional(12.0);
+        let name = terminal.tabs[i].name().chars().take(60).collect();
+        let galley = ui
+            .painter()
+            .layout_no_wrap(name, font, egui::Color32::WHITE);
+        least(terminal, i) + galley.size().x.min(WIDEST)
+    };
+    let names: f32 = if says_names(terminal) {
+        18.0 + (0..terminal.tabs.len()).map(name).sum::<f32>()
+    } else {
+        0.0
+    };
+    // The cross of the panel, `+` and its arrow.
+    acts(wb, t).len() as f32 * 26.0 + 80.0 + names
+}
+
+/// The room of the longest name.
+const WIDEST: f32 = 126.0;
+
+/// One tab alone says no name, unless it was given one.
+fn says_names(terminal: &TerminalState) -> bool {
+    let named = terminal.tabs.iter().any(|tab| tab.label.is_some());
+    terminal.tabs.len() > 1 || named || terminal.renaming.is_some()
+}
+
 /// The least room of the head for the icons of the views, the cross of the
 /// panel, `+` and its arrow.
 const HEAD: f32 = 240.0;
@@ -844,16 +926,24 @@ const HEAD: f32 = 240.0;
 /// The tabs of the terminals and their buttons, in the header of the
 /// bottom panel (drawn from right to left).
 pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, whole: f32, t: &Strings, colors: &Palette) {
-    let shown = &wb.running.terminal.tabs;
-    let words = shown.iter().filter(|tab| tab.over().is_some()).count() as f32 * 64.0;
-    // The name of each tab, at its shortest; one alone says none.
-    let names = match shown.len() {
-        0 | 1 => 0.0,
-        n => 18.0 + n as f32 * 88.0 + words,
+    let terminal = &wb.running.terminal;
+    let count = terminal.tabs.len();
+    let says_names = says_names(terminal);
+    // Each tab with a name of six letters or so.
+    let names = if says_names {
+        18.0 + (0..count).map(|i| least(terminal, i) + 40.0).sum::<f32>()
+    } else {
+        0.0
     };
     let acts = acts(wb, t);
+    let tight = whole < HEAD + acts.len() as f32 * 26.0 + names;
+    let buttons = if tight { 1.0 } else { acts.len() as f32 };
+    // What the buttons, `+` and its arrow leave to the tabs.
+    let room = (ui.available_width() - buttons * 26.0 - 62.0).max(0.0);
+    let (first, last) = shown_tabs(terminal, room);
     let mut chosen = None;
-    if whole < HEAD + acts.len() as f32 * 26.0 + names {
+    let mut wanted = None;
+    if tight {
         // Behind one button, rather than over the other views.
         let more = icon_button(ui, icons::ELLIPSIS, t.term_more, 24.0, false, colors);
         egui::Popup::menu(&more).show(|ui| {
@@ -862,6 +952,18 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, whole: f32, t: &Strings, c
                 if ui.add(egui::Button::new(text).selected(*on)).clicked() {
                     chosen = Some(*act);
                     ui.close();
+                }
+            }
+            // Those that have no room beside.
+            if last - first < count {
+                ui.separator();
+                for (i, tab) in wb.running.terminal.tabs.iter().enumerate() {
+                    let text = format!("{}  {}", icons::TERMINAL, tab.name());
+                    let on = i == wb.running.terminal.active;
+                    if ui.add(egui::Button::new(text).selected(on)).clicked() {
+                        wanted = Some(i);
+                        ui.close();
+                    }
                 }
             }
         });
@@ -887,13 +989,11 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, whole: f32, t: &Strings, c
     if icon_button(ui, icons::ADD, t.term_new, 24.0, false, colors).clicked() {
         wb.terminal_new();
     }
-    let named = wb
-        .running
-        .terminal
-        .tabs
-        .iter()
-        .any(|tab| tab.label.is_some());
-    if wb.running.terminal.tabs.len() < 2 && !named && wb.running.terminal.renaming.is_none() {
+    if let Some(i) = wanted {
+        wb.running.terminal.active = i;
+        wb.running.terminal.focus = true;
+    }
+    if !says_names {
         return;
     }
     ui.add_space(6.0);
@@ -903,12 +1003,11 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, whole: f32, t: &Strings, c
     let mut rename = None;
     let mut moved = None;
     // Names cut to share the room left between the views and the buttons.
-    let count = wb.running.terminal.tabs.len().max(1) as f32;
-    let over = wb.running.terminal.tabs.iter();
-    let words = over.filter(|tab| tab.over().is_some()).count() as f32 * 64.0;
-    let room = (ui.available_width() - 12.0 - words).max(0.0);
-    let longest = ((room / count - 44.0) / 7.0).clamp(6.0, 18.0) as usize;
-    for i in (0..wb.running.terminal.tabs.len()).rev() {
+    let last = last.min(wb.running.terminal.tabs.len());
+    let first = first.min(last);
+    let taken: f32 = (first..last).map(|i| least(&wb.running.terminal, i)).sum();
+    let widest = ((room - taken) / (last - first).max(1) as f32).min(WIDEST);
+    for i in (first..last).rev() {
         if wb
             .running
             .terminal
@@ -922,10 +1021,13 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, whole: f32, t: &Strings, c
         let tab = &wb.running.terminal.tabs[i];
         let active = i == wb.running.terminal.active;
         let ringing = now - tab.bell < 0.4;
-        let mut name = tab.name();
-        if name.chars().count() > longest {
-            name = name.chars().take(longest - 1).collect::<String>() + "…";
-        }
+        let whole_name = tab.name();
+        let name = cut(ui, &whole_name, widest);
+        let full = if name == whole_name {
+            String::new()
+        } else {
+            whole_name + "\n"
+        };
         let end = tab.over().map(|over| task_end(over, t, colors));
         let ended = tab.exited().is_some() && end.is_none();
         let beside = wb.running.terminal.split == Some(i);
@@ -962,9 +1064,8 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, whole: f32, t: &Strings, c
                     let word = RichText::new(format!("{icon} {word}")).size(12.0);
                     ui.add(egui::Label::new(word.color(*color)).extend());
                 }
-                let label = RichText::new(format!("{}  {name}", icons::TERMINAL))
-                    .size(12.0)
-                    .color(text_color);
+                let label = format!("{}  {name}", icons::TERMINAL);
+                let label = RichText::new(label.trim_end()).size(12.0).color(text_color);
                 let label = if ended { label.strikethrough() } else { label };
                 ui.add(
                     egui::Label::new(label)
@@ -990,11 +1091,11 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, whole: f32, t: &Strings, c
             moved = Some((dropped.0, i));
         }
         let r = match &end {
-            Some((.., said)) => r.on_hover_text(format!("{said}\n{}", t.term_tab_hint)),
+            Some((.., said)) => r.on_hover_text(format!("{full}{said}\n{}", t.term_tab_hint)),
             None => {
                 let run = wb.running.terminal.tabs[i].inside.as_ref();
                 let of = run.map(|run| vyron_core::i18n::fill(t.cn_tab, &[&run.of().name]) + "\n");
-                r.on_hover_text(of.unwrap_or_default() + t.term_tab_hint)
+                r.on_hover_text(full + &of.unwrap_or_default() + t.term_tab_hint)
             }
         };
         if r.clicked() {

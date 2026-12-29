@@ -704,41 +704,77 @@ fn the_tabs_of_the_bottom_panel_leave_their_room_to_the_buttons() {
 }
 
 /// Two shells and their buttons used to cover the last views: nothing opened
-/// the debugger or the output any more.
+/// the debugger or the output any more. Their names share what is left, and
+/// those without room are under the button of the others.
 #[test]
 fn several_terminals_do_not_cover_the_other_views() {
-    let mut h = harness(Options::default(), vec![]);
+    let dir = temp("many-terminals");
+    std::fs::create_dir_all(dir.join(".vyron")).unwrap();
+    let names = [
+        "Mmmmm the whole shop",
+        "Wwwwww of the counter",
+        "Check it",
+        "Paint",
+    ];
+    let tasks = names.map(|name| format!("[[task]]\nname = \"{name}\"\ncommand = \"exit 3\"\n"));
+    std::fs::write(dir.join(".vyron/tasks.toml"), tasks.concat()).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir)]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
     h.state_mut().change_settings(|s| {
         s.layout.bottom_panel = true;
         s.layout.right_sidebar = true;
     });
-    h.set_size(egui::vec2(1000.0, 700.0));
     h.state_mut().run(CommandId::NewFile);
-    h.state_mut().run(CommandId::NewTerminal);
-    h.state_mut().run(CommandId::NewTerminal);
-    settle(&mut h);
-    let last = h.get_by_role_and_label(Role::Tab, "HTTP").rect();
-    let names = h.query_all_by_label_contains("\u{ea85}  ");
-    let names: Vec<_> = names.map(|n| n.rect()).collect();
-    assert_eq!(names.len(), 2);
-    for name in names {
-        assert!(name.left() > last.right(), "{name:?} {last:?}");
+    let shown = |h: &crate::kept::Window| {
+        let last = h.get_by_role_and_label(Role::Tab, "HTTP").rect();
+        let tabs = h.query_all_by_label_contains("\u{ea85}").map(|n| n.rect());
+        // Not the icon of the view, nor what is not in the head.
+        let line = last.center().y;
+        let tabs = tabs.filter(|r| (r.center().y - line).abs() < 6.0 && r.left() > last.left());
+        let tabs: Vec<_> = tabs.collect();
+        for tab in &tabs {
+            assert!(tab.left() > last.right(), "{tab:?} {last:?}");
+        }
+        tabs.len()
+    };
+    let more = "More actions of the terminal";
+    for (i, name) in names.iter().enumerate() {
+        h.state_mut().run(CommandId::RunTask);
+        settle(&mut h);
+        h.event(Event::Text((*name).into()));
+        settle(&mut h);
+        h.key_press(Key::Enter);
+        settle(&mut h);
+        assert_eq!(h.state().terminals().0[i], *name);
+        wait_for(&mut h, "Failed (code 3) after");
+        h.set_size(egui::vec2(1000.0, 700.0));
+        settle(&mut h);
+        // One alone says no name.
+        let all = if i == 0 { 0 } else { i + 1 };
+        assert!((all.min(1)..=all).contains(&shown(&h)));
+        h.set_size(egui::vec2(1900.0, 800.0));
+        settle(&mut h);
+        assert_eq!(shown(&h), all, "with the room, each is there");
+        assert!(h.query_by_label(more).is_none());
     }
-    // The buttons are in one, and still work.
+    h.set_size(egui::vec2(1000.0, 700.0));
+    settle(&mut h);
+    // The buttons are in one, with the terminals, and still work.
     let theme = "Choose Terminal Theme…";
     assert!(h.query_by_label_contains(theme).is_none());
-    let more = "More actions of the terminal";
-    h.get_by_role_and_label(Role::Button, more).click();
+    let open = |h: &mut crate::kept::Window| {
+        h.get_by_role_and_label(Role::Button, more).click();
+        settle(h);
+    };
+    open(&mut h);
+    h.get_by_label_contains(names[0]).click();
     settle(&mut h);
+    assert_eq!(h.state().terminals().1, 0);
+    open(&mut h);
     h.get_by_label_contains(theme).click();
     settle(&mut h);
     h.get_by_label("Terminal Theme");
-    h.key_press(Key::Escape);
-    // With the room, each is there.
-    h.set_size(egui::vec2(1600.0, 800.0));
-    settle(&mut h);
-    assert!(h.query_by_label(more).is_none());
-    h.get_by_role_and_label(Role::Button, theme);
 }
 
 /// The terminal has a theme of its own: chosen in its gallery, which its

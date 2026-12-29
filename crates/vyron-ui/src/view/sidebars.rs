@@ -338,7 +338,13 @@ pub(super) fn bottom_panel(
                     .with(("vyron-bottom-buttons", wb.layout.bottom));
                 let taken: Option<f32> = ui.data(|d| d.get_temp(buttons));
                 let whole = ui.available_width();
-                let room = whole - taken.unwrap_or(0.0);
+                // The terminal says what it wants: it gives way when the names
+                // of the views are wide, and they would never be cut.
+                let room = whole
+                    - match wb.layout.bottom {
+                        BottomView::Terminal => crate::terminal::head_width(wb, ui, t),
+                        _ => taken.unwrap_or(0.0),
+                    };
                 let (e, w) = wb.language.lsp.counts();
                 let problems = format!("{} ({})", t.problems, wb.config.problems.len() + e + w);
                 tab_strip(
