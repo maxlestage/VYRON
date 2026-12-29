@@ -39,6 +39,10 @@ Crea después un equipo, e invita a los demás. Una invitación sirve una vez, d
 
 *Dejar de compartir aquí* lo termina solo para ti.
 
+## Los archivos que hizo el proyecto
+
+Cuando el proyecto está compartido, la ventana *Equipo* muestra los archivos que guardaron [tus flujos](../../platform/workflow-engine.md). *Enviar al equipo* los pone en el servidor, con su commit y sus comandos; *Obtener* los pone entre tus versiones, comprobados. Nada sale ni llega solo.
+
 ## Sin conexión
 
 Todo sigue. VYRON lo vuelve a intentar solo: lo que escribiste sale entonces, y lo que te perdiste llega una vez.

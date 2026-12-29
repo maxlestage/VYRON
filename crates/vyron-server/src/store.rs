@@ -7,6 +7,9 @@
 //! No secret is kept: only their prints. Whoever copies the file opens no
 //! session with it.
 
+mod artifacts;
+
+pub use artifacts::Expected;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use std::fmt::Display;
 use std::path::Path;
@@ -87,6 +90,22 @@ CREATE TABLE events (
     by TEXT NOT NULL, at INTEGER NOT NULL, what TEXT NOT NULL
 ) STRICT;
 CREATE INDEX events_of ON events (workspace, number);
+CREATE TABLE artifacts (
+    workspace TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+    id TEXT NOT NULL, made TEXT NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL,
+    whole INTEGER NOT NULL, PRIMARY KEY (workspace, id)
+) STRICT;
+CREATE TABLE pieces (
+    workspace TEXT NOT NULL, artifact TEXT NOT NULL, path TEXT NOT NULL,
+    print TEXT NOT NULL, size INTEGER NOT NULL, runs INTEGER NOT NULL,
+    PRIMARY KEY (workspace, artifact, path),
+    FOREIGN KEY (workspace, artifact) REFERENCES artifacts ON DELETE CASCADE
+) STRICT;
+CREATE INDEX pieces_of ON pieces (workspace, print);
+CREATE TABLE contents (
+    workspace TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+    print TEXT NOT NULL, PRIMARY KEY (workspace, print)
+) STRICT;
 ";
 
 /// The time, in seconds since 1970; another one in the tests.
@@ -123,6 +142,8 @@ pub struct Known {
 /// What the server keeps.
 pub struct Store {
     db: Mutex<Connection>,
+    /// Where the contents of the files are, beside the file.
+    folder: std::path::PathBuf,
     server: ServerId,
     name: String,
     now: Clock,
@@ -279,6 +300,7 @@ impl Store {
         let name = about("name")?;
         Ok(Store {
             db: Mutex::new(db),
+            folder: path.parent().unwrap_or(Path::new("")).to_owned(),
             server,
             name,
             now,
@@ -910,7 +932,8 @@ impl Store {
         })
     }
 
-    /// Copies all that is kept to a new file, whole, while the server runs.
+    /// Copies all that is kept, but what the files hold, to a new file, whole,
+    /// while the server runs.
     pub fn copy_to(&self, file: &Path) -> Result<(), String> {
         if file.exists() {
             return Err(format!("{} is there already", file.display()));
@@ -934,7 +957,8 @@ impl Store {
                 tx.execute(sql, [before]).map_err(broken)?;
             }
             Ok(())
-        })
+        })?;
+        self.clean_files()
     }
 }
 

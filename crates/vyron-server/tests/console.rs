@@ -253,6 +253,76 @@ fn a_person_reads_and_answers_from_a_phone() {
     assert!(nora.get::<Me>("/v1/me").is_ok(), "only the page is closed");
 }
 
+/// The files of the team are saved from a page, and never opened in it.
+#[test]
+fn files_are_saved_with_their_name() {
+    let up = Up::new();
+    let nora = up.admin("Nora");
+    let (_, shop) = nora.makes("Friends");
+    let mallory = up.admin("Mallory");
+    let hello = "<script>alert(1)</script>";
+    let print = vyron_collaboration::proof::print(hello);
+    let keep = Keep {
+        id: vyron_platform_core::ArtifactId::of([7; 32]),
+        files: vec![Piece {
+            path: "dist/a \"b\" é.html".into(),
+            print: print.clone(),
+            size: hello.len() as u64,
+            runs: false,
+        }],
+        made: r#"{"step":"<b>Package</b>"}"#.into(),
+    };
+    let path = format!("/v1/workspaces/{shop}/artifacts");
+    let awaited: Awaited = nora.post(&path, &keep).unwrap();
+    assert_eq!(awaited.missing, [print.as_str()]);
+    let sent = std::process::Command::new("curl")
+        .args([
+            "-sS",
+            "--noproxy",
+            "*",
+            "-X",
+            "PUT",
+            "--data-binary",
+            hello,
+            "-H",
+        ])
+        .arg(format!("Authorization: Bearer {}", nora.token))
+        .arg(format!(
+            "http://{}/v1/workspaces/{shop}/contents/{print}",
+            up.at
+        ))
+        .status();
+    assert!(sent.unwrap().success());
+    let awaited: Awaited = nora.post(&path, &keep).unwrap();
+    assert!(awaited.missing.is_empty());
+
+    let mut phone = Browser::new(&up);
+    phone.enters(&nora);
+    let page = phone.get(&format!("/console/projects/{shop}"));
+    page.shows(&[
+        "Files",
+        "&lt;b&gt;Package&lt;/b&gt;",
+        "a &quot;b&quot; é.html",
+        "25 B",
+        "Nora sent files",
+    ]);
+    let path = format!("/console/projects/{shop}/files/{}/0", keep.id);
+    assert!(page.body.contains(&path));
+    let file = phone.get(&path);
+    assert_eq!((file.status, file.body.as_str()), (200, hello));
+    assert_eq!(file.head["content-type"], "application/octet-stream");
+    assert_eq!(
+        file.head["content-disposition"],
+        "attachment; filename*=UTF-8''a%20%22b%22%20%C3%A9.html"
+    );
+    assert!(file.head["content-security-policy"].contains("default-src 'none'"));
+    assert_eq!(phone.get(&path.replace("/0", "/1")).status, 404);
+    let mut theirs = Browser::new(&up);
+    assert_eq!(theirs.get(&path).status, 401);
+    theirs.enters(&mallory);
+    assert_eq!(theirs.get(&path).status, 404);
+}
+
 /// A guest reads; someone else sees nothing, not even that it is there.
 #[test]
 fn a_page_gives_no_right_of_its_own() {

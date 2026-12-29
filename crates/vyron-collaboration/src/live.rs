@@ -272,10 +272,16 @@ impl<F: FnMut(Heard) -> bool> Talk<F> {
                     let Ok(tell) = serde_json::from_str::<Tell>(&text) else {
                         return End::Cut(Trouble::NotOne);
                     };
-                    if let Tell::Event(event) = &tell
-                        && let Some(follow) = self.follows.get_mut(&event.workspace)
+                    let number = match &tell {
+                        Tell::Event(event) => Some((event.workspace, event.number)),
+                        // Cut before anything happens, it goes on from there.
+                        Tell::Watching { workspace, after } => Some((*workspace, *after)),
+                        _ => None,
+                    };
+                    if let Some((workspace, number)) = number
+                        && let Some(follow) = self.follows.get_mut(&workspace)
                     {
-                        follow.heard = follow.heard.max(event.number);
+                        follow.heard = follow.heard.max(number);
                     }
                     if !(self.hear)(Heard::Told(tell)) {
                         return End::Left;

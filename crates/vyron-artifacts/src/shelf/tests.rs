@@ -397,3 +397,100 @@ fn two_windows_that_keep_at_once_lose_nothing() {
         place.shelf().check(version, &GO).unwrap();
     }
 }
+
+/// The files of someone else are kept as those made here, once they are all
+/// there and are what they say.
+#[test]
+fn files_made_elsewhere_are_kept_once_they_are_all_sound() {
+    let (hers, mine) = (Place::new("theirs"), Place::new("received"));
+    let files = [("dist/a", "one"), ("dist/b", "two"), ("dist/c", "one")];
+    let version = hers.makes(5, "build", &files).version;
+    let told = |files: &[Piece]| Version::told(files.to_vec(), made(5, "build"));
+    let same = told(&version.files).unwrap();
+    assert_eq!(same.id, version.id);
+    let (shelf, theirs) = (mine.shelf(), hers.shelf());
+
+    // One that is cut, or changed on the way, leaves nothing.
+    let cut = shelf.receive(
+        same.clone(),
+        &mut |piece, to| match piece.path.as_str() {
+            "dist/a" => to.write_all(b"one"),
+            _ => Err(io::ErrorKind::ConnectionReset.into()),
+        },
+        &GO,
+    );
+    assert!(matches!(cut, Err(Trouble::Disk(_))), "{cut:?}");
+    for wrong in ["on", "onee", "two"] {
+        let other = shelf.receive(
+            same.clone(),
+            &mut |_, to| to.write_all(wrong.as_bytes()),
+            &GO,
+        );
+        assert!(matches!(other, Err(Trouble::Altered(_))), "{other:?}");
+    }
+    assert!(mine.ids().is_empty());
+    let coming = shelf.0.join("coming");
+    assert_eq!(std::fs::read_dir(&coming).unwrap().count(), 0);
+
+    // Each content comes once.
+    let mut asked = Vec::new();
+    let kept = shelf.receive(
+        same.clone(),
+        &mut |piece, to| {
+            asked.push(piece.path.clone());
+            io::copy(&mut theirs.opens(piece)?, to).map(|_| ())
+        },
+        &GO,
+    );
+    let kept = kept.unwrap();
+    assert_eq!(asked, ["dist/a", "dist/b"]);
+    assert!(kept.is_new && kept.version.held, "the person asked for it");
+    shelf.check(&kept.version, &GO).unwrap();
+    // It stays, even when a hundred others are made after.
+    for at in 6..20 {
+        mine.makes(at, "build", &[("dist/a", &at.to_string())]);
+    }
+    assert!(mine.ids().contains(&version.id));
+    // Taken again, nothing comes, and it was not made one more time.
+    let again = shelf.receive(same, &mut |_, _| panic!("it is there"), &GO);
+    let again = again.unwrap();
+    assert!(!again.is_new);
+    assert_eq!(again.version.made.len(), 1);
+}
+
+#[test]
+fn files_that_would_leave_their_folder_are_no_version() {
+    let place = Place::new("unsound");
+    let good = place.makes(1, "build", &[("dist/a", "one")]).version.files[0].clone();
+    let told = |files: &[Piece]| Version::told(files.to_vec(), made(1, "build"));
+    assert!(told(std::slice::from_ref(&good)).is_some());
+    for path in ["../a", "/etc/a", "a/../../b", "C:\\a", "a\\b", "", "a//b"] {
+        let path = path.to_owned();
+        assert!(
+            told(&[Piece {
+                path,
+                ..good.clone()
+            }])
+            .is_none()
+        );
+    }
+    let print = "../../a".to_owned();
+    assert!(
+        told(&[Piece {
+            print,
+            ..good.clone()
+        }])
+        .is_none()
+    );
+    assert!(
+        told(&[good.clone(), good.clone()]).is_none(),
+        "twice the same"
+    );
+    let huge = |path: &str| Piece {
+        path: path.into(),
+        size: u64::MAX,
+        ..good.clone()
+    };
+    assert!(told(&[huge("a"), huge("b")]).is_none());
+    assert!(told(&[]).is_none());
+}

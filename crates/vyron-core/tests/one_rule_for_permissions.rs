@@ -46,6 +46,11 @@ const KNOWN: &[Known] = &[
         why: "the name of a private file is told to nobody of the team, whatever is allowed",
     },
     Known {
+        file: "vyron-tools/src/team/files.rs",
+        functions: &["told"],
+        why: "the name of a private file goes to nobody of the team, whatever is allowed",
+    },
+    Known {
         file: "vyron-workflow/src/walled.rs",
         functions: &["goes_in"],
         why: "private files are hidden from a step behind its wall, whatever is allowed",

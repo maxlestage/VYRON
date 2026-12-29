@@ -118,6 +118,8 @@ impl Live {
 struct Watched {
     /// The last number it heard.
     heard: u64,
+    /// Whether it was told from where it hears.
+    said: bool,
     /// Who it was told are there.
     told: Option<Vec<Present>>,
 }
@@ -217,7 +219,14 @@ async fn listen(
                 // It is told as closed by the next look.
                 (_, Err(_)) => 0,
             };
-            watched.insert(workspace, Watched { heard, told: None });
+            watched.insert(
+                workspace,
+                Watched {
+                    heard,
+                    said: false,
+                    told: None,
+                },
+            );
         }
         Say::Here { workspace, file } => {
             // Only where the person is let in.
@@ -265,6 +274,11 @@ async fn tell(
                 }
                 Err(_) => return false,
             };
+            if !std::mem::replace(&mut one.said, true)
+                && !send(socket, &Tell::Watching { workspace, after }).await
+            {
+                return false;
+            }
             for event in events.events {
                 one.heard = event.number;
                 if !send(socket, &Tell::Event(event)).await {

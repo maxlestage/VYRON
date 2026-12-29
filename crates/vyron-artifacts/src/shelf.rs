@@ -271,6 +271,91 @@ impl Shelf {
         given
     }
 
+    /// What is kept of a file, to be read, and checked by who reads it.
+    pub fn opens(&self, piece: &Piece) -> io::Result<File> {
+        File::open(self.content(piece))
+    }
+
+    /// Takes a version that was made elsewhere: `fetch` writes the content of
+    /// one of its files, that is refused unless it is what it says. Nothing is
+    /// kept before they are all there. The person keeps it: they asked for it.
+    pub fn receive(
+        &self,
+        version: Version,
+        fetch: &mut dyn FnMut(&Piece, &mut dyn Write) -> io::Result<()>,
+        stop: &AtomicBool,
+    ) -> Result<Kept, Trouble> {
+        let coming = self.0.join("coming");
+        std::fs::create_dir_all(&coming)?;
+        old_ones(&coming);
+        let aside = coming.join(TaskId::random()?.to_string());
+        std::fs::create_dir(&aside)?;
+        let done = self.receives(version, &aside, fetch, stop);
+        let _ = std::fs::remove_dir_all(&aside);
+        done
+    }
+
+    fn receives(
+        &self,
+        mut version: Version,
+        aside: &Path,
+        fetch: &mut dyn FnMut(&Piece, &mut dyn Write) -> io::Result<()>,
+        stop: &AtomicBool,
+    ) -> Result<Kept, Trouble> {
+        let mut came: Vec<&Piece> = Vec::new();
+        for piece in &version.files {
+            if came.iter().any(|other| other.print == piece.print) {
+                continue;
+            }
+            match self.copies(piece, &mut io::sink(), stop) {
+                Ok(()) => continue,
+                Err(Trouble::Stopped) => return Err(Trouble::Stopped),
+                Err(_) => {}
+            }
+            let file = aside.join(&piece.print);
+            let mut to = safe_file::create(&file, true)?;
+            fetch(piece, &mut to)?;
+            to.sync_all()?;
+            drop(to);
+            match pass(&mut File::open(&file)?, &mut io::sink(), piece.size, stop) {
+                Ok((print, size)) if print == piece.print && size == piece.size => {}
+                Ok(_) | Err(Cut::TooMuch) => return Err(Trouble::Altered(piece.path.clone())),
+                Err(Cut::Stopped) => return Err(Trouble::Stopped),
+                Err(Cut::Read(e) | Cut::Write(e)) => return Err(e.into()),
+            }
+            came.push(piece);
+        }
+        // Not before: the other windows do not wait for a network.
+        let _held = self.lock()?;
+        std::fs::create_dir_all(self.contents())?;
+        for piece in came {
+            safe_file::rename(&aside.join(&piece.print), &self.content(piece))?;
+        }
+        // One that was there may have gone meanwhile.
+        self.check(&version, stop)?;
+        let is_new = match self.read(version.id) {
+            None | Some(Parsed::Bad) => true,
+            Some(Parsed::Newer) => {
+                return Ok(Kept {
+                    version,
+                    is_new: false,
+                });
+            }
+            Some(Parsed::Good(mut there)) => {
+                for made in std::mem::take(&mut version.made) {
+                    if !there.made.iter().any(|one| one.at == made.at) {
+                        there.again(made);
+                    }
+                }
+                version = there;
+                false
+            }
+        };
+        version.held = true;
+        self.write(&version)?;
+        Ok(Kept { version, is_new })
+    }
+
     /// The person keeps this version, whatever comes after, or not any more.
     pub fn hold(&self, id: ArtifactId, yes: bool) -> Result<(), Trouble> {
         let _held = self.lock()?;
@@ -567,6 +652,18 @@ fn leaving(versions: &[Version], most: usize, bytes: u64) -> Vec<ArtifactId> {
     }
     let leaves = (0..versions.len()).filter(|at| !stays.contains(at));
     leaves.map(|at| versions[at].id).collect()
+}
+
+/// Takes away what a window that was cut left there, a day after.
+fn old_ones(coming: &Path) {
+    const DAY: Duration = Duration::from_secs(24 * 3600);
+    let all = std::fs::read_dir(coming).into_iter().flatten().flatten();
+    for one in all {
+        let made = one.metadata().and_then(|meta| meta.modified());
+        if made.is_ok_and(|made| made.elapsed().is_ok_and(|age| age > DAY)) {
+            let _ = std::fs::remove_dir_all(one.path());
+        }
+    }
 }
 
 fn weight<'a>(versions: impl Iterator<Item = &'a Version>) -> u64 {

@@ -110,7 +110,7 @@ pub(super) enum Click {
 }
 
 /// Why something was not done.
-fn why(trouble: Trouble, t: &Strings) -> String {
+pub(crate) fn why(trouble: Trouble, t: &Strings) -> String {
     match trouble {
         // Nobody sees it.
         Trouble::Stopped => String::new(),

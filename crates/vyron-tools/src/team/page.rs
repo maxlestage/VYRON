@@ -1,5 +1,6 @@
 //! The window of Team.
 
+use super::files::Act;
 use super::{Doing, Talk, TeamState, trouble_text};
 use egui::{Frame, Margin, RichText, ScrollArea, Stroke, Ui};
 use vyron_collaboration::wire::{Mine, Person, Role};
@@ -22,6 +23,8 @@ enum Ask {
     Share(Option<WorkspaceId>),
     /// The others see the file looked at, or not.
     ShowFile(bool),
+    /// Something of the files of the project.
+    Files(Act),
 }
 
 /// The window; whether it was closed.
@@ -65,6 +68,15 @@ pub(super) fn window(
                 .show(ui, |ui| {
                     if let Some(project) = &project {
                         here(ui, state, project, remote.as_deref(), &mut ask, t, colors);
+                        if state.workspace().is_some() {
+                            title(ui, t.eq_files);
+                            let writes = state.writes();
+                            card(ui, colors, |ui| {
+                                if let Some(act) = state.files.show(ui, writes, t, colors) {
+                                    ask = Some(Ask::Files(act));
+                                }
+                            });
+                        }
                     }
                     teams(ui, state, &mut ask, t, colors);
                     computers(ui, state, &mut ask, t, colors);
@@ -73,6 +85,7 @@ pub(super) fn window(
     );
     if header.refresh {
         me.read(host);
+        me.files.changed();
     }
     if header.close {
         me.open = false;
@@ -85,6 +98,11 @@ pub(super) fn window(
         Some(Ask::Question(question)) => me.question = question,
         Some(Ask::Share(workspace)) => me.share(host, workspace),
         Some(Ask::ShowFile(shows)) => me.show_file(host, shows),
+        Some(Ask::Files(act)) => {
+            if let (Some(client), Some((_, workspace))) = (&me.client, &me.project) {
+                me.files.ask(host, client, *workspace, act);
+            }
+        }
         None => {}
     }
     header.close

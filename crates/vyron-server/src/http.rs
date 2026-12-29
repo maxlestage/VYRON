@@ -3,6 +3,7 @@
 //! Each question is looked at by [`Store`], that knows the rights; here are
 //! only its form, its size, its time, and how many come from one place.
 
+use crate::files;
 use crate::live::Live;
 use crate::settings::Settings;
 use crate::store::{Caller, Store};
@@ -49,6 +50,10 @@ pub struct Server {
     behind: bool,
     /// Whether the people come in HTTPS.
     secure: bool,
+    /// How many bytes of files are kept at most.
+    pub(crate) most_files: u64,
+    /// How many contents may still come at the same time.
+    pub(crate) coming: Arc<tokio::sync::Semaphore>,
 }
 
 impl Server {
@@ -61,6 +66,8 @@ impl Server {
             counts: Arc::new(Counts::default()),
             behind,
             secure: behind || settings.certificate.is_some(),
+            most_files: settings.gigabytes_of_files.saturating_mul(1_000_000_000),
+            coming: Arc::new(tokio::sync::Semaphore::new(files::AT_ONCE)),
         }
     }
 
@@ -110,11 +117,23 @@ impl Server {
                 get(document).put(write),
             )
             .route("/v1/workspaces/{workspace}/events", get(events))
+            .route(
+                "/v1/workspaces/{workspace}/artifacts",
+                get(files::list).post(files::keep),
+            )
+            .route(
+                "/v1/workspaces/{workspace}/artifacts/{artifact}",
+                delete(files::drop_one),
+            )
             .merge(open)
             .merge(crate::console::router(&self))
             .layer(middleware::from_fn(in_time))
-            // Not within the time of an answer: it lasts.
+            // Not within the time of an answer: they last.
             .route("/v1/live", get(crate::live::open))
+            .route(
+                "/v1/workspaces/{workspace}/contents/{print}",
+                get(files::give).put(files::take),
+            )
             .layer(middleware::from_fn_with_state(self.clone(), questions))
             .layer(DefaultBodyLimit::max(MOST_BODY))
             .fallback(async || No(Refusal::Missing))

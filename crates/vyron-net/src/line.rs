@@ -89,7 +89,7 @@ impl Line {
         // The certificate is looked at now, and not at the first word.
         while secure.conn.is_handshaking() {
             left()?;
-            secure.conn.complete_io(&mut secure.sock)?;
+            whatever_interrupts(|| secure.conn.complete_io(&mut secure.sock))?;
         }
         Ok(Line(Way::Secure(Box::new(secure))))
     }
@@ -131,7 +131,7 @@ fn through(stream: &mut TcpStream, proxy: &ureq::Proxy, server: &str) -> io::Res
     let mut one = [0];
     // One byte at a time: what follows is already the server's.
     while !said.ends_with(b"\r\n\r\n") {
-        if said.len() > 16 * 1024 || stream.read(&mut one)? == 0 {
+        if said.len() > 16 * 1024 || whatever_interrupts(|| stream.read(&mut one))? == 0 {
             return Err(Error::other("the proxy does not answer as one"));
         }
         said.push(one[0]);
@@ -160,28 +160,39 @@ fn base64(bytes: &[u8]) -> String {
     text
 }
 
+/// Does it again when the system interrupted it, as it does when the computer
+/// wakes up: nothing was lost, and the line is as good as before.
+fn whatever_interrupts<T>(mut work: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    loop {
+        match work() {
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            done => return done,
+        }
+    }
+}
+
 impl Read for Line {
     fn read(&mut self, to: &mut [u8]) -> io::Result<usize> {
-        match &mut self.0 {
+        whatever_interrupts(|| match &mut self.0 {
             Way::Clear(stream) => stream.read(to),
             Way::Secure(secure) => secure.read(to),
-        }
+        })
     }
 }
 
 impl Write for Line {
     fn write(&mut self, from: &[u8]) -> io::Result<usize> {
-        match &mut self.0 {
+        whatever_interrupts(|| match &mut self.0 {
             Way::Clear(stream) => stream.write(from),
             Way::Secure(secure) => secure.write(from),
-        }
+        })
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        match &mut self.0 {
+        whatever_interrupts(|| match &mut self.0 {
             Way::Clear(stream) => stream.flush(),
             Way::Secure(secure) => secure.flush(),
-        }
+        })
     }
 }
 
@@ -200,6 +211,22 @@ mod tests {
         ] {
             assert_eq!(base64(bytes.as_bytes()), text);
         }
+    }
+
+    /// A computer that wakes up interrupts what it was reading: it is read
+    /// again, and only that.
+    #[test]
+    fn what_the_system_interrupts_is_done_again() {
+        let mut left = vec![
+            Err(ErrorKind::TimedOut.into()),
+            Ok(7),
+            Err(ErrorKind::Interrupted.into()),
+            Err(ErrorKind::Interrupted.into()),
+        ];
+        let mut read = || whatever_interrupts(|| left.pop().unwrap_or(Ok(0)));
+        assert_eq!(read().unwrap(), 7);
+        assert_eq!(read().unwrap_err().kind(), ErrorKind::TimedOut);
+        assert_eq!(read().unwrap(), 0);
     }
 
     #[test]

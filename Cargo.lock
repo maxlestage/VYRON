@@ -2373,6 +2373,7 @@ dependencies = [
  "http",
  "http-body",
  "pin-project-lite",
+ "tokio",
 ]
 
 [[package]]
@@ -6474,11 +6475,13 @@ dependencies = [
  "egui",
  "egui_kittest",
  "getrandom 0.4.4",
+ "http-body-util",
  "rcgen",
  "rusqlite",
  "rustls",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "tokio",
  "tokio-rustls",
  "toml",
@@ -6486,6 +6489,7 @@ dependencies = [
  "tracing-subscriber",
  "tungstenite 0.30.0",
  "ureq",
+ "vyron-artifacts",
  "vyron-collaboration",
  "vyron-core",
  "vyron-git",

@@ -10,6 +10,7 @@
 //! `server.toml` ([`settings`]).
 
 mod console;
+mod files;
 pub mod http;
 pub mod live;
 pub mod settings;

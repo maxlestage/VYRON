@@ -68,9 +68,21 @@ Un **événement** dit ce qui s'est passé, avec un numéro qui grandit. Ils son
 
 La **présence** n'est pas gardée. Elle dit qui est là et, si la personne le veut, quel fichier elle regarde ; sans nouvelle, elle s'efface en une minute.
 
+## Les fichiers fabriqués
+
+Ce que [les enchaînements d'un projet gardent](artifacts.md) peut aller sur le serveur : un installeur, un rapport, une bibliothèque. Une personne l'envoie, une autre le récupère ; rien ne part ni n'arrive tout seul.
+
+- **Seul ce qui manque voyage.** Le serveur dit d'abord quels contenus il attend. Une version où un fichier sur dix a changé n'en envoie qu'un.
+- **Un contenu est ce qu'il dit, ou n'est pas gardé.** Son empreinte est refaite à l'arrivée sur le serveur, puis à l'arrivée sur l'ordinateur.
+- **Connaître une empreinte n'ouvre rien.** Un contenu ne se lit que dans un projet que la personne voit. Le serveur demande à une équipe un fichier qu'une autre a déjà, plutôt que de lui apprendre qu'il existe.
+- **D'où ils viennent** les suit : le commit, les commandes, les outils. Les secrets d'une commande sont masqués avant l'envoi, et les fichiers privés ne sont pas nommés.
+- **Rien ne s'efface seul.** `gigabytes_of_files`, dans `server.toml`, dit la place accordée : 20 au départ. Une fois pleine, le serveur refuse et le dit. Ce qui a été annoncé et n'est jamais venu est oublié après un jour.
+
+Les contenus sont dans le dossier `files`, un sous-dossier par projet. `vyron-server copy` ne les prend pas : copiez ce dossier **après** la base. Dans l'autre ordre, la base nommerait des fichiers que la copie n'a pas.
+
 ## La console, dans un navigateur
 
-`/console` montre à une équipe ce qu'elle partage, sur n'importe quel écran, celui d'un téléphone compris : les projets et qui y est, les notes et leurs réponses, qui est dans l'équipe. On y répond, on règle une note, on invite, on change un rôle, on retire quelqu'un.
+`/console` montre à une équipe ce qu'elle partage, sur n'importe quel écran, celui d'un téléphone compris : les projets et qui y est, les notes et leurs réponses, les fichiers fabriqués, qui est dans l'équipe. On y répond, on règle une note, on invite, on change un rôle, on retire quelqu'un.
 
 **Pour y entrer**, VYRON donne un code dans la fenêtre *Équipe* : dix lettres, bonnes une seule fois, pendant cinq minutes. La page vit alors avec l'ordinateur qui a donné le code : retiré, elle s'arrête aussi. Elle dure douze heures.
 
@@ -94,6 +106,8 @@ Tout est en JSON, sous `/v1` ; les types sont dans `crates/vyron-collaboration/s
 | `POST /v1/teams/{id}/invitations`, `PUT` et `DELETE /v1/teams/{id}/people/{id}` | qui en est |
 | `POST /v1/teams/{id}/workspaces`, `PUT /v1/workspaces/{id}/people/{id}` | les espaces, et qui y va |
 | `GET` et `PUT /v1/workspaces/{id}/documents/{nom}` | les documents |
+| `GET` et `POST /v1/workspaces/{id}/artifacts`, `DELETE …/artifacts/{id}` | les fichiers fabriqués |
+| `GET` et `PUT /v1/workspaces/{id}/contents/{empreinte}` | ce qu'un fichier contient, tel quel |
 | `GET /v1/workspaces/{id}/events?after=12` | ce qui s'est passé depuis |
 | `GET /v1/live` | en direct |
 
@@ -101,4 +115,4 @@ Une même adresse peut frapper trente fois par minute pour entrer, et poser douz
 
 ## Ce qui n'y est pas encore
 
-Des exécuteurs pour les enchaînements (P6-07) et les artefacts (P6-08). La console ne montre encore ni les enchaînements ni les demandes de fusion.
+Des exécuteurs pour les enchaînements (P6-07). La console ne montre encore ni les enchaînements ni les demandes de fusion.

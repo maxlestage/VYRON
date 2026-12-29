@@ -14,7 +14,8 @@ Usage: vyron-server init FOLDER NAME     make a new server in a new folder
        vyron-server invite FOLDER        an invitation for someone who runs it too
        vyron-server people FOLDER        who the server knows
        vyron-server remove FOLDER ID     take a person out, and their computers
-       vyron-server copy FOLDER FILE     copy all it keeps to a new file
+       vyron-server copy FOLDER FILE     copy all it keeps to a new file, but what
+                                         is in FOLDER/files: copy that after it
        vyron-server --version | --help
 
 It answers this computer alone until server.toml, in its folder, says

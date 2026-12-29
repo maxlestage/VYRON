@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::fmt::Write;
 use vyron_collaboration::proof::print;
 use vyron_collaboration::wire::*;
-use vyron_platform_core::{PersonId, TeamId, WorkspaceId};
+use vyron_platform_core::{ArtifactId, PersonId, TeamId, WorkspaceId};
 use words::Words;
 
 /// The name of the cookie that holds the session.
@@ -48,6 +48,10 @@ pub(crate) fn router(server: &Server) -> Router<Server> {
             get(ask_out).post(change),
         )
         .route("/console/projects/{workspace}", get(project).post(write))
+        .route(
+            "/console/projects/{workspace}/files/{artifact}/{number}",
+            get(file),
+        )
         .merge(door)
         .layer(middleware::map_response(closed))
 }
@@ -240,7 +244,11 @@ impl Reader {
             Refusal::Changed { .. } => w.again,
             Refusal::Busy => w.wait,
             Refusal::Unreadable => w.too_long,
-            Refusal::Session | Refusal::Invitation | Refusal::Broken | Refusal::Other => w.broken,
+            Refusal::Session
+            | Refusal::Invitation
+            | Refusal::Full
+            | Refusal::Broken
+            | Refusal::Other => w.broken,
         };
         let status = StatusCode::from_u16(why.status());
         let status = status.unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
@@ -557,26 +565,23 @@ async fn project(
         let notes = store.document(&who, workspace, "notes")?;
         let last = store.last_number(who.person, workspace)?;
         let events = store.events(who.person, workspace, last.saturating_sub(40))?;
-        Ok((there, notes, events))
+        let files = store.artifacts(&who, workspace)?.artifacts;
+        Ok((there, notes, events, files))
     };
     match server.ask(work).await {
-        Ok((there, notes, events)) => {
+        Ok((there, notes, events, files)) => {
             let present = server.live.present(workspace);
-            let body = project_page(&reader, &there, &present, &notes.text, &events);
+            let mut body = project_page(&reader, &there, &present, &notes.text);
+            body.push_str(&files_card(&reader, &there, &files));
+            body.push_str(&lately(&reader, &events));
             reader.page(&there.name, &body)
         }
         Err(No(why)) => reader.refuses(why),
     }
 }
 
-/// What a project shows: who is there, its notes, and what happened.
-fn project_page(
-    reader: &Reader,
-    there: &Workspace,
-    present: &[Present],
-    document: &str,
-    events: &Events,
-) -> String {
+/// What a project shows: who is there, and its notes.
+fn project_page(reader: &Reader, there: &Workspace, present: &[Present], document: &str) -> String {
     let w = reader.words;
     let place = format!("/console/projects/{}", there.workspace);
     let writes = there.access == Access::Write;
@@ -635,6 +640,114 @@ fn project_page(
         }
         body.push_str("</details>");
     }
+    body
+}
+
+/// The files the team keeps of a project, each to be taken with its name.
+fn files_card(reader: &Reader, there: &Workspace, files: &[Artifact]) -> String {
+    let w = reader.words;
+    if files.is_empty() {
+        return String::new();
+    }
+    let mut body = format!("<h2>{}</h2>", w.files);
+    for one in files {
+        let made: Option<serde_json::Value> = serde_json::from_str(&one.made).ok();
+        let step = made.as_ref().and_then(|made| made["step"].as_str());
+        let _ = write!(
+            body,
+            "<article class=\"card\"><h3>{}</h3><p class=\"soft\">{} · {}</p><ul>",
+            safe(step.unwrap_or(&one.id.short())),
+            safe(&one.by),
+            ago(one.at, w)
+        );
+        for (number, file) in one.files.iter().enumerate().take(MOST_SHOWN) {
+            let _ = write!(
+                body,
+                "<li><a class=\"code\" href=\"/console/projects/{}/files/{}/{number}\">{}</a> \
+                 <span class=\"soft\">{}</span></li>",
+                there.workspace,
+                one.id,
+                safe(&file.path),
+                size(file.size, w)
+            );
+        }
+        if one.files.len() > MOST_SHOWN {
+            body.push_str("<li>…</li>");
+        }
+        body.push_str("</ul></article>");
+    }
+    body
+}
+
+/// The most files of one group that a page names.
+const MOST_SHOWN: usize = 50;
+
+/// A size, as a person reads it.
+fn size(bytes: u64, w: &Words) -> String {
+    let unit = if w.tag == "fr" { "o" } else { "B" };
+    let point = if w.tag == "en" { "." } else { "," };
+    let tenth = |of: u64| format!("{}{point}{}", bytes / of, bytes % of * 10 / of);
+    match bytes {
+        0..1_000 => format!("{bytes} {unit}"),
+        1_000..1_000_000 => format!("{} k{unit}", bytes / 1000),
+        1_000_000..1_000_000_000 => format!("{} M{unit}", tenth(1_000_000)),
+        _ => format!("{} G{unit}", tenth(1_000_000_000)),
+    }
+}
+
+/// A file, saved by the browser and never opened in the page: it may hold
+/// anything.
+async fn file(
+    State(server): State<Server>,
+    Path((workspace, artifact, number)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let reader = match reader(&server, &headers).await {
+        Ok(reader) => reader,
+        Err(no) => return no,
+    };
+    let (Ok(workspace), Ok(artifact), Ok(number)) = (
+        id::<WorkspaceId>(&workspace),
+        id::<ArtifactId>(&artifact),
+        number.parse::<usize>(),
+    ) else {
+        return reader.refuses(Refusal::Missing);
+    };
+    let who = reader.who.clone();
+    let work = move |store: &Store| {
+        let all = store.artifacts(&who, workspace)?.artifacts;
+        let one = all.into_iter().find(|one| one.id == artifact);
+        let file = one.and_then(|one| one.files.into_iter().nth(number));
+        file.ok_or(Refusal::Missing)
+    };
+    let file = match server.ask(work).await {
+        Ok(file) => file,
+        Err(No(why)) => return reader.refuses(why),
+    };
+    let who = reader.who.clone();
+    let mut answer = match crate::files::stream(&server, who, workspace, file.print).await {
+        Ok(answer) => answer,
+        Err(No(why)) => return reader.refuses(why),
+    };
+    let name = file.path.rsplit('/').next().unwrap_or_default();
+    let mut saved = String::from("attachment; filename*=UTF-8''");
+    for byte in name.bytes() {
+        match byte {
+            b if b.is_ascii_alphanumeric() || b"-_.".contains(&b) => saved.push(char::from(b)),
+            b => {
+                let _ = write!(saved, "%{b:02X}");
+            }
+        }
+    }
+    let saved = HeaderValue::from_str(&saved).unwrap_or(HeaderValue::from_static("attachment"));
+    let headers = answer.headers_mut();
+    headers.insert(header::CONTENT_DISPOSITION, saved);
+    answer
+}
+
+/// What happened there lately.
+fn lately(reader: &Reader, events: &Events) -> String {
+    let w = reader.words;
     let lines: Vec<String> = events
         .events
         .iter()
@@ -645,6 +758,8 @@ fn project_page(
                 Happened::Wrote { document, .. } if document == "notes" => (&event.by, w.wrote),
                 Happened::Came => (&event.by, w.came),
                 Happened::Left { who } => (who, w.left),
+                Happened::Kept { .. } => (&event.by, w.sent_files),
+                Happened::Dropped { .. } => (&event.by, w.dropped_files),
                 Happened::Wrote { .. } | Happened::Other => return None,
             };
             let who = safe(who);
@@ -654,11 +769,11 @@ fn project_page(
         })
         .take(10)
         .collect();
-    if !lines.is_empty() {
-        let lines = lines.concat();
-        let _ = write!(body, "<h2>{}</h2><ul class=\"card\">{lines}</ul>", w.lately);
+    if lines.is_empty() {
+        return String::new();
     }
-    body
+    let lines = lines.concat();
+    format!("<h2>{}</h2><ul class=\"card\">{lines}</ul>", w.lately)
 }
 
 /// A note, its answers, and what can be done with it at `place`.

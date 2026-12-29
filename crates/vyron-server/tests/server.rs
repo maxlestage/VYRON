@@ -230,6 +230,36 @@ fn one_who_comes_back_hears_what_they_missed_once() {
     ear.until("the next", wrote("notes", 4));
 }
 
+/// Cut before anything happened, a talk still knows from where it goes on.
+#[test]
+fn a_talk_cut_at_once_misses_nothing() {
+    let up = Up::new();
+    let nora = up.admin("Nora");
+    let (_, shop) = nora.makes("Friends");
+    nora.writes(shop, "notes", 0, "1").unwrap();
+    let watch = |after| Say::Watch {
+        workspace: shop,
+        after,
+    };
+    let from = |ear: &mut up::Ear| {
+        let told = ear.until("from where", |t| matches!(t, Tell::Watching { .. }));
+        let Tell::Watching { after, .. } = told else {
+            unreachable!()
+        };
+        after
+    };
+    let mut ear = nora.listens();
+    ear.say(&watch(0));
+    let after = from(&mut ear);
+    assert!(after > 0);
+    drop(ear);
+    nora.writes(shop, "notes", 1, "2").unwrap();
+    let mut ear = nora.listens();
+    ear.say(&watch(after));
+    assert_eq!(from(&mut ear), after);
+    ear.until("what was missed", wrote("notes", 2));
+}
+
 /// What is taken back is taken at once, for a talk that is open too.
 #[test]
 fn a_right_taken_back_is_gone_at_once() {

@@ -17,7 +17,8 @@ use vyron_understand::memory::Memory;
 
 /// The name of the document.
 pub(super) const NAME: &str = "notes";
-/// How long after a trouble it is tried again.
+/// How long after a trouble it is tried again: a second, then twice as long
+/// each time, up to this.
 const AGAIN: Duration = Duration::from_secs(20);
 
 /// What was put together.
@@ -43,8 +44,11 @@ pub(super) struct Notes {
     task: Option<(u64, Task<Result<Together, Trouble>>)>,
     /// Whether the person could write there then.
     wrote: bool,
-    /// Not before then, after a trouble.
+    /// Not before then, after a trouble; and how many there were in a row.
     wait: Option<Instant>,
+    troubles: u32,
+    /// What the server has is to be looked at.
+    looks: bool,
     /// The person was told of the trouble that goes on.
     told: bool,
 }
@@ -53,6 +57,23 @@ impl Notes {
     /// The server says that the document was written.
     pub(super) fn written(&mut self, times: u64) {
         self.heard = self.heard.max(times);
+    }
+
+    /// What the server has is looked at again, whatever was heard.
+    pub(super) fn look(&mut self) {
+        self.back();
+        self.looks = true;
+    }
+
+    /// The server answers again: nothing waits for a trouble that is over.
+    pub(super) fn back(&mut self) {
+        (self.wait, self.troubles) = (None, 0);
+    }
+
+    fn later(&mut self) {
+        let wait = Duration::from_secs(1 << self.troubles.min(5)).min(AGAIN);
+        self.troubles += 1;
+        self.wait = Some(Instant::now() + wait);
     }
 
     /// Puts together what changed, here or there. A trouble is given once,
@@ -73,6 +94,7 @@ impl Notes {
             match ended {
                 Ended::Done(Ok(all)) => {
                     self.told = false;
+                    self.troubles = 0;
                     if host.take_notes(&all.sent, &all.all) {
                         // The notes changed by this are those that were put
                         // together: only what the person wrote meanwhile goes
@@ -90,17 +112,17 @@ impl Notes {
                         }
                         self.base = Some(all.all);
                     } else {
-                        self.wait = Some(Instant::now() + AGAIN);
+                        self.later();
                     }
                 }
                 Ended::Done(Err(why)) => {
-                    self.wait = Some(Instant::now() + AGAIN);
+                    self.later();
                     let quiet = why == Trouble::Unreachable;
                     if !quiet && !std::mem::replace(&mut self.told, true) {
                         trouble = Some(why);
                     }
                 }
-                Ended::Lost => self.wait = Some(Instant::now() + AGAIN),
+                Ended::Lost => self.later(),
             }
         }
         if self.task.is_some() || self.wait.is_some_and(|until| Instant::now() < until) {
@@ -113,7 +135,7 @@ impl Notes {
         };
         // Once they may write, what only stayed here goes.
         let same = self.sent == Some(turn) && self.wrote == writes;
-        if same && self.known >= self.heard {
+        if same && self.known >= self.heard && !self.looks {
             return trouble;
         }
         let Some(here) = host.notes() else {
@@ -127,6 +149,7 @@ impl Notes {
         let task = Task::spawn("vyron-team-notes", &host.repaint(), move |_| {
             together(&client, workspace, base.as_deref(), here, writes)
         });
+        self.looks = false;
         self.wrote = writes;
         self.task = Some((turn, task));
         trouble

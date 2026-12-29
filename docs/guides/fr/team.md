@@ -39,6 +39,10 @@ Ouvrez-le, puis *Le partager avec…* dans la même fenêtre. Chez les autres, *
 
 *Ne plus partager ici* y met fin pour vous seul.
 
+## Les fichiers fabriqués
+
+Quand le projet est partagé, la fenêtre *Équipe* montre les fichiers que [vos enchaînements](../../platform/workflow-engine.md) ont gardés. *Envoyer à l'équipe* les met sur le serveur, avec leur commit et leurs commandes ; *Récupérer* les met parmi vos versions, vérifiés. Rien ne part ni n'arrive tout seul.
+
 ## Sans connexion
 
 Tout continue. VYRON réessaie tout seul : ce que vous avez écrit part à ce moment-là, et ce que vous avez manqué arrive une fois.

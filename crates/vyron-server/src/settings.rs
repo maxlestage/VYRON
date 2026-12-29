@@ -27,6 +27,10 @@ listen = \"127.0.0.1:7447\"
 
 # true when another server is in front, on this computer: it says who asks.
 behind_a_server = false
+
+# How much room the files that people share may take, in gigabytes. 0: none is
+# taken. When it is full, nothing goes by itself: someone takes files away.
+gigabytes_of_files = 20
 ";
 
 /// The settings.
@@ -41,6 +45,8 @@ pub struct Settings {
     pub key: Option<PathBuf>,
     /// Another server is in front, that says who asks.
     pub behind_a_server: bool,
+    /// The most the files that people share take, in gigabytes.
+    pub gigabytes_of_files: u64,
 }
 
 impl Default for Settings {
@@ -50,6 +56,7 @@ impl Default for Settings {
             certificate: None,
             key: None,
             behind_a_server: false,
+            gigabytes_of_files: 20,
         }
     }
 }

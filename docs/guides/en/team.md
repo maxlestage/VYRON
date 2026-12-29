@@ -39,6 +39,10 @@ Open it, then *Share it withâ€¦* in the same window. For the others, *Open withâ
 
 *Stop sharing here* ends it for you alone.
 
+## The files the project made
+
+Once the project is shared, the *Team* window shows the files [your workflows](../../platform/workflow-engine.md) kept. *Send to the team* puts them on the server, with their commit and their commands; *Take* puts them among your versions, checked. Nothing goes nor comes by itself.
+
 ## Without a connection
 
 Everything goes on. VYRON tries again by itself: what you wrote leaves then, and what you missed comes once.

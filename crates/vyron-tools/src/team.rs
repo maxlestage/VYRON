@@ -4,11 +4,13 @@
 //! Nothing here is needed to work alone. A project is shared only once the
 //! person says so, and the file they look at is told only if they want it.
 
+mod files;
 mod notes;
 mod page;
 #[cfg(test)]
 mod tests;
 
+use files::Files;
 use notes::Notes;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -120,6 +122,7 @@ pub struct TeamState {
     /// The project the talk is about.
     project: Option<(PathBuf, WorkspaceId)>,
     notes: Notes,
+    files: Files,
     file: Option<PathBuf>,
     looked: bool,
     client: Option<Client>,
@@ -146,6 +149,7 @@ pub fn trouble_text(trouble: Trouble, host: &str, t: &'static Strings) -> String
             Refusal::Forbidden => t.eq_forbidden.to_owned(),
             Refusal::Last => t.eq_last.to_owned(),
             Refusal::Busy => fill(t.eq_busy, &[&host]),
+            Refusal::Full => fill(t.eq_full, &[&host]),
             Refusal::Unreadable => t.eq_unreadable.to_owned(),
             Refusal::Changed { .. } | Refusal::Broken | Refusal::Other => {
                 fill(t.eq_broken, &[&host])
@@ -223,6 +227,7 @@ impl TeamState {
                 let text = trouble_text(trouble, client.place().host(), t);
                 host.say(Level::Warn, fill(t.eq_notes_kept, &[&text]));
             }
+            self.files.follow(host, client, *workspace, self.open);
         }
     }
 
@@ -332,6 +337,7 @@ impl TeamState {
                 // Teams and rights may have changed meanwhile, or were never
                 // read: VYRON started without a connection.
                 self.read(host);
+                self.notes.back();
             }
             Heard::Cut(..) => {
                 self.talk = Talk::Cut;
@@ -345,6 +351,13 @@ impl TeamState {
             }
             Heard::Told(Tell::Present { workspace, people }) if Some(workspace) == shared => {
                 self.present = people;
+            }
+            // What happened before is seen by looking, and only now: what comes
+            // after is told.
+            Heard::Told(Tell::Watching { workspace, .. }) if Some(workspace) == shared => {
+                self.read(host);
+                self.notes.look();
+                self.files.changed();
             }
             Heard::Told(Tell::Closed { workspace }) if Some(workspace) == shared => {
                 self.present.clear();
@@ -366,6 +379,7 @@ impl TeamState {
                 self.notes.written(*written);
             }
             Happened::Came | Happened::Left { .. } => self.read(host),
+            Happened::Kept { .. } | Happened::Dropped { .. } => self.files.changed(),
             Happened::Wrote { .. } | Happened::Other => {}
         }
         if let (Some(path), Some((root, _))) = (TeamState::kept(host), &self.project) {
@@ -396,6 +410,7 @@ impl TeamState {
         self.present.clear();
         self.told = None;
         self.notes = Notes::default();
+        self.files = Files::default();
         if let Some((project, heard)) = shared {
             live.watch(project.1, heard);
             self.project = Some(project);
@@ -460,6 +475,17 @@ impl TeamState {
         self.present
             .iter()
             .filter(move |one| Some(one.person) != me)
+    }
+
+    /// Whether the files of the project were read, and nothing is at work on
+    /// them.
+    pub fn files_ready(&self) -> bool {
+        self.files.is_ready()
+    }
+
+    /// How many groups of files the team keeps.
+    pub fn team_files(&self) -> usize {
+        self.files.team.as_ref().map_or(0, Vec::len)
     }
 
     /// The name of the server, to say what it answered.
@@ -652,6 +678,7 @@ impl Tool for TeamState {
                 self.coming.device = sysinfo::System::host_name().unwrap_or_default();
             }
         }
+        self.files.changed();
         self.read(host);
     }
 

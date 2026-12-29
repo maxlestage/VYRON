@@ -3917,6 +3917,34 @@ pub struct Strings {
     pub eq_console_how: &'static str,
     /// Team: how long the code and the page last.
     pub eq_console_more: &'static str,
+    /// Team: the title of the files the project made.
+    pub eq_files: &'static str,
+    /// Team: no file was sent yet.
+    pub eq_no_files: &'static str,
+    /// Team: said above the files that are only on this computer.
+    pub eq_here_only: &'static str,
+    /// Team: the button that sends files to the team.
+    pub eq_send: &'static str,
+    /// Team: what sending them does.
+    pub eq_send_why: &'static str,
+    /// Team: the button that takes the files of the team.
+    pub eq_take: &'static str,
+    /// Team: what taking them does.
+    pub eq_take_why: &'static str,
+    /// Team: the files are on this computer too.
+    pub eq_have: &'static str,
+    /// Team: the button that takes files away from the server.
+    pub eq_drop: &'static str,
+    /// Team: asked before files are taken away from the server.
+    pub eq_drop_sure: &'static str,
+    /// Team: the files were sent.
+    pub eq_sent: &'static str,
+    /// Team: the files of the team came.
+    pub eq_taken: &'static str,
+    /// Team: what came is not what it says.
+    pub eq_file_odd: &'static str,
+    /// Team: no room left on the server; {} is its name.
+    pub eq_full: &'static str,
     /// Team: the button that leaves the server.
     pub eq_leave: &'static str,
     /// Team: the same, once more.

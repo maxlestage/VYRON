@@ -5,7 +5,7 @@
 //! another version, and another path.
 
 use serde::{Deserialize, Serialize};
-use vyron_platform_core::{DeviceId, PersonId, ServerId, TeamId, WorkspaceId};
+use vyron_platform_core::{ArtifactId, DeviceId, PersonId, ServerId, TeamId, WorkspaceId};
 
 /// The version of what is said here: that of the paths.
 pub const VERSION: u32 = 1;
@@ -15,6 +15,12 @@ pub const MOST_DOCUMENT: usize = 2 * 1024 * 1024;
 
 /// The longest name of a person, a computer, a team or a workspace.
 pub const MOST_NAME: usize = 80;
+
+/// The most files kept as one.
+pub const MOST_PIECES: usize = 1000;
+
+/// The largest file kept, in bytes.
+pub const MOST_PIECE: u64 = 2 * 1024 * 1024 * 1024;
 
 /// How long a presence is believed without a word, in seconds.
 pub const PRESENT_FOR: i64 = 60;
@@ -347,6 +353,67 @@ pub struct Event {
     pub what: Happened,
 }
 
+/// `POST /v1/workspaces/{workspace}/artifacts`: files a project made are kept
+/// for the team. Said a first time, the server answers which contents it
+/// awaits; once they are sent, said again, and they are kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Keep {
+    /// What they are, all together. Whoever takes them checks it.
+    #[serde(with = "text")]
+    pub id: ArtifactId,
+    /// Each of them.
+    pub files: Vec<Piece>,
+    /// Where they come from, as VYRON writes it: the server only keeps it.
+    pub made: String,
+}
+
+/// One of these files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Piece {
+    /// Where it was in the project, from its root, with `/`.
+    pub path: String,
+    /// The SHA-256 of what it holds, in hexadecimal digits.
+    pub print: String,
+    /// Its size in bytes.
+    pub size: u64,
+    /// Whether it can be run.
+    #[serde(default)]
+    pub runs: bool,
+}
+
+/// What the server awaits: each goes to
+/// `PUT /v1/workspaces/{workspace}/contents/{print}`, as it is. Nothing: the
+/// files are kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Awaited {
+    /// Their prints.
+    pub missing: Vec<String>,
+}
+
+/// `GET /v1/workspaces/{workspace}/artifacts`: the files the team keeps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Artifacts {
+    /// The last that came first.
+    pub artifacts: Vec<Artifact>,
+}
+
+/// Files kept for the team. What each holds is at
+/// `GET /v1/workspaces/{workspace}/contents/{print}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Artifact {
+    /// What they are, all together.
+    #[serde(with = "text")]
+    pub id: ArtifactId,
+    /// Each of them.
+    pub files: Vec<Piece>,
+    /// Where they come from, as VYRON wrote it.
+    pub made: String,
+    /// Who sent them.
+    pub by: String,
+    /// When, in seconds since 1970.
+    pub at: i64,
+}
+
 /// What can happen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "what", rename_all = "lowercase")]
@@ -364,6 +431,20 @@ pub enum Happened {
     Left {
         /// Their name.
         who: String,
+    },
+    /// Files were kept for the team.
+    Kept {
+        /// Which.
+        #[serde(with = "text")]
+        id: ArtifactId,
+        /// How many.
+        files: usize,
+    },
+    /// Files were taken away.
+    Dropped {
+        /// Which.
+        #[serde(with = "text")]
+        id: ArtifactId,
     },
     /// Something a newer server tells, not known here.
     #[serde(other)]
@@ -389,7 +470,8 @@ pub enum Say {
         /// Which.
         #[serde(with = "text")]
         workspace: WorkspaceId,
-        /// The last number heard; 0 to hear only what comes.
+        /// The last number heard; 0 to hear only what comes, from the number
+        /// that [`Tell::Watching`] says.
         after: u64,
     },
     /// The person is there. Said again before [`PRESENT_FOR`] is over.
@@ -417,6 +499,16 @@ pub enum Say {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "tell", rename_all = "lowercase")]
 pub enum Tell {
+    /// The first word on a workspace that is watched: all that happened after
+    /// this number is told from now on. What happened before is seen by
+    /// looking at what is there, once this is heard.
+    Watching {
+        /// Which.
+        #[serde(with = "text")]
+        workspace: WorkspaceId,
+        /// The number.
+        after: u64,
+    },
     /// Something happened.
     Event(Event),
     /// Who is there now, all of them.
@@ -473,6 +565,8 @@ pub enum Refusal {
     Invitation,
     /// It would leave a team without an owner.
     Last,
+    /// There is no room left for files: some have to go first.
+    Full,
     /// Too many questions: to be asked again later.
     Busy,
     /// Something is wrong in the server; its log says what.
@@ -494,6 +588,7 @@ impl Refusal {
             Refusal::Unreadable => 422,
             Refusal::Busy => 429,
             Refusal::Broken | Refusal::Other => 500,
+            Refusal::Full => 507,
         }
     }
 }

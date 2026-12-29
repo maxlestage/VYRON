@@ -110,6 +110,22 @@ impl Version {
         }
     }
 
+    /// The one someone else made of these files, that it can keep; none when
+    /// one of them has no place in a folder, or when there are too many.
+    pub fn told(files: Vec<Piece>, made: Made) -> Option<Version> {
+        let version = Version::new(files, made);
+        let twice = version
+            .files
+            .windows(2)
+            .any(|two| two[0].path == two[1].path);
+        let few = (1..=crate::MOST_FILES).contains(&version.files.len());
+        let mut sizes = version.files.iter().map(|file| file.size);
+        let size = sizes.try_fold(0_u64, u64::checked_add);
+        let light = size.is_some_and(|size| size <= crate::MOST_ONE);
+        let sound = version.files.iter().all(Piece::is_sound);
+        (few && light && sound && !twice).then_some(version)
+    }
+
     /// The last time it was made.
     pub fn last(&self) -> &Made {
         // Never empty: it is made with one, and read with one.

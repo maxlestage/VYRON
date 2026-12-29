@@ -2,6 +2,13 @@ version 1.0
 Access::None 
 Access::Read 
 Access::Write 
+Artifact.at: i64
+Artifact.by: String
+Artifact.files: Vec<Piece>
+Artifact.id: ArtifactId #[serde(with="text")]
+Artifact.made: String
+Artifacts.artifacts: Vec<Artifact>
+Awaited.missing: Vec<String>
 Code.code: String
 Code.until: i64
 Device.device: DeviceId #[serde(with="text")]
@@ -22,6 +29,8 @@ Event.workspace: WorkspaceId #[serde(with="text")]
 Events.events: Vec<Event>
 Events.more: bool
 Happened::Came 
+Happened::Dropped {#[doc="Which."]#[serde(with="text")]id:ArtifactId,}
+Happened::Kept {#[doc="Which."]#[serde(with="text")]id:ArtifactId,#[doc="How many."]files:usize,}
 Happened::Left {#[doc="Their name."]who:String,}
 Happened::Other  #[serde(other)]
 Happened::Wrote {#[doc="Its name."]document:String,#[doc="How many times it was written,with this one."]written:u64,}
@@ -38,6 +47,9 @@ Join.name: String
 Join.signature: String
 Joined.device: DeviceId #[serde(with="text")]
 Joined.person: PersonId #[serde(with="text")]
+Keep.files: Vec<Piece>
+Keep.id: ArtifactId #[serde(with="text")]
+Keep.made: String
 Made.id: String
 Make.name: String
 Make.remote: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
@@ -56,6 +68,10 @@ Open.signature: String
 Person.name: String
 Person.person: PersonId #[serde(with="text")]
 Person.role: Role
+Piece.path: String
+Piece.print: String
+Piece.runs: bool #[serde(default)]
+Piece.size: u64
 Present.file: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
 Present.name: String
 Present.person: PersonId #[serde(with="text")]
@@ -63,6 +79,7 @@ Refusal::Broken
 Refusal::Busy 
 Refusal::Changed {#[doc="How many times it was written now."]written:u64,}
 Refusal::Forbidden 
+Refusal::Full 
 Refusal::Invitation 
 Refusal::Last 
 Refusal::Missing 
@@ -75,7 +92,7 @@ Role::Owner
 Say::Away {#[doc="Which."]#[serde(with="text")]workspace:WorkspaceId,}
 Say::Here {#[doc="Where."]#[serde(with="text")]workspace:WorkspaceId,#[doc="The file they look at,from the root of the project;none when they"]#[doc="do not say it."]#[serde(default,skip_serializing_if="Option::is_none")]file:Option<String>,}
 Say::Other  #[serde(other)]
-Say::Watch {#[doc="Which."]#[serde(with="text")]workspace:WorkspaceId,#[doc="The last number heard;0 to hear only what comes."]after:u64,}
+Say::Watch {#[doc="Which."]#[serde(with="text")]workspace:WorkspaceId,#[doc="The last number heard;0 to hear only what comes,from the number"]#[doc="that[`Tell::Watching`]says."]after:u64,}
 Session.token: String
 Session.until: i64
 SetAccess.access: Option<Access>
@@ -87,6 +104,7 @@ Tell::Closed {#[doc="Which."]#[serde(with="text")]workspace:WorkspaceId,}
 Tell::Event (Event)
 Tell::Other  #[serde(other)]
 Tell::Present {#[doc="Where."]#[serde(with="text")]workspace:WorkspaceId,#[doc="Who."]people:Vec<Present>,}
+Tell::Watching {#[doc="Which."]#[serde(with="text")]workspace:WorkspaceId,#[doc="The number."]after:u64,}
 Workspace.access: Access
 Workspace.name: String
 Workspace.remote: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
@@ -100,6 +118,9 @@ enum Refusal #[serde(tag="why",rename_all="lowercase")]
 enum Role #[serde(rename_all="lowercase")]
 enum Say #[serde(tag="say",rename_all="lowercase")]
 enum Tell #[serde(tag="tell",rename_all="lowercase")]
+struct Artifact
+struct Artifacts
+struct Awaited
 struct Code
 struct Device
 struct Document
@@ -112,12 +133,14 @@ struct Invitation
 struct Invite
 struct Join
 struct Joined
+struct Keep
 struct Made
 struct Make
 struct Me
 struct Mine
 struct Open
 struct Person
+struct Piece
 struct Present
 struct Session
 struct SetAccess

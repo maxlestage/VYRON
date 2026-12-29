@@ -9,11 +9,12 @@ use crate::wire::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fmt;
+use std::io::{self, Read};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use vyron_net::line::To;
 use vyron_net::{Client as Http, Wait};
-use vyron_platform_core::{DeviceId, PersonId, ServerId, TeamId, WorkspaceId};
+use vyron_platform_core::{ArtifactId, DeviceId, PersonId, ServerId, TeamId, WorkspaceId};
 
 /// How long a question may take.
 const WITHIN: Duration = Duration::from_secs(20);
@@ -40,6 +41,10 @@ pub enum Trouble {
     /// The key of this computer cannot be read, or does not sign.
     Key,
 }
+
+/// What opens a file, and gives it to what sends it.
+pub type Opens<'a> =
+    dyn FnMut(&mut dyn FnMut(&mut dyn Read) -> io::Result<()>) -> io::Result<()> + 'a;
 
 /// Where a server is.
 #[derive(Clone, PartialEq, Eq)]
@@ -168,6 +173,44 @@ impl Place {
             204 => serde_json::from_str("null").map_err(|_| Trouble::NotOne),
             502..=504 => Err(Trouble::Unreachable),
             _ => {
+                let refusal: Result<Refusal, _> = serde_json::from_slice(&body);
+                Err(refusal.map_or(Trouble::NotOne, Trouble::Refused))
+            }
+        }
+    }
+
+    /// Sends a content, or asks for one, once: what is answered.
+    fn stream(
+        &self,
+        path: &str,
+        token: &str,
+        size: u64,
+        send: Option<&mut dyn Read>,
+    ) -> Result<ureq::http::Response<ureq::Body>, Trouble> {
+        let (way, wait) = match send {
+            Some(_) => ("PUT", Wait::UploadOf(size)),
+            None => ("GET", Wait::DownloadOf(size)),
+        };
+        let agent = Http::new(wait).no_redirects().direct(!self.secure).agent();
+        let request = ureq::http::Request::builder()
+            .method(way)
+            .uri(format!("{}{path}", self.web()))
+            .header("Authorization", format!("Bearer {token}"));
+        let answer = match send {
+            Some(from) => {
+                let request = request.header("Content-Length", size);
+                let request = request.body(ureq::SendBody::from_reader(from));
+                agent.run(request.map_err(|_| Trouble::BadAddress)?)
+            }
+            None => agent.run(request.body(()).map_err(|_| Trouble::BadAddress)?),
+        };
+        let mut answer = answer.map_err(|_| Trouble::Unreachable)?;
+        match answer.status().as_u16() {
+            200 | 204 => Ok(answer),
+            502..=504 => Err(Trouble::Unreachable),
+            _ => {
+                let body = answer.body_mut().with_config().limit(MOST_ANSWER);
+                let body = body.read_to_vec().map_err(|_| Trouble::Unreachable)?;
                 let refusal: Result<Refusal, _> = serde_json::from_slice(&body);
                 Err(refusal.map_or(Trouble::NotOne, Trouble::Refused))
             }
@@ -410,6 +453,75 @@ impl Client {
     ) -> Result<Written, Trouble> {
         let path = format!("/v1/workspaces/{workspace}/documents/{name}");
         self.send("PUT", &path, write)
+    }
+
+    /// The files the team keeps.
+    pub fn artifacts(&self, workspace: WorkspaceId) -> Result<Vec<Artifact>, Trouble> {
+        let path = format!("/v1/workspaces/{workspace}/artifacts");
+        let all: Artifacts = self.ask("GET", &path, None)?;
+        Ok(all.artifacts)
+    }
+
+    /// Keeps files for the team, or says which contents the server awaits
+    /// first.
+    pub fn keep(&self, workspace: WorkspaceId, keep: &Keep) -> Result<Awaited, Trouble> {
+        self.send(
+            "POST",
+            &format!("/v1/workspaces/{workspace}/artifacts"),
+            keep,
+        )
+    }
+
+    /// Takes files away from the team.
+    pub fn drop_artifact(&self, workspace: WorkspaceId, id: ArtifactId) -> Result<(), Trouble> {
+        let path = format!("/v1/workspaces/{workspace}/artifacts/{id}");
+        self.ask("DELETE", &path, None)
+    }
+
+    /// Asks with a session, and once more with a new one when it was over.
+    fn with_session<T>(
+        &self,
+        ask: &mut dyn FnMut(&str) -> Result<T, Trouble>,
+    ) -> Result<T, Trouble> {
+        let token = self.session(None)?;
+        match ask(&token) {
+            Err(Trouble::Refused(Refusal::Session)) => ask(&self.session(Some(&token))?),
+            done => done,
+        }
+    }
+
+    /// Sends the content of a file: `open` opens it, and gives it to what it
+    /// is given, from its start.
+    pub fn send_content(
+        &self,
+        workspace: WorkspaceId,
+        piece: &Piece,
+        open: &mut Opens<'_>,
+    ) -> Result<(), Trouble> {
+        let path = format!("/v1/workspaces/{workspace}/contents/{}", piece.print);
+        self.with_session(&mut |token| {
+            let mut sent = Err(Trouble::Refused(Refusal::Missing));
+            let opened = open(&mut |from| {
+                let answer = self.place.stream(&path, token, piece.size, Some(from));
+                sent = answer.map(|_| ());
+                Ok(())
+            });
+            opened.map_err(|_| Trouble::Refused(Refusal::Missing))?;
+            sent
+        })
+    }
+
+    /// The content of a file, to be read, and checked by the one who reads.
+    /// It gives no more than what its size says, and one byte.
+    pub fn content(
+        &self,
+        workspace: WorkspaceId,
+        piece: &Piece,
+    ) -> Result<impl Read + use<>, Trouble> {
+        let path = format!("/v1/workspaces/{workspace}/contents/{}", piece.print);
+        let answer =
+            self.with_session(&mut |token| self.place.stream(&path, token, piece.size, None))?;
+        Ok(answer.into_body().into_reader().take(piece.size + 1))
     }
 
     /// Puts what is here and what is there together, and writes that on the

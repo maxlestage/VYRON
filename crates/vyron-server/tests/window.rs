@@ -13,6 +13,7 @@ use std::sync::Arc;
 use up::Up;
 use vyron_collaboration::wire::Role;
 use vyron_panel::fake::Fake;
+use vyron_panel::host::Host;
 use vyron_settings::MemoryVault;
 use vyron_tools::team::{Talk, TeamState};
 use vyron_understand::memory::{Entry, Memory};
@@ -188,6 +189,14 @@ fn two_people_share_a_project_its_notes_and_where_they_are() {
     let session = up.store().enter(&code).unwrap();
     assert_eq!(up.store().caller(&session.token).unwrap().name, "Ada King");
 
+    // Neither writes again what the other just wrote.
+    let shared = nora.view().workspace().unwrap().workspace;
+    let store = up.store();
+    let caller = store.caller(&session.token).unwrap();
+    let written = store.document(&caller, shared, "notes").unwrap().written;
+    assert!(written <= 4, "written {written} times");
+    drop(store);
+
     // She stops: she is not there, and what she writes stays here.
     ada.draw();
     ada.click("Stop sharing here");
@@ -195,6 +204,111 @@ fn two_people_share_a_project_its_notes_and_where_they_are() {
         ada.draw();
         p.view.others().count() == 0
     });
+}
+
+/// What a workflow made on one computer goes to the other, when each says so.
+#[test]
+fn files_made_here_are_taken_there() {
+    use vyron_artifacts::{Made, Making, Origin, Ran, Shelf};
+    let up = Up::new();
+    let (hers, his) = (Desk::new(), Desk::new());
+    let shelf = |desk: &Desk| {
+        let mut host = Fake {
+            kept: Some(desk.home.0.clone()),
+            git: true,
+            ..Fake::on(&desk.shop.0)
+        };
+        let project = host.project_now(&desk.shop.0).wait().unwrap();
+        Shelf::new(project.file(&host.kept_file("artifacts").unwrap(), ""))
+    };
+    let go = std::sync::atomic::AtomicBool::new(false);
+    std::fs::create_dir(hers.file("dist")).unwrap();
+    std::fs::write(hers.file("dist/shop.tar"), vec![7; 3_000_000]).unwrap();
+    let made = Made {
+        at: 1_700_000_000_000,
+        workflow: "release".into(),
+        step: "package".into(),
+        origin: Some(Origin {
+            commit: Some("a".repeat(40)),
+            unsaved: vec![".env".into(), "src/cart.rs".into()],
+            unsaved_in_all: 2,
+            commands: vec![Ran {
+                step: "package".into(),
+                command: format!("pack --token=ghp_{}", "aB3".repeat(12)),
+            }],
+            tools: Vec::new(),
+            system: "linux x86_64".into(),
+        }),
+    };
+    let files = [PathBuf::from("dist/shop.tar")];
+    let kept = shelf(&hers).keep(&hers.shop.0, &files, Making::Now(made), &go);
+    let kept = kept.unwrap().version;
+
+    let mut nora = hers.opens(&notes(&[]));
+    let first = up.store().invite_admin().unwrap().invitation;
+    join(&mut nora, &up, &first, "Nora Petit");
+    nora.view().team_name = "Friends".into();
+    nora.draw();
+    nora.click("Make a team");
+    nora.wait(|p| p.view.teams.len() == 1);
+    nora.draw();
+    nora.click("Share it with Friends");
+    nora.wait(|p| p.view.workspace().is_some());
+    nora.wait(|p| p.view.files_ready());
+    nora.draw();
+    nora.assert_shows(&["Files the project made", "Nobody sent any yet.", "package"]);
+    let shared = nora.view().workspace().unwrap().workspace;
+    nora.click("Invite a member");
+    nora.wait(|p| p.view.invitation.is_some());
+    let given = nora.view().invitation.clone().unwrap().invitation;
+    nora.click("Send to the team");
+    nora.wait(|p| p.view.files_ready());
+    nora.draw();
+    nora.assert_shows(&["The team has them.", "on this computer"]);
+
+    let mut ada = his.opens(&notes(&[]));
+    join(&mut ada, &up, &given, "Ada King");
+    let there = ada.texts().into_iter().find(|t| t.starts_with("Open with"));
+    ada.click(&there.expect("the workspace is offered"));
+    ada.wait(|p| p.view.workspace().is_some());
+    ada.wait(|p| p.view.files_ready());
+    ada.draw();
+    ada.assert_shows(&["package", "Nora Petit", "Take"]);
+    assert!(shelf(&his).all().0.is_empty(), "nothing comes by itself");
+    ada.click("Take");
+    ada.wait(|p| p.view.files_ready());
+    ada.draw();
+    ada.assert_shows(&["They are with your versions"]);
+    let come = shelf(&his).all().0.remove(0);
+    assert_eq!((come.id, come.held), (kept.id, true));
+    shelf(&his).check(&come, &go).unwrap();
+    // It says where it comes from, without what is of one computer alone.
+    let origin = come.last().origin.clone().unwrap();
+    assert_eq!(origin.commit.unwrap().len(), 40);
+    assert_eq!(origin.unsaved, ["src/cart.rs"]);
+    assert!(origin.commands[0].command.starts_with("pack --token="));
+    assert!(!origin.commands[0].command.contains("aB3aB3"));
+
+    // Taken away from the server, it stays on both computers.
+    ada.click("Take away");
+    ada.draw();
+    ada.click("Take away from the server");
+    ada.wait(|p| p.view.files_ready());
+    ada.draw();
+    ada.assert_shows(&["Nobody sent any yet."]);
+    nora.wait(|p| {
+        ada.draw();
+        p.view.files_ready() && p.view.team_files() == 0
+    });
+    let grace = up.admin("Grace");
+    let path = format!("/v1/workspaces/{shared}/artifacts");
+    assert!(
+        grace
+            .get::<vyron_collaboration::wire::Artifacts>(&path)
+            .is_err()
+    );
+    assert_eq!(shelf(&hers).all().0.len(), 1);
+    assert_eq!(shelf(&his).all().0.len(), 1);
 }
 
 /// The server stops: what is written waits, and goes once it is back. VYRON
