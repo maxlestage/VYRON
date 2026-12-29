@@ -28,7 +28,7 @@ La fuente del editor (`appearance.editor_font`), la altura de las líneas, las r
 
 - VYRON propone una pausa cada 50 minutos, y cada 20 minutos mirar a lo lejos 20 segundos (*Preferencias › Comodidad*).
 - `Ctrl+Alt+Z` deja solo el código.
-- Un trabajo largo termina, o un agente espera tu respuesta, mientras estás en otra ventana: VYRON te avisa por la barra de tareas o el Dock y por su título, y en Linux con una notificación. Solo lleva el nombre del proyecto. *Preferencias › Comodidad › Avisarme cuando estoy en otra ventana* (`comfort.call_back`) lo quita.
+- Un trabajo largo termina, o un agente espera tu respuesta, mientras estás en otra ventana: VYRON te avisa por la barra de tareas o el Dock por su título, y con una notificación. Solo lleva el nombre del proyecto, y desaparece cuando vuelves; macOS la guarda en su lista y la firma «Editor de Scripts», porque VYRON aún no tiene la firma de Apple. *Preferencias › Comodidad › Avisarme cuando estoy en otra ventana* (`comfort.call_back`) lo quita.
 - **Contraste** es el tema con más contraste; **Prisme** mantiene los colores distintos para los ojos daltónicos.
 - *Preferencias › Apariencia › Reducir las animaciones* (`appearance.reduce_motion`) pone enseguida en su sitio lo que se mueve: paneles, desplazamiento, cursor.
 - `Tab` pasa de un botón a otro: un contorno muestra dónde está el teclado, y la página se desplaza hasta él. `Intro` lo pulsa. En el editor y el terminal, `Tab` escribe: `Ctrl+F6` sale de ellos y pasa de una zona de la ventana a la siguiente; `Ctrl+Mayús+F6` vuelve.

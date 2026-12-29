@@ -28,7 +28,7 @@ The font of the editor (`appearance.editor_font`), the height of lines, rulers, 
 
 - VYRON proposes a break every 50 minutes, and every 20 minutes to look away for 20 seconds (*Preferences › Comfort*).
 - `Ctrl+Alt+Z` leaves only the code.
-- A long work ends, or an agent waits for your answer, while you are in another window: VYRON calls you back by the task bar or the Dock and by its title, and on Linux by a notification. It only holds the name of the project. *Preferences › Comfort › Call me back when I am elsewhere* (`comfort.call_back`) stops it.
+- A long work ends, or an agent waits for your answer, while you are in another window: VYRON calls you back by the task bar or the Dock by its title, and by a notification. It only holds the name of the project, and goes once you are back; macOS keeps it in its list and signs it “Script Editor”, as VYRON does not have the signature of Apple yet. *Preferences › Comfort › Call me back when I am elsewhere* (`comfort.call_back`) stops it.
 - **Contraste** is the theme with the strongest contrast; **Prisme** keeps colours apart for colour-blind eyes.
 - *Preferences › Appearance › Reduce Motion* (`appearance.reduce_motion`) puts what moves in its place at once: panels, scrolling, caret.
 - `Tab` goes from one button to the next: an outline shows where the keyboard is, and the page scrolls to it. `Enter` presses it. In the editor and the terminal, `Tab` writes: `Ctrl+F6` leaves them, and goes from one area of the window to the next; `Ctrl+Shift+F6` goes back.

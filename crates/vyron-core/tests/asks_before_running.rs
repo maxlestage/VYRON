@@ -349,6 +349,12 @@ const KNOWN: &[Known] = &[
         why: "runs the steps in the background: `start` asks just before",
     },
     Known {
+        file: "vyron-app/src/notice/macos.rs",
+        functions: &["tell"],
+        settled: true,
+        why: "a program of the system, that says a notification",
+    },
+    Known {
         file: "vyron-worker/src/job.rs",
         functions: &["git", "run"],
         settled: true,

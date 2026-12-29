@@ -1,6 +1,6 @@
 # Les chiffres de VYRON
 
-Mesurés le 29/12/2026 sur le commit `5c7b966` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
+Mesurés le 29/12/2026 sur le commit `fe288c3` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
 
 Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires compris). Le **code** est tout fichier `.rs` d'une crate hors de son dossier `tests/` et de ses fichiers `tests.rs` ; les tests écrits dans un module (`mod tests`) restent comptés dans le code, comme dans les audits.
 
@@ -10,9 +10,9 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 |---|---|
 | Commits | 894 |
 | Crates | 45 |
-| Lignes de Rust | 594 419, dont 456 729 de code et 137 690 de tests à part |
+| Lignes de Rust | 594 604, dont 456 908 de code et 137 696 de tests à part |
 | `vyron-ui` | 95 508 lignes de code, 20 % du code |
-| Fonctions de test | 5 042, dont 144 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
+| Fonctions de test | 5 044, dont 144 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
 | Commandes | 415 |
 | `Workbench` | 37 champs ; `Workbench::run` fait 33 lignes |
 | Fils lancés à la main dans le code du programme (B-01) | 50 (3 par `thread::spawn`) |
@@ -28,11 +28,11 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-acp` | 2 514 | 1 380 | 35 | 5 | 1 | core |
 | `vyron-agent` | 22 547 | 9 943 | 307 | 40 | 1 | acp, ai, core, filesystem, git, platform-core, sandbox, security, understand |
 | `vyron-ai` | 2 460 | 0 | 27 | 6 | 0 | net |
-| `vyron-app` | 1 857 | 854 | 30 | 11 | 1 (1 par `thread::spawn`) | core, extensions, platform-core, sandbox, settings, ssh, ui, update |
+| `vyron-app` | 2 036 | 854 | 32 | 14 | 1 (1 par `thread::spawn`) | core, extensions, platform-core, sandbox, settings, ssh, ui, update |
 | `vyron-artifacts` | 1 553 | 496 | 23 | 6 | 0 | core, platform-core |
 | `vyron-collaboration` | 2 136 | 0 | 6 | 6 | 1 | net, platform-core, update |
 | `vyron-container` | 5 166 | 2 272 | 50 | 9 | 1 | core, net, platform-core |
-| `vyron-core` | 27 966 | 7 306 | 267 | 48 | 2 | platform-core |
+| `vyron-core` | 27 966 | 7 312 | 267 | 48 | 2 | platform-core |
 | `vyron-dap` | 8 574 | 3 462 | 133 | 17 | 6 | core, platform-core |
 | `vyron-database-studio` | 3 942 | 0 | 35 | 2 | 0 | core, db, filesystem, panel |
 | `vyron-db` | 4 201 | 440 | 32 | 4 | 0 | — |

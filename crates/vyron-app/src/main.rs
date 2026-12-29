@@ -7,7 +7,7 @@ mod author;
 mod dialogs;
 mod icon;
 mod logging;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod notice;
 #[cfg(feature = "rehearsal")]
 mod rehearsal;
@@ -94,12 +94,12 @@ fn desktop() -> Option<vyron_ui::AskDesktop> {
     None
 }
 
-/// What tells the desktop that a long work is over. On Linux only: elsewhere
-/// the button of the window and its title do.
+/// What tells the desktop that a long work is over, besides the button of the
+/// window and its title.
 fn tell() -> Option<vyron_ui::TellDesktop> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     return Some(std::sync::Arc::new(notice::tell));
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     None
 }
 
