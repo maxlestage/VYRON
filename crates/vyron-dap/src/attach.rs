@@ -30,7 +30,8 @@ fn held() -> MutexGuard<'static, Vec<Its>> {
 /// How long the session before may take to say goodbye.
 const GOODBYE: Duration = Duration::from_secs(2);
 
-/// The programs of Python that were let go lately, and when: see [`SETTLES`].
+/// The programs that were let go lately, and until when they are left in
+/// peace: see [`SETTLES`] and [`CLOSES`].
 static LEFT: Mutex<Vec<(Its, Instant)>> = Mutex::new(Vec::new());
 
 /// How long debugpy may take to leave a program once its session is over:
@@ -39,11 +40,16 @@ static LEFT: Mutex<Vec<(Its, Instant)>> = Mutex::new(Vec::new());
 /// never gets an answer, and nothing tells it why.
 const SETTLES: Duration = Duration::from_millis(1500);
 
+/// How long Node takes to close the inspector VYRON had it open, once the
+/// session is over: twice what it waits for. Whoever comes right when it
+/// closes is not heard, and Node itself may not survive it.
+const CLOSES: Duration = Duration::from_millis(500);
+
 /// A program held by a debugger, until this is dropped.
 pub(crate) struct Held {
     its: Its,
-    /// It is a program of Python.
-    python: bool,
+    /// How long it is left in peace after its session.
+    peace: Duration,
 }
 
 impl Held {
@@ -56,17 +62,22 @@ impl Held {
         held().push(its.clone());
         Held {
             its,
-            python: plan.adapter.kind == Kind::Debugpy,
+            peace: match plan.adapter.kind {
+                Kind::Debugpy => SETTLES,
+                Kind::Node if plan.launch["closes"] == true => CLOSES,
+                _ => Duration::ZERO,
+            },
         }
     }
 }
 
 impl Drop for Held {
     fn drop(&mut self) {
-        if self.python {
+        if !self.peace.is_zero() {
             let mut left = LEFT.lock().unwrap_or_else(PoisonError::into_inner);
-            left.retain(|(_, when)| when.elapsed() < SETTLES);
-            left.push((self.its.clone(), Instant::now()));
+            let now = Instant::now();
+            left.retain(|(_, until)| *until > now);
+            left.push((self.its.clone(), now + self.peace));
         }
         let mut held = held();
         if let Some(at) = held.iter().position(|its| *its == self.its) {
@@ -83,8 +94,8 @@ fn its(there: Option<&Arc<Sides>>, pid: u32) -> Its {
 fn still_leaving(program: &Its) -> Duration {
     let left = LEFT.lock().unwrap_or_else(PoisonError::into_inner);
     let last = left.iter().rev().find(|(its, _)| its == program);
-    last.map_or(Duration::ZERO, |(_, when)| {
-        SETTLES.saturating_sub(when.elapsed())
+    last.map_or(Duration::ZERO, |(_, until)| {
+        until.saturating_duration_since(Instant::now())
     })
 }
 
@@ -305,7 +316,10 @@ pub fn prepare(target: &Target, top: Option<&Path>, cancel: &AtomicBool) -> Resu
         return prepare_there(target, &there, cwd);
     }
     let (adapter, launch) = match target.runner() {
-        Runner::Node => return crate::node::reach::reach(target, &cwd, None),
+        Runner::Node => {
+            std::thread::sleep(still_leaving(&target.its()));
+            return crate::node::reach::reach(target, &cwd, None);
+        }
         Runner::Python => python(target, top.unwrap_or(&folder))?,
         Runner::Nothing if target.is_of_go() => (crate::go::delve()?, of_go(target.pid)),
         Runner::Nothing => {
@@ -331,7 +345,10 @@ pub fn prepare(target: &Target, top: Option<&Path>, cancel: &AtomicBool) -> Resu
 fn prepare_there(target: &Target, there: &There, top: PathBuf) -> Result<Plan, Problem> {
     let pid = target.pid;
     let (adapter, launch) = match target.runner() {
-        Runner::Node => return crate::node::reach::reach(target, &top, Some(there)),
+        Runner::Node => {
+            std::thread::sleep(still_leaving(&target.its()));
+            return crate::node::reach::reach(target, &top, Some(there));
+        }
         Runner::Python => {
             there.gdb(&top)?;
             let (adapter, _) = there.debugpy(&target.folder(&top), &top)?;
@@ -432,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn a_program_of_python_is_left_in_peace_after_its_session() {
+    fn a_program_is_left_in_peace_after_its_session() {
         let plan = |kind, asked| Plan {
             launch: asked,
             adapter: Adapter {
@@ -455,6 +472,13 @@ mod tests {
             "{wait:?} right after it"
         );
         assert_eq!(still_leaving(&(None, 4_000_000_002)), Duration::ZERO);
+        // Node closes the inspector that VYRON had it open, and no other.
+        for (pid, closes) in [(4_000_000_004_u32, true), (4_000_000_005, false)] {
+            let asked = json!({ "processId": pid, "closes": closes });
+            drop(Held::of(&plan(Kind::Node, asked)));
+            let wait = still_leaving(&(None, pid));
+            assert_eq!(wait > CLOSES / 2, closes, "{wait:?}");
+        }
         // The others leave at once.
         let go = plan(Kind::Delve, json!({ "processId": 4_000_000_003_u32 }));
         drop(Held::of(&go));

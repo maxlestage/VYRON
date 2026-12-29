@@ -331,6 +331,24 @@ fn a_busy_javascript_program_is_debugged_again_at_once() {
     counts.goes_on();
 }
 
+/// Whenever the next session comes, the one before may be closing the
+/// inspector: the program hears it, and survives it.
+#[test]
+#[ignore = "needs Node"]
+fn a_javascript_program_survives_whoever_comes_back() {
+    let counts = of_node("node-back", &["--inspect-port=9346"]);
+    let file = counts.dir.join("count.js");
+    for pause in (0..=600).step_by(75) {
+        let plan = attach::prepare(&counts.target, None, &GO_ON);
+        let plan = plan.unwrap_or_else(|p| panic!("after {pause} ms: {p:?}"));
+        drop(stopped(&plan, &file, 3));
+        let_go();
+        std::thread::sleep(Duration::from_millis(pause));
+    }
+    closes(9346);
+    counts.goes_on();
+}
+
 /// One that the person opened stays open, and the port of another program is
 /// not taken for its own.
 #[test]

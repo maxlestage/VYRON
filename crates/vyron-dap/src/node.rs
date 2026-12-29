@@ -59,11 +59,14 @@ const AGAIN: Duration = Duration::from_millis(100);
 
 /// Closes the inspector that VYRON had opened, once nobody speaks to it: it
 /// waits for that, and the program with it. A session that comes before it
-/// is closed keeps it open: see [`reach`].
+/// is closed keeps it open: see [`reach`]. Whoever came while the program
+/// computed is heard first, hence the second wait: an inspector closed on
+/// someone, then opened again, now and then takes the program with it.
 const LAST: &str = "globalThis.__vyronCloses = setTimeout(() => {\
-    globalThis.__vyronCloses = 'now';\
-    process.getBuiltinModule?.('inspector').close();\
-    delete globalThis.__vyronCloses; }, 200).unref()";
+    globalThis.__vyronCloses = setTimeout(() => {\
+        globalThis.__vyronCloses = 'now';\
+        process.getBuiltinModule?.('inspector').close();\
+        delete globalThis.__vyronCloses; }, 50).unref(); }, 200).unref()";
 
 /// The function by which the breakpoints speak, among what the program can
 /// name.
