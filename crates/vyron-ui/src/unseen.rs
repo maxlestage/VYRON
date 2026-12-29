@@ -53,6 +53,7 @@ impl Workbench {
         self.updates_poll();
         self.nvim_poll();
         self.terminal_poll(ctx);
+        self.called_poll(ctx);
         self.lsp_tick(ctx);
         let question = self.app.confirm.is_some();
         let asked = self.close_asked(ctx);

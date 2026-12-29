@@ -2933,6 +2933,18 @@ pub struct Strings {
     pub d_break_length: &'static str,
     pub l_eye_rest: &'static str,
     pub d_eye_rest: &'static str,
+    /// Calling the person back when they are in another window.
+    pub nt_call: &'static str,
+    /// What it does.
+    pub nt_call_help: &'static str,
+    /// A program they started is over.
+    pub nt_done: &'static str,
+    /// It is over, and failed.
+    pub nt_failed: &'static str,
+    /// An agent is over.
+    pub nt_agent_over: &'static str,
+    /// An agent waits for them.
+    pub nt_agent_asks: &'static str,
     pub break_title: &'static str,
     pub break_text: &'static str,
     pub break_start: &'static str,

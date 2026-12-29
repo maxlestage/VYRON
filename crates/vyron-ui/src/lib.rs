@@ -23,6 +23,7 @@ pub use vyron_tools::build_center;
 pub use vyron_tools::build_flow;
 pub use vyron_tools::dev_container;
 mod calculate;
+mod called;
 pub use vyron_editor_view::caret_history;
 pub use vyron_editor_view::clipboard;
 pub(crate) use vyron_panel::chrome;
@@ -167,6 +168,7 @@ pub mod workbench;
 pub mod workspaces;
 pub use vyron_editor_view::wrap;
 
+pub use called::{Notice, TellDesktop};
 pub use document::Document;
 pub use system_look::AskDesktop;
 pub use workbench::{

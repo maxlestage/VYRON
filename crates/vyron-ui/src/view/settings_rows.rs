@@ -655,6 +655,14 @@ fn comfort_rows(ui: &mut Ui, rows: &mut Rows, prefs: &mut Preferences, t: &'stat
         "comfort.eye_rest",
         |ui| toggle(ui, &mut d.comfort.eye_rest, colors, t.l_eye_rest),
     );
+    rows.row(
+        ui,
+        C::Comfort,
+        t.nt_call,
+        t.nt_call_help,
+        "comfort.call_back",
+        |ui| toggle(ui, &mut d.comfort.call_back, colors, t.nt_call),
+    );
 }
 
 fn updates_rows(ui: &mut Ui, rows: &mut Rows, prefs: &mut Preferences, t: &'static Strings) {

@@ -87,6 +87,9 @@ pub struct Options {
     /// What asks the desktop whether it is dark or light, where the system
     /// does not tell the window: the app gives it on Linux.
     pub desktop: Option<crate::AskDesktop>,
+    /// What tells the desktop that a long work is over, or that an agent
+    /// waits, while the person is in another window: the app gives it on Linux.
+    pub tell: Option<crate::TellDesktop>,
     /// The `docker` that runs the development containers: the one of this
     /// computer when none; a made-up one in the tests.
     pub docker: Option<PathBuf>,
@@ -107,6 +110,7 @@ impl Default for Options {
             trust_folders: false,
             wall: None,
             desktop: None,
+            tell: None,
             docker: None,
         }
     }
@@ -368,6 +372,7 @@ impl Workbench {
             .unwrap_or_else(|| vyron_extensions::CATALOG_URL.to_owned());
         let mut config = crate::domains::config::Config::new(themes, keys);
         config.system.ask = options.desktop;
+        let tell = options.tell;
         let mut wb = Workbench {
             paths: options.paths,
             dialogs: options.dialogs,
@@ -417,6 +422,7 @@ impl Workbench {
             language: Default::default(),
             heard: Default::default(),
         };
+        wb.app.called.tell = tell;
         // At once: until then, each launch finds it lost and says so.
         if paused && !wb.state.held {
             wb.save_state();
@@ -610,6 +616,7 @@ impl Workbench {
             ("files", self.files_busy()),
             ("what follows a change", self.heard.is_busy()),
             ("the look of the system", self.config.system.is_busy()),
+            ("the desktop", self.app.called.is_busy()),
             ("online projects", self.online.is_busy()),
             ("Git", self.git.state.is_busy()),
             ("the history of Git", self.git.history.reading()),
@@ -2466,6 +2473,7 @@ impl Workbench {
         self.extensions_look();
         self.nvim_poll();
         self.terminal_poll(&ctx);
+        self.called_poll(&ctx);
         self.lsp_tick(&ctx);
         self.notebook_tick(&ctx);
         self.live_tick(&ctx);
@@ -2838,6 +2846,7 @@ impl Workbench {
 
     pub(crate) fn update_title(&mut self, ctx: &egui::Context) {
         let mut parts = Vec::new();
+        parts.extend(self.calls_for().map(str::to_owned));
         if let Some(page) = self.online_page() {
             parts.push(page.title());
         } else if self.neovim_running()

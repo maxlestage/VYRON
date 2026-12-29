@@ -211,7 +211,10 @@ pub trait Host {
             text = fill(self.strings().in_project, &[&name_of(root), &text]);
         }
         self.say(level, text);
+        self.work_ended(root, matches!(level, Level::Warn | Level::Error));
     }
+    /// What a person who is in another window is told of that end.
+    fn work_ended(&mut self, _root: &Path, _failed: bool) {}
     /// Whether the code that `place` (a folder, or a file) holds may run:
     /// not while the person has not trusted its folder. When it may not,
     /// the window says so, and how to trust it. A tool asks before it runs

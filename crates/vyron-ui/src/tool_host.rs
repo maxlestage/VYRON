@@ -25,6 +25,10 @@ impl Host for Workbench {
         Workbench::say(self, level, text);
     }
 
+    fn work_ended(&mut self, root: &Path, failed: bool) {
+        Workbench::work_ended(self, root, failed);
+    }
+
     fn ask_ai(&mut self, system: &str, question: String) -> AiJob {
         Workbench::ask_ai(self, system, question)
     }

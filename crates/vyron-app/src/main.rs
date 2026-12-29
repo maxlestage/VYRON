@@ -7,6 +7,8 @@ mod author;
 mod dialogs;
 mod icon;
 mod logging;
+#[cfg(target_os = "linux")]
+mod notice;
 #[cfg(feature = "rehearsal")]
 mod rehearsal;
 #[cfg(target_os = "linux")]
@@ -81,6 +83,15 @@ impl eframe::App for App {
 fn desktop() -> Option<vyron_ui::AskDesktop> {
     #[cfg(target_os = "linux")]
     return Some(std::sync::Arc::new(system_look::of_desktop));
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
+/// What tells the desktop that a long work is over. On Linux only: elsewhere
+/// the button of the window and its title do.
+fn tell() -> Option<vyron_ui::TellDesktop> {
+    #[cfg(target_os = "linux")]
+    return Some(std::sync::Arc::new(notice::tell));
     #[cfg(not(target_os = "linux"))]
     None
 }
@@ -238,6 +249,7 @@ fn main() -> ExitCode {
                 trust_folders: true,
                 wall: wall(),
                 desktop: desktop(),
+                tell: tell(),
                 // The one of this computer.
                 docker: None,
             });

@@ -31,6 +31,8 @@ pub struct App {
     pub(crate) frames: crate::frames::FrameTimes,
     /// The processor time of the frame before, as the window told it.
     pub(crate) frame_cpu: Option<f32>,
+    /// What calls the person back when they are in another window.
+    pub(crate) called: crate::called::Called,
     /// When the window was last drawn.
     pub(crate) drawn: crate::unseen::Drawn,
     /// The title of the window, as last set.
@@ -82,6 +84,7 @@ impl App {
             open_url: None,
             frames: Default::default(),
             frame_cpu: None,
+            called: Default::default(),
             drawn: Default::default(),
             title: String::new(),
             quit_after_save: false,

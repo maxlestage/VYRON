@@ -117,3 +117,151 @@ fn a_window_hidden_at_once_saves_as_it_loses_the_focus() {
         std::fs::read_to_string(&file).unwrap() == "milk and bread\n"
     });
 }
+
+/// A desktop that writes down what it is told.
+#[cfg(unix)]
+mod told {
+    use super::*;
+    use crate::kept::closes;
+    use std::sync::{Arc, Mutex};
+    use vyron_core::CommandId;
+    use vyron_core::i18n::EN;
+    use vyron_ui::{Notice, Options};
+
+    type Told = Arc<Mutex<Vec<Option<Notice>>>>;
+
+    /// A window on a project named `shop`, whose task `work` runs `command`.
+    fn shop(name: &str, command: &str) -> (Window, Told) {
+        let data = temp(name);
+        let root = data.join("shop");
+        std::fs::create_dir_all(root.join(".vyron")).unwrap();
+        let task =
+            format!("[[task]]\nname = \"work\"\ncommand = \"{command}\"\ngroup = \"build\"\n");
+        std::fs::write(root.join(".vyron/tasks.toml"), task).unwrap();
+        let told = Told::default();
+        let heard = told.clone();
+        let options = Options {
+            paths: Some(Paths::under(&data, &data)),
+            folder: Some(root),
+            tell: Some(Arc::new(move |notice: Option<&Notice>| {
+                heard.lock().unwrap().push(notice.cloned());
+            })),
+            ..Options::default()
+        };
+        let mut h = harness(options, vec![]);
+        settle(&mut h);
+        (h, told)
+    }
+
+    /// Starts the task, then goes to another window until `done`.
+    fn works(h: &mut Window, told: &Told) -> Vec<ViewportCommand> {
+        h.state_mut().run(CommandId::RunBuildTask);
+        h.step();
+        let start = Instant::now();
+        let mut said = Vec::new();
+        while told.lock().unwrap().is_empty() && start.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(5));
+            said.extend(hidden(h, &[]));
+        }
+        said
+    }
+
+    fn notice(text: &str) -> Option<Notice> {
+        Some(Notice {
+            title: "shop".into(),
+            text: text.into(),
+        })
+    }
+
+    /// A task that ends while the person is elsewhere calls them back, by the
+    /// name of the project alone; once they are there, it is taken back.
+    #[test]
+    fn a_work_that_ends_calls_the_person_back() {
+        for (name, command, text) in [
+            ("called-done", "sleep 0.4", EN.nt_done),
+            ("called-failed", "sleep 0.4; exit 3", EN.nt_failed),
+        ] {
+            let (mut h, told) = shop(name, command);
+            let said = works(&mut h, &told);
+            assert_eq!(*told.lock().unwrap(), [notice(text)]);
+            let attention =
+                ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational);
+            assert!(said.contains(&attention), "{said:?}");
+            let title = h.state().title().to_owned();
+            assert!(title.starts_with(text), "{title}");
+
+            // Back in the window.
+            settle(&mut h);
+            assert_eq!(*told.lock().unwrap(), [notice(text), None]);
+            assert!(!h.state().title().contains(text));
+            closes(h);
+        }
+    }
+
+    /// The person sees the window, or asked for nothing: nobody is called.
+    #[test]
+    fn nobody_is_called_who_is_there_or_wants_none() {
+        let (mut h, told) = shop("called-there", "true");
+        h.state_mut().run(CommandId::RunBuildTask);
+        h.step();
+        until(&mut h, "the end", |wb| {
+            wb.message().is_some_and(|m| m.text.contains("work"))
+        });
+        settle(&mut h);
+        assert!(told.lock().unwrap().is_empty());
+
+        h.state_mut()
+            .change_settings(|s| s.comfort.call_back = false);
+        h.state_mut().run(CommandId::RunBuildTask);
+        h.step();
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(1) {
+            std::thread::sleep(Duration::from_millis(5));
+            let said = hidden(&mut h, &[]);
+            let calls = |c: &ViewportCommand| matches!(c, ViewportCommand::RequestUserAttention(_));
+            assert!(!said.iter().any(calls), "{said:?}");
+        }
+        assert!(told.lock().unwrap().is_empty());
+        assert!(!h.state().title().contains(EN.nt_done));
+    }
+
+    /// An agent that waits for an answer calls louder than one that is done.
+    #[test]
+    fn an_agent_calls_when_it_waits_and_when_it_is_done() {
+        let (mut h, told) = shop("called-agent", "true");
+        let endpoint = script_server(vec![
+            "I look.\n```json\n{\"tool\":\"run\",\"command\":\"echo one\"}\n```",
+            "```json\n{\"tool\":\"done\",\"summary\":\"Nothing to do.\"}\n```",
+        ]);
+        h.state_mut().change_settings(|s| {
+            s.ai.provider = "custom".into();
+            s.ai.addresses.insert("custom".into(), endpoint);
+        });
+        h.state_mut().run(CommandId::AskAgent);
+        h.run();
+        h.run();
+        h.event(egui::Event::Text("Check".into()));
+        h.run();
+        h.key_press(egui::Key::Enter);
+        h.step();
+        let calls = |h: &mut Window, text: &str| {
+            let start = Instant::now();
+            let mut said = Vec::new();
+            while told.lock().unwrap().last() != Some(&notice(text)) {
+                assert!(start.elapsed() < Duration::from_secs(60), "never: {text}");
+                std::thread::sleep(Duration::from_millis(5));
+                said.extend(hidden(h, &[]));
+            }
+            said
+        };
+        let attention = ViewportCommand::RequestUserAttention;
+        let said = calls(&mut h, EN.nt_agent_asks);
+        assert!(said.contains(&attention(egui::UserAttentionType::Critical)));
+        wait_for(&mut h, "Refuse");
+        settle(&mut h);
+        h.get_by_label("Refuse").click_accesskit();
+        h.step();
+        let said = calls(&mut h, EN.nt_agent_over);
+        assert!(said.contains(&attention(egui::UserAttentionType::Informational)));
+    }
+}

@@ -268,7 +268,7 @@ Quand cette phase sera découpée, vos sept essais y auront chacun leur point : 
 | P5-05 | Commentaires | Notes épinglées aux lignes ; pas de réponses |
 | P5-06 | Revue de code, demandes de fusion comprises | « Comprendre ce changement » |
 | P5-07 | Présence | Rien |
-| P5-08 | Notifications | Dans la fenêtre seulement |
+| P5-08 | Notifications | **Partie sans serveur : faite le 29/12/2026.** Un travail qui se termine ou un agent qui attend vous prévient dans une autre fenêtre : barre des tâches ou Dock, titre, et notification du bureau sous Linux. Reste : la notification avec un texte sous Windows et macOS, et celles d'un projet à plusieurs |
 | P5-09 | Historique partagé | Les décisions du projet |
 
 ### Phase 6 : le serveur
@@ -696,3 +696,4 @@ Répondez quand vous voulez, par le numéro. **« 3 oui » veut dire : je prends
 | 29/12/2026 | Un test ajouté n'est pas un test changé | Quand l'agent écrivait un nouveau test, VYRON annonçait « L'agent a changé les tests eux-mêmes », comme s'il avait touché à ceux du projet. | Les deux sont dits à part : les tests qui existaient et que l'agent a changés, et ceux qu'il a écrits, à relire. | « Le panneau « Sortie » parle votre langue » |
 | 29/12/2026 | La barre Markdown sur une fenêtre étroite | Dans un tableau, à moins de 900 points de large, le dernier outil passait sous *Aperçu*. | Ce qui ne tient plus passe à la ligne : aucun outil n'en couvre un autre. | « Le panneau « Sortie » parle votre langue » |
 | 29/12/2026 | La fenêtre cachée ou réduite | Fermé depuis la barre des tâches alors qu'il était réduit ou derrière une autre fenêtre, VYRON disparaissait sans rien demander : ce qui venait d'être tapé pouvait être perdu, et la session n'était pas retenue. L'enregistrement automatique s'arrêtait aussi. | Il revient à l'écran et pose sa question, garde le texte et la session comme d'habitude, et continue d'enregistrer. Vu dans l'application, avant et après. | « Une fenêtre cachée ne perd plus rien en se fermant » |
+| 29/12/2026 | P5-08, sur cet ordinateur | Parti dans une autre fenêtre, vous ne saviez pas qu'une compilation était finie ni qu'un agent attendait votre réponse : il fallait revenir voir. | VYRON le signale par la barre des tâches ou le Dock et par son titre, et sous Linux par une notification, retirée dès votre retour. Seul le nom du projet y est écrit. Un réglage l'arrête. Vu dans l'application, fenêtre visible puis cachée ; pas encore essayé à la main sous Windows et macOS. | « VYRON vous prévient quand vous êtes ailleurs » |

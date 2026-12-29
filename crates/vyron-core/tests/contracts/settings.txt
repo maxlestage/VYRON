@@ -1,4 +1,4 @@
-version 1.9
+version 1.10
 AiSettings.addresses: BTreeMap<String,String>
 AiSettings.agent: String
 AiSettings.agent_advice: bool
@@ -31,6 +31,7 @@ ClipboardWrite::Ask
 ClipboardWrite::Never 
 ComfortSettings.break_every: u32
 ComfortSettings.break_length: u32
+ComfortSettings.call_back: bool
 ComfortSettings.eye_rest: bool
 CursorStyle::Block 
 CursorStyle::Line 

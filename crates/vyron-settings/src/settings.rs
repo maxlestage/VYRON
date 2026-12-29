@@ -423,6 +423,9 @@ pub struct ComfortSettings {
     pub break_length: u32,
     /// Every 20 minutes, a quiet reminder to look far away for 20 seconds.
     pub eye_rest: bool,
+    /// Calls the person back when a work ends, or when an agent waits for
+    /// them, while they are in another window.
+    pub call_back: bool,
 }
 
 impl Default for ComfortSettings {
@@ -431,6 +434,7 @@ impl Default for ComfortSettings {
             break_every: 50,
             break_length: 5,
             eye_rest: true,
+            call_back: true,
         }
     }
 }

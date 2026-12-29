@@ -535,7 +535,7 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-ui/src/workbench.rs",
-        functions: &["ui"],
+        functions: &["close_window"],
         settled: true,
         why: "starts VYRON again after an update",
     },

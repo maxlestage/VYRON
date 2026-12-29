@@ -15,7 +15,7 @@
 | `extension-data` | 1.0 | `extensions-kept/`, ce que chaque extension garde : un dossier par extension, un fichier pour tous les projets et un par projet | VYRON | [Écrire une extension](../guides/fr/write-an-extension.md#garder-des-données) |
 | `extension-uses` | 1.0 | `extensions-used/`, ce que chaque extension a fait de ses permissions : un dossier par extension, un fichier dedans | VYRON | [Le guide des extensions](../guides/fr/extensions.md#ce-quelle-a-fait-de-ses-droits) |
 | `update` | 1.0 | Le fichier signé `vyron-update.json` d'une version | VYRON et la publication | [Ce qu'une version doit passer](../quality/release-criteria.md) |
-| `settings` | 1.9 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
+| `settings` | 1.10 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
 | `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
 | `project-workflows` | 1.7 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
@@ -151,3 +151,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `settings` | 1.9 | 28/12/2026 | Vos serveurs d'outils (MCP), `ai.servers`, facultatif : leur nom, leur programme, ses arguments, les variables qu'ils peuvent recevoir, et qui s'en sert |
 | `workflow-history` | 1.6 | 28/12/2026 | La fin `no_wall_there` : un abri demandé dans le conteneur du projet |
 | `project-history` | 1.8 | 29/12/2026 | `contained` dans ce qu'une commande a pris, facultatif : elle tournait dans le conteneur du projet, et ne se compare pas à une mesure de l'ordinateur ; un VYRON plus ancien ignore ce champ |
+| `settings` | 1.10 | 29/12/2026 | Prévenir quand un travail se termine ou qu'un agent attend, dans une autre fenêtre : `comfort.call_back`, oui par défaut |

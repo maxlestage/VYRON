@@ -26,6 +26,7 @@ La police de l'éditeur (`appearance.editor_font`), la hauteur des lignes, les r
 
 - VYRON propose une pause toutes les 50 minutes, et toutes les 20 minutes de regarder au loin 20 secondes (*Préférences › Confort*).
 - `Ctrl+Alt+Z` ne laisse que le code.
+- Un travail long se termine, ou un agent attend votre réponse, pendant que vous êtes dans une autre fenêtre : VYRON vous prévient par la barre des tâches ou le Dock et par son titre, et sous Linux par une notification. Elle ne porte que le nom du projet. *Préférences › Confort › Me prévenir quand je suis ailleurs* (`comfort.call_back`) l'arrête.
 - **Contraste** est le thème au contraste le plus fort ; **Prisme** garde les couleurs distinctes pour les yeux daltoniens.
 - *Préférences › Apparence › Réduire les animations* (`appearance.reduce_motion`) met tout de suite à sa place ce qui bouge : panneaux, défilement, curseur.
 - `Tab` passe d'un bouton à l'autre : un contour montre où est le clavier, et la page défile jusqu'à lui. `Entrée` appuie dessus. Dans l'éditeur et le terminal, `Tab` écrit : `Ctrl+F6` en sort, et passe d'une zone de la fenêtre à la suivante ; `Ctrl+Maj+F6` revient.
