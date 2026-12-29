@@ -1082,7 +1082,10 @@ mod tests {
         let mut stage = drawn(part(Locale::En, vec![nora()]));
         let t = Locale::En.strings();
         stage.click(t.xa_add);
-        // None is known today: nothing is drawn.
+        // None is on the computer: nothing is drawn. This one may have some.
+        let form = stage.view().agents.form.as_mut().unwrap();
+        form.offered.clear();
+        stage.draw();
         stage.assert_hides(&[t.xc_found_title]);
         let form = stage.view().agents.form.as_mut().unwrap();
         form.offered = known::found(&KNOWN, |_| Some(here().into()));

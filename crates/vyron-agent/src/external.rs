@@ -1054,7 +1054,10 @@ impl<'a, S: FnMut(Update)> Talk<'a, S> {
         let paths = tool.paths();
         Step {
             id: tool.id.clone(),
-            title: mask_text(tool.title.as_deref().unwrap_or_default()),
+            title: mask_text(&from_the_root(
+                &self.root,
+                tool.title.as_deref().unwrap_or_default(),
+            )),
             kind: tool.kind.unwrap_or(Kind::Other),
             status: tool.status.unwrap_or(Status::Pending),
             input: input.map(|text| short(&mask_text(&text), MAX_INPUT)),
@@ -1242,6 +1245,20 @@ impl<'a, S: FnMut(Update)> Talk<'a, S> {
             self.client.answer(id, session::cancelled());
         }
     }
+}
+
+/// The title of a step, where the files of the copy are named from its root:
+/// the place of the copy would fill the line. Some agents leave the first
+/// `/` out. A question is shown as the agent asks it.
+fn from_the_root(root: &Path, title: &str) -> String {
+    let root = vyron_core::paths::readable(root);
+    let mut title = title.to_owned();
+    for root in [root.as_str(), root.trim_start_matches('/')] {
+        for end in ['/', '\\'] {
+            title = title.replace(&format!("{root}{end}"), "");
+        }
+    }
+    title
 }
 
 /// A request of an agent, for the person.
@@ -1724,6 +1741,31 @@ mod tests {
             patience: PATIENCE,
             lends: None,
             servers: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_step_names_the_files_of_the_copy_from_its_root() {
+        let (root, there) = match cfg!(windows) {
+            true => (r"C:\copies\7\shop", r"C:\copies\7\shop\src\a.py"),
+            false => ("/copies/7/shop", "/copies/7/shop/src/a.py"),
+        };
+        let short = |title: &str| from_the_root(Path::new(root), title);
+        let name = if cfg!(windows) {
+            r"src\a.py"
+        } else {
+            "src/a.py"
+        };
+        assert_eq!(short(there), name);
+        assert_eq!(
+            short(&format!("Read {there}: 12")),
+            format!("Read {name}: 12")
+        );
+        assert_eq!(short("python3 -m unittest"), "python3 -m unittest");
+        if !cfg!(windows) {
+            // As one of them writes it.
+            assert_eq!(short("copies/7/shop/src/a.py"), "src/a.py");
+            assert_eq!(short("/copies/7/shop-2/a.py"), "/copies/7/shop-2/a.py");
         }
     }
 

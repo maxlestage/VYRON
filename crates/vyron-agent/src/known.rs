@@ -21,10 +21,30 @@ pub struct KnownAgent {
     pub checked: &'static str,
 }
 
-/// The agents offered when they are on the computer. Empty until the owner
-/// says which ones may be named (question D-01 of the roadmap): the person
+/// The agents offered when they are on the computer: those that led a whole
+/// mission in VYRON, as their makers publish them. For any other, the person
 /// types the program.
-pub const KNOWN_AGENTS: &[KnownAgent] = &[];
+pub const KNOWN_AGENTS: &[KnownAgent] = &[
+    KnownAgent {
+        name: "OpenCode",
+        programs: &["opencode"],
+        args: &["acp"],
+        // It keeps its own accounts: `opencode auth login`.
+        keep: &[],
+        source: "https://opencode.ai/docs/acp/",
+        checked: "2026-12-29",
+    },
+    KnownAgent {
+        name: "Gemini CLI",
+        programs: &["gemini"],
+        // The copy is a folder it never saw: it would not take the tools VYRON
+        // lends it. The person trusted the project already.
+        args: &["--acp", "--skip-trust"],
+        keep: &["GEMINI_API_KEY"],
+        source: "https://geminicli.com/docs/cli/acp-mode/",
+        checked: "2026-12-29",
+    },
+];
 
 /// Those of `list` that are on the computer, with the full path of their
 /// program. `which` finds a program by its name:
@@ -67,7 +87,6 @@ mod tests {
         assert_eq!(found(&[], which), []);
     }
 
-    /// It says nothing while the list is empty.
     #[test]
     fn a_known_agent_says_where_it_was_read() {
         let mut names = HashSet::new();
