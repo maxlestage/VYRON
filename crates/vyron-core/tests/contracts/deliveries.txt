@@ -1,0 +1,25 @@
+version 1.0
+End.at: i64
+End.how: Ended
+Ended::Cut  #[serde(skip)]
+Ended::Done 
+Ended::Failed 
+Ended::Goes  #[serde(skip)]
+Ended::Stopped 
+Kept.deliveries: Vec<One>
+Kept.version: u32
+One.at: i64
+One.back: bool #[serde(default)]
+One.id: String
+One.over: Option<End> #[serde(default,skip_serializing_if="Option::is_none")]
+One.source: Source
+One.target: String
+Source.apart: usize #[serde(default)]
+Source.commit: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
+Source.subject: String #[serde(default,skip_serializing_if="String::is_empty")]
+Source.version: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
+enum Ended #[serde(rename_all="snake_case")]
+struct End
+struct Kept
+struct One
+struct Source

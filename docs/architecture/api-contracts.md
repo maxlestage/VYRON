@@ -18,7 +18,7 @@
 | `settings` | 1.10 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
 | `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
-| `project-workflows` | 1.7 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
+| `project-workflows` | 1.8 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
 | `project-memory` | 1.0 | `.vyron/memory.json`, les notes d'un projet | vos projets, et votre équipe | [Comprendre un projet](../guides/fr/understand-a-project.md) |
 | `state` | 1.3 | `state.toml` : dossiers récents, session, dossiers approuvés | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `api-keys` | 1.0 | Les clés des fournisseurs, quand le trousseau du système manque | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
@@ -34,6 +34,7 @@
 | `ai-journal` | 1.0 | `ai-journal/`, ce que l'IA a fait et ce que vous avez répondu : une base SQLite et le repère de sa fin | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `workflow-history` | 1.6 | `workflows/`, chaque enchaînement lancé : ses étapes, comment elles ont fini et leurs dernières lignes | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `workflows-alone` | 1.0 | `workflows/`, les enchaînements que vous laissez démarrer tout seuls, tels que vous les avez vus | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
+| `deliveries` | 1.0 | `workflows/`, les déploiements partis de cet ordinateur : vers quelle cible, quelle version, et comment ils ont fini | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `kept-artifacts` | 1.1 | `artifacts/`, ce que les étapes ont fabriqué : une fiche par version, qui dit d'où elle vient, et le contenu de chaque fichier | VYRON | [Les fichiers gardés](../platform/artifacts.md) |
 
 ## Changer un contrat
@@ -153,3 +154,5 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `project-history` | 1.8 | 29/12/2026 | `contained` dans ce qu'une commande a pris, facultatif : elle tournait dans le conteneur du projet, et ne se compare pas à une mesure de l'ordinateur ; un VYRON plus ancien ignore ce champ |
 | `settings` | 1.10 | 29/12/2026 | Prévenir quand un travail se termine ou qu'un agent attend, dans une autre fenêtre : `comfort.call_back`, oui par défaut |
 | `project-history` | 1.9 | 29/12/2026 | `unmaintained` dans le dernier contrôle des dépendances : les paquets que plus personne n'entretient, à part des failles ; un VYRON plus ancien ignore ce champ |
+| `project-workflows` | 1.8 | 29/12/2026 | `target`, `address` et `back` d'un enchaînement (P8-06, P8-07). `FORMAT` reste à 1, pour la même raison |
+| `deliveries` | 1.0 | 29/12/2026 | Première version : un fichier par projet, cinq cents déploiements au plus (P8-06) |

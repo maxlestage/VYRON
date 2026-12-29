@@ -53,6 +53,9 @@ pub struct With<'a> {
     /// The extensions of the person; none where there are none, and a step
     /// that needs one does not pass.
     pub checks: Option<&'a dyn Checks>,
+    /// What each command is told, by the name of a variable: seen by all, and
+    /// hidden nowhere.
+    pub told: &'a [(String, String)],
 }
 
 /// What the person answers to the steps that wait for an agreement. A clone
@@ -844,6 +847,9 @@ fn once(
         through.clone_from(&start.through);
         env.clone_from(&start.env);
     }
+    let told = with.told.iter();
+    env.extend(told.map(|(name, value)| (name.into(), Some(value.into()))));
+    // After: a key of the same name is the one the person gave.
     env.extend(step.keys.iter().map(key));
     let order = Order {
         id,

@@ -8,6 +8,7 @@
 
 mod alone;
 mod changing;
+mod delivering;
 mod drawing;
 mod given;
 mod past;
@@ -95,13 +96,24 @@ impl Shown {
 
 /// What a workflow gives at its end.
 #[derive(Debug)]
-struct Given {
+enum Given {
+    /// It ran.
+    Ran(Ran),
+    /// It was to put the project somewhere, and nothing started.
+    Not(delivering::Not),
+}
+
+/// What a workflow that ran gives.
+#[derive(Debug)]
+struct Ran {
     /// What is left of its steps.
     over: Over,
     /// Who ran something meanwhile.
     beside: Vec<Who>,
     /// Why it could not be kept.
     unkept: Option<String>,
+    /// Why its end could not be noted, when it put the project somewhere.
+    unended: Option<String>,
 }
 
 /// Where a run is kept.
@@ -125,6 +137,8 @@ struct Going {
     left: Option<Instant>,
     /// Where the person answers to its steps.
     answers: Answers,
+    /// Why nothing went where it was to put the project.
+    not: Option<String>,
 }
 
 /// What of a workflow the person wants to run.
@@ -171,6 +185,10 @@ pub struct WorkflowsState {
     given: Option<given::Page>,
     /// The files that were kept, when they are looked at.
     shelf: Option<shelf::Page>,
+    /// The question before the project goes somewhere.
+    deliver: Option<delivering::Page>,
+    /// What the person agreed to, until it goes.
+    sending: Option<delivering::Sending>,
     /// The step that is being changed, or added.
     changing: Option<changing::Form>,
     /// What the file held before each change made here, and after it.
@@ -238,6 +256,7 @@ impl WorkflowsState {
         self.kept.seen = Seen::Now;
         self.given = None;
         self.shelf = None;
+        self.deliver = None;
         // What was typed stays while it is about the same file.
         if let (Some(form), Some(root)) = (&self.changing, &self.root)
             && text_in(&root.join(FILE)).as_ref() != Some(&form.text)
@@ -416,6 +435,13 @@ impl WorkflowsState {
         } = wish;
         // Its commands are those of the project.
         if !host.may_run(&root) {
+            self.sending = None;
+            return;
+        }
+        // What puts the project somewhere goes from its question only, and as
+        // it was shown there.
+        let sending = self.sending.take().filter(|s| s.workflow == workflow);
+        if sending.is_none() && (workflow.target.is_some() || workflow.goes_back) {
             return;
         }
         if let Some(why) = t.no_shell_in(&root) {
@@ -429,6 +455,7 @@ impl WorkflowsState {
             _ if !given::needs(&workflow) => Keys::default(),
             Some(keys) => keys,
             None => {
+                self.sending = sending;
                 self.look_at_keys(host, workflow, part, true);
                 if let Some(page) = &mut self.given {
                     page.alone = alone;
@@ -477,7 +504,7 @@ impl WorkflowsState {
             root,
             exclude,
             (place, record, part),
-            (keys, answers.clone(), shelf),
+            (keys, answers.clone(), shelf, sending),
             (host.wall(), checks, room),
             &host.repaint(),
         );
@@ -491,6 +518,7 @@ impl WorkflowsState {
             over: None,
             left: None,
             answers,
+            not: None,
         });
     }
 
@@ -576,6 +604,8 @@ impl WorkflowsState {
             }
             going.listen(project, host);
         }
+        // It was said, and there is nothing to find again.
+        self.elsewhere.retain(|_, going| going.not.is_none());
     }
 }
 
@@ -622,25 +652,42 @@ type Around = (
     Option<Arc<dyn Room>>,
 );
 
+/// What a run is given: its keys, the answers of the person, where it keeps
+/// files, and what it puts somewhere.
+type Things = (
+    Keys,
+    Answers,
+    Option<shelf::Place>,
+    Option<delivering::Sending>,
+);
+
 /// Runs a workflow in the background. The person asked for it just before.
 fn go(
     workflow: Workflow,
     root: PathBuf,
     exclude: Exclude,
     (place, record, part): (Place, Record, Part),
-    (keys, answers, shelf): (Keys, Answers, Option<shelf::Place>),
+    (keys, answers, shelf, sending): Things,
     (wall, checks, room): Around,
     repaint: &Repaint,
 ) -> Task<Given, Vec<Said>> {
     Task::spawn("vyron-workflow", repaint, move |w| {
+        let mut open = None;
         let (pen, before) = match record {
             Record::On(pen, before) => (Ok(Some(pen)), before),
             Record::New(dir, project) => {
                 let project = dir.and_then(|dir| Some(project.wait()?.file(&dir, "")));
+                if let Some(sending) = &sending {
+                    match sending.goes(&root, project.clone()) {
+                        Ok(noted) => open = noted,
+                        Err(why) => return Given::Not(why),
+                    }
+                }
                 let pen = project.map(|dir| Book::new(dir).start(&workflow));
                 (pen.transpose(), Before::default())
             }
         };
+        let told = sending.map_or_else(Vec::new, |sending| sending.told());
         let (mut pen, unkept) = match pen {
             Ok(pen) => (pen, None),
             Err(e) => (None, Some(e)),
@@ -658,6 +705,7 @@ fn go(
             wall: wall.as_deref(),
             room,
             checks: checks.as_deref(),
+            told: &told,
         };
         let mut all = Vec::new();
         let mut given = Instant::now();
@@ -680,11 +728,13 @@ fn go(
             });
         w.send(all);
         let kept = pen.map_or(Ok(()), |pen| pen.over(&mut over));
-        Given {
+        let ended = open.map_or(Ok(()), |open| open.over(delivering::ended(&over)));
+        Given::Ran(Ran {
             over,
             beside: place.beside(),
             unkept: unkept.or(kept.err()).map(|e| e.to_string()),
-        }
+            unended: ended.err().map(|e| e.to_string()),
+        })
     })
 }
 
@@ -749,11 +799,20 @@ impl Going {
         self.task = None;
         let name = &self.workflow.name;
         let said = match ended {
-            Ended::Done(Given {
+            Ended::Done(Given::Not(why)) => {
+                let why = why.said(t);
+                self.not = Some(why.clone());
+                Some((Level::Warn, why))
+            }
+            Ended::Done(Given::Ran(Ran {
                 over,
                 beside,
                 unkept,
-            }) => {
+                unended,
+            })) => {
+                if let Some(why) = unended {
+                    delivering::unended(host, &why);
+                }
                 if let Some(why) = unkept {
                     host.say(Level::Warn, fill(t.wf_unkept, &[&t.plain(&why)]));
                 }
@@ -865,6 +924,20 @@ impl Tool for WorkflowsState {
                 }
             }
         }
+        if let Some(why) = self.going.as_mut().and_then(|going| going.not.take()) {
+            self.going = None;
+            // The same question, on what there is now.
+            if self.open && self.workflow().is_some_and(|w| w.target.is_some()) {
+                self.asks_to_send(host, None);
+            }
+            match &mut self.deliver {
+                Some(page) => page.note = Some(why),
+                None => self.note = Some((Level::Warn, why)),
+            }
+        }
+        if let Some(page) = &mut self.deliver {
+            page.poll(host);
+        }
         self.kept.poll(host);
         if let Some(page) = &mut self.shelf {
             page.poll(host);
@@ -919,6 +992,8 @@ impl WorkflowsState {
         self.kept = Kept::default();
         self.given = None;
         self.shelf = None;
+        self.deliver = None;
+        self.sending = None;
         self.changing = None;
         self.undone.clear();
         self.waits = alone::Waits::default();

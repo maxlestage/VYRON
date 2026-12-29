@@ -55,6 +55,8 @@ fn workflow(steps: Vec<Step>) -> Workflow {
         steps,
         at_once: Some(3),
         start: Vec::new(),
+        target: None,
+        goes_back: false,
     }
 }
 
@@ -110,6 +112,7 @@ fn goes(
         wall: None,
         room: None,
         checks: None,
+        told: &[],
     };
     let mut over = go_on(workflow, &with, before, stop, &mut |said| {
         let kept = matches!(said, Said::Starts(_) | Said::Ends(..));

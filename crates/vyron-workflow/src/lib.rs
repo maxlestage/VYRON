@@ -26,6 +26,9 @@
 //! It says where it comes from: [`again`] makes it from there once more, and
 //! shows whether it is the same.
 //!
+//! A workflow that says its [`Target`] puts the project where others see it:
+//! the [`Deliveries`] say what is there, and since when.
+//!
 //! A step that says where it writes works behind a wall ([`Inside`]): it reads
 //! none of the files of the person, and changes nothing else of the project.
 //!
@@ -33,6 +36,7 @@
 
 mod again;
 mod alone;
+mod delivery;
 mod edit;
 mod file;
 mod history;
@@ -45,9 +49,11 @@ mod walled;
 
 pub use again::{Again, Doing, Remade, Unmade, again};
 pub use alone::{Agreed, Alone};
+pub use delivery::{Deliveries, Delivery, Ended, Open, Source, There};
 pub use edit::{Change, Changed, Refused, Sheet, Work, change, sheet};
 pub use file::{
-    Act, Check, FILE, FORMAT, Fault, Inside, Start, Step, System, When, Workflow, Wrong, read,
+    Act, Check, FILE, FORMAT, Fault, Inside, Start, Step, System, Target, When, Workflow, Wrong,
+    read,
 };
 pub use history::{Book, Passed, Past, PastStep, Pen, Stands};
 pub use keys::Keys;

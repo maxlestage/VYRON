@@ -365,6 +365,12 @@ const KNOWN: &[Known] = &[
         why: "the workflows the person lets start by themselves, beside their runs",
     },
     Known {
+        file: "vyron-workflow/src/delivery.rs",
+        functions: &["change"],
+        settled: true,
+        why: "what went to the targets of a project, beside its runs",
+    },
+    Known {
         file: "vyron-ssh/src/mirror.rs",
         functions: &["open", "private_folder", "keep_list", "write"],
         settled: true,

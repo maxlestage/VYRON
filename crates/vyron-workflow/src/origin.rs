@@ -396,6 +396,7 @@ mod tests {
             wall: None,
             room: None,
             checks: None,
+            told: &[],
         };
         let all = tools(&[ran.clone(), ran], &with, &go);
         assert_eq!(all.len(), 1, "{all:?}");

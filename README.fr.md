@@ -42,6 +42,7 @@ Un guide court par tâche.
 - [Langages et serveurs de langage](docs/guides/fr/languages.md)
 - [Lancer, tester et déboguer](docs/guides/fr/run-and-debug.md)
 - [Les tests](docs/guides/fr/tests.md)
+- [Déployer, et revenir en arrière](docs/guides/fr/deploy.md)
 - [Travailler avec Git](docs/guides/fr/git.md)
 - [Travailler sur une autre machine](docs/guides/fr/another-computer.md) (essai)
 - [Travailler dans le conteneur du projet](docs/guides/fr/dev-container.md) (début)

@@ -6,6 +6,7 @@ use vyron_panel::fake::Fake;
 
 mod by_extension;
 mod changed;
+mod delivering;
 mod drawn;
 mod kept_files;
 

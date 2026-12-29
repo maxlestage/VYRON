@@ -12,7 +12,7 @@ use vyron_filesystem::Exclude;
 use vyron_panel::host::Host;
 use vyron_panel::task::{self, Task};
 use vyron_understand::observatory::shown;
-use vyron_workflow::{Agreed, Alone, Book, Past, Stands, Workflow};
+use vyron_workflow::{Agreed, Alone, Book, Deliveries, Delivery, Past, Stands, Workflow};
 
 /// What the window shows.
 #[derive(Default)]
@@ -24,12 +24,15 @@ pub(super) enum Seen {
     List,
     /// One of them, and when it was.
     One(Box<Going>, String),
+    /// What went to the targets of the project.
+    Deliveries,
 }
 
 /// What was read of the runs of a project.
 struct Read {
     book: Book,
     runs: Vec<Past>,
+    delivered: std::io::Result<Vec<Delivery>>,
     changed: HashMap<PathBuf, PathBuf>,
     /// How many were forgotten first, when the person asked for it.
     forgotten: Option<std::io::Result<usize>>,
@@ -43,6 +46,8 @@ enum First {
     Nothing,
     /// They are all forgotten.
     Forget,
+    /// What went to the targets is forgotten.
+    Undeliver,
     /// This workflow starts by itself from now on, or does not.
     Alone(Box<Workflow>, bool),
 }
@@ -55,6 +60,10 @@ pub(super) struct Kept {
     pub(super) asks: bool,
     /// The last first.
     pub(super) runs: Vec<Past>,
+    /// What went to the targets, the last first.
+    pub(super) delivered: Vec<Delivery>,
+    /// Why that could not be read.
+    pub(super) undelivered: Option<String>,
     book: Option<Book>,
     /// Those the person lets start by themselves, once it was read.
     agreed: Option<Agreed>,
@@ -78,6 +87,11 @@ impl Kept {
     /// Forgets them all, then reads what is left: one that goes on.
     pub(super) fn forget(&mut self, root: &Path, host: &mut dyn Host) {
         self.start(root, host, First::Forget);
+    }
+
+    /// Forgets what went to the targets, but what goes there now.
+    pub(super) fn undeliver(&mut self, root: &Path, host: &mut dyn Host) {
+        self.start(root, host, First::Undeliver);
     }
 
     /// Keeps whether this workflow, as it is shown, starts by itself.
@@ -105,10 +119,13 @@ impl Kept {
         let work = move |w: &task::Worker<()>| {
             let its = known.wait()?.file(&dir, "");
             let book = Book::new(its.clone());
+            let deliveries = Deliveries::new(its.clone());
             let (mut forgotten, mut unkept) = (None, None);
+            let mut erased = Ok(());
             match first {
                 First::Nothing => {}
                 First::Forget => forgotten = Some(book.erase()),
+                First::Undeliver => erased = deliveries.erase(),
                 First::Alone(workflow, yes) => unkept = Agreed::say(&its, &workflow, yes).err(),
             }
             let agreed = Agreed::read(&its);
@@ -122,6 +139,7 @@ impl Kept {
             Some(Read {
                 book,
                 runs,
+                delivered: erased.and_then(|()| deliveries.all()),
                 changed,
                 forgotten,
                 agreed,
@@ -155,6 +173,10 @@ impl Kept {
             let cut = last_of_each(&read.runs).filter(|past| past.can_resume());
             self.left = cut.map(Going::of).collect();
             self.runs = read.runs;
+            (self.delivered, self.undelivered) = match read.delivered {
+                Ok(all) => (all, None),
+                Err(e) => (Vec::new(), Some(t.plain(&e.to_string()))),
+            };
             self.book = Some(read.book);
             self.changed = read.changed;
         }
@@ -162,6 +184,11 @@ impl Kept {
 
     /// The last run of this workflow, when it was cut and can go on.
     pub(super) fn cut(&self, workflow: &Workflow) -> Option<&Past> {
+        // What puts the project somewhere starts again from its question:
+        // half of it was for what was there then.
+        if workflow.target.is_some() || workflow.goes_back {
+            return None;
+        }
         let past = self.runs.iter().find(|p| p.workflow.id == workflow.id)?;
         let cut = past.can_resume() && self.resumed.as_deref() != Some(past.file());
         (cut && past.is_of(workflow)).then_some(past)
@@ -237,6 +264,7 @@ impl Going {
             over: past.over().map(|over| (over, Vec::new())),
             left: None,
             answers: Default::default(),
+            not: None,
         }
     }
 }

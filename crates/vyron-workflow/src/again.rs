@@ -289,6 +289,7 @@ fn goes(
         // Only commands make something.
         room: None,
         checks: None,
+        told: &[],
     };
     let over = run(workflow, &with, stop, &mut |said| match said {
         Said::Starts(at) => tell(Doing::Step(workflow.steps[at].name.clone())),

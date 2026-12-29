@@ -42,6 +42,7 @@ One short guide per task.
 - [Languages and language servers](docs/guides/en/languages.md)
 - [Run, test and debug](docs/guides/en/run-and-debug.md)
 - [Tests](docs/guides/en/tests.md)
+- [Deploy, and go back](docs/guides/en/deploy.md)
 - [Work with Git](docs/guides/en/git.md)
 - [Work on another computer](docs/guides/en/another-computer.md) (trial)
 - [Work in the container of the project](docs/guides/en/dev-container.md) (beginning)

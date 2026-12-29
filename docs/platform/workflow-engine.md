@@ -1,6 +1,6 @@
 # VYRON — les enchaînements
 
-*P3-01 à P3-07 et P3-16 à P3-19 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre ; le dessin est dans `workflows/drawing.rs`, le formulaire dans `workflows/changing.rs`).*
+*P3-01 à P3-07, P3-16 à P3-19, P8-06 et P8-07 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 28/12/2026. Le code : `crates/vyron-workflow` (le fichier, son exécution et l'historique) et `crates/vyron-tools/src/workflows.rs` (la fenêtre ; le dessin est dans `workflows/drawing.rs`, le formulaire dans `workflows/changing.rs`).*
 
 ## Ce que cela change
 Mise en forme, analyse, recherche de secrets, tests, construction : chacun se lançait à part, et c'était à vous de penser à tous. Un geste les lance maintenant dans l'ordre, et s'arrête au premier qui échoue ; ce qui n'attend personne avance en même temps. Le projet le décrit dans un fichier, que toute l'équipe partage.
@@ -60,6 +60,9 @@ Ici, `tests` et `notes` n'attendent que `secrets` : elles avancent en même temp
 | `internet` | avec `writes` : `true` lui laisse Internet. Sans lui, elle ne l'a pas |
 | `at_once` | dans l'enchaînement : combien d'étapes en même temps, de 1 à 16. Sans lui, quatre, ou moins sur un petit ordinateur |
 | `start` | dans l'enchaînement : ce qui peut le démarrer tout seul, `save` (vous enregistrez un fichier du projet) ou `commit` (vous faites un commit). Sans lui, votre clic seulement |
+| `target` | dans l'enchaînement : le nom de l'endroit où il met le projet. Il [part d'une question](#déployer-et-revenir-en-arrière), jamais tout seul |
+| `address` | avec `target` : la page à ouvrir pour voir le résultat, en `https://` ou `http://` |
+| `back` | avec `target` : l'`id` de l'enchaînement qui y remet une version d'avant |
 
 Une étape porte `run`, `task`, `check` ou `extension`, un seul des quatre. Un fichier tient au plus cent enchaînements de cent étapes.
 
@@ -78,6 +81,18 @@ Le fichier est lu en entier d'abord. **Toutes** ses erreurs sont montrées, chac
 - **Ce qui se lance est ce que vous avez vu.** Si le fichier a changé depuis, la fenêtre montre le nouveau et attend un second clic.
 - **La confiance** : rien ne part d'un dossier que vous n'avez pas approuvé.
 - Un enchaînement continue pendant un court passage dans un autre projet, comme Build Flow : trente minutes au plus. Une commande de l'agent attend qu'il ait fini.
+
+## Déployer, et revenir en arrière
+*P8-06 et P8-07, 29/12/2026. [Le guide](../guides/fr/deploy.md). Le code : `crates/vyron-workflow/src/delivery.rs` et `crates/vyron-tools/src/workflows/delivering.rs`.*
+
+- **Une question d'abord.** *Déployer…* montre la version qui part (l'étiquette du commit, et le commit), ce qui est en place, les commits de plus et ceux qui disparaîtraient, les fichiers modifiés hors de tout commit, et les étapes. Ces derniers sont signalés, pas refusés.
+- **Ce que vous avez vu, ou rien.** Juste avant la première étape, VYRON relit le commit, l'étiquette et les fichiers modifiés. Si l'un a changé, rien ne part et la question revient.
+- **Tout, chaque fois.** Aucune étape n'est sautée parce que rien n'a changé : la réponse d'avant valait pour ce qui est déjà là-bas. Un déploiement coupé ne se reprend pas ; il repart de la question.
+- **Noté avant de partir.** S'il ne peut pas être noté, il ne part pas. Une seule fenêtre à la fois déploie vers une cible.
+- **« En place »** est le dernier qui a réussi. Si un autre a échoué ou s'est arrêté depuis, la fenêtre dit que ce n'est plus certain.
+- **Revenir en arrière** lance l'enchaînement de `back` avec les variables de la version choisie. Il ne se lance pas autrement : il lui faut une version où revenir. C'est à lui de retrouver ses fichiers ; VYRON ne touche ni au dossier ni aux branches.
+- Les commandes reçoivent `VYRON_TARGET`, `VYRON_COMMIT` et `VYRON_VERSION`, vides quand VYRON ne sait pas.
+- **Les limites** : VYRON ne connaît que ce qui est parti de cet ordinateur, et ne regarde pas la cible. Un fichier changé pendant les étapes peut partir aussi. Essayé avec des cibles sur cet ordinateur seulement, jamais sur un vrai serveur.
 
 ## Le dessin
 - Chaque étape est une carte, à droite de celles qu'elle attend ; une flèche va de l'une à l'autre. Celles qui partent ensemble sont l'une sous l'autre.

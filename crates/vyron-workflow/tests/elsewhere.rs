@@ -58,6 +58,7 @@ impl Shop {
             wall: Some(Path::new("/nothing/puts/up/a/wall")),
             room: there.then(|| self.elsewhere.clone() as _),
             checks: None,
+            told: &[],
         };
         let mut lines = Vec::new();
         let mut over = run(&workflow, &with, &AtomicBool::new(false), &mut |said| {

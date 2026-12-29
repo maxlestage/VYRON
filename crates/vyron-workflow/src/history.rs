@@ -281,6 +281,8 @@ impl WorkflowKept {
             at_once: self.at_once,
             // Of its file, not of a run.
             start: Vec::new(),
+            target: None,
+            goes_back: false,
         })
     }
 }

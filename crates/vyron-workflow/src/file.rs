@@ -49,7 +49,25 @@ pub struct Workflow {
     pub at_once: Option<usize>,
     /// What starts it by itself, once the person agreed.
     pub start: Vec<Start>,
+    /// Where it puts the project, when it does.
+    pub target: Option<Target>,
+    /// Whether another one names it to go back: it is not run by itself.
+    pub goes_back: bool,
 }
+
+/// Where a workflow puts the project, for others to see it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    /// Its name for the person: `production`.
+    pub name: String,
+    /// Where to see what is there.
+    pub address: Option<String>,
+    /// The id of the workflow that puts back there what it held before.
+    pub back: Option<String>,
+}
+
+/// The longest name of a target, in characters.
+const LONGEST: usize = 60;
 
 /// What the person does that can start a workflow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -317,6 +335,10 @@ pub enum Wrong {
     WaitsNobody(String),
     /// Steps that wait for each other: the first one again at the end.
     Circle(Vec<String>),
+    /// A workflow that puts the project somewhere, and starts by itself.
+    NeverAlone,
+    /// A workflow to go back with that cannot be one.
+    BadBack(String),
 }
 
 impl Fault {
@@ -354,6 +376,8 @@ impl Wrong {
             Wrong::BadKey(name) => fill(t.wf_bad_key, &[name]),
             Wrong::WaitsNobody(id) => fill(t.wf_waits_nobody, &[id]),
             Wrong::Circle(ids) => fill(t.wf_circle, &[&ids.join(" → ")]),
+            Wrong::NeverAlone => t.wf_never_alone.to_owned(),
+            Wrong::BadBack(id) => fill(t.wf_bad_back, &[id]),
         }
     }
 }
@@ -382,6 +406,9 @@ struct WrittenWorkflow {
     at_once: Option<Spanned<i64>>,
     #[serde(default)]
     start: Vec<Spanned<String>>,
+    target: Option<Spanned<String>>,
+    address: Option<Spanned<String>>,
+    back: Option<Spanned<String>>,
     #[serde(default)]
     step: Vec<WrittenStep>,
 }
@@ -448,7 +475,12 @@ pub fn read(text: &str, tasks: &[Task]) -> Result<Vec<Workflow>, Vec<Fault>> {
         faults,
     };
     let mut ids = HashMap::new();
-    let mut found = Vec::new();
+    let mut found: Vec<Workflow> = Vec::new();
+    let backs: Vec<Spanned<String>> = written
+        .workflow
+        .iter()
+        .filter_map(|workflow| workflow.back.clone())
+        .collect();
     for workflow in written.workflow {
         if ids.len() == MOST {
             reader.fault(&workflow.id.span(), Wrong::TooMany(MOST));
@@ -456,6 +488,15 @@ pub fn read(text: &str, tasks: &[Task]) -> Result<Vec<Workflow>, Vec<Fault>> {
         }
         reader.id(&workflow.id, &mut ids);
         found.extend(reader.workflow(workflow));
+    }
+    for back in &backs {
+        // One that is there with a fault of its own is told for that fault.
+        let id = back.get_ref();
+        match found.iter_mut().find(|w| w.id == *id) {
+            Some(one) if one.target.is_none() && one.start.is_empty() => one.goes_back = true,
+            None if ids.contains_key(id) => {}
+            _ => reader.fault(&back.span(), Wrong::BadBack(id.clone())),
+        }
     }
     if reader.faults.is_empty() {
         return Ok(found);
@@ -534,6 +575,10 @@ impl Reader<'_> {
             let known = self.one_of("start", word, &Start::ALL, Start::word);
             start.extend(known.filter(|known| !start.contains(known)));
         }
+        let target = self.target(&written);
+        if let Some(word) = written.start.first().filter(|_| written.target.is_some()) {
+            self.fault(&word.span(), Wrong::NeverAlone);
+        }
         if written.step.is_empty() {
             self.fault(&written.id.span(), Wrong::NoStep(id));
             return None;
@@ -589,6 +634,38 @@ impl Reader<'_> {
             steps: steps.collect(),
             at_once: at_once.map(|n| n as usize),
             start,
+            target,
+            // Known once all of them are read.
+            goes_back: false,
+        })
+    }
+
+    /// Where a workflow puts the project: its name, what shows it, and what
+    /// goes back.
+    fn target(&mut self, written: &WrittenWorkflow) -> Option<Target> {
+        let (address, back) = (&written.address, &written.back);
+        let Some(name) = &written.target else {
+            for word in [address, back].into_iter().flatten() {
+                self.fault(&word.span(), Wrong::Missing("target".to_owned()));
+            }
+            return None;
+        };
+        let text = name.get_ref().trim();
+        let long = text.chars().count() > LONGEST;
+        if text.is_empty() || long || text.contains(char::is_control) {
+            let can = "production, staging…".to_owned();
+            let wrong = Wrong::BadValue("target", name.get_ref().clone(), can);
+            self.fault(&name.span(), wrong);
+        }
+        if let Some(said) = address.as_ref().filter(|said| !is_address(said.get_ref())) {
+            let can = "https://…".to_owned();
+            let wrong = Wrong::BadValue("address", said.get_ref().clone(), can);
+            self.fault(&said.span(), wrong);
+        }
+        Some(Target {
+            name: text.to_owned(),
+            address: address.as_ref().map(|said| said.get_ref().clone()),
+            back: back.as_ref().map(|said| said.get_ref().clone()),
         })
     }
 
@@ -823,6 +900,17 @@ impl Reader<'_> {
             line: self.place.line(&written.id.span()),
         }
     }
+}
+
+/// Whether this leads to a page, with no name nor password in it.
+fn is_address(text: &str) -> bool {
+    let rest = text
+        .strip_prefix("https://")
+        .or_else(|| text.strip_prefix("http://"));
+    let host = rest.and_then(|rest| rest.split(['/', '?', '#']).next());
+    host.is_some_and(|host| !host.is_empty() && !host.contains('@'))
+        && text.len() <= 2_000
+        && !text.contains(|c: char| c.is_whitespace() || c.is_control())
 }
 
 /// Whether a variable can have this name on every system: letters without

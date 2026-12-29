@@ -103,6 +103,8 @@ impl Shop {
             steps: vec![step],
             at_once: None,
             start: Vec::new(),
+            target: None,
+            goes_back: false,
         };
         let with = With {
             root: &self.root(),
@@ -115,6 +117,7 @@ impl Shop {
             wall: wall.as_deref(),
             room: None,
             checks: None,
+            told: &[],
         };
         let mut all = String::new();
         let over = run(&workflow, &with, &AtomicBool::new(false), &mut |said| {

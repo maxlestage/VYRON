@@ -10750,6 +10750,82 @@ pub struct Strings {
     pub wf_c_undo: &'static str,
     /// Said once the change is undone.
     pub wf_c_back: &'static str,
+    /// A workflow that puts the project somewhere, and starts by itself.
+    pub wf_never_alone: &'static str,
+    /// {}: the id that `back` names.
+    pub wf_bad_back: &'static str,
+    /// Button: shows what would go to the target of a workflow.
+    pub dp_deliver: &'static str,
+    /// The deployments of a project, and the button that shows them.
+    pub dp_list: &'static str,
+    /// {}: the name of a target.
+    pub dp_target: &'static str,
+    /// What a target holds: a version, and since when.
+    pub dp_there: &'static str,
+    /// Nothing went to this target from here.
+    pub dp_nothing: &'static str,
+    /// A version, and how many files that are in no commit went with it.
+    pub dp_with: &'static str,
+    /// Something else was started there since, and did not end well: what, and how it ended.
+    pub dp_doubt: &'static str,
+    /// A version that is in no commit.
+    pub dp_unknown: &'static str,
+    /// Button: opens the address of a target.
+    pub dp_see: &'static str,
+    /// The question before a deployment: the version, and the target.
+    pub dp_ask: &'static str,
+    /// The question before going back: the version, and the target.
+    pub dp_ask_back: &'static str,
+    /// Button: deploys now.
+    pub dp_yes: &'static str,
+    /// Button: goes back now.
+    pub dp_yes_back: &'static str,
+    /// {}: how many files are in no commit.
+    pub dp_apart: &'static str,
+    /// A project without a commit.
+    pub dp_no_commit: &'static str,
+    /// What would go is there already.
+    pub dp_same: &'static str,
+    /// {}: how many commits go that are not there yet; they follow.
+    pub dp_more: &'static str,
+    /// {}: how many commits that are there would not be any more.
+    pub dp_less: &'static str,
+    /// {}: the names of the steps that will run.
+    pub dp_steps: &'static str,
+    /// The project changed after the question.
+    pub dp_moved: &'static str,
+    /// {}: the target another window deploys to.
+    pub dp_taken: &'static str,
+    /// The deployment could not be noted before it started.
+    pub dp_unwritten: &'static str,
+    /// The end of a deployment could not be noted.
+    pub dp_unended: &'static str,
+    /// The past deployments could not be read.
+    pub dp_unread: &'static str,
+    /// What the list is made of.
+    pub dp_here: &'static str,
+    /// Beside the deployment that is in place.
+    pub dp_is_there: &'static str,
+    /// Button: shows what going back to this version would do.
+    pub dp_back_to: &'static str,
+    /// Beside a deployment that went back to an older version.
+    pub dp_went_back: &'static str,
+    /// How a deployment ended: how long it took.
+    pub dp_e_done: &'static str,
+    /// How a deployment ended: after how long.
+    pub dp_e_failed: &'static str,
+    /// How a deployment ended.
+    pub dp_e_stopped: &'static str,
+    /// A deployment that is not over.
+    pub dp_e_goes: &'static str,
+    /// How a deployment ended: nobody saw it.
+    pub dp_e_cut: &'static str,
+    /// {}: the file of the workflows.
+    pub dp_back_how: &'static str,
+    /// Over a workflow that goes back.
+    pub dp_only_back: &'static str,
+    /// The question before the deployments are forgotten.
+    pub dp_forget_sure: &'static str,
     /// Files kept: Nothing has this name ({}).
     pub kf_nothing: &'static str,
     /// Files kept: This file ({}) cannot be read, or is a link.

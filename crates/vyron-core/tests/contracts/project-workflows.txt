@@ -1,4 +1,4 @@
-version 1.7
+version 1.8
 Head.format: Option<Spanned<i64>>
 Written._format: i64 #[serde(rename="format")]
 Written.workflow: Vec<WrittenWorkflow> #[serde(default)]
@@ -20,11 +20,14 @@ WrittenStep.task: Option<Spanned<String>>
 WrittenStep.tries: Option<Spanned<i64>>
 WrittenStep.when: Option<Spanned<String>>
 WrittenStep.writes: Option<Spanned<Vec<Spanned<String>>>>
+WrittenWorkflow.address: Option<Spanned<String>>
 WrittenWorkflow.at_once: Option<Spanned<i64>>
+WrittenWorkflow.back: Option<Spanned<String>>
 WrittenWorkflow.id: Spanned<String>
 WrittenWorkflow.name: Option<String>
 WrittenWorkflow.start: Vec<Spanned<String>> #[serde(default)]
 WrittenWorkflow.step: Vec<WrittenStep> #[serde(default)]
+WrittenWorkflow.target: Option<Spanned<String>>
 const FILE:&str="vyron.workflow.toml"
 struct Head
 struct Written #[serde(deny_unknown_fields)]

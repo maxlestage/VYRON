@@ -68,6 +68,8 @@ Chaque exécution a son fichier, `workflows/<projet>/<heure>-<hasard>.jsonl`. Un
 
 **Ce que vous laissez démarrer tout seul** est à côté, dans `workflows/<projet>/alone.json` : chaque enchaînement accepté, mot pour mot, pour voir le moindre changement. Un fichier abîmé, ou d'un VYRON plus récent, n'accorde rien. *Effacer l'historique* n'y touche pas : la case se décoche dans la fenêtre.
 
+**Les déploiements** sont à côté aussi, dans `workflows/<projet>/deliveries.json` : la cible, le commit et son titre, l'étiquette, le nombre de fichiers modifiés, l'heure, la durée et la fin ; aucune commande, aucune clé. Chacun est noté **avant** sa première étape : s'il ne peut pas l'être, rien ne part. Les cinq cents derniers sont gardés, et *Déploiements › Effacer l'historique* les retire tous. Un verrou par cible empêche deux fenêtres d'y déployer en même temps ; un déploiement dont le verrou est libre et la fin absente est dit coupé.
+
 **Deux fenêtres** : celle qui exécute tient un verrou que le système relâche si elle meurt. L'autre voit que l'exécution avance ailleurs, et ne peut ni la reprendre ni l'effacer.
 
 ## Les fichiers gardés

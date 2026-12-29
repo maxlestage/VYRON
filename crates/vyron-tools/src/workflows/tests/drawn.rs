@@ -158,6 +158,7 @@ fn every_state_is_readable() {
             over: None,
             left: None,
             answers: Answers::default(),
+            not: None,
         });
         stage.draw();
         let start: String = state.chars().take(9).collect();

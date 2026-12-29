@@ -94,6 +94,7 @@ impl Shop {
             wall: None,
             room: None,
             checks: None,
+            told: &[],
         };
         let go = AtomicBool::new(false);
         let over = run(&workflow, &with, &go, &mut |said| {

@@ -126,6 +126,7 @@ impl Shop {
             wall: None,
             room: None,
             checks,
+            told: &[],
         };
         let mut lines = Vec::new();
         let stop = AtomicBool::new(false);
@@ -165,6 +166,8 @@ fn workflow(files: &[&str]) -> Workflow {
         ],
         at_once: None,
         start: Vec::new(),
+        target: None,
+        goes_back: false,
     }
 }
 

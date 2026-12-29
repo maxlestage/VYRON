@@ -47,6 +47,8 @@ impl Shop {
             steps: steps.to_vec(),
             at_once: Some(1),
             start: Vec::new(),
+            target: None,
+            goes_back: false,
         };
         let mut pen = self.book().start(&workflow).unwrap();
         let passed = unless_same.then(|| pen.passed());
@@ -61,6 +63,7 @@ impl Shop {
             wall: None,
             room: None,
             checks: None,
+            told: &[],
         };
         let mut over = run(&workflow, &with, &AtomicBool::new(false), &mut |said| {
             pen.hear(&said)

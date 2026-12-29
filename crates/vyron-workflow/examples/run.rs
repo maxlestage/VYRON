@@ -39,6 +39,9 @@ fn go() -> Result<(), String> {
         .iter()
         .find(|w| id.as_ref().is_none_or(|id| *id == w.id))
         .ok_or("no workflow of this name")?;
+    if chosen.target.is_some() || chosen.goes_back {
+        return Err("a delivery starts from the window of VYRON only".into());
+    }
     let wall = vyron_sandbox::possible().ok();
     let wall = wall.and_then(|()| std::env::current_exe().ok());
     // Out of the project: Git sees nothing of it.
@@ -57,6 +60,7 @@ fn go() -> Result<(), String> {
         // Nor extensions.
         room: None,
         checks: None,
+        told: &[],
     };
     let over = run(
         chosen,

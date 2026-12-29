@@ -1,6 +1,7 @@
 //! What the window of the workflows shows.
 
 use super::changing;
+use super::delivering::{self, Band};
 use super::drawing::{self, Drawing};
 use super::given;
 use super::past::{Seen, when};
@@ -72,6 +73,14 @@ enum Asked {
     Changing(changing::Click),
     /// Puts back what the last change replaced.
     Undo,
+    /// The question before the project goes where the workflow puts it.
+    Deliver,
+    /// What was clicked in it.
+    Delivering(delivering::Click),
+    /// What went to the targets.
+    Deliveries,
+    /// What was clicked in them.
+    Delivered(delivering::Listed),
 }
 
 /// Shows the window.
@@ -88,6 +97,7 @@ pub(super) fn window(
     if me.running()
         || me.given.as_ref().is_some_and(given::Page::is_busy)
         || me.shelf.as_ref().is_some_and(shelf::Page::is_busy)
+        || me.deliver.as_ref().is_some_and(delivering::Page::is_busy)
     {
         ctx.request_repaint_after(Duration::from_millis(150));
     }
@@ -100,6 +110,8 @@ pub(super) fn window(
     let subtitle = match &me.kept.seen {
         _ if me.running() => told.map(|going| state(going, t)),
         _ if me.shelf.is_some() => Some(t.kf_title.to_owned()),
+        _ if me.deliver.is_some() => Some(t.dp_list.to_owned()),
+        Seen::Deliveries => Some(t.dp_list.to_owned()),
         Seen::Now => told.map(|going| state(going, t)),
         Seen::List => Some(t.wf_history.to_owned()),
         Seen::One(past, _) => Some(state(past, t)),
@@ -127,7 +139,26 @@ pub(super) fn window(
                 me.look_at_keys(host, workflow, Part::Changed, false);
             }
         }
-        Some(Asked::Given(given::Click::Back)) => me.given = None,
+        Some(Asked::Given(given::Click::Back)) => (me.given, me.sending) = (None, None),
+        Some(Asked::Deliver) => me.asks_to_send(host, None),
+        Some(Asked::Delivering(delivering::Click::Back)) => me.deliver = None,
+        Some(Asked::Delivering(delivering::Click::Send)) => me.sends(host),
+        Some(Asked::Deliveries) => {
+            (me.kept.seen, me.kept.asks) = (Seen::Deliveries, false);
+        }
+        Some(Asked::Delivered(click)) => match click {
+            delivering::Listed::Back => {
+                (me.kept.seen, me.kept.asks) = (Seen::Now, false);
+            }
+            delivering::Listed::To(at) => me.asks_to_send(host, Some(at)),
+            delivering::Listed::Ask(asks) => me.kept.asks = asks,
+            delivering::Listed::Forget => {
+                me.kept.asks = false;
+                if let Some(root) = &me.root {
+                    me.kept.undeliver(root, host);
+                }
+            }
+        },
         Some(Asked::Given(click)) => {
             if let (Some(root), Some(page)) = (&me.root, &mut me.given) {
                 let (drawer, project) = (host.workflow_keys(), host.project_now(root));
@@ -193,6 +224,8 @@ pub(super) fn window(
     if close {
         me.open = false;
         me.given = None;
+        me.sending = None;
+        me.deliver = None;
         me.shelf = None;
     }
     close
@@ -233,6 +266,9 @@ fn contents(ui: &mut Ui, me: &mut WorkflowsState, t: &Strings, colors: &Palette)
     if let Some(page) = &mut me.given {
         return given::page(ui, page, t, colors).map(Asked::Given);
     }
+    if let Some(page) = &me.deliver {
+        return delivering::page(ui, page, t, colors).map(Asked::Delivering);
+    }
     if let Some(form) = &mut me.changing {
         return changing::page(ui, form, t, colors).map(Asked::Changing);
     }
@@ -246,6 +282,9 @@ fn contents(ui: &mut Ui, me: &mut WorkflowsState, t: &Strings, colors: &Palette)
     match &me.kept.seen {
         Seen::Now => {}
         Seen::List => return history(ui, me, t, colors),
+        Seen::Deliveries => {
+            return delivering::list(ui, me, t, colors).map(Asked::Delivered);
+        }
         Seen::One(past, _) => return chain(ui, me, &past.workflow, Some(past), t, colors),
     }
     match &me.page {
@@ -368,10 +407,14 @@ fn chain(
         }
         let (icon, text, fill, ask) = if running {
             (icons::STOP, t.po_stop, colors.error, Asked::Stop)
+        } else if workflow.target.is_some() {
+            (icons::SEND, t.dp_deliver, colors.accent, Asked::Deliver)
         } else {
             (icons::PLAY, t.wf_run, colors.accent, Asked::Run)
         };
-        if main_button(ui, icon, text, fill, colors) {
+        // One that goes back needs what to go back to.
+        let starts = running || !workflow.goes_back;
+        if starts && main_button(ui, icon, text, fill, colors) {
             asked = Some(ask);
         }
         let unchanged = |step: &Shown| {
@@ -412,6 +455,19 @@ fn chain(
             }
         });
     });
+    if past.is_none() && !running {
+        if workflow.goes_back {
+            delivering::only_back(ui, t, colors);
+        }
+        let all = match &me.page {
+            Page::Read(all) => &all[..],
+            _ => &[],
+        };
+        for target in delivering::targets(all, workflow) {
+            let band = delivering::band(ui, target, &me.kept, t, colors);
+            asked = band.map(|Band::List| Asked::Deliveries).or(asked);
+        }
+    }
     if past.is_none() && !workflow.start.is_empty() {
         asked = alone(ui, me, workflow, t, colors).or(asked);
     }
