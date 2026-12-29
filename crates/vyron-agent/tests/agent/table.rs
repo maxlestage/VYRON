@@ -4,8 +4,9 @@
 use super::*;
 use std::sync::Arc;
 use vyron_agent::Why as Loss;
+use vyron_filesystem::PathFilter;
 use vyron_filesystem::away::Away;
-use vyron_platform_core::permission::{Actor, Answer, Backup, Lock, Place, Target, Why, Wish};
+use vyron_platform_core::permission::{Actor, Answer, Backup, Lock, Place, Why, Wish};
 
 #[path = "../../../vyron-platform-core/tests/cases/mod.rs"]
 mod cases;
@@ -81,6 +82,9 @@ fn play(number: usize, wish: &Wish, answer: Approval) -> Played {
         Wish::Write(target, copy) | Wish::Delete(target, copy) => {
             locked = target.lock == Lock::Disk;
             backup = copy;
+            if target.lock == Lock::Pattern {
+                task.sources.read_only = Some(PathFilter::new("notes.*", ""));
+            }
         }
         Wish::Run { trusted, late, .. } => {
             task.commands = Permit::new(trusted);
@@ -145,15 +149,9 @@ fn protect_if(locked: bool, file: &Path, yes: bool) {
     }
 }
 
-/// The patterns of the settings are not told to the agent: the door alone
-/// knows them, and plays these cases. On the network, it goes by a command.
+/// On the network, it goes by a command.
 fn is_not_its_own(wish: &Wish) -> bool {
-    let by_pattern = |t: &Target| t.lock == Lock::Pattern;
-    match wish {
-        Wish::Write(t, _) | Wish::Delete(t, _) => by_pattern(t),
-        Wish::Network { .. } => true,
-        Wish::Read { .. } | Wish::Run { .. } | Wish::Send { .. } => false,
-    }
+    matches!(wish, Wish::Network { .. })
 }
 
 #[test]

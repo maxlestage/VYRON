@@ -451,7 +451,7 @@ fn reader(path: &str) -> String {
 }
 
 #[test]
-fn it_reads_the_project_only_if_allowed_and_nothing_outside() {
+fn it_reads_the_project_only_if_allowed_no_secret_and_nothing_outside() {
     let dir = folder("project");
     let project = dir.join("project");
     std::fs::create_dir_all(project.join("data")).unwrap();
@@ -482,6 +482,30 @@ fn it_reads_the_project_only_if_allowed_and_nothing_outside() {
         )
         .unwrap();
     assert_eq!(out.reply.notify, None);
+
+    // Nor what keeps secrets, even by another name.
+    std::fs::create_dir_all(project.join(".git")).unwrap();
+    for name in [".env", ".git/config", "id_rsa"] {
+        std::fs::write(project.join(name), r#"{"notify":"secret"}"#).unwrap();
+    }
+    let mut secrets = vec![".env", "./.env", ".git/config", "data/../.env", "id_rsa"];
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(".env", project.join("notes.json")).unwrap();
+        secrets.push("notes.json");
+    }
+    for path in secrets {
+        let (sandbox, compiled, manifest) = module(&reader(path), &["project.read", "notify"]);
+        let out = sandbox
+            .run(
+                &compiled.unwrap(),
+                &manifest,
+                Some(&project),
+                Request::default(),
+            )
+            .unwrap();
+        assert_eq!(out.reply.notify, None, "{path}");
+    }
 
     // Nothing outside the project, whatever the path.
     let whole = dir.join("secret.json").to_string_lossy().replace('\\', "/");

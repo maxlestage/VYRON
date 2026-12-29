@@ -4054,7 +4054,7 @@ ext_no_place = "Las extensiones necesitan una carpeta de datos, que no existe en
 ext_permissions = [
     "Leer el texto del editor",
     "Modificar el texto del editor",
-    "Leer los archivos del proyecto",
+    "Leer los archivos del proyecto, salvo los que guardan secretos",
     "Mostrar mensajes",
     "Guardar datos en este ordenador, aparte de los de las demás",
     "Ejecutarse sola cuando abres un archivo",

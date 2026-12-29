@@ -938,8 +938,7 @@ fn linker(engine: &Engine, rythme: bool, module: &Module) -> Result<Linker<Host>
                 else {
                     return Ok(READ_NOT_FOUND);
                 };
-                let host = caller.data();
-                if host.line.is_some() && is_secret(host.root.as_deref(), &asked) {
+                if is_secret(caller.data().root.as_deref(), &asked) {
                     caller.data_mut().uses.refuse(Permission::ProjectRead);
                     return Ok(READ_REFUSED);
                 }
@@ -968,8 +967,8 @@ fn linker(engine: &Engine, rythme: bool, module: &Module) -> Result<Linker<Host>
 }
 
 /// Whether a file keeps secrets, by its name in the project or by that of what
-/// it leads to: an extension that talks to a service is not given it, as no
-/// program of another is.
+/// it leads to: an extension does not read it by itself, and one that talks to
+/// a service is not given it, as no program of another is.
 fn is_secret(root: Option<&Path>, path: &str) -> bool {
     let whole = root.map_or_else(|| PathBuf::from(path), |root| root.join(path));
     let real = whole.canonicalize().unwrap_or(whole);

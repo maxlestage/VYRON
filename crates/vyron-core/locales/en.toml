@@ -4054,7 +4054,7 @@ ext_no_place = "Extensions need a data folder, not found on this system."
 ext_permissions = [
     "Read the text of the editor",
     "Change the text of the editor",
-    "Read the files of the project",
+    "Read the files of the project, but not those that keep secrets",
     "Show messages",
     "Keep data on this computer, apart from that of the others",
     "Run by itself when you open a file",

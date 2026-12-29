@@ -4055,7 +4055,7 @@ ext_no_place = "Les extensions ont besoin d'un dossier de données, introuvable 
 ext_permissions = [
     "Lire le texte de l'éditeur",
     "Modifier le texte de l'éditeur",
-    "Lire les fichiers du projet",
+    "Lire les fichiers du projet, sauf ceux qui gardent des secrets",
     "Afficher des messages",
     "Garder des données sur cet ordinateur, à part de celles des autres",
     "Se lancer toute seule quand vous ouvrez un fichier",

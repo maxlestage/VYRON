@@ -15,8 +15,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use vyron_deps::{Advisory, Dependency, Ecosystem, Findings, Whole};
-use vyron_filesystem::Away;
 use vyron_filesystem::exclude::Exclude;
+use vyron_filesystem::{Away, PathFilter};
 
 /// The most files, people, tests or commits a summary lists.
 pub const MOST: usize = 15;
@@ -573,6 +573,9 @@ pub struct Sources {
     pub away: Option<Arc<Away>>,
     /// The project is on another computer: this folder is a copy of it.
     pub elsewhere: bool,
+    /// The files the person keeps from being changed, by the patterns of their
+    /// settings.
+    pub read_only: Option<PathFilter>,
 }
 
 /// [`Findings`], as a file has them.

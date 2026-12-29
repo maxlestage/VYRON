@@ -62,7 +62,7 @@ Le travail à plusieurs en direct est la phase 5 : il n'existe pas encore. Les l
 |---|---|---|---|
 | Q-21 | Une extension malformée est refusée | `vyron-extensions::refuses_what_it_cannot_trust` | |
 | Q-22 | Trop de mémoire ou trop de calcul l'arrête | `vyron-extensions::a_module_that_runs_away_is_stopped` `vyron-extensions::a_module_that_reads_files_without_end_is_stopped_on_time` | |
-| Q-23 | Une permission non donnée est refusée | `vyron-extensions::a_permission_it_does_not_have_is_refused` `vyron-extensions::it_reads_the_project_only_if_allowed_and_nothing_outside` | |
+| Q-23 | Une permission non donnée est refusée | `vyron-extensions::a_permission_it_does_not_have_is_refused` `vyron-extensions::it_reads_the_project_only_if_allowed_no_secret_and_nothing_outside` | |
 | Q-24 | Une signature fausse est refusée | `vyron-extensions::what_changed_since_it_was_signed_is_refused` `vyron-extensions::only_the_same_one_takes_the_place` | |
 | Q-25 | Une extension d'hier marche encore | `vyron-extensions::there_is_one_for_each_version` `vyron-extensions::api_1_0_reads_writes_and_says` | |
 

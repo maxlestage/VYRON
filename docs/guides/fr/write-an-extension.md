@@ -22,7 +22,7 @@ title = "To upper case"
 titles = { fr = "En majuscules", es = "A mayúsculas" }
 ```
 
-Ses permissions, seulement celles dont elle a besoin : `editor.read` (la sélection, le document, son chemin), `editor.write` (remplacer la sélection), `project.read` (lire les fichiers du projet, rien en dehors), `notify` (afficher un message), `storage` ([garder des données](#garder-des-données)), `on.open` et `on.save` ([se lancer toute seule](#se-lancer-toute-seule)), `panel` ([montrer un panneau](extension-panels.md)), `service` ([une adresse](extension-services.md)). Puis son code, une crate `cdylib` qui dépend de `vyron-extension-sdk` :
+Ses permissions, seulement celles dont elle a besoin : `editor.read` (la sélection, le document, son chemin), `editor.write` (remplacer la sélection), `project.read` (lire les fichiers du projet, rien en dehors, ni les secrets : `.env`, `.git`), `notify` (afficher un message), `storage` ([garder des données](#garder-des-données)), `on.open` et `on.save` ([se lancer toute seule](#se-lancer-toute-seule)), `panel` ([montrer un panneau](extension-panels.md)), `service` ([une adresse](extension-services.md)). Puis son code, une crate `cdylib` qui dépend de `vyron-extension-sdk` :
 
 ```rust
 use vyron_extension::{Context, Reply};

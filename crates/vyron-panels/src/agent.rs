@@ -14,6 +14,7 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::process::Who;
 use vyron_filesystem::Changes;
+use vyron_filesystem::PathFilter;
 use vyron_filesystem::copies::Keeper;
 use vyron_journal::Scribe;
 use vyron_panel::icons;
@@ -155,9 +156,12 @@ pub struct Run {
     pub tests: Vec<vyron_understand::test_radar::Run>,
     /// What VYRON says of the work, once it ended.
     pub verdict: Option<Verdict>,
-    /// Its changes are neither written nor undone for now: another agent
-    /// works from the project as it is. Set before each drawing.
-    pub waits: bool,
+    /// Whether its changes can be written, or undone, now. Set before each
+    /// drawing.
+    pub may: May,
+    /// The files the settings of the person keep from being changed. Set
+    /// before each drawing.
+    pub read_only: Option<PathFilter>,
     /// Where a file is copied before it is changed, deleted or put back.
     pub copies: Keeper,
     /// Where the versions of the files are kept, when the person wants it.
@@ -198,14 +202,16 @@ pub enum News {
 }
 
 impl News {
-    /// The news of a mission in `root`. In a copy, `kept` is what keeps the
-    /// files that its changes replace.
-    pub fn of(update: Update, root: &Path, in_copy: Option<Kept>) -> News {
+    /// The news of a mission in `root`: `kept` is what keeps the files that
+    /// the changes it proposes would replace.
+    pub fn of(update: Update, root: &Path, kept: Kept) -> News {
         match update {
             Update::End(outcome, changes) => {
-                let files = match in_copy {
-                    Some(kept) => changes::proposals(root, changes, kept),
-                    None => changes.into_iter().map(|c| file_change(root, c)).collect(),
+                // What is written already was asked about before.
+                let waits = changes.iter().any(|c| c.proposed.is_some());
+                let files = match waits {
+                    true => changes::proposals(root, changes, kept),
+                    false => changes.into_iter().map(|c| file_change(root, c)).collect(),
                 };
                 News::Over(outcome, files)
             }
@@ -226,11 +232,16 @@ impl Run {
 
     /// Does what a click in the changes asks.
     fn ask(&mut self, want: &Want, ctx: &egui::Context) {
+        let on_the_disk = matches!(want, Want::Write | Want::Undo(_) | Want::Anyway(_));
+        if on_the_disk && self.may != May::Yes {
+            return;
+        }
         let rules = Rules {
             shown: usize::MAX,
             typing: &|_| false,
             history: self.history.as_deref(),
             over: true,
+            read_only: self.read_only.clone(),
         };
         let changes = (self.root.as_path(), self.files.as_mut_slice());
         let kept = (&self.copies, &self.scribe);
@@ -898,8 +909,8 @@ fn files(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Palette
     }
     let how = How {
         shown: usize::MAX,
-        may: if run.waits { May::Working } else { May::Yes },
-        project: String::new(),
+        may: run.may,
+        project: vyron_core::paths::name_of(&run.root),
         writing: run.writing.is_some(),
     };
     match changes::list(ui, &mut run.files, index, &how, t, colors)? {
@@ -908,6 +919,7 @@ fn files(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Palette
             return Some(Asked::Open(run.root.join(file.path())));
         }
         Want::FindAgain => return Some(Asked::FindAgain),
+        Want::OpenProject => return Some(Asked::OpenProject(run.root.clone())),
         want => run.ask(&want, &ui.ctx().clone()),
     }
     None
@@ -946,7 +958,8 @@ pub(crate) mod tests {
             permit: Permit::new(true),
             tests: Vec::new(),
             verdict: None,
-            waits: false,
+            may: May::Yes,
+            read_only: None,
             copies: Keeper::nowhere(),
             history: None,
             turn_after: None,

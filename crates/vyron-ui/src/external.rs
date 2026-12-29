@@ -1096,10 +1096,15 @@ impl Workbench {
         }
     }
 
+    /// Whether the project is on this disk, or this window holds its copy.
+    fn online_is_held(&self) -> bool {
+        self.online.project().is_none_or(|p| p.copy().is_some())
+    }
+
     /// Whether the changes made for the project at `root` can be written, or
     /// undone, now.
     fn may_write(&self, root: &Path) -> May {
-        let held = self.online.project().is_none_or(|p| p.copy().is_some());
+        let held = self.online_is_held();
         let saving = self
             .ai
             .assistant
@@ -1125,8 +1130,12 @@ impl Workbench {
         let turns = &self.ai.assistant.turns;
         let at_work = self.ai.assistant.external_running().is_some();
         let any = turns.iter().any(|t| t.external.is_some());
-        let open = self.open_root().filter(|_| any);
-        let here = open.as_deref().map(|root| self.may_write(root));
+        let missions = turns.iter().any(|t| t.run.is_some());
+        let open = self.open_root().filter(|_| any || missions);
+        let here = open.as_deref().filter(|_| any);
+        let here = here.map(|root| self.may_write(root));
+        let read_only = self.read_only_files().filter(|_| missions);
+        let held = self.online_is_held();
         let again = !self.ai.assistant.is_answering();
         let terminal = any && home().is_some();
         // One that writes in the project itself works alone: nothing is
@@ -1137,7 +1146,16 @@ impl Workbench {
         let at_work = at_work || self.ai.assistant.missions().any(alone);
         for turn in &mut self.ai.assistant.turns {
             if let Some(run) = turn.run.as_deref_mut() {
-                run.waits = at_work;
+                run.read_only.clone_from(&read_only);
+                run.may = if open.as_ref() != Some(&run.root) {
+                    May::Elsewhere
+                } else if !held {
+                    May::NotHeld
+                } else if at_work {
+                    May::Working
+                } else {
+                    May::Yes
+                };
             }
             let Some(run) = turn.external.as_deref_mut() else {
                 continue;
@@ -1252,6 +1270,7 @@ impl Workbench {
                 || neovim.as_ref().is_none_or(|names| names.iter().any(named))
         };
         let history = self.history_place();
+        let read_only = self.read_only_files();
         let turn = self.ai.assistant.turns.get_mut(place);
         let Some(run) = turn.and_then(|t| t.external.as_deref_mut()) else {
             return;
@@ -1261,6 +1280,7 @@ impl Workbench {
             typing: &typing,
             history: history.as_deref(),
             over: false,
+            read_only,
         };
         let ctx = self.repaint.get().cloned().unwrap_or_default();
         run.ask(want, &rules, &ctx);
@@ -1433,7 +1453,8 @@ mod tests {
             permit: Permit::new(true),
             tests: Vec::new(),
             verdict: None,
-            waits: false,
+            may: May::Yes,
+            read_only: None,
             history: None,
             turn_after: None,
             writing: None,

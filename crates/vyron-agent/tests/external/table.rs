@@ -2,6 +2,7 @@
 //! and what is written of what it proposes.
 
 use super::*;
+use vyron_filesystem::PathFilter;
 use vyron_platform_core::permission::{
     Actor, Answer as Said, Backup, Lock, Place, Target, Why as Reason, Wish,
 };
@@ -89,7 +90,11 @@ fn proposed(target: &Target, copy: Backup, deletes: bool) -> Came {
         }
         _ => bench.keeper(),
     };
-    let write = |sure| write(&bench.project, change, &[true], &keeper, sure);
+    let kept = (target.lock == Lock::Pattern).then(|| PathFilter::new("old.*", ""));
+    let write = |sure| {
+        let door = Door::of_project(&bench.project, By::Agent, None).with_read_only(kept.clone());
+        write_by(door, &bench.project, change, &[true], &keeper, sure)
+    };
     let came = match write(false) {
         Ok(_) => Came::Done,
         Err(Unwritten::NotKept(_)) => {
@@ -122,10 +127,8 @@ fn is_left_out(wish: &Wish) -> bool {
         // In its copy it reads without asking, and private files are not in
         // it: asked for by their real path, they are out of it.
         Wish::Read { place, .. } => *place != Place::Outside,
-        // The settings are for the tools; a project online has its own tests.
-        Wish::Write(t, _) | Wish::Delete(t, _) => {
-            t.lock == Lock::Pattern || t.place == Place::Online || t.private
-        }
+        // A project online has its own tests.
+        Wish::Write(t, _) | Wish::Delete(t, _) => t.place == Place::Online || t.private,
         // Without trust it does not start, and it has no changes that wait.
         Wish::Run { trusted, late, .. } => !trusted || *late,
         // The window chooses what it is told of the files.

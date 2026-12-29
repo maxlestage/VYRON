@@ -927,6 +927,12 @@ impl Workspace {
         }
     }
 
+    /// Whether a file that is there is read-only by the settings of the person.
+    fn is_kept_as_it_is(&self, full: &Path, rel: &str) -> bool {
+        let files = self.sources.read_only.as_ref();
+        files.is_some_and(|files| files.allows(Path::new(rel))) && self.exists(full, rel)
+    }
+
     /// Puts bytes in a file, or proposes them.
     fn put(&mut self, full: &Path, rel: &str, bytes: Option<Vec<u8>>) -> Result<(), String> {
         self.may_change(rel, bytes.is_none())?;
@@ -936,7 +942,9 @@ impl Workspace {
         }
         let away = self.away.as_ref().map(|(away, _)| away.clone());
         let history = self.history.clone();
-        let mut door = Door::of_project(&self.root, By::Agent, history).with_away(away);
+        let mut door = Door::of_project(&self.root, By::Agent, history)
+            .with_away(away)
+            .with_read_only(self.sources.read_only.clone());
         let done = match bytes {
             Some(b) => door.write(full, &b, None),
             None => door.remove(full),
@@ -3199,6 +3207,7 @@ mod tests {
             findings: None,
             history: None,
             elsewhere: true,
+            read_only: None,
         });
         // Of another computer: it would come back.
         assert!(ws.may_delete().unwrap_err().contains("another computer"));

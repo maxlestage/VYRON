@@ -231,14 +231,13 @@ impl Workbench {
         let servers: Vec<_> = servers.collect();
         let runs = self.runs.clone();
         let keeps = self.keeps_what_is_replaced(&copies);
-        let in_copy = copy.is_some().then_some(keeps);
         let scribe = self.ai_scribe(Some(&root), Who::Agent);
         ai_journal::given(&scribe, &request, &self.ai_journal_model(&provider));
         noted::sent_to(&scribe, &sent, &model);
         let next = then.clone();
         let updates = Work::spawn("vyron-agent", &self.repaint, move |w| {
             let project = task_root.clone();
-            let send = |u: Update| w.send(News::of(u, &project, in_copy));
+            let send = |u: Update| w.send(News::of(u, &project, keeps));
             if !vyron_ai::choose_model(&mut provider) {
                 send(Update::End(Outcome::Failed(no_model), Vec::new()));
                 return;
@@ -294,7 +293,9 @@ impl Workbench {
             permit,
             tests: Vec::new(),
             verdict: None,
-            waits: false,
+            // Until the window says so.
+            may: vyron_panels::changes::May::Working,
+            read_only: None,
             copies,
             history,
             turn_after: None,
@@ -466,6 +467,7 @@ impl Workbench {
         match asked {
             Asked::Open(path) => self.open_path(path),
             Asked::FindAgain => self.run(vyron_core::CommandId::ShowAgentFiles),
+            Asked::OpenProject(root) => self.open_folder(root),
             Asked::Resume => self.talk_resume(),
             Asked::GiveUp => self.talk_give_up(),
         }
@@ -664,7 +666,8 @@ mod tests {
             permit: Permit::new(true),
             tests: Vec::new(),
             verdict: None,
-            waits: false,
+            may: vyron_panels::changes::May::Yes,
+            read_only: None,
             copies: Keeper::nowhere(),
             history: None,
             turn_after: None,

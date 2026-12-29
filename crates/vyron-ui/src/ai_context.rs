@@ -211,6 +211,7 @@ impl Workbench {
         let root = root.to_path_buf();
         let findings = self.understand.guardian.findings.clone();
         let (away, elsewhere) = (self.away().cloned(), self.is_ssh());
+        let read_only = self.read_only_files();
         move || {
             let project = project.wait();
             let kept = dir.zip(project.as_ref());
@@ -227,6 +228,7 @@ impl Workbench {
                 history,
                 away,
                 elsewhere,
+                read_only,
             }
         }
     }

@@ -2369,6 +2369,7 @@ mod tests {
             typing: &|path| path == "wait.txt",
             history: None,
             over: false,
+            read_only: None,
         };
         let items = changes::act(files, &Want::Write, &rules);
         assert_eq!(items.len(), 2);

@@ -86,8 +86,8 @@ impl Door {
         self
     }
 
-    /// The person asks that these files are not changed: a tool leaves them,
-    /// as those the disk protects.
+    /// The person asks that these files are not changed: an agent or a tool
+    /// leaves them, as those the disk protects.
     pub fn with_read_only(mut self, files: Option<PathFilter>) -> Door {
         self.read_only = files;
         self

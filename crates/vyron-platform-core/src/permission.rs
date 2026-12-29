@@ -312,10 +312,9 @@ pub fn refusal(who: Actor, wish: &Wish) -> Option<Why> {
     match *wish {
         Wish::Read { place, .. } => out_of_reach(who, place),
         Wish::Write(target, _) | Wish::Delete(target, _) => {
-            out_of_reach(who, target.place).or(match (target.lock, who) {
-                (Lock::Free, _) => None,
-                (Lock::Disk, _) | (Lock::Pattern, Actor::Tool) => Some(Why::ReadOnly),
-                (Lock::Pattern, Actor::Agent | Actor::External) => None,
+            out_of_reach(who, target.place).or(match target.lock {
+                Lock::Free => None,
+                Lock::Disk | Lock::Pattern => Some(Why::ReadOnly),
             })
         }
         Wish::Run { trusted: false, .. } => Some(Why::NotTrusted),

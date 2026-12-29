@@ -54,7 +54,7 @@ Un quatrième événement, `FilesChanged`, dit ce qui a été écrit. Avant, cha
 
 Une porte qui s'arrête sur une erreur rend quand même ce qu'elle avait fait. Si le code oublie de la fermer, un test s'arrête dessus et le journal le note. Un travail perdu en route est dit par `under` : on relit, plutôt que de montrer un ancien texte.
 
-**Un fichier protégé contre l'écriture n'est jamais remplacé par un outil** : la porte le refuse, l'outil dit son nom, et les autres fichiers sont faits. Protégé sur le disque, ou nommé par un motif du réglage `files.read_only` (`with_read_only`) : c'est pareil, que le fichier soit ouvert ou non. L'agent, lui, le remplace encore, comme avant P1-04 : c'est aussi une question posée au propriétaire. La porte rend aussi la date du fichier telle qu'elle l'a mise en place (`stamp`), prise avant : ce qu'un autre programme écrit juste après n'est pas pris pour le texte de VYRON.
+**Un fichier protégé contre l'écriture n'est jamais remplacé par un outil** : la porte le refuse, l'outil dit son nom, et les autres fichiers sont faits. Protégé sur le disque, ou nommé par un motif du réglage `files.read_only` (`with_read_only`) : c'est pareil, que le fichier soit ouvert ou non. L'agent et ce que vous acceptez de lui le laissent aussi, depuis le 29/12/2026 : [qui peut faire quoi](../ai/permissions.md).
 
 Ce qui est dit, c'est la place d'un fichier sur le disque. Seule exception, un lien que l'on déplace, copie ou supprime : c'est lui qui est dit, pas ce qu'il montre (`paths::itself`).
 

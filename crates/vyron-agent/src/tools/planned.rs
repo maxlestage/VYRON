@@ -155,7 +155,8 @@ impl Workspace {
         // Before the person is asked anything. Deleted, it could be made
         // again; a link that is deleted leaves what it leads to.
         let itself = link && full.is_symlink();
-        if !crate::rule::may_touch(is_protected(&full) && !itself) {
+        let protected = is_protected(&full) || self.is_kept_as_it_is(&full, &rel);
+        if !crate::rule::may_touch(protected && !itself) {
             return Err(read_only(&rel));
         }
         let read = || -> io::Result<_> {

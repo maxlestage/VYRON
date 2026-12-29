@@ -102,8 +102,8 @@ pub(crate) fn may_read(private: bool) -> bool {
     })
 }
 
-/// Whether a file may be touched at all: `protected` when it is read-only on
-/// the disk.
+/// Whether a file may be touched at all: `protected` when it is read-only, on
+/// the disk or by the settings of the person, which are answered the same.
 pub(crate) fn may_touch(protected: bool) -> bool {
     let lock = match protected {
         true => Lock::Disk,

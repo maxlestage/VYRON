@@ -48,7 +48,7 @@ Une menace garde son numéro pour toujours. Une nouvelle prend le suivant, dans 
 
 | N° | La menace | Ce qui l'empêche | Les tests |
 |---|---|---|---|
-| M-19 | Elle fait plus que ce que vous avez permis | Elle tourne dans un bac à sable, et n'a que ce qui est coché | `vyron-extensions::what_it_may_not_do_it_does_not_get` `vyron-extensions::it_reads_the_project_only_if_allowed_and_nothing_outside` |
+| M-19 | Elle fait plus que ce que vous avez permis | Elle tourne dans un bac à sable, et n'a que ce qui est coché ; jamais un fichier privé ni `.git`, même par un lien | `vyron-extensions::what_it_may_not_do_it_does_not_get` `vyron-extensions::it_reads_the_project_only_if_allowed_no_secret_and_nothing_outside` |
 | M-20 | Elle ne finit jamais, ou prend toute la mémoire | Le temps, la mémoire et les lectures sont comptés | `vyron-extensions::a_module_that_runs_away_is_stopped` `vyron-extensions::a_module_that_reads_files_without_end_is_stopped_on_time` `vyron-extensions::a_module_may_not_grow_a_table_without_end` |
 | M-21 | Le catalogue en ligne, ou un fichier installé, a été changé | L'index est signé, et chaque fichier comparé à son empreinte à l'installation puis au lancement | `vyron-extensions::what_is_not_what_the_index_says_is_not_installed` `vyron-extensions::what_changes_behind_its_back_runs_no_more` |
 

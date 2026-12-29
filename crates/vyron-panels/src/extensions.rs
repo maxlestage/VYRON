@@ -931,7 +931,7 @@ mod tests {
             "Show messages",
             "Never",
             // Asked for without the permission.
-            "Read the files of the project",
+            "Read the files of the project, but not those that keep secrets",
             "Refused 2 times",
         ]);
         stage.assert_hides(&["Change the text", "It has not used"]);
@@ -969,7 +969,7 @@ mod tests {
             "by Nora Petit",
             "Sorts the lines.",
             "No permission: it sees nothing of your files.",
-            "it has no permission to “Read the files of the project”.",
+            "it has no permission to “Read the files of the project, but not those that keep secrets”.",
             "it stopped on an error (unreachable).",
             "it stopped on an error (main.ry:3:7: division by zero).",
         ]);

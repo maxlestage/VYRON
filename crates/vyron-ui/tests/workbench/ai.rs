@@ -1276,6 +1276,62 @@ fn in_review_the_agent_proposes_and_only_the_pieces_accepted_are_written() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// What is proposed for a project waits for it: nothing of it is written while
+/// another is open. A file that runs code is not ticked for the person, and one
+/// they keep read-only stays as it is.
+#[test]
+fn what_is_proposed_is_written_in_its_project_and_not_over_a_file_kept() {
+    let (dir, other) = (temp("agent-elsewhere"), temp("agent-elsewhere-other"));
+    std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+    std::fs::write(dir.join("a.lock"), "one\n").unwrap();
+    std::fs::write(other.join("mine.txt"), "mine\n").unwrap();
+    let endpoint = script_server(vec![
+        "```json\n{\"tool\":\"write_file\",\"path\":\"a.lock\",\"content\":\"two\\n\"}\n```",
+        "```json\n{\"tool\":\"write_file\",\"path\":\"a.txt\",\"content\":\"two\\n\"}\n```",
+        "```json\n{\"tool\":\"write_file\",\"path\":\"build.rs\",\"content\":\"fn main() {}\\n\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Three files.\"}\n```",
+    ]);
+    let mut h = harness(with_a_place(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+        s.ai.agent_review = true;
+        s.files.read_only = vec!["*.lock".into()];
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.run();
+    h.event(Event::Text("Change them".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    // The one kept read-only was refused to the agent before it proposed it.
+    wait_for(&mut h, "Changes proposed: 2");
+    wait_for(&mut h, "This file can run code");
+    let write = format!("{}  Write what is accepted", vyron_ui::icons::CHECK);
+    h.get_by_label(&write);
+
+    // Another project: its changes cannot be written, and it says why.
+    h.state_mut().open_folder(other.clone());
+    settle(&mut h);
+    wait_for(&mut h, "Open this project");
+    assert!(h.query_by_label(&write).is_none());
+    assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"one\n");
+    h.get_by_label("Open this project").click_accesskit();
+    settle(&mut h);
+    wait_for(&mut h, &write);
+    h.get_by_label(&write).click_accesskit();
+    until(&mut h, "it is written", |_| {
+        std::fs::read(dir.join("a.txt")).unwrap() == b"two\n"
+    });
+    settle(&mut h);
+    // Not ticked, it waits; and nothing went to the other project.
+    assert!(!dir.join("build.rs").exists());
+    assert_eq!(std::fs::read(dir.join("a.lock")).unwrap(), b"one\n");
+    assert_eq!(std::fs::read_dir(&other).unwrap().count(), 1);
+}
+
 /// Another solution of a mission works in a copy, whatever the settings say,
 /// and its model is told nothing of the first one.
 #[test]

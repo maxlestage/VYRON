@@ -15,6 +15,7 @@ use vyron_agent::solutions::Part;
 use vyron_agent::{Change, OnDisk, Proposed};
 use vyron_core::i18n::fill;
 use vyron_core::{CommandId, Strings};
+use vyron_filesystem::PathFilter;
 use vyron_filesystem::copies::{self, NotKept};
 use vyron_filesystem::history;
 use vyron_filesystem::text::decode;
@@ -262,6 +263,7 @@ impl FileChange {
             work,
             history: rules.history.map(Path::to_path_buf),
             sure,
+            read_only: rules.read_only.clone(),
         }
     }
 
@@ -331,6 +333,8 @@ pub enum Asked {
     Open(PathBuf),
     /// Show the files the agent touched, and their copies.
     FindAgain,
+    /// Open the project the changes are for.
+    OpenProject(PathBuf),
     /// Resume the mission that the end of VYRON interrupted.
     Resume,
     /// Give it up.
@@ -471,6 +475,8 @@ pub struct Rules<'a> {
     /// Whether an undo puts back a file that changed since VYRON wrote it,
     /// once what it holds is copied. It is left alone otherwise.
     pub over: bool,
+    /// The files the settings of the person keep from being changed.
+    pub read_only: Option<PathFilter>,
 }
 
 /// Puts what a file held in the local history, before it goes: whether it is
@@ -1022,6 +1028,7 @@ mod tests {
                 typing: &typing,
                 history: self.history.as_deref(),
                 over: self.over,
+                read_only: None,
             };
             if want == Want::More {
                 self.how.shown += PAGE;

@@ -96,5 +96,7 @@ Deux tests empêchent un retour en arrière. `crates/vyron-core/tests/one_rule_f
 
 À part : une extension garde ses sept permissions, que vous lui donnez à l'installation, et la publication d'un projet en ligne vous montre chaque fichier à cocher.
 
+Le tableau, en mots simples : [qui peut faire quoi](../ai/permissions.md).
+
 ## 7. Ce que `vyron-platform-core` ne contient pas encore
 Les autres identités de la vision (`WorkspaceId`, `AgentId`…) et les capacités. Chacune y entre avec la première partie du code qui s'en sert, jamais d'avance.

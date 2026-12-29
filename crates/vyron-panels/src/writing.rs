@@ -10,7 +10,7 @@ use crate::noted;
 use vyron_agent::review::{Unwritten, Written};
 use vyron_agent::{Change, NotReverted, OnDisk};
 use vyron_filesystem::copies::{Keeper, NotKept};
-use vyron_filesystem::{By, Changes, Door};
+use vyron_filesystem::{By, Changes, Door, PathFilter};
 use vyron_journal::{Scribe, What};
 use vyron_panel::task::{Ended, Repaint, Task, Writes};
 
@@ -47,6 +47,8 @@ pub struct Item {
     /// The person accepts to lose what the file holds now, if it cannot be
     /// copied.
     pub sure: bool,
+    /// The files their settings keep from being changed.
+    pub read_only: Option<PathFilter>,
 }
 
 /// What came of an item.
@@ -83,7 +85,8 @@ fn work(root: &Path, item: &Item, copies: &Keeper) -> Done {
         Work::Write { .. } => By::Agent,
         Work::Undo { .. } => By::Person,
     };
-    let mut door = Door::of_project(root, by, item.history.clone());
+    let mut door =
+        Door::of_project(root, by, item.history.clone()).with_read_only(item.read_only.clone());
     let became = match &item.work {
         Work::Write { accepted, told } => write(&mut door, root, item, accepted, *told, copies),
         Work::Undo { left, over } => undo(&mut door, root, item, *left, *over, copies),

@@ -40,7 +40,24 @@ fn write(
     keeper: &Keeper,
     sure: bool,
 ) -> Result<Written, Unwritten> {
-    let mut door = Door::of_project(root, By::Agent, None);
+    write_by(
+        Door::of_project(root, By::Agent, None),
+        root,
+        change,
+        accepted,
+        keeper,
+        sure,
+    )
+}
+
+fn write_by(
+    mut door: Door,
+    root: &Path,
+    change: &Change,
+    accepted: &[bool],
+    keeper: &Keeper,
+    sure: bool,
+) -> Result<Written, Unwritten> {
     let done = review::write(&mut door, root, change, accepted, keeper, sure);
     let told = door.close();
     assert_eq!(told.is_empty(), !matches!(done, Ok(Written::Done(_))));
