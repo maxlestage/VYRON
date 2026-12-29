@@ -118,6 +118,7 @@ fn unchecked(what: &Unchecked, t: &Strings) -> String {
         Unchecked::CommandsAfter(n) => fill(t.vd_commands_after, &[n]),
         Unchecked::ByCommands(n) => fill(t.vd_by_commands, &[n]),
         Unchecked::NotRead(files) => fill(t.vd_not_read, &[&names(files)]),
+        Unchecked::Usual(files) => fill(t.vd_usual, &[&names(files)]),
     }
 }
 

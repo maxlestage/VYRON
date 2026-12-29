@@ -76,6 +76,24 @@ Les types que le plus de parties voient viennent d'abord. Le nom d'un type ou d'
 
 Ce qu'il ne dit pas : le chemin d'une valeur dans une fonction, ligne après ligne ; ce qui passe par un fichier, une base de données ou le réseau ; un type qu'une bibliothèque définit. Au-delà de 3 000 fichiers, le reste du projet n'est pas lu.
 
+## Ce qui change d'habitude ensemble
+
+« Comprendre ce changement » nomme aussi les fichiers qui changent presque toujours avec ceux que vous modifiez, et qui manquent ici : la traduction d'une autre langue, le test d'à côté, un nombre écrit à deux endroits. C'est une prévision, tirée du seul historique de Git, sans IA (`crates/vyron-understand/src/habits.rs`).
+
+- Les 100 derniers commits du projet comptent, sauf ceux de plus de 30 fichiers : ils changent tout d'un coup et ne disent aucune habitude.
+- Un fichier est nommé quand la part des commits communs est d'au moins 80 %, en prenant le bas de ce que ces commits permettent de croire (Wilson, neuf fois sur dix). Il faut donc au moins 7 fois sur 7, ou 19 fois sur 20.
+- Rien n'est nommé pour une fusion, pour un changement de plus de 30 fichiers, ni un fichier disparu ou hors du dossier ouvert.
+
+**Mesuré sur l'historique de VYRON** (300 derniers commits), en cachant chaque fichier de chaque commit tour à tour, avec les seuls commits d'avant :
+
+| Ce qui est demandé | Résultat |
+| --- | --- |
+| Commits tels qu'ils sont, où un fichier est nommé | 25 sur 205 |
+| Fichiers cachés retrouvés | 415 sur 2 289 (18 %) |
+| Noms donnés qui sont le fichier caché | 66 % |
+
+Avec tout l'historique au lieu des 100 derniers commits, un nom sur cinq seulement serait juste : les vieilles habitudes trompent. Pour refaire la mesure sur un autre projet : `cargo run -p vyron-understand --example habits -- <dossier>`.
+
 ## Comment un lien est décidé
 Chaque nom écrit dans une fonction est rapproché d'une définition, comme son langage le ferait :
 

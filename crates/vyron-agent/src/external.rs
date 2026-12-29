@@ -409,7 +409,9 @@ fn run_within(
                 talk(task, &copy, cancel, leash, answers, &mut send);
             (ended.changes, ended.back) = copy.bring_back();
             let seen = Witness::default();
-            let of = verdict::of(copy.root(), Where::Copy, &ended.changes, &seen);
+            let mut of = verdict::of(copy.root(), Where::Copy, &ended.changes, &seen);
+            let forgotten = verdict::forgotten(task.folder.path(), &ended.changes);
+            of.unchecked.extend(forgotten);
             ended.verdict = Some(of);
             // The copy goes away before the end is told.
         }

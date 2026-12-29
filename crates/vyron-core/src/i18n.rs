@@ -7523,6 +7523,16 @@ pub struct Strings {
     pub gc_score_same: &'static str,
     /// The change understood: how both scores are found.
     pub gc_score_help: &'static str,
+    /// The change understood: how many files it may have forgotten.
+    pub gc_usual: &'static str,
+    /// The change understood: how a file forgotten is found; the commits
+    /// read.
+    pub gc_usual_help: &'static str,
+    /// The change understood: how often a file changed, out of how many
+    /// times, and with which one.
+    pub gc_usual_with: &'static str,
+    /// The change understood: the file is changed, but left out.
+    pub gc_usual_waiting: &'static str,
     /// The change understood: the secrets it adds.
     pub gc_secrets: &'static str,
     /// The change understood: what to do of its secrets.
@@ -7816,6 +7826,8 @@ pub struct Strings {
     pub vd_by_commands: &'static str,
     /// Files no secret could be looked for in.
     pub vd_not_read: &'static str,
+    /// The verdict: the files a mission may have forgotten.
+    pub vd_usual: &'static str,
     /// A review that saw all the changes and names only what is there.
     pub vd_review_whole: &'static str,
     /// A review that did not see all the changes, or names what is not there.

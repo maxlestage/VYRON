@@ -1161,6 +1161,42 @@ fn read_again(h: &mut Harness<'static, Workbench>) {
 }
 
 #[test]
+fn a_file_usually_changed_along_is_said() {
+    let Some(dir) = shop_of_a_team("change-usual") else {
+        return; // No git here.
+    };
+    for n in 1..9 {
+        for file in ["src/fr.toml", "src/en.toml"] {
+            std::fs::write(dir.join(file), "word = 1\n".repeat(n)).unwrap();
+        }
+        git_as(&dir, "Nora Petit", 0, &["add", "-A"]).unwrap();
+        git_as(&dir, "Nora Petit", 0, &["commit", "-q", "-m", "Words"]).unwrap();
+    }
+    std::fs::write(dir.join("src/fr.toml"), "word = 2\n").unwrap();
+    let mut h = understood(&dir);
+    h.get_by_label("Usually change too: 1");
+    h.get_by_label("changed 8 times out of 8 with fr.toml");
+    h.get_by_label("src/en.toml").click();
+    h.run();
+    settle(&mut h);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.path.as_ref().unwrap().ends_with("en.toml"));
+
+    // Changed too: nothing is missing.
+    std::fs::write(dir.join("src/en.toml"), "word = 2\n").unwrap();
+    h.state_mut().run(CommandId::GitRefresh);
+    read_again(&mut h);
+    assert!(h.query_by_label_contains("Usually change too").is_none());
+
+    // Staged without it: it is changed, and left out.
+    git_as(&dir, "Nora Petit", 0, &["add", "src/fr.toml"]).unwrap();
+    h.state_mut().run(CommandId::GitRefresh);
+    read_again(&mut h);
+    h.get_by_label("Usually change too: 1");
+    h.get_by_label("changed, but not in this commit");
+}
+
+#[test]
 fn a_branch_merged_gives_the_next_commit_back() {
     let Some(dir) = shop_of_a_team("change-merged") else {
         return; // No git here.

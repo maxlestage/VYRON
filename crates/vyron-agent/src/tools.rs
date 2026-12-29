@@ -713,6 +713,10 @@ impl Workspace {
                 .unchecked
                 .retain(|what| *what != Unchecked::NotWritten);
         }
+        let project = self.copy_of.as_deref().unwrap_or(&self.root);
+        verdict
+            .unchecked
+            .extend(crate::verdict::forgotten(project, changes));
         verdict
     }
 

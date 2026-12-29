@@ -4,6 +4,7 @@
 use super::kept::{clean, kept, names, read};
 use super::*;
 use vyron_agent::Copying;
+use vyron_agent::verdict::Unchecked;
 use vyron_filesystem::copies::{Copies, Did, NotKept};
 use vyron_git::trust;
 
@@ -456,4 +457,49 @@ fn with_nowhere_to_copy_to_the_question_says_so() {
     assert_eq!(questions(&updates), [Copying::Unknown]);
     assert_eq!(read(&root, "notes.txt").as_deref(), Some("mine"));
     clean(&root);
+}
+
+/// A file that changes with another in each of the last commits, and that
+/// the mission leaves as it was, is said at the end; not one the person is
+/// changing.
+#[test]
+fn a_file_that_usually_goes_along_is_said_at_the_end() {
+    const WRITE: &str =
+        "```json\n{\"tool\":\"write_file\",\"path\":\"fr.toml\",\"content\":\"new\"}\n```";
+    for (theirs, copied) in [(false, false), (true, false), (false, true)] {
+        let Some(root) = repository(&format!("usual-{theirs}-{copied}")) else {
+            return; // No git here.
+        };
+        for n in 0..8 {
+            for file in ["fr.toml", "en.toml"] {
+                write(&root, file, &format!("word {n}\n"));
+            }
+            git(&root, &["add", "."]);
+            git(&root, &["commit", "-q", "-m", "words"]);
+        }
+        if theirs {
+            write(&root, "en.toml", "theirs\n");
+        }
+        let (endpoint, server) = model(vec![WRITE, "Done."]);
+        let mut task = task(&endpoint, &root, "Add the word");
+        if copied {
+            task.copy = Some(vyron_agent::aside::Store {
+                folder: root.with_extension("work"),
+                away: None,
+            });
+        }
+        let (say, answers) = mpsc::channel();
+        say.send(Approval::Always).unwrap();
+        let mut told = None;
+        run(task, &AtomicBool::new(false), &answers, |u| {
+            if let Update::Verdict(verdict) = u {
+                told = Some(verdict.unchecked);
+            }
+        });
+        drop(server);
+        let usual = Unchecked::Usual(vec!["en.toml".into()]);
+        let said = told.unwrap().contains(&usual);
+        assert_eq!(said, !theirs, "theirs {theirs}, copied {copied}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

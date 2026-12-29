@@ -127,6 +127,7 @@ fn secrets_and_what_nobody_checked_are_told() {
         Unchecked::CommandsAfter(1),
         Unchecked::ByCommands(2),
         Unchecked::NotRead(list(&["logo.png"])),
+        Unchecked::Usual(list(&["en.toml"])),
     ];
     let shown = stage(told, true, Vec::new());
     shown.assert_shows(&[
@@ -147,6 +148,7 @@ fn secrets_and_what_nobody_checked_are_told() {
         "Commands run after the last tests: 1",
         "Commands run in the project: 2.",
         "Secrets not looked for in: logo.png",
+        "Usually change with these files, and did not: en.toml",
     ]);
     shown.assert_hides(&["No secret added"]);
 }

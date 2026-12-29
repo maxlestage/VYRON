@@ -59,6 +59,7 @@ pub mod costs;
 pub mod covered;
 mod go;
 pub mod graph;
+pub mod habits;
 pub mod health;
 pub mod health_days;
 pub mod hotspots;

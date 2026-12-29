@@ -1,7 +1,8 @@
 //! A change understood before it is committed, or before its branch is
 //! merged: the hot spots it touches, the files nobody around knows any
 //! more or that one other person knows, the tests that use its files, the
-//! secrets it adds, and what the score of the project would become.
+//! secrets it adds, the files that usually change with its own
+//! ([`crate::habits`]), and what the score of the project would become.
 //!
 //! The project is read once, then each side of the change is put in place
 //! of the files it touches: both scores are those of [`crate::health`],
@@ -10,6 +11,7 @@
 
 use crate::covered::{Covered, Lines, Mark};
 use crate::graph::Graph;
+use crate::habits::{self, Usual};
 use crate::health::{self, DAYS, Found, HOT_COMMITS, Health, Kind, Step};
 use crate::hotspots::{self, FileHeat, Hotspots};
 use crate::knowledge::{self, ALONE, FileKnowledge, Knowledge, MOST_COMMITS};
@@ -142,6 +144,8 @@ pub struct Understood {
     pub removed: usize,
     /// The secrets it adds, their value masked; not those of tests.
     pub secrets: Vec<Secret>,
+    /// The files that usually change with its own, and do not here.
+    pub usual: Vec<Usual>,
     /// The health of the project without it.
     pub before: Health,
     /// The health of the project with it.
@@ -584,6 +588,15 @@ pub fn read(
         (Scope::Branch, None) => {}
     }
 
+    let usual = usual(
+        &repo,
+        scope,
+        &changed,
+        without(&history.commits, taken.clone()),
+        &here,
+        &aside,
+    );
+
     let whole = made_of(root, &dependencies);
     let last = around.last.as_ref();
     let findings = last
@@ -680,6 +693,7 @@ pub fn read(
             added,
             removed,
             secrets: added_secrets(&old.secrets, new.secrets),
+            usual,
             files,
             before,
             after,
@@ -689,6 +703,51 @@ pub fn read(
         outside,
         history,
     }))
+}
+
+/// The files that usually change with those `changed`, from the commits
+/// before them. One changed on the disk is in `aside`.
+fn usual<'a>(
+    repo: &Repo,
+    scope: Scope,
+    changed: &[ChangedFile],
+    commits: impl Iterator<Item = &'a Contribution>,
+    here: &dyn Fn(&Path) -> Option<PathBuf>,
+    aside: &HashSet<PathBuf>,
+) -> Vec<Usual> {
+    let mut names: HashSet<PathBuf> = changed
+        .iter()
+        .flat_map(|f| f.from.iter().chain([&f.path]).cloned())
+        .collect();
+    let mut replaced = 0;
+    if let Scope::Commit { amend, .. } = scope {
+        // A merge brings what others did: nothing is forgotten there.
+        if repo.merging().is_some() {
+            return Vec::new();
+        }
+        // The commit replaced is no habit yet, and its files are still
+        // in the one to come.
+        if amend && !repo.last_is_merge() {
+            replaced = 1;
+            names.extend(repo.files_of_last_commit());
+        }
+    }
+    let commits = commits
+        .skip(replaced)
+        .filter(|c| c.files.iter().any(|(p, ..)| here(p).is_some()));
+    let there = |p: &Path| here(p).is_some() && repo.root().join(p).is_file();
+    habits::missing(commits, &names, &there)
+        .into_iter()
+        .filter_map(|u| {
+            let file = here(&u.file)?;
+            Some(Usual {
+                waiting: aside.contains(&file),
+                with: here(&u.with)?,
+                file,
+                ..u
+            })
+        })
+        .collect()
 }
 
 /// The next commit, as the history will tell it.
@@ -1290,6 +1349,59 @@ mod tests {
         // Replacing the last commit, it does not change once more.
         let c = p.read(scope(true)).change.unwrap();
         assert_eq!(commits(&c.after, "src/cart.rs"), 10);
+    }
+
+    #[test]
+    fn a_file_that_usually_goes_along_is_missed() {
+        let p = Project::new("change-usual");
+        for i in 0..8 {
+            p.write("app/fr.toml", &lines(5 + i, "fr"));
+            p.write("app/en.toml", &lines(5 + i, "en"));
+            p.write("other/es.toml", &lines(5 + i, "es"));
+            p.commit(NORA, 30 - i as i64);
+        }
+        p.write("app/fr.toml", &lines(40, "fr"));
+        let named = |r: Reading| -> Vec<(String, usize, usize, bool)> {
+            let all = r.change.unwrap().usual;
+            all.into_iter()
+                .map(|u| {
+                    let file = u.file.to_str().unwrap().replace('\\', "/");
+                    (file, u.times, u.of, u.waiting)
+                })
+                .collect()
+        };
+        let one = |f: &str, n, waiting| (f.to_owned(), n, n, waiting);
+        assert_eq!(
+            named(p.read(ALL)),
+            [one("app/en.toml", 8, false), one("other/es.toml", 8, false)]
+        );
+        // Of the folder opened only, by its name there.
+        assert_eq!(named(p.read_in("app", ALL)), [one("en.toml", 8, false)]);
+        // Changed, but not in what is about to be committed.
+        p.git(&["add", "-A"], NORA, 0);
+        p.write("app/en.toml", &lines(40, "en"));
+        let staged = Scope::Commit {
+            staged: true,
+            amend: false,
+        };
+        assert_eq!(
+            named(p.read(staged)),
+            [one("app/en.toml", 8, true), one("other/es.toml", 8, false)]
+        );
+        // The commit it replaces does not count, and its files are there.
+        p.write("app/en.toml", &lines(41, "en"));
+        p.commit(NORA, 0);
+        p.write("app/fr.toml", &lines(41, "fr"));
+        let amend = Scope::Commit {
+            staged: false,
+            amend: true,
+        };
+        assert_eq!(named(p.read(amend)), [one("other/es.toml", 8, false)]);
+        // A file removed for good is not asked for.
+        p.git(&["rm", "-q", "other/es.toml"], NORA, 0);
+        p.commit(NORA, 0);
+        p.write("app/fr.toml", &lines(42, "fr"));
+        assert_eq!(named(p.read(ALL)), []);
     }
 
     #[test]

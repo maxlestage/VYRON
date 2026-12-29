@@ -42,7 +42,7 @@ Avant de commencer, *Mission* sous la question dit jusqu'où il va : l'objectif,
 
 Le niveau dit ce que l'agent peut faire, et VYRON l'arrête s'il essaie davantage. Au niveau 1, il conseille : il ne change aucun fichier et ne lance rien. Au niveau 2, il propose, et vous acceptez chaque changement. Au niveau 3, il agit, et demande encore votre accord pour une commande, un fichier privé ou un fichier qui exécute du code.
 
-À la fin, VYRON dit ce qui est prouvé, avec ses propres constats et non les mots de l'agent. *Terminé · prouvé par les tests* n'apparaît que si des tests ont réussi après le dernier changement. Sinon il est écrit *non prouvé*, et pourquoi : aucun test, des tests trop anciens, ou arrêtés avant la fin. La fiche dit aussi si un secret a été ajouté, quels fichiers relire en premier et ce que personne n'a vérifié.
+À la fin, VYRON dit ce qui est prouvé, avec ses propres constats et non les mots de l'agent. *Terminé · prouvé par les tests* n'apparaît que si des tests ont réussi après le dernier changement. Sinon il est écrit *non prouvé*, et pourquoi : aucun test, des tests trop anciens, ou arrêtés avant la fin. La fiche dit aussi si un secret a été ajouté, quels fichiers relire en premier, ce que personne n'a vérifié, et les fichiers qui changent d'habitude avec ceux-là et sont restés tels quels.
 
 Le rôle dit à qui vous confiez la mission. *Général* fait ce que vous demandez. *Relecture* lit ce que vous avez changé et dit ce qui peut casser, sans rien modifier ni lancer : VYRON vérifie qu'il a tout lu et que les endroits cités existent. *Sécurité* répond à chaque alerte de Security Scanner, sans rien modifier non plus ; VYRON nomme celles qui restent sans réponse. *Architecture* dit comment faire un changement, fichier par fichier.
 

@@ -21,11 +21,12 @@ En haut des modifications, dépliez *Comprendre ce changement* (ou *Comprendre �
 - ce que deviendrait la note de *Santé du projet*, et ce qui la fait bouger ;
 - les secrets que vous alliez valider, avec leur ligne ;
 - les fichiers à regarder de près : ceux qui changent souvent, ceux que plus personne de présent ne connaît, ceux qu'une autre personne connaît surtout, et à qui demander une relecture ;
-- les tests trouvés pour chaque fichier de code.
+- les tests trouvés pour chaque fichier de code ;
+- les fichiers qui changent presque toujours avec ceux-là, et qui manquent ici : c'est une habitude lue dans vos 100 derniers commits, à vous de juger.
 
 Si vous avez indexé des modifications, elles seules sont lues. *Depuis main* dit la même chose de tous les commits de votre branche.
 
-Les tests sont trouvés en lisant le code : ceux qui importent le fichier ou portent son nom. VYRON ne mesure pas quelles lignes ils exécutent. La première lecture parcourt tout l'historique et prend quelques secondes dans un grand dépôt ; rien n'est envoyé.
+Les tests sont trouvés en lisant le code : ceux qui importent le fichier ou portent son nom. Une fois les lignes mesurées dans Test Radar, celles que vous ajoutez sans test sont signalées. La première lecture parcourt tout l'historique et prend quelques secondes dans un grand dépôt ; rien n'est envoyé.
 
 ## Branches et synchronisation
 

@@ -21,11 +21,12 @@ Encima de los cambios, despliega *Entender este cambio* (o *Entender › Git: en
 - en qué quedaría la nota de *Salud del proyecto*, y qué la mueve;
 - los secretos que ibas a confirmar, con su línea;
 - los archivos que hay que mirar de cerca: los que cambian a menudo, los que ya nadie presente conoce, los que conoce sobre todo otra persona, y a quién pedir una revisión;
-- los tests encontrados para cada archivo de código.
+- los tests encontrados para cada archivo de código;
+- los archivos que cambian casi siempre con estos y que faltan aquí: una costumbre leída en tus últimos 100 commits, tú decides.
 
 Si has preparado cambios, solo se leen esos. *Desde main* dice lo mismo de todos los commits de tu rama.
 
-Los tests se encuentran leyendo el código: los que importan el archivo o llevan su nombre. VYRON no mide qué líneas ejecutan. La primera lectura recorre todo el historial y tarda unos segundos en un repositorio grande; no se envía nada.
+Los tests se encuentran leyendo el código: los que importan el archivo o llevan su nombre. Una vez medidas las líneas en Test Radar, se señalan las que añades sin test. La primera lectura recorre todo el historial y tarda unos segundos en un repositorio grande; no se envía nada.
 
 ## Ramas y sincronización
 

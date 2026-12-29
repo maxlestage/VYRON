@@ -21,11 +21,12 @@ Above the changes, unfold *Understand this change* (or *Understand › Git: Unde
 - what the score of *Project Health* would become, and what moves it;
 - the secrets you were about to commit, with their line;
 - the files to look at closely: those that change often, those nobody still around knows, those another person knows best, whom to ask for a review;
-- the tests found for each code file.
+- the tests found for each code file;
+- the files that nearly always change with these, and are missing here: a habit read in your last 100 commits, for you to judge.
 
 If you staged changes, only those are read. *Since main* says the same of all the commits of your branch.
 
-The tests are found by reading the code: those that import the file or bear its name. VYRON does not measure which lines they run. The first reading goes through the whole history and takes a few seconds in a large repository; nothing is sent.
+The tests are found by reading the code: those that import the file or bear its name. Once the lines are measured in Test Radar, those you add without a test are pointed out. The first reading goes through the whole history and takes a few seconds in a large repository; nothing is sent.
 
 ## Branches and sync
 

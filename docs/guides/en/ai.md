@@ -42,7 +42,7 @@ Before it starts, *Mission* under the question tells how far it goes: the object
 
 The level says what the agent may do, and VYRON stops it when it tries more. At level 1, it advises: it changes no file and runs nothing. At level 2, it proposes, and you accept each change. At level 3, it acts, and still asks you before a command, a private file or a file that runs code.
 
-At the end, VYRON says what is proved, from what it saw by itself and not from the words of the agent. *Done · proved by the tests* appears only when tests passed after the last change. Otherwise it says *not proved*, and why: no test, tests that are too old, or stopped before their end. The card also says whether a secret was added, which files to read first and what nobody checked.
+At the end, VYRON says what is proved, from what it saw by itself and not from the words of the agent. *Done · proved by the tests* appears only when tests passed after the last change. Otherwise it says *not proved*, and why: no test, tests that are too old, or stopped before their end. The card also says whether a secret was added, which files to read first, what nobody checked, and the files that usually change with these and were left as they are.
 
 The role says who you give the mission to. *General* does what you ask. *Review* reads what you changed and says what may break, without changing or running anything: VYRON checks that it read all of it and that the places it names are there. *Security* answers each alert of Security Scanner, without changing anything either; VYRON names those left without an answer. *Architecture* says how to make a change, file by file.
 

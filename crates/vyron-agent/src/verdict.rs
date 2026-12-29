@@ -81,6 +81,9 @@ pub enum Unchecked {
     ByCommands(usize),
     /// No secret could be looked for in these files.
     NotRead(Vec<String>),
+    /// These files usually change with those of the mission, and did not:
+    /// what the last commits say, not a rule.
+    Usual(Vec<String>),
 }
 
 /// What an agent that has one work gives back, as VYRON saw it.
@@ -611,6 +614,15 @@ pub(crate) fn of(root: &Path, at: Where, changes: &[Change], witness: &Witness) 
         unchecked,
         given: None,
     }
+}
+
+/// What the mission may have forgotten in `project`: see
+/// [`vyron_understand::habits`]. Blocks: Git reads its last commits.
+pub(crate) fn forgotten(project: &Path, changes: &[Change]) -> Option<Unchecked> {
+    let changed: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
+    let usual = vyron_understand::habits::left_out(project, &changed);
+    let files: Vec<String> = usual.iter().map(|u| slashed(&u.file)).collect();
+    (!files.is_empty()).then_some(Unchecked::Usual(files))
 }
 
 fn slashed(path: &Path) -> String {

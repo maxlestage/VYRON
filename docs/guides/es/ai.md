@@ -42,7 +42,7 @@ Antes de empezar, *Misión* debajo de la pregunta dice hasta dónde llega: el ob
 
 El nivel dice lo que el agente puede hacer, y VYRON lo detiene si intenta más. En el nivel 1, aconseja: no cambia ningún archivo y no ejecuta nada. En el nivel 2, propone, y aceptas cada cambio. En el nivel 3, actúa, y aún te pregunta antes de un comando, un archivo privado o un archivo que ejecuta código.
 
-Al final, VYRON dice lo que está probado, por lo que ha visto él mismo y no por las palabras del agente. *Terminado · probado por los tests* solo aparece si los tests pasaron después del último cambio. Si no, dice *sin probar*, y por qué: ningún test, tests demasiado antiguos o parados antes del final. La ficha dice también si se ha añadido un secreto, qué archivos leer primero y lo que nadie ha comprobado.
+Al final, VYRON dice lo que está probado, por lo que ha visto él mismo y no por las palabras del agente. *Terminado · probado por los tests* solo aparece si los tests pasaron después del último cambio. Si no, dice *sin probar*, y por qué: ningún test, tests demasiado antiguos o parados antes del final. La ficha dice también si se ha añadido un secreto, qué archivos leer primero, lo que nadie ha comprobado, y los archivos que suelen cambiar con estos y han quedado igual.
 
 El rol dice a quién confías la misión. *General* hace lo que pides. *Revisión* lee lo que has cambiado y dice qué puede fallar, sin modificar ni ejecutar nada: VYRON comprueba que lo ha leído todo y que los lugares citados existen. *Seguridad* responde a cada alerta de Security Scanner, también sin modificar nada; VYRON nombra las que se quedan sin respuesta. *Arquitectura* dice cómo hacer un cambio, archivo por archivo.
 

@@ -23,6 +23,7 @@ use vyron_understand::change::{
     self, Around, History, Known, MOST_FILES, Reading, Scope, Tests, Touched, Understood,
 };
 use vyron_understand::covered;
+use vyron_understand::habits;
 use vyron_understand::health::{Kind, Step, grade};
 use vyron_understand::last_check::LastCheck;
 
@@ -424,6 +425,7 @@ fn show(
     ui.add_space(4.0);
     score(ui, c, t, colors, wanted);
     secrets(ui, c, on_branch, t, colors, wanted);
+    usual(ui, c, t, colors, wanted);
 
     // The files: those to look at, then the others when asked.
     let notable = c.files.iter().filter(|f| f.stands_out()).count();
@@ -540,6 +542,42 @@ fn secrets(
     }
     if c.secrets.len() > FIRST {
         muted(ui, &fill(t.ph_more, &[&(c.secrets.len() - FIRST)]), colors);
+    }
+}
+
+/// The files the change may have forgotten.
+fn usual(ui: &mut Ui, c: &Understood, t: &'static Strings, colors: &Palette, wanted: &mut Wanted) {
+    if c.usual.is_empty() {
+        return;
+    }
+    ui.add_space(6.0);
+    let title = fill(t.gc_usual, &[&c.usual.len()]);
+    ui.label(
+        RichText::new(title)
+            .strong()
+            .size(12.0)
+            .color(colors.warning),
+    )
+    .on_hover_text(fill(t.gc_usual_help, &[&habits::LAST]));
+    for u in c.usual.iter().take(FIRST) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let place = RichText::new(slash(&u.file)).size(12.0);
+            if ui.link(place).clicked() {
+                wanted.open = Some((u.file.clone(), None));
+            }
+            if u.waiting {
+                wrapped_chip(ui, t.gc_usual_waiting, colors.warning, colors);
+            }
+        });
+        // Its reason holds to it, not to the next one.
+        ui.spacing_mut().item_spacing.y = 1.0;
+        let often = fill(t.gc_usual_with, &[&u.times, &u.of, &name(&u.with)]);
+        muted(ui, &often, colors);
+        ui.add_space(4.0);
+    }
+    if c.usual.len() > FIRST {
+        muted(ui, &fill(t.ph_more, &[&(c.usual.len() - FIRST)]), colors);
     }
 }
 
