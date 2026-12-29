@@ -269,8 +269,15 @@ fr = typographie.francais({
   nouv_toutes: "Toutes les nouveautés"
   nouv_page_titre: "Tout ce que VYRON a appris, rangé par thème."
   nouv_page_lead: "Ouvrez un thème : chaque ligne mène à la page qui montre la fonction."
-  nouv_groupes: [["comprendre" "Comprendre le code"] ["git" "Git et l'intégration continue"] ["ecrire" "Écrire et transformer"] ["confort" "Confort de lecture"] ["fichiers" "Fichiers, onglets et projets"] ["chercher" "Chercher et se déplacer"] ["markdown" "Markdown, tableaux et données"] ["terminal" "Terminal"] ["securite" "Sécurité"] ["ia" "IA"] ["atelier" "Studios et outils"]]
+  nouv_groupes: [["comprendre" "Comprendre le code"] ["git" "Git et l'intégration continue"] ["equipe" "À plusieurs"] ["ecrire" "Écrire et transformer"] ["confort" "Confort de lecture"] ["fichiers" "Fichiers, onglets et projets"] ["chercher" "Chercher et se déplacer"] ["markdown" "Markdown, tableaux et données"] ["terminal" "Terminal"] ["securite" "Sécurité"] ["ia" "IA"] ["atelier" "Studios et outils"]]
   nouveautes: [
+    {icone: "personnes" titre: "Une équipe, sur votre serveur" texte: "Un petit programme à faire tourner chez vous, et l'équipe voit qui est sur le projet, partage ses notes au moment où elles s'écrivent et retrouve ses fichiers fabriqués. VYRON marche aussi bien sans lui." groupe: "equipe" chemin: "/exclusives" ancre: "exclusives" une: true}
+    {icone: "mobile" titre: "La console, dans votre téléphone" texte: "Votre serveur donne une page à l'équipe, sur n'importe quel écran : les projets, les notes, les fichiers. Ajoutez-la à l'écran d'accueil : elle s'ouvre comme une application." groupe: "equipe" chemin: "/exclusives" ancre: "exclusives"}
+    {icone: "bulle" titre: "Répondre à ses agents de loin" texte: "Un agent attend votre accord et vous n'êtes pas devant l'ordinateur : lisez sa demande dans la console, refusez-la, arrêtez-le, ou autorisez une commande une fois. Ce qui pourrait se perdre se décide sur l'ordinateur." groupe: "equipe" chemin: "/exclusives" ancre: "exclusives"}
+    {icone: "engrenage" titre: "Un ordinateur qui travaille pour l'équipe" texte: "Donnez une longue série de tests ou un paquet à un autre ordinateur : il prend le commit, lance l'enchaînement et rend ses lignes et ses fichiers. Il ne prend que les projets que vous avez nommés." groupe: "equipe" chemin: "/exclusives" ancre: "exclusives"}
+    {icone: "cerveau" titre: "Des notes à faire, et leur histoire" texte: "Une note se confie à quelqu'un, se discute et se règle. Histoire dit qui a décidé quoi, ce que la note disait avant, et dans quel commit." groupe: "equipe" chemin: "/exclusives" ancre: "exclusives"}
+    {icone: "branche" titre: "Les demandes de fusion" texte: "Lisez une demande de fusion dans VYRON, commentez une ligne, donnez votre avis, fusionnez : GitHub, GitLab, Gitea et Forgejo." groupe: "git" chemin: "/tools" ancre: "git-marge"}
+    {icone: "prise" titre: "Les agents des autres, dans VYRON" texte: "Choisissez un agent dans la liste publique : VYRON l'installe après votre accord, le fait travailler dans une copie du projet, et vous relisez chaque changement. Deux ont mené une mission entière." groupe: "ia" chemin: "/ai" ancre: "ia"}
     {icone: "curseur" titre: "Aperçu de la définition" texte: "Alt+F12 ouvre sous la ligne une carte avec le code de la définition, en couleurs, la ligne surlignée : vous lisez sans quitter votre fichier. Ouvrir y va, Échap referme." groupe: "comprendre" chemin: "/features" ancre: "editeur"}
     {icone: "branche" titre: "Indexer un seul changement" texte: "Un clic dans la marge, puis « Indexer ce changement » : ces lignes partent dans la prochaine validation, le reste du fichier attend. Le git add -p, sans terminal." groupe: "git" chemin: "/tools" ancre: "git-marge"}
     {icone: "fiole" titre: "Les notebooks Jupyter" texte: "Un fichier .ipynb s'ouvre en cellules : textes en Markdown, code en couleurs. Maj+Entrée exécute avec le Python du projet ; sorties, erreurs et graphiques matplotlib s'affichent dessous, et le fichier reste lisible par Jupyter." groupe: "atelier" chemin: "/features" ancre: "editeur"}
@@ -460,7 +467,7 @@ fr = typographie.francais({
     {icone: "eclair" titre: "Fichiers géants" texte: "Un million de lignes en @million ms, et une limite claire." groupe: "fichiers" une: true chemin: "/performance" ancre: "taille"}
     {icone: "etincelle" titre: "Serveurs de langage" texte: "Erreurs en direct, aide au survol, F12 et F2." groupe: "comprendre" une: true chemin: "/features" ancre: "comprendre"}
     {icone: "curseur" titre: "Plusieurs curseurs" texte: "Ctrl+D, Alt+clic : écrire à dix endroits à la fois." groupe: "ecrire" chemin: "/features" ancre: "editeur"}
-    {icone: "branche" titre: "Git dans la marge" texte: "Chaque changement marqué, l'avant et l'après, annuler." groupe: "git" une: true chemin: "/tools" ancre: "git-marge"}
+    {icone: "branche" titre: "Git dans la marge" texte: "Chaque changement marqué, l'avant et l'après, annuler." groupe: "git" chemin: "/tools" ancre: "git-marge"}
     {icone: "livre" titre: "Guide F1" texte: "50 rubriques et tous les raccourcis, avec une recherche." groupe: "confort" chemin: "/faq" ancre: "guide"}
   ]
   feuille: {
@@ -801,8 +808,15 @@ en = {
   nouv_toutes: "Everything new"
   nouv_page_titre: "Everything VYRON has learned, sorted by theme."
   nouv_page_lead: "Open a theme: each line leads to the page that shows the feature."
-  nouv_groupes: [["comprendre" "Understand the code"] ["git" "Git and continuous integration"] ["ecrire" "Write and transform"] ["confort" "Comfortable reading"] ["fichiers" "Files, tabs and projects"] ["chercher" "Search and move around"] ["markdown" "Markdown, tables and data"] ["terminal" "Terminal"] ["securite" "Security"] ["ia" "AI"] ["atelier" "Studios and tools"]]
+  nouv_groupes: [["comprendre" "Understand the code"] ["git" "Git and continuous integration"] ["equipe" "Together"] ["ecrire" "Write and transform"] ["confort" "Comfortable reading"] ["fichiers" "Files, tabs and projects"] ["chercher" "Search and move around"] ["markdown" "Markdown, tables and data"] ["terminal" "Terminal"] ["securite" "Security"] ["ia" "AI"] ["atelier" "Studios and tools"]]
   nouveautes: [
+    {icone: "personnes" titre: "A team, on your own server" texte: "A small program that runs at your place, and the team sees who is on the project, shares its notes as they are written and finds the files it made. VYRON works just as well without it." groupe: "equipe" chemin: "/exclusives" ancre: "exclusives" une: true}
+    {icone: "mobile" titre: "The console, in your phone" texte: "Your server gives the team a page, on any screen: the projects, the notes, the files. Add it to the home screen: it opens like an application." groupe: "equipe" chemin: "/exclusives" ancre: "exclusives"}
+    {icone: "bulle" titre: "Answer your agents from afar" texte: "An agent waits for your yes and you are not at the computer: read what it asks in the console, refuse it, stop it, or allow a command once. What could be lost is decided on the computer." groupe: "equipe" chemin: "/exclusives" ancre: "exclusives"}
+    {icone: "engrenage" titre: "A computer that works for the team" texte: "Give a long run of tests or a package to another computer: it takes the commit, runs the workflow and gives back its lines and its files. It takes only the projects you named." groupe: "equipe" chemin: "/exclusives" ancre: "exclusives"}
+    {icone: "cerveau" titre: "Notes to do, and their history" texte: "A note is given to someone, talked about and settled. History says who decided what, what the note said before, and in which commit." groupe: "equipe" chemin: "/exclusives" ancre: "exclusives"}
+    {icone: "branche" titre: "Merge requests" texte: "Read a merge request in VYRON, comment on a line, give your opinion, merge: GitHub, GitLab, Gitea and Forgejo." groupe: "git" chemin: "/tools" ancre: "git-marge"}
+    {icone: "prise" titre: "The agents of others, in VYRON" texte: "Choose an agent in the public list: VYRON installs it after your yes, has it work in a copy of the project, and you review each change. Two led a whole mission." groupe: "ia" chemin: "/ai" ancre: "ia"}
     {icone: "curseur" titre: "Peek definition" texte: "Alt+F12 opens under the line a card with the code of the definition, in color, its line lit: you read it without leaving your file. Open goes there, Escape closes it." groupe: "comprendre" chemin: "/features" ancre: "editeur"}
     {icone: "branche" titre: "Stage one change" texte: "A click in the margin, then Stage This Change: those lines go in the next commit, the rest of the file waits. git add -p, without a terminal." groupe: "git" chemin: "/tools" ancre: "git-marge"}
     {icone: "fiole" titre: "Jupyter notebooks" texte: "An .ipynb file opens as cells: texts in Markdown, code in color. Shift+Enter runs it with the Python of the project; outputs, errors and matplotlib charts show below, and the file stays readable by Jupyter." groupe: "atelier" chemin: "/features" ancre: "editeur"}
@@ -992,7 +1006,7 @@ en = {
     {icone: "eclair" titre: "Huge files" texte: "A million lines in @million ms, and a clear limit." groupe: "fichiers" une: true chemin: "/performance" ancre: "taille"}
     {icone: "etincelle" titre: "Language servers" texte: "Live errors, help on hover, F12 and F2." groupe: "comprendre" une: true chemin: "/features" ancre: "comprendre"}
     {icone: "curseur" titre: "Several carets" texte: "Ctrl+D, Alt+click: write in ten places at once." groupe: "ecrire" chemin: "/features" ancre: "editeur"}
-    {icone: "branche" titre: "Git in the margin" texte: "Every change marked, before and after, undo." groupe: "git" une: true chemin: "/tools" ancre: "git-marge"}
+    {icone: "branche" titre: "Git in the margin" texte: "Every change marked, before and after, undo." groupe: "git" chemin: "/tools" ancre: "git-marge"}
     {icone: "livre" titre: "F1 guide" texte: "50 topics and every shortcut, with a search." groupe: "confort" chemin: "/faq" ancre: "guide"}
   ]
   feuille: {
@@ -1333,8 +1347,15 @@ es = {
   nouv_toutes: "Todas las novedades"
   nouv_page_titre: "Todo lo que VYRON ha aprendido, por temas."
   nouv_page_lead: "Abre un tema: cada línea lleva a la página que muestra la función."
-  nouv_groupes: [["comprendre" "Comprender el código"] ["git" "Git e integración continua"] ["ecrire" "Escribir y transformar"] ["confort" "Comodidad de lectura"] ["fichiers" "Archivos, pestañas y proyectos"] ["chercher" "Buscar y moverse"] ["markdown" "Markdown, tablas y datos"] ["terminal" "Terminal"] ["securite" "Seguridad"] ["ia" "IA"] ["atelier" "Estudios y herramientas"]]
+  nouv_groupes: [["comprendre" "Comprender el código"] ["git" "Git e integración continua"] ["equipe" "En equipo"] ["ecrire" "Escribir y transformar"] ["confort" "Comodidad de lectura"] ["fichiers" "Archivos, pestañas y proyectos"] ["chercher" "Buscar y moverse"] ["markdown" "Markdown, tablas y datos"] ["terminal" "Terminal"] ["securite" "Seguridad"] ["ia" "IA"] ["atelier" "Estudios y herramientas"]]
   nouveautes: [
+    {icone: "personnes" titre: "Un equipo, en tu servidor" texte: "Un pequeño programa que funciona en tu casa, y el equipo ve quién está en el proyecto, comparte sus notas mientras se escriben y encuentra los archivos que hizo. VYRON funciona igual de bien sin él." groupe: "equipe" chemin: "/exclusives" ancre: "exclusives" une: true}
+    {icone: "mobile" titre: "La consola, en tu teléfono" texte: "Tu servidor da al equipo una página, en cualquier pantalla: los proyectos, las notas, los archivos. Añádela a la pantalla de inicio: se abre como una aplicación." groupe: "equipe" chemin: "/exclusives" ancre: "exclusives"}
+    {icone: "bulle" titre: "Responder a tus agentes desde lejos" texte: "Un agente espera tu permiso y no estás ante el ordenador: lee lo que pide en la consola, recházalo, detenlo, o permite un comando una vez. Lo que podría perderse se decide en el ordenador." groupe: "equipe" chemin: "/exclusives" ancre: "exclusives"}
+    {icone: "engrenage" titre: "Un ordenador que trabaja para el equipo" texte: "Da una larga serie de tests o un paquete a otro ordenador: toma el commit, lanza el flujo y devuelve sus líneas y sus archivos. Solo toma los proyectos que tú nombraste." groupe: "equipe" chemin: "/exclusives" ancre: "exclusives"}
+    {icone: "cerveau" titre: "Notas por hacer, y su historia" texte: "Una nota se confía a alguien, se comenta y se cierra. Historia dice quién decidió qué, qué decía la nota antes, y en qué commit." groupe: "equipe" chemin: "/exclusives" ancre: "exclusives"}
+    {icone: "branche" titre: "Las solicitudes de fusión" texte: "Lee una solicitud de fusión en VYRON, comenta una línea, da tu opinión, fusiona: GitHub, GitLab, Gitea y Forgejo." groupe: "git" chemin: "/tools" ancre: "git-marge"}
+    {icone: "prise" titre: "Los agentes de otros, en VYRON" texte: "Elige un agente en la lista pública: VYRON lo instala tras tu permiso, lo hace trabajar en una copia del proyecto, y revisas cada cambio. Dos hicieron una misión entera." groupe: "ia" chemin: "/ai" ancre: "ia"}
     {icone: "curseur" titre: "Vistazo a la definición" texte: "Alt+F12 abre bajo la línea una tarjeta con el código de la definición, en colores, con su línea resaltada: lo lees sin salir de tu archivo. Abrir te lleva allí, Escape la cierra." groupe: "comprendre" chemin: "/features" ancre: "editeur"}
     {icone: "branche" titre: "Preparar un solo cambio" texte: "Un clic en el margen y luego Preparar este cambio: esas líneas van a la próxima confirmación, el resto del archivo espera. El git add -p, sin terminal." groupe: "git" chemin: "/tools" ancre: "git-marge"}
     {icone: "fiole" titre: "Los notebooks de Jupyter" texte: "Un archivo .ipynb se abre en celdas: textos en Markdown, código en colores. Mayús+Intro lo ejecuta con el Python del proyecto; salidas, errores y gráficos de matplotlib aparecen debajo, y el archivo sigue legible para Jupyter." groupe: "atelier" chemin: "/features" ancre: "editeur"}
@@ -1524,7 +1545,7 @@ es = {
     {icone: "eclair" titre: "Archivos enormes" texte: "Un millón de líneas en @million ms, y un límite claro." groupe: "fichiers" une: true chemin: "/performance" ancre: "taille"}
     {icone: "etincelle" titre: "Servidores de lenguaje" texte: "Errores en directo, ayuda al pasar el ratón, F12 y F2." groupe: "comprendre" une: true chemin: "/features" ancre: "comprendre"}
     {icone: "curseur" titre: "Varios cursores" texte: "Ctrl+D, Alt+clic: escribir en diez sitios a la vez." groupe: "ecrire" chemin: "/features" ancre: "editeur"}
-    {icone: "branche" titre: "Git en el margen" texte: "Cada cambio marcado, el antes y el después, deshacer." groupe: "git" une: true chemin: "/tools" ancre: "git-marge"}
+    {icone: "branche" titre: "Git en el margen" texte: "Cada cambio marcado, el antes y el después, deshacer." groupe: "git" chemin: "/tools" ancre: "git-marge"}
     {icone: "livre" titre: "Guía F1" texte: "50 temas y todos los atajos, con un buscador." groupe: "confort" chemin: "/faq" ancre: "guide"}
   ]
   feuille: {
