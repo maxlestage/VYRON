@@ -1801,6 +1801,7 @@ mod tests {
         .map(|f| (PathBuf::from(f), 1))
         .collect();
         let graph = Graph {
+            left_out: 0,
             nodes: ["b/src/index.ts", "b/tests/index.test.ts", "b/src/config.ts"]
                 .iter()
                 .map(|f| crate::graph::Node {

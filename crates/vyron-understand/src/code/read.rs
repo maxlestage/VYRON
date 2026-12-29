@@ -77,7 +77,7 @@ pub struct Use {
 }
 
 /// What stands before a name.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum How {
     /// Nothing: `total(…)`.
     Bare,
@@ -554,6 +554,16 @@ pub fn words(rel: &Path, text: &Text, known: &HashSet<&str>) -> Words {
     for n in 0..lines.len() {
         uses(&lines, n, ext, known, &mut out);
     }
+    // The same name, used the same way in the same definition, means the same
+    // thing: the first is enough. A big project has millions of them.
+    let mut seen: HashSet<(usize, &str, &How, bool)> = HashSet::new();
+    let uses = out.uses.iter();
+    let kept: Vec<bool> = uses
+        .map(|u| seen.insert((u.by, &u.name, &u.how, u.called)))
+        .collect();
+    let mut kept = kept.into_iter();
+    out.uses.retain(|_| kept.next().unwrap_or(true));
+    out.uses.shrink_to_fit();
     out
 }
 

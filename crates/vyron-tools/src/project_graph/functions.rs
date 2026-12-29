@@ -11,7 +11,7 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::host::Window;
 use vyron_panel::look::Palette;
-use vyron_understand::code::{Breaks, Code, Reached, Watch};
+use vyron_understand::code::{Breaks, Code, Item, Reached, Watch};
 use vyron_understand::symbols;
 
 /// How many functions found are listed: a search goes on to say more.
@@ -75,12 +75,14 @@ impl Functions {
         let name = name.trim().replace("::", ".");
         let (owner, name) = name.rsplit_once('.').unwrap_or(("", &name));
         let owner = owner.to_lowercase();
+        let query = symbols::Query::new(name);
+        let owned = |i: &Item| owner.is_empty() || i.owner.to_lowercase().ends_with(&owner);
         let mut found: Vec<(u8, usize)> = code
             .items
             .iter()
             .enumerate()
-            .filter(|(_, i)| i.kind != "file" && i.owner.to_lowercase().ends_with(&owner))
-            .filter_map(|(n, i)| Some((symbols::rank(&i.name, name)?, n)))
+            .filter(|(_, i)| i.kind != "file" && owned(i))
+            .filter_map(|(n, i)| Some((query.rank(&i.name)?, n)))
             .collect();
         found.sort_by_key(|(rank, n)| (*rank, code.items[*n].test, *n));
         self.found = found.into_iter().map(|(_, n)| n).collect();

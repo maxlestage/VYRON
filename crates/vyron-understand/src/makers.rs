@@ -464,6 +464,7 @@ mod tests {
     fn shop() -> (PathBuf, Packages) {
         let dir = std::env::temp_dir().join(format!("vyron-makers-{}", std::process::id()));
         let graph = Graph {
+            left_out: 0,
             nodes: [
                 "app/src/main.rs",
                 "core/src/lib.rs",

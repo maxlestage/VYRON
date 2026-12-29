@@ -13,8 +13,9 @@ mod parts;
 
 use crate::test_radar::known_tests;
 use egui::{Color32, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, Ui, Vec2, vec2};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -38,6 +39,24 @@ pub use functions::Functions;
 const MOST_FILE_NODES: usize = 500;
 /// Up to that many dots, each one has its name in the drawing.
 const FEW: usize = 40;
+
+/// How far apart two dots do not push each other any more, in a graph of up
+/// to [`MANY`] of them.
+const FAR: f32 = 500.0;
+/// Above that many dots, each one pushes only its nearest: as many of them,
+/// however big the graph is.
+const MANY: usize = 3_000;
+/// With more links than that, those of what is chosen alone have an arrow:
+/// the others are plain lines, drawn at once.
+const MANY_LINKS: usize = 4_000;
+/// With more links than that, those of what is chosen alone are drawn: all
+/// together, they say nothing and hold the window.
+const MOST_LINKS: usize = 20_000;
+/// How many files a list of links has, and how many cycles or files of a
+/// cycle are shown.
+const LISTED: usize = 200;
+/// The time a frame may take to lay out a big graph.
+const FRAME: Duration = Duration::from_millis(6);
 
 /// A graph laid out: where each dot is, and what is chosen.
 #[derive(Default)]
@@ -67,7 +86,7 @@ impl Layout {
             }
         }
         // The colour: the first two folders.
-        let mut keys: Vec<String> = Vec::new();
+        let mut keys: HashMap<String, usize> = HashMap::new();
         let group = graph
             .nodes
             .iter()
@@ -78,14 +97,8 @@ impl Layout {
                     .take(2)
                     .map(|c| c.as_os_str().to_string_lossy().into_owned())
                     .collect();
-                let key = key.join("/");
-                match keys.iter().position(|k| *k == key) {
-                    Some(i) => i,
-                    None => {
-                        keys.push(key);
-                        keys.len() - 1
-                    }
-                }
+                let next = keys.len();
+                *keys.entry(key.join("/")).or_insert(next)
             })
             .collect::<Vec<_>>();
         // A start on a spiral, group by group: the same graph always
@@ -121,19 +134,18 @@ impl Layout {
             return;
         }
         let k = 80.0_f32;
+        let far = self.far();
         let mut moves = vec![Vec2::ZERO; n];
-        for i in 0..n {
-            for j in (i + 1)..n {
-                let d = self.pos[i] - self.pos[j];
-                let dist2 = d.length_sq().max(1.0);
-                if dist2 > 250_000.0 {
-                    continue; // Far enough not to matter.
-                }
+        self.each_close(|i, j| {
+            let d = self.pos[i] - self.pos[j];
+            let dist2 = d.length_sq().max(1.0);
+            // Farther, it does not matter.
+            if dist2 <= far * far {
                 let push = d * (k * k / dist2);
                 moves[i] += push;
                 moves[j] -= push;
             }
-        }
+        });
         for &(a, b) in &self.graph.edges {
             let d = self.pos[a] - self.pos[b];
             let pull = d * (d.length() / k);
@@ -154,6 +166,40 @@ impl Layout {
             }
         }
         self.heat *= 0.97;
+    }
+
+    /// How far apart two dots push each other.
+    fn far(&self) -> f32 {
+        let many = self.pos.len().max(MANY) as f32;
+        FAR * (MANY as f32 / many).sqrt()
+    }
+
+    /// Tells the pairs of dots that may be near enough to push each other,
+    /// each once, always in the same order: those of a same square, and of
+    /// two that touch. A big graph has far too many others.
+    fn each_close(&self, mut tell: impl FnMut(usize, usize)) {
+        let far = self.far();
+        let square = |p: &Vec2| ((p.x / far).floor() as i32, (p.y / far).floor() as i32);
+        let mut squares: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
+        for (i, p) in self.pos.iter().enumerate() {
+            squares.entry(square(p)).or_default().push(i);
+        }
+        let squares: Vec<((i32, i32), Vec<usize>)> = squares.into_iter().collect();
+        for (n, ((x, y), here)) in squares.iter().enumerate() {
+            for (at, i) in here.iter().enumerate() {
+                here[at + 1..].iter().for_each(|j| tell(*i, *j));
+            }
+            // Those before have seen this one.
+            for side in [(*x, y + 1), (x + 1, y - 1), (x + 1, *y), (x + 1, y + 1)] {
+                let after = &squares[n + 1..];
+                let Ok(there) = after.binary_search_by_key(&side, |(at, _)| *at) else {
+                    continue;
+                };
+                for i in here {
+                    after[there].1.iter().for_each(|j| tell(*i, *j));
+                }
+            }
+        }
     }
 
     /// The box around all the dots.
@@ -267,6 +313,18 @@ impl GraphState {
         let around = self.around.reading() || self.around.reading_making();
         let parts = self.parts.reading();
         self.reading() || self.code_job.is_some() || self.shown.reading() || around || parts
+    }
+
+    /// What to say of a project too big to be read whole.
+    fn left_out(&self, t: &Strings) -> Option<String> {
+        let files = self.files.as_ref()?;
+        let code = self.functions.code.as_ref();
+        let (read, left) = match code.filter(|c| c.left_out > files.left_out) {
+            Some(code) => (code.files.len(), code.left_out),
+            None => (files.nodes.len(), files.left_out),
+        };
+        let count = |n: usize| t.count(n);
+        (left > 0).then(|| fill(t.pg_cut, &[&count(read), &count(read + left)]))
     }
 
     /// Lays out the graph of the files, or of their folders.
@@ -495,9 +553,13 @@ fn window(
             } else {
                 t.pg_summary
             },
-            &[&l.graph.nodes.len(), &l.graph.edges.len()],
+            &[&t.count(l.graph.nodes.len()), &t.count(l.graph.edges.len())],
         ),
         None => String::new(),
+    };
+    let subtitle = match me.left_out(t) {
+        Some(said) => format!("{subtitle} · {said}"),
+        None => subtitle,
     };
     let g = &mut *me;
     let header = modal::show(
@@ -646,10 +708,14 @@ fn canvas(
     let Some(layout) = &mut g.layout else {
         return;
     };
-    // More steps a frame for a small graph: it calms down sooner.
-    let steps = (4_000 / layout.pos.len().max(1)).clamp(3, 30);
-    for _ in 0..steps {
+    // More steps a frame for a small graph: it calms down sooner. A big one
+    // never holds the window: what is left is for the next frames.
+    let start = Instant::now();
+    for _ in 0..(4_000 / layout.pos.len().max(1)).clamp(3, 30) {
         layout.step();
+        if start.elapsed() > FRAME {
+            break;
+        }
     }
     if g.fit {
         let b = layout.bounds();
@@ -737,6 +803,11 @@ fn canvas(
         None => HashSet::new(),
     };
     let faint = mix(colors.surface, colors.text_muted, 0.28);
+    let links = layout.graph.edges.len();
+    let (many, hidden) = (links > MANY_LINKS, links > MOST_LINKS);
+    let mut plain = egui::Mesh::default();
+    let under = painter.add(egui::Shape::Noop);
+    let mut over = Vec::new();
     for &(a, b) in &layout.graph.edges {
         let cycle = layout.cycle_of[a].is_some() && layout.cycle_of[a] == layout.cycle_of[b];
         let (color, width) = match focus {
@@ -748,22 +819,58 @@ fn canvas(
         };
         let pa = to_screen(layout.pos[a]);
         let pb = to_screen(layout.pos[b]);
+        if !rect.intersects(Rect::from_two_pos(pa, pb)) {
+            continue;
+        }
         let dir = (pb - pa).normalized();
+        if many && focus.is_none_or(|f| f != a && f != b) {
+            if hidden {
+                continue;
+            }
+            let half = vec2(-dir.y, dir.x) * (width / 2.0);
+            let first = plain.vertices.len() as u32;
+            for corner in [pa - half, pa + half, pb + half, pb - half] {
+                plain.colored_vertex(corner, color);
+            }
+            plain.add_triangle(first, first + 1, first + 2);
+            plain.add_triangle(first, first + 2, first + 3);
+            continue;
+        }
         let end = pb - dir * (layout.radius(b) * g.zoom + 2.0);
-        painter.line_segment([pa, end], Stroke::new(width, color));
+        // Those of what is chosen go over the other dots.
+        let mut add = |shape| match focus {
+            Some(f) if f == a || f == b => over.push(shape),
+            _ => _ = painter.add(shape),
+        };
+        add(egui::Shape::line_segment(
+            [pa, end],
+            Stroke::new(width, color),
+        ));
         if g.zoom > 0.5 || focus.is_some_and(|f| f == a || f == b) {
             let side = vec2(-dir.y, dir.x) * 3.5;
-            painter.add(egui::Shape::convex_polygon(
+            add(egui::Shape::convex_polygon(
                 vec![end, end - dir * 7.0 + side, end - dir * 7.0 - side],
                 color,
                 Stroke::NONE,
             ));
         }
     }
+    painter.set(under, egui::Shape::mesh(plain));
     let font = egui::FontId::proportional(11.0);
     let busy = g.around.busy(g.by_folder);
     let hot = g.around.hot(g.by_folder);
-    for i in 0..layout.pos.len() {
+    // What is chosen and what it is linked to come last: their names would
+    // be under the other dots.
+    let (mut last, others): (Vec<usize>, Vec<usize>) =
+        (0..layout.pos.len()).partition(|i| near.contains(i));
+    last.sort_by_key(|i| Some(*i) == focus);
+    let mut over = Some(over);
+    for i in others.into_iter().chain(last) {
+        if near.contains(&i)
+            && let Some(links) = over.take()
+        {
+            painter.extend(links);
+        }
         let p = to_screen(layout.pos[i]);
         if !rect.expand(30.0).contains(p) {
             continue;
@@ -844,6 +951,12 @@ fn canvas(
             );
         }
     }
+    if hidden && focus.is_none() {
+        let said = fill(t.pg_too_many, &[&t.count(links)]);
+        let at = rect.left_bottom() + vec2(12.0, -10.0);
+        let size = egui::FontId::proportional(12.0);
+        painter.text(at, egui::Align2::LEFT_BOTTOM, said, size, colors.text_muted);
+    }
     if let Some(i) = hover {
         let node = &layout.graph.nodes[i];
         response
@@ -852,6 +965,14 @@ fn canvas(
                 ui.label(RichText::new(place(&node.file, t)).strong());
                 ui.label(fill(t.pg_lines, &[&node.lines]));
             });
+    }
+}
+
+/// How many others a list too long has.
+fn more_of(ui: &mut Ui, more: usize, t: &Strings, colors: &Palette) {
+    if more > 0 {
+        let said = fill(t.pg_more, &[&t.count(more)]);
+        ui.label(RichText::new(said).size(12.0).color(colors.text_muted));
     }
 }
 
@@ -937,11 +1058,13 @@ fn side_panel(
                     ] {
                         ui.add_space(6.0);
                         ui.label(RichText::new(title).color(color).strong());
-                        for i in list {
+                        let more = list.len().saturating_sub(LISTED);
+                        for i in list.into_iter().take(LISTED) {
                             if ui.link(RichText::new(name(i)).size(12.0)).clicked() {
                                 pick = Some(i);
                             }
                         }
+                        more_of(ui, more, t, colors);
                     }
                     if let Some(code) = &g.functions.code
                         && let node = &layout.graph.nodes[s].file
@@ -997,12 +1120,12 @@ fn side_panel(
                         .size(11.5)
                         .color(colors.text_muted),
                 );
-                for c in cycles {
+                for c in cycles.iter().take(LISTED) {
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
                         // All of a height, the first row as the others.
                         ui.spacing_mut().interact_size.y = 0.0;
-                        for &i in c {
+                        for &i in c.iter().take(LISTED) {
                             let n = layout.graph.nodes[i].file.file_name().map_or_else(
                                 || t.rw_root.to_owned(),
                                 |n| n.to_string_lossy().into_owned(),
@@ -1015,7 +1138,9 @@ fn side_panel(
                             }
                         }
                     });
+                    more_of(ui, c.len().saturating_sub(LISTED), t, colors);
                 }
+                more_of(ui, cycles.len().saturating_sub(LISTED), t, colors);
             }
         });
     if let Some(i) = pick {
@@ -1048,13 +1173,15 @@ mod tests {
     use vyron_panel::fake::Fake;
     use vyron_understand::graph::Node;
 
+    fn node(file: &str) -> Node {
+        let file = PathBuf::from(file);
+        Node { file, lines: 50 }
+    }
+
     #[test]
     fn the_layout_calms_down_and_keeps_linked_files_close() {
-        let node = |f: &str| Node {
-            file: PathBuf::from(f),
-            lines: 50,
-        };
         let graph = Graph {
+            left_out: 0,
             nodes: vec![node("a.rs"), node("b.rs"), node("c.rs"), node("d.rs")],
             edges: vec![(0, 1), (1, 2)],
         };
@@ -1066,6 +1193,77 @@ mod tests {
         let d = |a: usize, b: usize| (l.pos[a] - l.pos[b]).length();
         assert!(d(0, 1) < d(0, 3), "linked files are closer");
         assert!(l.pos.iter().all(|p| p.x.is_finite() && p.y.is_finite()));
+    }
+
+    #[test]
+    fn the_dots_that_push_each_other_are_all_told_and_each_once() {
+        let nodes = (0..900).map(|i| node(&format!("{i}.rs"))).collect();
+        let mut layout = Layout::new(Graph {
+            nodes,
+            ..Graph::default()
+        });
+        // Wide enough for many squares, on both sides of zero.
+        layout.pos.iter_mut().for_each(|p| *p *= 2.5);
+        let mut told: Vec<(usize, usize)> = Vec::new();
+        layout.each_close(|i, j| told.push((i.min(j), i.max(j))));
+        let count = told.len();
+        told.sort_unstable();
+        told.dedup();
+        assert_eq!(told.len(), count, "a pair is told twice");
+        let told: HashSet<(usize, usize)> = told.into_iter().collect();
+        let mut near = 0;
+        for i in 0..900 {
+            for j in i + 1..900 {
+                if (layout.pos[i] - layout.pos[j]).length() <= FAR {
+                    near += 1;
+                    assert!(told.contains(&(i, j)), "{i} and {j} are close");
+                }
+            }
+        }
+        assert!(near > 900 && count < 900 * 899 / 2, "{near} of {count}");
+    }
+
+    #[test]
+    fn a_project_too_big_says_what_was_read() {
+        let folder = Folder::with(&[("src/a.ts", "import './b';\n"), ("src/b.ts", "")]);
+        let mut stage = Stage::<GraphState>::open(Fake::on(&folder.0));
+        stage.wait(|p| !p.view.is_busy());
+        stage.assert_shows(&["2 files · 1 link"]);
+        stage.assert_hides(&["too big"]);
+        stage.view().files.as_mut().unwrap().left_out = 20_000;
+        stage.draw();
+        stage.assert_shows(&["2 files · 1 link · project too big: 2 files read out of 20,002"]);
+        // Its files of the languages with functions alone are more.
+        stage.view().functions.code.as_mut().unwrap().left_out = 30_000;
+        stage.draw();
+        stage.assert_shows(&["2 files read out of 30,002"]);
+    }
+
+    #[test]
+    fn a_huge_graph_draws_the_links_of_what_is_chosen() {
+        let folder = Folder::with(&[("a.ts", ""), ("b.ts", "")]);
+        let mut stage = Stage::<GraphState>::open(Fake::on(&folder.0));
+        stage.wait(|p| !p.view.is_busy());
+        let hidden = "20,503 links: too many to draw them all. Pick something to see its own.";
+        // Each uses all those written before it.
+        let nodes = (0..203).map(|i| node(&format!("f{i:03}.ts"))).collect();
+        let edges = (0..203).flat_map(|a| (0..a).map(move |b| (a, b))).collect();
+        stage.view().layout = Some(Layout::new(Graph {
+            nodes,
+            edges,
+            left_out: 0,
+        }));
+        stage.draw();
+        stage.assert_shows(&[hidden]);
+        stage.view().selected = Some(202);
+        stage.draw();
+        stage.assert_hides(&["too many"]);
+        stage.assert_shows(&["Uses (202)"]);
+        stage.view().selected = None;
+        let layout = stage.view().layout.as_mut().unwrap();
+        layout.graph.edges.truncate(MOST_LINKS);
+        stage.draw();
+        stage.assert_hides(&["too many"]);
     }
 
     #[test]

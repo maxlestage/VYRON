@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 use vyron_filesystem::Exclude;
-use vyron_understand::code;
+use vyron_understand::{code, graph};
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -15,7 +15,10 @@ fn main() {
     let name = args.next();
     let start = Instant::now();
     let exclude = Exclude::new(&[".git", "target", "node_modules"]);
-    let code = code::build(Path::new(&root), &exclude, &AtomicBool::new(false));
+    let (root, go_on) = (Path::new(&root), AtomicBool::new(false));
+    let graph = graph::build(root, &exclude, &go_on);
+    let files = start.elapsed();
+    let code = code::of_graph(root, &graph, &exclude, &go_on);
     let took = start.elapsed();
     let place = |n: usize| {
         let i = &code.items[n];
@@ -25,8 +28,16 @@ fn main() {
         None => {
             let sure = code.links.iter().filter(|l| l.sure).count();
             let tests = code.items.iter().filter(|i| i.test).count();
+            let folders = graph.by_folder().0;
             println!(
-                "{} files, {} definitions, {tests} tests, {} links ({sure} sure), {took:?}",
+                "{} files with {} links, in {} folders with {}",
+                graph.nodes.len(),
+                graph.edges.len(),
+                folders.nodes.len(),
+                folders.edges.len()
+            );
+            println!(
+                "{} files, {} definitions, {tests} tests, {} links ({sure} sure), {took:?}, the files alone {files:?}",
                 code.files.len(),
                 code.items.len() - code.files.len(),
                 code.links.len()

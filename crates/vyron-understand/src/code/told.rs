@@ -18,10 +18,11 @@ pub fn told(code: &Code, name: &str, under: impl Fn(&str) -> bool) -> Option<Str
     let name = name.trim().replace("::", ".");
     let last = name.rsplit('.').next().unwrap_or(&name);
     let owner = name.strip_suffix(last).unwrap_or("").trim_end_matches('.');
+    let query = symbols::Query::new(last);
     let rank = |n: &usize| {
         let item = &code.items[*n];
         let known = item.kind != "file" && !item.test && under(&code.path_of(*n));
-        symbols::rank(&item.name, last).filter(|r| known && *r <= 1)
+        query.rank(&item.name).filter(|r| known && *r <= 1)
     };
     let all: Vec<usize> = (0..code.items.len())
         .filter(|n| rank(n).is_some())
@@ -52,6 +53,12 @@ pub fn told(code: &Code, name: &str, under: impl Fn(&str) -> bool) -> Option<Str
         text.push_str(
             "\n\n(?) may be another of the same name: read the line before relying on it.",
         );
+    }
+    if code.left_out > 0 {
+        text.push_str(&format!(
+            "\n\nThe project is too large to be read whole: {} files were left out, and may use it too.",
+            code.left_out
+        ));
     }
     Some(text)
 }

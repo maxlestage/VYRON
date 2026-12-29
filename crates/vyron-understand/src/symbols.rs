@@ -240,10 +240,13 @@ pub fn knows(path: &str) -> bool {
 /// Whether two files are in languages that use the definitions of one
 /// another.
 pub fn alike(one: &str, other: &str) -> bool {
-    match (patterns(one), patterns(other)) {
-        (Some(one), Some(other)) => std::ptr::eq(one, other),
-        _ => false,
-    }
+    family(one).is_some_and(|one| family(other) == Some(one))
+}
+
+/// The languages a file is [`alike`] with, as one number: the same for all
+/// their files. None for a file that is not read.
+pub(crate) fn family(path: &str) -> Option<usize> {
+    patterns(path).map(|all| all.as_ptr().addr())
 }
 
 /// The definitions of a file, in their order.
@@ -296,7 +299,10 @@ fn each(
         if line.len() > 2000 {
             continue;
         }
-        if go && let Some(c) = GO_GROUP.regex.captures(line) {
+        if go
+            && GO_GROUP.regex.is_match(line)
+            && let Some(c) = GO_GROUP.regex.captures(line)
+        {
             group = c.get(1).map(|m| m.as_str());
             continue;
         }
@@ -311,6 +317,11 @@ fn each(
             None => patterns,
         };
         for p in patterns {
+            // Most lines define nothing, and saying so alone is far quicker
+            // than looking for where each part of the pattern is.
+            if !p.regex.is_match(line) {
+                continue;
+            }
             let Some(c) = p.regex.captures(line) else {
                 continue;
             };
@@ -332,24 +343,60 @@ fn each(
 
 /// How well a name answers a query: lower is better; none when it does not.
 pub fn rank(name: &str, query: &str) -> Option<u8> {
-    if query.is_empty() {
-        return Some(3);
+    Query::new(query).rank(name)
+}
+
+/// A query made ready to be asked of many names: a big project has hundreds
+/// of thousands of them.
+pub struct Query {
+    text: String,
+    low: String,
+}
+
+impl Query {
+    /// The query as it is written.
+    pub fn new(text: &str) -> Query {
+        Query {
+            text: text.to_owned(),
+            low: text.to_lowercase(),
+        }
     }
-    if name == query {
-        return Some(0);
+
+    /// How well a name answers it, as [`rank`] says.
+    pub fn rank(&self, name: &str) -> Option<u8> {
+        if self.text.is_empty() {
+            return Some(3);
+        }
+        if name == self.text {
+            return Some(0);
+        }
+        // Most names are plain letters: no copy is made of them.
+        let (found, same) = match name.is_ascii() && self.low.is_ascii() {
+            true => {
+                let (n, q) = (name.as_bytes(), self.low.as_bytes());
+                let mut starts = n.windows(q.len());
+                let found = starts.position(|part| part.eq_ignore_ascii_case(q));
+                (found, n.len() == q.len())
+            }
+            false => {
+                let low = name.to_lowercase();
+                (low.find(&self.low), low.len() == self.low.len())
+            }
+        };
+        match found {
+            Some(0) if same => Some(1),
+            Some(0) => Some(2),
+            Some(_) => Some(3),
+            None => letters(name).eq(letters(&self.low)).then_some(1),
+        }
     }
-    let (n, q) = (name.to_lowercase(), query.to_lowercase());
-    if n == q {
-        Some(1)
-    } else if n.starts_with(&q) {
-        Some(2)
-    } else if n.contains(&q) {
-        Some(3)
-    } else if n.replace('_', "") == q.replace('_', "") {
-        Some(1)
-    } else {
-        None
-    }
+}
+
+/// The letters of a name, without its `_` and its capitals.
+fn letters(name: &str) -> impl Iterator<Item = char> + '_ {
+    name.chars()
+        .filter(|c| *c != '_')
+        .flat_map(char::to_lowercase)
 }
 
 #[cfg(test)]
@@ -475,5 +522,11 @@ mod tests {
         assert_eq!(rank("parse_value", "parse"), Some(2));
         assert_eq!(rank("reparse", "parse"), Some(3));
         assert_eq!(rank("value", "parse"), None);
+        // `_` says nothing, capitals neither, and an empty query takes all.
+        assert_eq!(rank("ParseValue", "parse_value"), Some(1));
+        assert_eq!(rank("parse_value", "parseValue"), Some(1));
+        assert_eq!(rank("parse_value", "parseval"), None);
+        assert_eq!(rank("Écrire", "écrire"), Some(1));
+        assert_eq!(rank("anything", ""), Some(3));
     }
 }

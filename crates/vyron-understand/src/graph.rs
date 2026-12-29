@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use vyron_filesystem::exclude::Exclude;
+use vyron_filesystem::project::several;
 
 /// A file of the graph.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +28,8 @@ pub struct Graph {
     pub nodes: Vec<Node>,
     /// `(a, b)`: the file `a` uses the file `b`. Each once.
     pub edges: Vec<(usize, usize)>,
+    /// How many files were left out, past [`MOST_FILES`].
+    pub left_out: usize,
 }
 
 impl Graph {
@@ -78,6 +81,7 @@ impl Graph {
             Graph {
                 nodes: folders,
                 edges,
+                left_out: self.left_out,
             },
             of,
         )
@@ -159,8 +163,9 @@ const NEVER_READ: &[&str] = &[
     "target",
 ];
 
-/// The most files in a graph.
-pub const MOST_FILES: usize = 3_000;
+/// The most files in a graph: read in a few seconds, with less than 2 GB of
+/// memory for their functions.
+pub const MOST_FILES: usize = 20_000;
 
 /// Whether a file is one of the graph: of a language read, and not written by
 /// a tool.
@@ -172,21 +177,26 @@ pub(crate) fn is_followed(file: &Path) -> bool {
 /// Reads the project in `root`: its files of code and what each uses.
 /// Blocks: run it on a thread.
 pub fn build(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Graph {
+    of_first(root, MOST_FILES, exclude, cancel)
+}
+
+/// The same, of its first files.
+fn of_first(root: &Path, most: usize, exclude: &Exclude, cancel: &AtomicBool) -> Graph {
     let (files, _) = vyron_filesystem::project::list_files(root, exclude, cancel);
     let go_modules = crate::go::modules(root, &files);
     let rythme = rythme_projects(root, &files);
-    let files: Vec<PathBuf> = files
+    let mut files: Vec<PathBuf> = files
         .into_iter()
         .filter(|f| {
-            f.extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| READ.contains(&e))
+            is_followed(f)
                 && !f
                     .components()
                     .any(|c| NEVER_READ.contains(&c.as_os_str().to_string_lossy().as_ref()))
         })
-        .take(MOST_FILES)
         .collect();
+    let left_out = files.len().saturating_sub(most);
+    files.truncate(most);
+    let packages = go_packages(&files);
     let set: HashSet<&Path> = files.iter().map(PathBuf::as_path).collect();
     let crates = rust_crates(root);
     let index: HashMap<&Path, usize> = files
@@ -194,36 +204,37 @@ pub fn build(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Graph {
         .enumerate()
         .map(|(i, f)| (f.as_path(), i))
         .collect();
-    let mut graph = Graph::default();
-    let mut edges = HashSet::new();
-    for (i, rel) in files.iter().enumerate() {
-        if cancel.load(Ordering::Relaxed) {
-            break;
-        }
+    let read = several(&files, cancel, |rel| {
         let text = std::fs::read_to_string(root.join(rel)).unwrap_or_default();
-        graph.nodes.push(Node {
-            file: rel.clone(),
-            lines: text.lines().count(),
-        });
         let ext = rel.extension().and_then(|e| e.to_str()).unwrap_or_default();
         let used: Vec<PathBuf> = match ext {
             "rs" => rust_uses(rel, &text, &crates, &set),
             "py" => python_uses(rel, &text, &set),
             "ry" => rythme_uses(rel, &text, &rythme, &set),
-            "go" => go_uses(rel, &text, &go_modules, &files),
+            "go" => go_uses(rel, &text, &go_modules, &packages),
             "c" | "h" | "cc" | "cpp" | "hpp" | "cxx" => c_uses(rel, &text, &set),
             _ => js_uses(rel, &text, &set),
         };
-        for u in used {
-            if let Some(&j) = index.get(u.as_path())
-                && j != i
-            {
-                edges.insert((i, j));
-            }
-        }
+        let used = used.iter().filter_map(|u| index.get(u.as_path()).copied());
+        let mut used: Vec<usize> = used.collect();
+        used.sort_unstable();
+        used.dedup();
+        Some((text.lines().count(), used))
+    });
+    // Stopped, some of the files are missing: their numbers mean nothing.
+    if cancel.load(Ordering::Relaxed) || read.len() != files.len() {
+        return Graph::default();
     }
-    graph.edges = edges.into_iter().collect();
-    graph.edges.sort_unstable();
+    let mut graph = Graph {
+        left_out,
+        ..Graph::default()
+    };
+    for (i, (file, (lines, used))) in files.iter().zip(read).enumerate() {
+        let file = file.clone();
+        graph.nodes.push(Node { file, lines });
+        let used = used.into_iter().filter(|j| *j != i);
+        graph.edges.extend(used.map(|j| (i, j)));
+    }
     graph
 }
 
@@ -788,11 +799,25 @@ fn python_uses(rel: &Path, text: &str, set: &HashSet<&Path>) -> Vec<PathBuf> {
 
 static GO_IMPORT: LazyLock<Regex> = LazyLock::new(|| crate::pattern::fixed(r#""([^"\n]+)""#));
 
+/// The files of each package of Go, by its folder, without those of its
+/// tests.
+fn go_packages(files: &[PathBuf]) -> HashMap<&Path, Vec<&PathBuf>> {
+    let mut packages: HashMap<&Path, Vec<&PathBuf>> = HashMap::new();
+    for file in files {
+        let go = file.extension().is_some_and(|e| e == "go");
+        if go && !file.to_string_lossy().ends_with("_test.go") {
+            let folder = file.parent().unwrap_or(Path::new(""));
+            packages.entry(folder).or_default().push(file);
+        }
+    }
+    packages
+}
+
 fn go_uses(
     rel: &Path,
     text: &str,
     modules: &[crate::go::Module],
-    files: &[PathBuf],
+    packages: &HashMap<&Path, Vec<&PathBuf>>,
 ) -> Vec<PathBuf> {
     // The import lines: `import "x"` and the block `import ( … )`.
     let mut specs = Vec::new();
@@ -823,16 +848,8 @@ fn go_uses(
         if dir == own_dir {
             continue;
         }
-        out.extend(
-            files
-                .iter()
-                .filter(|f| {
-                    f.parent() == Some(dir.as_path())
-                        && f.extension().is_some_and(|e| e == "go")
-                        && !f.to_string_lossy().ends_with("_test.go")
-                })
-                .cloned(),
-        );
+        let package = packages.get(dir.as_path()).into_iter().flatten();
+        out.extend(package.map(|file| (*file).clone()));
     }
     out
 }
@@ -942,6 +959,28 @@ mod tests {
         // What a crate gives of another comes from it.
         assert!(has(&g, "app/examples/show.rs", "core/src/text.rs"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_project_too_big_says_how_many_files_are_left_out() {
+        let root = project(&[
+            ("a.py", "import c\nimport b\nimport d\n"),
+            ("b.py", ""),
+            ("c.py", "import b\n"),
+            ("d.py", ""),
+            ("notes.md", "not code\n"),
+        ]);
+        let read = |most| of_first(&root, most, &Exclude::default(), &AtomicBool::new(false));
+        let whole = read(4);
+        assert_eq!((whole.nodes.len(), whole.left_out), (4, 0));
+        assert_eq!(whole.edges, [(0, 1), (0, 2), (0, 3), (2, 1)]);
+        let cut = read(3);
+        assert_eq!((cut.nodes.len(), cut.left_out), (3, 1));
+        assert_eq!(cut.edges, [(0, 1), (0, 2), (2, 1)]);
+        assert_eq!(cut.by_folder().0.left_out, 1);
+        // Stopped, it gives nothing rather than wrong numbers.
+        let stopped = build(&root, &Exclude::default(), &AtomicBool::new(true));
+        assert!(stopped.nodes.is_empty() && stopped.edges.is_empty());
     }
 
     #[test]

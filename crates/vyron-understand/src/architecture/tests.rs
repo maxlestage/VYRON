@@ -26,6 +26,7 @@ fn graph(lines: &[&str]) -> Graph {
         lines: 10,
     };
     Graph {
+        left_out: 0,
         nodes: names.iter().map(node).collect(),
         edges,
     }
@@ -170,6 +171,7 @@ fn whatever_the_project_the_changes_open_its_circles_and_make_none() {
         edges.sort_unstable();
         edges.dedup();
         let one = Architecture::of(&Graph {
+            left_out: 0,
             nodes: (0..files).map(node).collect(),
             edges,
         });
@@ -258,4 +260,21 @@ fn a_file_to_move_may_be_all_that_a_circle_needs() {
     assert_eq!(shop.measures().circles, 1);
     assert_eq!(said(&shop), ["move clients/sheet.ts to mail (1)"]);
     assert_eq!(shop.with(&shop.changes()).measures().circles, 0);
+}
+
+/// Each link taken away used to read the whole project again: twenty
+/// seconds for the 1,800 parts of an editor.
+#[test]
+fn a_circle_of_a_thousand_parts_is_opened() {
+    let count = 1_000;
+    let part = |n: usize| format!("part{:04}/a.go", n % count);
+    let round = (0..count).map(|n| format!("{} > {}, {}", part(n), part(n + 1), part(n + 2)));
+    let round: Vec<String> = round.collect();
+    let round: Vec<&str> = round.iter().map(String::as_str).collect();
+    let project = of(&round);
+    assert_eq!(project.measures().circles, 1);
+    let changes = project.changes();
+    assert_eq!(project.with(&changes).measures().circles, 0);
+    // The one who jumps over the cut, and the two that cross it.
+    assert!((3..=count).contains(&changes.len()), "{}", changes.len());
 }

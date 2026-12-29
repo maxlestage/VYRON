@@ -97,6 +97,8 @@ pub struct Code {
     pub items: Vec<Item>,
     /// The links, in the order of the definitions that use.
     pub links: Vec<Link>,
+    /// How many files were left out, past [`crate::graph::MOST_FILES`].
+    pub left_out: usize,
     /// For each definition, those of the links that lead to it.
     to: Vec<Vec<usize>>,
     /// The functions that give each type, where their language says it.
@@ -104,7 +106,7 @@ pub struct Code {
 }
 
 impl Code {
-    fn new(files: Vec<PathBuf>, joined: meaning::Joined) -> Code {
+    fn new(files: Vec<PathBuf>, left_out: usize, joined: meaning::Joined) -> Code {
         let meaning::Joined {
             items,
             links,
@@ -118,6 +120,7 @@ impl Code {
             files,
             items,
             links,
+            left_out,
             to,
             givers,
         }
@@ -274,7 +277,9 @@ pub fn build(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Code {
 
 /// The same, with the graph of its files already read.
 pub fn of_graph(root: &Path, graph: &Graph, exclude: &Exclude, cancel: &AtomicBool) -> Code {
-    let files = files(root, graph, exclude, cancel);
+    let mut files = files(root, graph, exclude, cancel);
+    let more = files.len().saturating_sub(crate::graph::MOST_FILES);
+    files.truncate(crate::graph::MOST_FILES);
     let numbers: Vec<usize> = (0..files.len()).collect();
     let read = several(&numbers, cancel, |n| {
         Some((*n, read::file(root, &files[*n])))
@@ -285,11 +290,19 @@ pub fn of_graph(root: &Path, graph: &Graph, exclude: &Exclude, cancel: &AtomicBo
         Some((*n, read::words(&files[*n], &texts[*n], &known)))
     });
     let words: Vec<read::Words> = in_order(files.len(), words);
+    drop(texts);
     if cancel.load(Ordering::Relaxed) {
         return Code::default();
     }
-    let joined = meaning::join(&files, words, graph, crate::graph::crate_roots(root));
-    Code::new(files, joined)
+    let joined = meaning::join(
+        &files,
+        words,
+        graph,
+        crate::graph::crate_roots(root),
+        cancel,
+    );
+    // Those the graph left out are not in the list.
+    Code::new(files, graph.left_out + more, joined)
 }
 
 /// The files of the graph, and those of the languages it does not follow
@@ -302,7 +315,6 @@ fn files(root: &Path, graph: &Graph, exclude: &Exclude, cancel: &AtomicBool) -> 
         let read = crate::symbols::knows(&path) && !vyron_filesystem::is_private(&path);
         read && (followed.contains(f.as_path()) || !crate::graph::is_followed(f))
     });
-    files.truncate(crate::graph::MOST_FILES);
     files
 }
 

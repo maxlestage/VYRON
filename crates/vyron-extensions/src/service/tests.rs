@@ -268,9 +268,12 @@ fn serve(answer: Vec<u8>) -> (String, std::thread::JoinHandle<String>) {
         let (mut stream, _) = listener.accept().unwrap();
         let mut seen = Vec::new();
         let mut some = [0u8; 1024];
-        while !String::from_utf8_lossy(&seen).ends_with("milk")
-            && !(seen.starts_with(b"GET") && seen.ends_with(b"\r\n\r\n"))
-        {
+        let whole = |seen: &[u8]| {
+            let text = String::from_utf8_lossy(seen).to_ascii_lowercase();
+            let bare = text.starts_with("get") || text.contains("\r\ncontent-length: 0\r\n");
+            text.ends_with("milk") || (bare && text.ends_with("\r\n\r\n"))
+        };
+        while !whole(&seen) {
             let n = stream.read(&mut some).unwrap();
             assert_ne!(n, 0, "{}", String::from_utf8_lossy(&seen));
             seen.extend_from_slice(&some[..n]);
@@ -313,6 +316,19 @@ fn a_request_goes_as_it_is_and_a_redirect_is_not_followed() {
     assert!(seen.starts_with("post /v1/notes "), "{seen}");
     assert!(seen.contains("x-api-key: shop-key-1234"), "{seen}");
     assert!(seen.contains("content-type: text/plain"), "{seen}");
+}
+
+#[test]
+fn a_request_without_a_body_says_so() {
+    let answer = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+    for method in ["POST", "PUT", "PATCH"] {
+        let (address, seen) = serve(answer.to_vec());
+        let got = ask(&here(), &ready(method, address, None)).unwrap();
+        assert_eq!(got.body, "ok");
+        let seen = seen.join().unwrap().to_ascii_lowercase();
+        assert!(seen.contains("\r\ncontent-length: 0\r\n"), "{seen}");
+        assert!(!seen.contains("transfer-encoding"), "{seen}");
+    }
 }
 
 #[test]

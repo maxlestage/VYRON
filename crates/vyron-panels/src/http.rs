@@ -498,7 +498,10 @@ pub fn send(ready: &Ready) -> Result<Response, String> {
         builder = builder.header(k.as_str(), v.as_str());
     }
     let started = Instant::now();
-    let answer = if ready.body.is_empty() {
+    // A server expects a body from these three: told that it is empty, it does
+    // not wait for one, and none refuses a request sent in pieces for nothing.
+    let expected = ["POST", "PUT", "PATCH"].contains(&ready.method.as_str());
+    let answer = if ready.body.is_empty() && !expected {
         let request = builder.body(()).map_err(|e| e.to_string())?;
         agent.run(request)
     } else {
@@ -576,6 +579,54 @@ pub fn curl(ready: &Ready) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a server reads of a request, up to its silence.
+    fn read_of(method: &str, body: &str) -> String {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let ready = Ready {
+            method: method.into(),
+            url: format!("http://{}/login", server.local_addr().unwrap()),
+            headers: Vec::new(),
+            body: body.into(),
+        };
+        let sent = std::thread::spawn(move || send(&ready).map(|r| r.status));
+        let (mut visitor, _) = server.accept().unwrap();
+        let silence = Some(Duration::from_millis(300));
+        let mut all = Vec::new();
+        let mut part = [0u8; 4096];
+        loop {
+            // Its first word can be late on a busy machine; the rest follows.
+            visitor
+                .set_read_timeout(silence.filter(|_| !all.is_empty()))
+                .unwrap();
+            match visitor.read(&mut part) {
+                Ok(n) if n > 0 => all.extend_from_slice(&part[..n]),
+                _ => break,
+            }
+        }
+        let answer = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+        visitor.write_all(answer).unwrap();
+        assert_eq!(sent.join().unwrap(), Ok(200), "{method}");
+        String::from_utf8(all).unwrap().to_ascii_lowercase()
+    }
+
+    /// Sent in pieces, nothing at all was still `0\r\n\r\n` for the server to
+    /// read: some refuse it, and one that answers and leaves cuts the answer.
+    #[test]
+    fn a_request_without_a_body_says_so() {
+        for method in ["POST", "PUT", "PATCH"] {
+            let read = read_of(method, "");
+            assert!(read.contains("\r\ncontent-length: 0\r\n"), "{read}");
+            assert!(!read.contains("transfer-encoding"), "{read}");
+            assert!(read.ends_with("\r\n\r\n"), "{read}");
+        }
+        for method in ["GET", "DELETE", "HEAD"] {
+            let read = read_of(method, "");
+            assert!(!read.contains("content-length"), "{read}");
+            assert!(!read.contains("transfer-encoding"), "{read}");
+        }
+        assert!(read_of("POST", "{}").contains("\r\ncontent-length: 2\r\n"));
+    }
     use std::io::{BufRead, BufReader, Read, Write};
 
     const FILE: &str = "@host = localhost:8080

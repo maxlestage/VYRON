@@ -915,6 +915,7 @@ mod tests {
             lines: 10,
         };
         let g = Graph {
+            left_out: 0,
             nodes: vec![node("a.ts"), node("b.ts"), node("c.ts"), node("util.ts")],
             edges: vec![(0, 3), (1, 3), (2, 3), (0, 1), (1, 0)],
         };

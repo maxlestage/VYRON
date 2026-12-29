@@ -51,7 +51,7 @@ Deux propositions, calculées sans IA. Chacune fait baisser un nombre, et aucune
 | Projet | Fichiers liés en parties | Cercles | Propositions | Temps |
 | --- | --- | --- | --- | --- |
 | VYRON | 61 parties, 171 liens | 0 | 0 | 0,31 s |
-| Un éditeur en TypeScript, 3 000 fichiers lus | 327 parties, 2 446 liens | 11 | 40 liens, 5 déplacements | 0,58 s |
+| Un éditeur en TypeScript, 16 577 fichiers | 1 817 parties, 25 656 liens | 47 | 282 liens, 39 déplacements | 2,5 s |
 | npm | 7 parties, 11 liens | 0 | 1 déplacement | 0,01 s |
 
 *Comparer avec…* copie la version choisie dans un dossier temporaire, avec Git seul et sans rien télécharger, la lit, puis efface la copie.
@@ -74,7 +74,7 @@ Les types que le plus de parties voient viennent d'abord. Le nom d'un type ou d'
 | Le même éditeur en TypeScript | 32 | 2 726 | 0,37 s |
 | Un hébergeur en Rust | 2 | 341 | 0,04 s |
 
-Ce qu'il ne dit pas : le chemin d'une valeur dans une fonction, ligne après ligne ; ce qui passe par un fichier, une base de données ou le réseau ; un type qu'une bibliothèque définit. Au-delà de 3 000 fichiers, le reste du projet n'est pas lu.
+Ce qu'il ne dit pas : le chemin d'une valeur dans une fonction, ligne après ligne ; ce qui passe par un fichier, une base de données ou le réseau ; un type qu'une bibliothèque définit. Au-delà de 20 000 fichiers, le reste du projet n'est pas lu, et la fenêtre dit combien l'ont été.
 
 ## Ce qui change d'habitude ensemble
 
@@ -124,7 +124,7 @@ Pour refaire la mesure : `cargo build --release -p vyron-understand --example li
 - L'appel d'une méthode par une interface ou un trait, quand son nom est courant (`close`, `get`…).
 - Le corps d'une macro, et le code écrit par un outil au moment de compiler.
 - Un appel fait par son nom en texte, comme `getattr` en Python.
-- Au-delà de 3 000 fichiers, et dans un fichier de plus de 1 Mo.
+- Au-delà de 20 000 fichiers, et dans un fichier de plus de 1 Mo.
 - Les fichiers privés, et ceux qui ne sont qu'en ligne. Une modification pas encore enregistrée compte une fois enregistrée.
 
 « Aucun test trouvé » veut donc dire que VYRON n'en voit pas, pas qu'il n'en existe aucun.

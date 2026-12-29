@@ -34,8 +34,30 @@ Une machine de GitHub est partagée, et son modèle change : en dessous du doubl
 
 Quand un temps change pour une bonne raison, le nouveau s'écrit dans `packaging/delais.json`, dans le même commit. Il vient d'une machine de GitHub, celle qui compare : la même version de VYRON y met une fois et demie à deux fois et demie le temps d'un autre ordinateur.
 
+## Les gros projets
+*P9-08, 29/12/2026. Mesuré à la main sur une machine de 4 cœurs, avec la version que vous installez.*
+
+| Ce que fait VYRON | Sur quoi | Avant | Après |
+|---|---|---|---|
+| Lire toutes les fonctions et leurs liens | un vrai éditeur, 16 772 fichiers et 272 423 fonctions | 39,3 s, 1,7 Go | 7,1 s, 1,3 Go |
+| Lire celles de VYRON | 1 173 fichiers | 2,1 s | 0,7 s |
+| Ce qui rendrait ses parties plus simples | le même éditeur, 1 817 parties | 20 s | 2 s |
+| Ouvrir Project Graph | 20 000 modules | 4,1 s, pour 3 000 fichiers lus | 5,0 s, pour 20 000 |
+| Y zoomer, 95 fois sur 100 | 20 000 modules, 54 334 liens entre dossiers | 845 ms, une fois tout lu | 105 ms |
+
+Les liens trouvés sont les mêmes, un par un : le même texte sort avant et après, sur VYRON et sur l'éditeur.
+
+Sur ces 20 000 modules, VYRON s'ouvre en 0,3 s, une lettre s'affiche en 11 ms, un fichier se trouve par son nom en 55 ms et un mot dans tout le projet en 0,1 s. Rien n'était à corriger là.
+
+Ce qui change à l'écran quand un projet est très gros :
+- Project Graph lit 20 000 fichiers au lieu de 3 000, et dit combien l'ont été quand il en reste ;
+- au-delà de 4 000 liens, ils sont de simples traits, et ceux de l'élément choisi gardent leur flèche ;
+- au-delà de 20 000 liens, seuls ceux de l'élément choisi sont dessinés, et la fenêtre le dit.
+
+Pour refaire la première mesure : `cargo run --release -p vyron-understand --example links -- <dossier>`.
+
 ## Ce qui n'est pas mesuré
 
 - **De vrais ordinateurs**, avec leur carte graphique et leur écran. Il faudrait les vôtres : le même script y marche, sous Linux.
 - **Windows et macOS** : le script lit la mémoire d'un écran virtuel de Linux.
-- **Les gros dépôts** : le premier passage de l'index et les suivants, mesurés à part, viendront avec le graphe du projet (phase 2).
+- **Les gros projets, à chaque version** : les mesures au-dessus prennent trop de temps pour la CI, et sont refaites à la main.

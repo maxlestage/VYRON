@@ -356,6 +356,11 @@ fn ask(agent: &ureq::Agent, ready: &Ready) -> Result<Answer, Trouble> {
     let wrong = |e: ureq::http::Error| Trouble::Other(e.to_string());
     let mut answer = match &ready.body {
         Some((text, _)) => agent.run(request.body(text.as_str()).map_err(wrong)?)?,
+        // A server expects a body from these three: it is told that there is
+        // none, rather than sent nothing in pieces.
+        None if ["POST", "PUT", "PATCH"].contains(&ready.method) => {
+            agent.run(request.body("").map_err(wrong)?)?
+        }
         None => agent.run(request.body(()).map_err(wrong)?)?,
     };
     let kind = answer.headers().get("content-type");

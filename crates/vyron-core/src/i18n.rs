@@ -3496,6 +3496,11 @@ pub struct Strings {
     pub pg_summary: &'static str,
     /// Project Graph: the size of the graph by folder.
     pub pg_summary_folders: &'static str,
+    /// Project Graph: how many files of a project too big were read, and how
+    /// many it has.
+    pub pg_cut: &'static str,
+    /// Project Graph: there are too many links to draw those of all.
+    pub pg_too_many: &'static str,
     /// Project Graph: the lines of a file.
     pub pg_lines: &'static str,
     /// Project Graph: a node for each file.

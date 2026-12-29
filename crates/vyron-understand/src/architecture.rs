@@ -7,6 +7,7 @@ use crate::aside::Aside;
 use crate::graph::{self, Graph};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use vyron_filesystem::Exclude;
 use vyron_git::Repo;
@@ -105,6 +106,24 @@ const ENTRANCES: &[&str] = &["lib", "main", "mod", "index", "__init__", "__main_
 const SEEN_INSIDE: &[&str] = &[
     "js", "jsx", "ts", "tsx", "mjs", "cjs", "vue", "svelte", "py", "ry",
 ];
+
+/// A link between two parts, with how many links between files it stands for.
+type Weighed = ((usize, usize), usize);
+
+/// Whether one can go from a part to another by these links.
+fn leads(next: &[BTreeSet<usize>], from: usize, to: usize) -> bool {
+    let mut seen = vec![false; next.len()];
+    let mut left = vec![from];
+    while let Some(part) = left.pop() {
+        if part == to {
+            return true;
+        }
+        if !std::mem::replace(&mut seen[part], true) {
+            left.extend(next[part].iter().filter(|&&one| !seen[one]));
+        }
+    }
+    false
+}
 
 impl Architecture {
     /// The architecture of the files of a graph.
@@ -234,18 +253,25 @@ impl Architecture {
     /// as this may open a circle too, then the links to cut. Each one lowers
     /// a number of [`Architecture::measures`], a move even alone.
     pub fn changes(&self) -> Vec<Change> {
-        let now = self.measures();
+        // How many links between parts, and how many circles.
+        let weigh = |one: &Architecture| {
+            let between = one.between();
+            (between.len(), one.circles_of(&between).len())
+        };
+        let is_simpler =
+            |before: (usize, usize), then: (usize, usize)| then.0 < before.0 && then.1 <= before.1;
+        let now = weigh(self);
         let mut all = Vec::new();
-        let mut after = self.clone();
+        let (mut after, mut weight) = (self.clone(), now);
         for change in self.moves() {
-            let is_simpler = |before: Measures, then: Measures| {
-                then.links < before.links && then.circles <= before.circles
-            };
+            if !is_simpler(now, weigh(&self.with([&change]))) {
+                continue;
+            }
             let then = after.with([&change]);
-            let alone = self.with([&change]).measures();
-            if is_simpler(now, alone) && is_simpler(after.measures(), then.measures()) {
+            let lighter = weigh(&then);
+            if is_simpler(weight, lighter) {
                 all.push(change);
-                after = then;
+                (after, weight) = (then, lighter);
             }
         }
         all.extend(after.cuts());
@@ -254,32 +280,59 @@ impl Architecture {
 
     /// For each circle, the thinnest links that open it.
     fn cuts(&self) -> Vec<Change> {
-        let mut left = self.between();
+        let between = self.between();
+        // The links that can make a circle, with how many files each has.
+        let linked = between.iter().map(|(&link, links)| (link, links.len()));
+        let linked: Vec<_> = linked
+            .filter(|((a, b), _)| !self.is_detail(*a, *b))
+            .collect();
+        let mut place = vec![usize::MAX; self.parts.len()];
+        // Each circle, with its links: opening one says nothing of the others.
+        let mut inside = |circle: &[usize], links: &[Weighed]| {
+            for (n, &part) in circle.iter().enumerate() {
+                place[part] = n;
+            }
+            let own = |part: usize| circle.get(place[part]) == Some(&part);
+            let links = links.iter().filter(|((a, b), _)| own(*a) && own(*b));
+            let links: Vec<Weighed> = links.copied().collect();
+            let near = links.iter().map(|((a, b), _)| (place[*a], place[*b]));
+            let groups = crate::graph::tarjan(circle.len(), &near.collect::<Vec<_>>());
+            let named = |group: Vec<usize>| group.into_iter().map(|n| circle[n]).collect();
+            let groups = groups.into_iter().filter(|group| group.len() > 1);
+            (groups.map(named).collect::<Vec<Vec<usize>>>(), links)
+        };
+        let whole: Vec<usize> = (0..self.parts.len()).collect();
+        let (circles, links) = inside(&whole, &linked);
+        let links = Rc::new(links);
+        let mut left: BTreeMap<Vec<usize>, Rc<Vec<Weighed>>> = circles
+            .into_iter()
+            .map(|one| (one, links.clone()))
+            .collect();
         let mut cut: Vec<((usize, usize), Vec<usize>)> = Vec::new();
-        loop {
-            let circles = self.circles_of(&left);
-            let Some(circle) = circles.into_iter().next() else {
-                break;
+        while let Some((circle, links)) = left.pop_first() {
+            let (_, mut links) = inside(&circle, &links);
+            let Some(thinnest) = (0..links.len()).min_by_key(|&n| links[n].1) else {
+                continue;
             };
-            let inside = left.iter();
-            let inside = inside
-                .filter(|((from, to), _)| circle.contains(from) && circle.contains(to))
-                .filter(|((from, to), _)| !self.is_detail(*from, *to))
-                .min_by_key(|(_, links)| links.len());
-            let Some((&link, _)) = inside else {
-                break;
-            };
-            left.remove(&link);
-            cut.push((link, circle));
+            cut.push((links.remove(thinnest).0, circle.clone()));
+            let (circles, links) = inside(&circle, &links);
+            let links = Rc::new(links);
+            left.extend(circles.into_iter().map(|one| (one, links.clone())));
         }
         // One taken away early may be of no use once the others are.
-        let between = self.between();
+        let mut next: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); self.parts.len()];
+        for &((a, b), _) in &linked {
+            next[a].insert(b);
+        }
+        for ((a, b), _) in &cut {
+            next[*a].remove(b);
+        }
         let mut kept: Vec<((usize, usize), Vec<usize>)> = Vec::new();
-        for (link, circle) in cut.into_iter().rev() {
-            left.insert(link, between[&link].clone());
-            if !self.circles_of(&left).is_empty() {
-                left.remove(&link);
-                kept.push((link, circle));
+        for ((from, to), circle) in cut.into_iter().rev() {
+            if leads(&next, to, from) {
+                kept.push(((from, to), circle));
+            } else {
+                next[from].insert(to);
             }
         }
         kept.reverse();

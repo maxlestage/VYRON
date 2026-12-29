@@ -7,6 +7,8 @@ use crate::graph::Graph;
 use crate::symbols;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use vyron_filesystem::project::several;
 
 /// With more definitions of the same name, a call says nothing of which.
 const DOUBTS: usize = 3;
@@ -72,6 +74,12 @@ struct Project<'a> {
     paths: Vec<String>,
     items: &'a [Item],
     named: HashMap<&'a str, Vec<usize>>,
+    /// The same, those of each family of languages apart: a big project has
+    /// thousands of definitions of the same name, and asks for them for
+    /// each use.
+    kin: HashMap<(Option<usize>, &'a str), Vec<usize>>,
+    /// The family of each file.
+    families: Vec<Option<usize>>,
     /// The files each one imports, and those these import.
     near: Vec<HashSet<usize>>,
     far: Vec<HashSet<usize>>,
@@ -363,11 +371,10 @@ impl Project<'_> {
             _ => one.name.clone(),
         };
         let path = &self.paths[file];
-        let mut places: Vec<usize> = self.named.get(real.as_str()).cloned().unwrap_or_default();
-        places.retain(|i| symbols::alike(path, &self.paths[self.items[*i].file]));
-        if places.is_empty() {
+        let Some(places) = self.kin.get(&(self.families[file], real.as_str())) else {
             return nothing;
-        }
+        };
+        let mut places = places.clone();
         let method = |i: &usize| !self.items[*i].owner.is_empty();
         match &one.how {
             How::Key => {
@@ -458,8 +465,8 @@ impl Project<'_> {
                 if what.starts_with(char::is_uppercase) {
                     return nothing;
                 }
-                let places = self.named.get(real.as_str()).cloned().unwrap_or_default();
-                self.unknown(&places, file, one)
+                let kin = self.kin.get(&(self.families[file], real.as_str()));
+                self.unknown(kin.map_or(&[], Vec::as_slice), file, one)
             }
             How::Unnamed => self.unknown(&places, file, one),
         }
@@ -487,11 +494,7 @@ impl Project<'_> {
 
     /// The method of something whose type is not written.
     fn unknown(&self, places: &[usize], file: usize, one: &Use) -> Meant {
-        let path = &self.paths[file];
-        let method = |i: &&usize| {
-            let item = &self.items[**i];
-            !item.owner.is_empty() && symbols::alike(path, &self.paths[item.file])
-        };
+        let method = |i: &&usize| !self.items[**i].owner.is_empty();
         let methods: Vec<usize> = places.iter().filter(method).copied().collect();
         let common = COMMON.contains(&one.name.as_str());
         if !one.called || common || methods.len() > DOUBTS {
@@ -566,6 +569,33 @@ impl Project<'_> {
         }
     }
 
+    /// What the definitions of a file use, in their order.
+    fn links_of(&self, file: usize) -> Vec<Link> {
+        let mut links: BTreeMap<(usize, usize), (usize, bool)> = BTreeMap::new();
+        for one in &self.words[file].uses {
+            let from = self.first[file] + one.by;
+            let (places, sure) = self.meant(file, one, FAR);
+            if places.len() > DOUBTS {
+                continue;
+            }
+            for to in places.into_iter().filter(|to| *to != from) {
+                let link = links.entry((from, to)).or_insert((one.line + 1, sure));
+                if sure && !link.1 {
+                    *link = (one.line + 1, true);
+                }
+            }
+        }
+        let links = links.into_iter();
+        links
+            .map(|((from, to), (line, sure))| Link {
+                from,
+                to,
+                line,
+                sure,
+            })
+            .collect()
+    }
+
     fn is_within(&self, item: usize, outer: usize) -> bool {
         let mut at = self.items[item].within;
         while let Some(n) = at {
@@ -593,6 +623,7 @@ pub fn join(
     mut all: Vec<Words>,
     graph: &Graph,
     roots: Vec<(PathBuf, String)>,
+    cancel: &AtomicBool,
 ) -> Joined {
     let mut items: Vec<Item> = Vec::new();
     let mut first = Vec::new();
@@ -621,16 +652,20 @@ pub fn join(
         .iter()
         .map(|n| n.iter().flat_map(|f| &near[*f]).copied().collect())
         .collect();
-    let mut named: HashMap<&str, Vec<usize>> = HashMap::new();
-    for (n, item) in items.iter().enumerate() {
-        if !item.test && !matches!(item.kind.as_str(), "file" | "mod" | "namespace" | "module") {
-            named.entry(&item.name).or_default().push(n);
-        }
-    }
     let paths: Vec<String> = files
         .iter()
         .map(|f| f.to_string_lossy().replace('\\', "/"))
         .collect();
+    let families: Vec<Option<usize>> = paths.iter().map(|p| symbols::family(p)).collect();
+    let mut named: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut kin: HashMap<(Option<usize>, &str), Vec<usize>> = HashMap::new();
+    for (n, item) in items.iter().enumerate() {
+        if !item.test && !matches!(item.kind.as_str(), "file" | "mod" | "namespace" | "module") {
+            named.entry(&item.name).or_default().push(n);
+            let family = families[item.file];
+            kin.entry((family, &item.name)).or_default().push(n);
+        }
+    }
     let names = paths.iter().zip(&all).map(|(p, w)| module(p, w));
     let mut modules: Vec<String> = names.collect();
     for (root, name) in roots {
@@ -674,35 +709,17 @@ pub fn join(
         paths,
         items: &items,
         named,
+        kin,
+        families,
         near,
         far,
         first: first.clone(),
     };
-    let mut links: BTreeMap<(usize, usize), (usize, bool)> = BTreeMap::new();
-    for (file, words) in all.iter().enumerate() {
-        for one in &words.uses {
-            let from = project.first[file] + one.by;
-            let (places, sure) = project.meant(file, one, FAR);
-            if places.len() > DOUBTS {
-                continue;
-            }
-            for to in places.into_iter().filter(|to| *to != from) {
-                let link = links.entry((from, to)).or_insert((one.line + 1, sure));
-                if sure && !link.1 {
-                    *link = (one.line + 1, true);
-                }
-            }
-        }
-    }
-    let links: Vec<Link> = links
-        .into_iter()
-        .map(|((from, to), (line, sure))| Link {
-            from,
-            to,
-            line,
-            sure,
-        })
-        .collect();
+    // Each file apart, several at once: what a file uses starts in it, so
+    // their links one after another are already in order.
+    let numbers: Vec<usize> = (0..files.len()).collect();
+    let links = several(&numbers, cancel, |file| Some(project.links_of(*file)));
+    let links: Vec<Link> = links.into_iter().flatten().collect();
     // Where the type a function gives is another of the same name, the link
     // that was understood says which.
     let mut givers: HashMap<usize, Vec<usize>> = HashMap::new();
