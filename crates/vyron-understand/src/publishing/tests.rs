@@ -150,6 +150,7 @@ fn an_address_that_holds_a_password_is_not_a_registry() {
     }
 }
 
+#[cfg(unix)]
 fn ready(registry: Registry, name: &str, version: &str, how: How) -> Ready {
     Ready {
         package: Package {

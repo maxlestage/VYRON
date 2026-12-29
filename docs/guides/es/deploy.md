@@ -2,7 +2,7 @@
 
 [English](../en/deploy.md) · [Français](../fr/deploy.md) · **Español** · [Todas las guías](../../../README.es.md#guías)
 
-Un flujo puede poner tu proyecto en línea, o copiarlo donde se usa. VYRON te muestra lo que va a salir, espera tu acuerdo y recuerda qué versión está puesta. No impone ningún servicio: son tus propias órdenes.
+Un flujo puede poner tu proyecto en línea, o copiarlo donde se usa. VYRON te muestra lo que va a salir, espera tu acuerdo y recuerda qué versión está puesta. No impone ningún servicio: son tus propios comandos.
 
 ## Decir adónde va
 
@@ -39,7 +39,16 @@ run = "sh scripts/put-back.sh"
 - `address` es la página que abrir para ver el resultado. Es opcional.
 - `back` nombra el flujo que vuelve a poner una versión anterior. También es opcional: algunos destinos no lo permiten.
 
-Tus órdenes reciben tres variables: `VYRON_TARGET`, `VYRON_COMMIT` y `VYRON_VERSION`, la etiqueta de ese commit. Un valor desconocido queda vacío. Para volver atrás, son los de la versión elegida: a tu orden le toca recuperarla.
+Tus comandos reciben tres variables: `VYRON_TARGET`, `VYRON_COMMIT` y `VYRON_VERSION`, la etiqueta de ese commit. Un valor desconocido queda vacío. Para volver atrás, son los de la versión elegida: a tu comando le toca recuperarla.
+
+### Partir de un modelo
+
+*Herramientas › Flujos › Añadir un despliegue…* propone los comandos de varios servicios: Cloudflare Workers, Docker Compose, Firebase, Fly.io, HOSTRIX, Kubernetes, Netlify, Vercel, o la copia de una carpeta por SSH. El que tiene su archivo en tu proyecto, `fly.toml` por ejemplo, va primero.
+
+- VYRON te muestra las líneas y luego las añade al archivo. No se ejecuta nada, y *Deshacer el cambio* las quita.
+- Reléelas: el nombre de la aplicación, la carpeta o la dirección del servidor son para que los adaptes.
+- El servicio no está en VYRON: instala su programa e inicia sesión como lo pide. Si no, quita la `#` delante de `keys`: VYRON pedirá la clave y la guardará en el llavero.
+- Solo el modelo de HOSTRIX sabe volver a poner una versión anterior. Para los demás, escribe el flujo y nómbralo en `back`.
 
 ## Desplegar
 
@@ -56,6 +65,6 @@ Un despliegue nunca empieza solo, ni sigue desde la mitad. Si falla o se detiene
 ## Lo que hay que saber
 
 - VYRON solo conoce lo que salió de este ordenador, los últimos quinientos despliegues. No mira el destino: si otra persona despliega allí, no lo sabe.
-- «Terminado» quiere decir que tus órdenes terminaron sin error. Añade un paso que compruebe la página, si puedes.
+- «Terminado» quiere decir que tus comandos terminaron sin error. Añade un paso que compruebe la página, si puedes.
 - La clave de un servidor se da con `keys`, nunca en el archivo: consulta [Ejecutar y depurar](run-and-debug.md).
 - Sale lo que hay en la carpeta. Un archivo que cambias durante el envío también puede salir.

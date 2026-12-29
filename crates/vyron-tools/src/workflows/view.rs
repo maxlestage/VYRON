@@ -1,5 +1,6 @@
 //! What the window of the workflows shows.
 
+use super::adding;
 use super::changing;
 use super::delivering::{self, Band};
 use super::drawing::{self, Drawing};
@@ -73,6 +74,10 @@ enum Asked {
     Changing(changing::Click),
     /// Puts back what the last change replaced.
     Undo,
+    /// The deliveries ready to be added.
+    Offers,
+    /// What was clicked in them.
+    Adding(adding::Click),
     /// The question before the project goes where the workflow puts it.
     Deliver,
     /// What was clicked in it.
@@ -151,6 +156,10 @@ pub(super) fn window(
                 (me.kept.seen, me.kept.asks) = (Seen::Now, false);
             }
             delivering::Listed::To(at) => me.asks_to_send(host, Some(at)),
+            delivering::Listed::More => {
+                me.kept.seen = Seen::Now;
+                me.offers(host);
+            }
             delivering::Listed::Ask(asks) => me.kept.asks = asks,
             delivering::Listed::Forget => {
                 me.kept.asks = false;
@@ -213,6 +222,8 @@ pub(super) fn window(
         Some(Asked::Changing(changing::Click::Save)) => me.write_step(host, false),
         Some(Asked::Changing(changing::Click::Remove)) => me.write_step(host, true),
         Some(Asked::Undo) => me.undo(host),
+        Some(Asked::Offers) => me.offers(host),
+        Some(Asked::Adding(click)) => me.adds(host, click),
         Some(Asked::Open(file, line)) => {
             if let Some(root) = &me.root {
                 host.open_file(root.join(file), line.saturating_sub(1), 0);
@@ -226,6 +237,7 @@ pub(super) fn window(
         me.given = None;
         me.sending = None;
         me.deliver = None;
+        me.adding = None;
         me.shelf = None;
     }
     close
@@ -268,6 +280,9 @@ fn contents(ui: &mut Ui, me: &mut WorkflowsState, t: &Strings, colors: &Palette)
     }
     if let Some(page) = &me.deliver {
         return delivering::page(ui, page, t, colors).map(Asked::Delivering);
+    }
+    if let Some(page) = &me.adding {
+        return adding::page(ui, page, t, colors).map(Asked::Adding);
     }
     if let Some(form) = &mut me.changing {
         return changing::page(ui, form, t, colors).map(Asked::Changing);
@@ -430,14 +445,6 @@ fn chain(
         if !running && !me.undone.is_empty() && ui.button(t.wf_c_undo).clicked() {
             asked = Some(Asked::Undo);
         }
-        if let Page::Read(all) = &me.page {
-            for one in all.iter().filter(|_| all.len() > 1) {
-                let chosen = Button::selectable(one.id == workflow.id, &one.name);
-                if ui.add_enabled(!running, chosen).clicked() {
-                    asked = Some(Asked::Choose(one.id.clone()));
-                }
-            }
-        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui.button(t.wf_open_file).clicked() {
                 let line = workflow.steps.get(looked).map_or(1, |step| step.line);
@@ -453,8 +460,26 @@ fn chain(
             if !running && keeps(me) && ui.button(t.kf_title).clicked() {
                 asked = Some(Asked::Shelf(None));
             }
+            if !running && can_add(me) && ui.button(t.dp_add).clicked() {
+                asked = Some(Asked::Offers);
+            }
         });
     });
+    if let Page::Read(all) = &me.page
+        && past.is_none()
+        && all.len() > 1
+    {
+        ui.add_space(4.0);
+        // As many lines as their names want.
+        ui.horizontal_wrapped(|ui| {
+            for one in all {
+                let chosen = Button::selectable(one.id == workflow.id, &one.name);
+                if ui.add_enabled(!running, chosen).clicked() {
+                    asked = Some(Asked::Choose(one.id.clone()));
+                }
+            }
+        });
+    }
     if past.is_none() && !running {
         if workflow.goes_back {
             delivering::only_back(ui, t, colors);
@@ -609,6 +634,15 @@ fn alone(
         ui.add(Label::new(note.color(colors.warning)).wrap());
     }
     said.changed().then_some(Asked::Alone(yes))
+}
+
+/// Whether the file has no delivery yet: with one, the next is added from the
+/// page of the deliveries.
+fn can_add(me: &WorkflowsState) -> bool {
+    match &me.page {
+        Page::Read(all) => all.iter().all(|w| w.target.is_none()),
+        _ => false,
+    }
 }
 
 /// Whether a step keeps what it makes, or did.

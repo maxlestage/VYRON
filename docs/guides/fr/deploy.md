@@ -41,6 +41,15 @@ run = "sh scripts/put-back.sh"
 
 Vos commandes reçoivent trois variables : `VYRON_TARGET`, `VYRON_COMMIT` et `VYRON_VERSION`, l'étiquette de ce commit. Une valeur inconnue est vide. Pour revenir en arrière, ce sont celles de la version choisie : à votre commande d'aller la reprendre.
 
+### Partir d'un modèle
+
+*Outils › Enchaînements › Ajouter un déploiement…* propose les commandes de plusieurs services : Cloudflare Workers, Docker Compose, Firebase, Fly.io, HOSTRIX, Kubernetes, Netlify, Vercel, ou la copie d'un dossier par SSH. Celui dont le fichier est dans votre projet, `fly.toml` par exemple, vient en premier.
+
+- VYRON vous montre les lignes, puis les ajoute au fichier. Rien n'est lancé, et *Annuler la modification* les retire.
+- Relisez-les : le nom de l'application, le dossier ou l'adresse du serveur sont à adapter.
+- Le service lui-même n'est pas dans VYRON : installez son programme et connectez-vous comme il le demande. Sinon, retirez le `#` devant `keys` : VYRON demandera la clé et la gardera dans le trousseau.
+- Seul le modèle de HOSTRIX sait remettre une version d'avant. Pour les autres, écrivez l'enchaînement et nommez-le dans `back`.
+
 ## Déployer
 
 1. Ouvrez *Outils › Enchaînements* et choisissez-le. Sous son nom : la cible, ce qui y est en place et depuis quand.

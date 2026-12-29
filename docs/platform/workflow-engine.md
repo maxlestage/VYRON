@@ -91,6 +91,7 @@ Le fichier est lu en entier d'abord. **Toutes** ses erreurs sont montrées, chac
 - **Noté avant de partir.** S'il ne peut pas être noté, il ne part pas. Une seule fenêtre à la fois déploie vers une cible.
 - **« En place »** est le dernier qui a réussi. Si un autre a échoué ou s'est arrêté depuis, la fenêtre dit que ce n'est plus certain.
 - **Revenir en arrière** lance l'enchaînement de `back` avec les variables de la version choisie. Il ne se lance pas autrement : il lui faut une version où revenir. C'est à lui de retrouver ses fichiers ; VYRON ne touche ni au dossier ni aux branches.
+- Les modèles de *Ajouter un déploiement…* (P8-08) sont dans `crates/vyron-workflow/src/ready.rs` : un nom, les fichiers que le service lit, sa commande. En ajouter un, c'est ajouter une ligne à cette liste.
 - Les commandes reçoivent `VYRON_TARGET`, `VYRON_COMMIT` et `VYRON_VERSION`, vides quand VYRON ne sait pas.
 - **Les limites** : VYRON ne connaît que ce qui est parti de cet ordinateur, et ne regarde pas la cible. Un fichier changé pendant les étapes peut partir aussi. Essayé avec des cibles sur cet ordinateur seulement, jamais sur un vrai serveur.
 

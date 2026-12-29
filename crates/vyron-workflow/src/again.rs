@@ -224,7 +224,7 @@ fn before(workflow: &Workflow, at: usize) -> Vec<usize> {
     }
     all.retain(|one| {
         let step = &workflow.steps[*one];
-        let elsewhere = !step.on.is_empty() && !step.on.iter().any(|system| system.is_here());
+        let elsewhere = !step.is_here();
         let walled = step.inside.as_ref().is_some_and(|i| !i.writes.is_empty());
         // One that says all it reads, and nothing it makes, makes nothing.
         let makes = !step.makes.is_empty() || !step.keep.is_empty() || walled;

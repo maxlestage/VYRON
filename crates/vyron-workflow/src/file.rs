@@ -192,6 +192,11 @@ impl Step {
             line: 1,
         }
     }
+
+    /// Whether it is for the system VYRON runs on now.
+    pub fn is_here(&self) -> bool {
+        self.on.is_empty() || self.on.iter().any(|system| system.is_here())
+    }
 }
 
 /// When a step runs, once those it needs are over.

@@ -310,3 +310,111 @@ fn a_folder_not_trusted_puts_nothing_anywhere() {
     assert!(!stage.view().running() && stage.view().sending.is_none());
     assert!(shop.there().is_empty() && states(&mut stage).is_empty());
 }
+
+const PLAIN: &str = "format = 1\n\n[[workflow]]\nid = \"verify\"\nname = \"Check\"\n\n\
+                     [[workflow.step]]\nid = \"a\"\nrun = \"echo a\"\n";
+
+#[test]
+fn a_delivery_ready_is_read_then_added_and_starts_nothing() {
+    let (folder, mut stage) = open(&[(FILE, PLAIN), ("fly.toml", "app = \"shop\"\n")]);
+    let file = folder.0.join(FILE);
+    stage.click("Add a deployment…");
+    // The one that the project shows first.
+    stage.assert_shows(&["fly.toml is in this project", "run = \"fly deploy --yes\""]);
+    stage.click("Netlify");
+    stage.assert_shows(&["run = \"netlify deploy --prod\""]);
+    stage.assert_hides(&["fly.toml is in this project"]);
+    stage.click("Fly.io");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), PLAIN);
+    stage.click(&format!("{}  Add to {FILE}", vyron_panel::icons::ADD));
+    stage.draw();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.starts_with(PLAIN), "{text}");
+    stage.assert_shows(&[
+        "“Deploy with Fly.io” is in",
+        "Target: production",
+        "Deploy…",
+    ]);
+    assert!(!stage.view().running() && stage.view().over().is_none());
+    // It can be taken back at once.
+    stage.click("Undo");
+    stage.draw();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), PLAIN);
+}
+
+#[test]
+fn a_file_changed_meanwhile_is_shown_again_rather_than_completed() {
+    let (folder, mut stage) = open(&[(FILE, PLAIN)]);
+    let file = folder.0.join(FILE);
+    stage.click("Add a deployment…");
+    let other = PLAIN.replace("echo a", "echo b");
+    std::fs::write(&file, &other).unwrap();
+    stage.click(&format!("{}  Add to {FILE}", vyron_panel::icons::ADD));
+    stage.draw();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), other);
+    stage.assert_shows(&["echo b"]);
+}
+
+#[test]
+fn a_file_written_another_way_says_that_a_person_completes_it() {
+    let text = "format = 1\nworkflow = [{ id = \"verify\", name = \"Check\", \
+                step = [{ id = \"a\", run = \"echo a\" }] }]\n";
+    let (folder, mut stage) = open(&[(FILE, text)]);
+    stage.click("Add a deployment…");
+    stage.click(&format!("{}  Add to {FILE}", vyron_panel::icons::ADD));
+    stage.draw();
+    stage.assert_shows(&["only a person can complete"]);
+    assert_eq!(std::fs::read_to_string(folder.0.join(FILE)).unwrap(), text);
+}
+
+#[test]
+fn a_second_delivery_is_added_from_their_list() {
+    let shop = Shop::new(&shop());
+    let mut stage = shop.open();
+    stage.assert_hides(&["Add a deployment…"]);
+    stage.click("Deployments");
+    stage.click("Add a deployment…");
+    stage.click("Netlify");
+    stage.assert_shows(&["target = \"production-2\""]);
+}
+
+#[test]
+fn only_the_steps_of_this_system_are_announced() {
+    let other = match cfg!(windows) {
+        true => "linux",
+        false => "windows",
+    };
+    let more = format!(
+        "[[workflow.step]]\nid = \"else\"\nname = \"Elsewhere\"\non = [\"{other}\"]\nrun = \"echo\"\n[[workflow]]\nid = \"undo\""
+    );
+    let shop = Shop::new(&shop().replacen("[[workflow]]\nid = \"undo\"", &more, 1));
+    let mut stage = shop.open();
+    asks(&mut stage);
+    stage.assert_shows(&["What will run: Send the pages"]);
+    stage.assert_hides(&["Elsewhere"]);
+}
+
+#[test]
+fn many_workflows_never_go_under_the_buttons() {
+    let mut text = String::from("format = 1\n");
+    for n in 1..9 {
+        text.push_str(&format!(
+            "[[workflow]]\nid = \"w{n}\"\nname = \"A long name of workflow {n}\"\n\
+             [[workflow.step]]\nid = \"a\"\nrun = \"echo a\"\n"
+        ));
+    }
+    let (_folder, mut stage) = open(&[(FILE, &text)]);
+    let placed = stage.placed();
+    let find = |name: &str| placed.iter().find(|(text, _)| text == name).unwrap().1;
+    let button = find("Open the file");
+    for n in 1..9 {
+        let name = find(&format!("A long name of workflow {n}"));
+        assert!(
+            !name.intersects(button) && name.right() < 1120.0,
+            "{n}: {name:?}"
+        );
+    }
+    stage.click("A long name of workflow 8");
+    stage.draw();
+    assert_eq!(stage.view().chosen.as_deref(), Some("w8"));
+}

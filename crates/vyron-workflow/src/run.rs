@@ -558,7 +558,7 @@ impl<'a> Way<'a> {
     /// What becomes of it but for the agreement of the person.
     fn may(&self, at: usize, stopped: bool) -> Next {
         let step = &self.steps[at];
-        if !step.on.is_empty() && !step.on.iter().any(|system| system.is_here()) {
+        if !step.is_here() {
             return Next::Leave(How::Aside(Aside::Elsewhere));
         }
         let Some(broken) = self.broken else {

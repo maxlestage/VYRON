@@ -123,7 +123,7 @@ fn rows(workflow: &Workflow) -> Vec<Row> {
         let Act::Command(command) = &step.act else {
             continue;
         };
-        if !step.on.is_empty() && !step.on.iter().any(|on| on.is_here()) {
+        if !step.is_here() {
             continue;
         }
         for name in &step.keys {

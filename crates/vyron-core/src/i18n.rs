@@ -10826,6 +10826,28 @@ pub struct Strings {
     pub dp_only_back: &'static str,
     /// The question before the deployments are forgotten.
     pub dp_forget_sure: &'static str,
+    /// The name of a workflow that delivers with a service. `{}`: the service.
+    pub dp_on: &'static str,
+    /// The name of a workflow that goes back with a service. `{}`: the service.
+    pub dp_off: &'static str,
+    /// A comment of the file, over the key a program can take. `{}`: the program.
+    pub dp_key_line: &'static str,
+    /// The button that shows the deliveries ready to be added.
+    pub dp_add: &'static str,
+    /// The title of the deliveries ready to be added.
+    pub dp_add_title: &'static str,
+    /// What adding one does. `{}`: the file.
+    pub dp_add_why: &'static str,
+    /// The button that adds the one shown. `{}`: the file.
+    pub dp_add_yes: &'static str,
+    /// It was added. `{}`: its name, the file.
+    pub dp_added: &'static str,
+    /// Why a service is shown first. `{}`: its file.
+    pub dp_seen: &'static str,
+    /// The program of a service is not there. `{}`: the program.
+    pub dp_absent: &'static str,
+    /// The file cannot be completed by VYRON. `{}`: the file.
+    pub dp_no_add: &'static str,
     /// Files kept: Nothing has this name ({}).
     pub kf_nothing: &'static str,
     /// Files kept: This file ({}) cannot be read, or is a link.

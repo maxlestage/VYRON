@@ -6,6 +6,7 @@
 //! it is found again with what it said. The runs are kept, and one that was
 //! cut goes on from where it was.
 
+mod adding;
 mod alone;
 mod changing;
 mod delivering;
@@ -191,6 +192,8 @@ pub struct WorkflowsState {
     sending: Option<delivering::Sending>,
     /// The step that is being changed, or added.
     changing: Option<changing::Form>,
+    /// The deliveries ready to be added, when they are looked at.
+    adding: Option<adding::Page>,
     /// What the file held before each change made here, and after it.
     undone: Vec<(String, String)>,
     /// Those that are to start by themselves.
@@ -257,6 +260,7 @@ impl WorkflowsState {
         self.given = None;
         self.shelf = None;
         self.deliver = None;
+        self.adding = None;
         // What was typed stays while it is about the same file.
         if let (Some(form), Some(root)) = (&self.changing, &self.root)
             && text_in(&root.join(FILE)).as_ref() != Some(&form.text)

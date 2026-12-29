@@ -391,7 +391,8 @@ pub(super) fn page(ui: &mut Ui, page: &Page, t: &Strings, colors: &Palette) -> O
         warns(ui, &fill(t.dp_less, &[&t.count(look.less)]));
     }
     ui.add_space(8.0);
-    let steps: Vec<&str> = page.workflow.steps.iter().map(|step| &*step.name).collect();
+    let steps = page.workflow.steps.iter().filter(|step| step.is_here());
+    let steps: Vec<&str> = steps.map(|step| &*step.name).collect();
     let steps = RichText::new(fill(t.dp_steps, &[&steps.join(" → ")])).size(12.5);
     ui.add(Label::new(steps).wrap());
     ui.add_space(10.0);
@@ -426,6 +427,8 @@ pub(super) enum Listed {
     Back,
     /// Goes back to this one.
     To(usize),
+    /// The ones ready to be added to the file.
+    More,
     /// Whether to forget them all: asks, or not any more.
     Ask(bool),
     Forget,
@@ -453,8 +456,13 @@ pub(super) fn list(
                     clicked = Some(Listed::Forget);
                 }
                 ui.label(RichText::new(t.dp_forget_sure).color(colors.warning));
-            } else if !all.is_empty() && ui.button(t.wf_forget).clicked() {
+                return;
+            }
+            if !all.is_empty() && ui.button(t.wf_forget).clicked() {
                 clicked = Some(Listed::Ask(true));
+            }
+            if ui.button(t.dp_add).clicked() {
+                clicked = Some(Listed::More);
             }
         });
     });

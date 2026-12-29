@@ -385,7 +385,7 @@ fn strings(item: &Item) -> Vec<String> {
 }
 
 /// A text as TOML writes it.
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     toml::Value::from(text).to_string()
 }
 
@@ -458,9 +458,14 @@ fn new_id(name: &str, taken: &dyn Fn(&str) -> bool) -> String {
         "" => "step",
         id => id,
     };
-    let numbered = (2..).map(|n| format!("{id}-{n}"));
-    let mut all = std::iter::once(id.to_owned()).chain(numbered);
-    all.find(|id| !taken(id)).unwrap_or_default()
+    free(id, taken)
+}
+
+/// This name, or the first one with a number that is not taken.
+pub(crate) fn free(name: &str, taken: &dyn Fn(&str) -> bool) -> String {
+    let numbered = (2..).map(|n| format!("{name}-{n}"));
+    let mut all = std::iter::once(name.to_owned()).chain(numbered);
+    all.find(|name| !taken(name)).unwrap_or_default()
 }
 
 /// What changes in a text, all told by its places before any of it.

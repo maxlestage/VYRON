@@ -32,7 +32,8 @@
 //! A step that says where it writes works behind a wall ([`Inside`]): it reads
 //! none of the files of the person, and changes nothing else of the project.
 //!
-//! [`starter`] writes a first file from what the project already does.
+//! [`starter`] writes a first file from what the project already does, and
+//! [`ready()`] deliveries to the services that many use.
 
 mod again;
 mod alone;
@@ -43,6 +44,7 @@ mod history;
 mod keys;
 mod origin;
 mod print;
+mod ready;
 mod run;
 mod start;
 mod walled;
@@ -58,6 +60,7 @@ pub use file::{
 pub use history::{Book, Passed, Past, PastStep, Pen, Stands};
 pub use keys::Keys;
 pub use print::{Doubt, Files, Print};
+pub use ready::{Ready, ready};
 pub use run::{
     Answers, Aside, Before, Found, How, Left, Over, Said, Seen, Unable, Unkept, Was, Why, With,
     go_on, run,
