@@ -5,9 +5,9 @@
 #
 # ARTIFACTS is the folder where the artifacts of the CI were downloaded: the
 # folder of each system (vyron-VERSION-linux-x86_64...) and the installers.
-# OUT, which must not exist yet, gets the 19 files people download: an archive
-# and the program alone for each system, and the installers, each asked for
-# by its name. The manifest of the update and SHA256SUMS come after.
+# OUT, which must not exist yet, gets the 25 files people download: an archive
+# and the program alone for each system, the installers, each asked for by its
+# name, and an archive for each server and worker of a team. The manifest of the update and SHA256SUMS come after.
 # crates/vyron-update/tests/packages.rs tries this script: a release is not
 # the first time it runs.
 set -euo pipefail
@@ -23,7 +23,7 @@ installers=(
     "VYRON-$version-arm64.dmg" "VYRON-$version-x86_64.dmg"
     "VYRON-$version-x86_64.msi"
 )
-wrong() { echo "::error::19 files expected: $1" >&2; exit 1; }
+wrong() { echo "::error::25 files expected: $1" >&2; exit 1; }
 if [ -e "$out" ]; then echo "$out is already there" >&2; exit 1; fi
 
 # Everything is asked before anything is moved or copied. The installers, by
@@ -54,6 +54,16 @@ for name in "${unix[@]}"; do programs+=("$artifacts/vyron-$version-$name/vyron")
 programs+=("$artifacts/vyron-$version-windows-x86_64/vyron.exe")
 "$scripts/for-people.sh" "${programs[@]}"
 
+# What a team runs besides: its server, and the computers that work for it.
+team=(server-linux-x86_64 server-linux-arm64
+    worker-linux-x86_64 worker-linux-arm64 worker-macos-arm64 worker-windows-x86_64)
+for name in "${team[@]}"; do
+    exe=
+    case $name in *windows*) exe=.exe ;; esac
+    file="$artifacts/team-${name%%-*}-$version-${name#*-}/vyron-${name%%-*}$exe"
+    [ -s "$file" ] || wrong "$file is not there"
+done
+
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 # The folder in an archive has no version in its name.
@@ -69,12 +79,23 @@ for name in "${unix[@]}"; do
 done
 (cd "$artifacts" && zip -qr "$out/vyron-$version-windows-x86_64.zip" vyron-windows-x86_64)
 cp "$artifacts/vyron-windows-x86_64/vyron.exe" "$out/vyron-$version-windows-x86_64.exe"
+for name in "${team[@]}"; do
+    what=${name%%-*} system=${name#*-}
+    mv "$artifacts/team-$what-$version-$system" "$artifacts/vyron-$name"
+    case $name in
+        *windows*) (cd "$artifacts" && zip -qr "$out/vyron-$what-$version-$system.zip" "vyron-$name") ;;
+        *)
+            chmod +x "$artifacts/vyron-$name/vyron-$what"
+            tar -C "$artifacts" -czf "$out/vyron-$what-$version-$system.tar.gz" "vyron-$name"
+            ;;
+    esac
+done
 # One after the other: `find -exec` would hide a copy that failed, on a disk
 # that is full, and a file cut short would be signed.
 for file in "${found[@]}"; do cp "$file" "$out/"; done
 
 # As numbers: the wc of macOS puts spaces before its own.
-if [ "$(find "$out" -type f | wc -l)" -ne 19 ]; then
+if [ "$(find "$out" -type f | wc -l)" -ne 25 ]; then
     ls -l "$out" >&2
     wrong "see the list above"
 fi

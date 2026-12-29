@@ -237,6 +237,26 @@ fn artifacts(folder: &std::path::Path, version: &str) {
     ] {
         put(format!("{name}/{name}"), name.as_bytes());
     }
+    for (what, system) in [
+        ("server", "linux-x86_64"),
+        ("server", "linux-arm64"),
+        ("worker", "linux-x86_64"),
+        ("worker", "linux-arm64"),
+        ("worker", "macos-arm64"),
+        ("worker", "windows-x86_64"),
+    ] {
+        let exe = if system.starts_with("windows") {
+            ".exe"
+        } else {
+            ""
+        };
+        let program = format!("the {what} of {system}");
+        put(
+            format!("team-{what}-{version}-{system}/vyron-{what}{exe}"),
+            program.as_bytes(),
+        );
+        put(format!("team-{what}-{version}-{system}/server.md"), b"How");
+    }
     // What the CI keeps beside them goes in no release.
     put("mesures/mesures.json".into(), b"{}");
 }
@@ -264,7 +284,7 @@ fn the_files_of_a_release_are_put_together() {
     let done = script("release-files.sh", &[&all, of, &out]);
     assert!(done.status.success(), "{done:?}");
     let files = names(&out);
-    assert_eq!(files.len(), 19, "{files:?}");
+    assert_eq!(files.len(), 25, "{files:?}");
     let read = |name: &str| std::fs::read(out.join(name)).unwrap();
     let program = "vyron-0.2.0-beta.1-linux-arm64";
     assert_eq!(read(program), b"the program of linux-arm64");
@@ -282,11 +302,21 @@ fn the_files_of_a_release_are_put_together() {
         inside.lines().any(|l| l == "vyron-macos-arm64/vyron"),
         "{inside}"
     );
+    // The server and the workers of a team, that start as they are.
+    let archive = std::process::Command::new("tar")
+        .arg("-tvzf")
+        .arg(out.join("vyron-server-0.2.0-beta.1-linux-x86_64.tar.gz"))
+        .output()
+        .unwrap();
+    let inside = String::from_utf8(archive.stdout).unwrap();
+    let program = |l: &str| l.starts_with("-rwx") && l.ends_with("/vyron-server");
+    assert!(inside.lines().any(program), "{inside}");
+    assert!(files.contains(&"vyron-worker-0.2.0-beta.1-windows-x86_64.zip".to_owned()));
 
     // Signed: two more, and every way of installing has its file.
     let (private, public) = vyron_update::new_key().unwrap();
     let manifest = vyron_update::write_manifest(&out, version, &private).unwrap();
-    assert_eq!(names(&out).len(), 21);
+    assert_eq!(names(&out).len(), 27);
     let json = read(vyron_update::MANIFEST);
     let signature = String::from_utf8(read(vyron_update::SIGNATURE)).unwrap();
     assert!(vyron_update::verify(&json, &signature, &[&public]));
@@ -334,7 +364,12 @@ fn the_files_of_a_release_are_put_together() {
     let refused = script("release-files.sh", &[&short, of, &out]);
     assert!(!refused.status.success());
     let why = String::from_utf8(refused.stderr).unwrap();
-    assert!(why.contains("19 files expected"), "{why}");
+    assert!(why.contains("25 files expected"), "{why}");
+    // A team would find no server.
+    let (short, out) = from("no server");
+    std::fs::remove_file(short.join("team-server-0.2.0-beta.1-linux-arm64/vyron-server")).unwrap();
+    let refused = script("release-files.sh", &[&short, of, &out]);
+    assert!(!refused.status.success() && !out.exists());
 
     // As many as wanted, but not the right ones; nothing is copied.
     let (odd, out) = from("odd");

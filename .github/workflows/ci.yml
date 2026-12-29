@@ -797,7 +797,7 @@ jobs:
             exit 1
           fi
           target/debug/examples/update_manifest release "${GITHUB_REF_NAME#v}"
-          test "$(find release -type f | wc -l)" = 21 || { ls -l release; echo "::error::21 files expected"; exit 1; }
+          test "$(find release -type f | wc -l)" = 27 || { ls -l release; echo "::error::27 files expected"; exit 1; }
           (cd release && sha256sum -- * > SHA256SUMS)
           ls -l release
       - name: The notes, from CHANGELOG.md

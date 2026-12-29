@@ -8,6 +8,8 @@ VYRON n'a pas besoin de lui. Travailler seul, ou à plusieurs par Git, ne demand
 
 ## Le mettre en route
 
+Une version de VYRON donne `vyron-server` pour Linux et `vyron-worker` pour Linux, macOS et Windows, chacun dans son archive, à côté de VYRON. En attendant la première, ils se construisent depuis les sources : `cargo build --release -p vyron-server -p vyron-worker`.
+
 ```sh
 vyron-server init mon-serveur "La boutique"
 vyron-server serve mon-serveur

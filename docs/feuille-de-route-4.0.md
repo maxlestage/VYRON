@@ -277,7 +277,7 @@ Quand cette phase sera découpée, vos sept essais y auront chacun leur point : 
 
 | Code | Point | Déjà là |
 |---|---|---|
-| P6-01 | Serveur auto-hébergeable, en Rust ou en Go : à choisir avec le premier usage réel | **Écrit le 29/12/2026**, en Rust : [le serveur](platform/server.md), son dossier, ses réglages, HTTPS, sa sauvegarde. Reste : un paquet à télécharger, et un premier usage par une vraie équipe |
+| P6-01 | Serveur auto-hébergeable, en Rust ou en Go : à choisir avec le premier usage réel | **Écrit le 29/12/2026**, en Rust : [le serveur](platform/server.md), son dossier, ses réglages, HTTPS, sa sauvegarde. Une version publiée le donne à télécharger, avec l'exécuteur. Reste : un premier usage par une vraie équipe |
 | P6-02 | API REST | **Écrite le 29/12/2026** : `/v1`, les mêmes types des deux côtés |
 | P6-03 | WebSocket (événements en direct) | **Écrit le 29/12/2026** : ce qui arrive, ce qu'on a manqué, et qui est là. La fenêtre s'en sert (P5-04, P5-07) |
 | P6-04 | Authentification | **Écrite le 29/12/2026** : une clé par ordinateur, aucun mot de passe, aucun secret gardé |
