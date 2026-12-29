@@ -526,6 +526,33 @@ mod tests {
         dir
     }
 
+    /// The keychain itself, with what speaks to it: a key is kept, read from
+    /// several threads at once, changed and forgotten. By hand, or in the CI,
+    /// in a session of its own:
+    ///
+    /// `dbus-run-session -- bash -c 'printf trial | gnome-keyring-daemon
+    /// --unlock --components=secrets; cargo test -p vyron-settings --lib
+    /// the_keychain -- --ignored'`
+    #[test]
+    #[ignore = "needs a keychain made for it"]
+    fn the_keychain_keeps_changes_and_forgets_a_key() {
+        let vault = SystemVault;
+        assert!(vault.available(), "{:?}", SystemVault::opened());
+        let name = format!("vyron-trial-{}", std::process::id());
+        assert_eq!(vault.get(&name), Ok(None));
+        for key in ["made-up-one", "made-up-two"] {
+            vault.set(&name, Some(key)).unwrap();
+            std::thread::scope(|s| {
+                for _ in 0..8 {
+                    s.spawn(|| assert_eq!(vault.get(&name), Ok(Some(key.to_owned()))));
+                }
+            });
+        }
+        vault.set(&name, None).unwrap();
+        assert_eq!(vault.get(&name), Ok(None));
+        vault.set(&name, None).unwrap();
+    }
+
     #[test]
     fn keys_are_kept_for_the_user_alone() {
         let dir = dir("file");

@@ -1,6 +1,6 @@
 # Les chiffres de VYRON
 
-Mesurés le 29/12/2026 sur le commit `9f2b152` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
+Mesurés le 29/12/2026 sur le commit `59ea833` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
 
 Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires compris). Le **code** est tout fichier `.rs` d'une crate hors de son dossier `tests/` et de ses fichiers `tests.rs` ; les tests écrits dans un module (`mod tests`) restent comptés dans le code, comme dans les audits.
 
@@ -8,11 +8,11 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 
 | Mesure | Valeur |
 |---|---|
-| Commits | 899 |
+| Commits | 900 |
 | Crates | 45 |
-| Lignes de Rust | 596 940, dont 458 917 de code et 138 023 de tests à part |
+| Lignes de Rust | 596 967, dont 458 944 de code et 138 023 de tests à part |
 | `vyron-ui` | 95 780 lignes de code, 20 % du code |
-| Fonctions de test | 5 060, dont 144 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
+| Fonctions de test | 5 061, dont 145 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
 | Commandes | 415 |
 | `Workbench` | 37 champs ; `Workbench::run` fait 33 lignes |
 | Fils lancés à la main dans le code du programme (B-01) | 50 (3 par `thread::spawn`) |
@@ -61,7 +61,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-security-toolkit` | 6 912 | 1 423 | 73 | 13 | 0 | artifacts, core, git, net, panel, understand |
 | `vyron-security` | 8 978 | 0 | 67 | 10 | 0 | core, filesystem, git, net |
 | `vyron-server` | 6 039 | 3 366 | 52 | 17 | 0 | collaboration, net, platform-core |
-| `vyron-settings` | 7 052 | 0 | 93 | 8 | 0 | core |
+| `vyron-settings` | 7 079 | 0 | 94 | 8 | 0 | core |
 | `vyron-ssh` | 4 941 | 2 615 | 68 | 13 | 5 | core, filesystem, platform-core |
 | `vyron-terminal` | 2 204 | 0 | 25 | 4 | 4 | — |
 | `vyron-tools` | 54 614 | 5 952 | 425 | 79 | 2 | artifacts, collaboration, container, core, deps, editor-view, filesystem, forge, git, journal, markdown, panel, platform-core, security, settings, understand, workflow |

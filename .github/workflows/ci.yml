@@ -238,6 +238,16 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q neovim && nvim --version | head -1
       - name: A real PostgreSQL, MySQL and MariaDB, for the tests of Database Studio
         run: scripts/database-servers.sh "$RUNNER_TEMP/databases" >> "$GITHUB_ENV"
+      # A key is kept, read, changed and forgotten in a keychain made for that,
+      # through the libraries that speak to it.
+      - name: The keychain of Linux
+        run: |
+          sudo apt-get install -y -q gnome-keyring dbus-user-session dbus-x11
+          home=$(mktemp -d)
+          cargo test --no-run -q --locked -p vyron-settings --lib
+          env XDG_DATA_HOME="$home" XDG_RUNTIME_DIR="$home" timeout 300 dbus-run-session -- bash -c '
+            printf trial | gnome-keyring-daemon --unlock > /dev/null
+            cargo test -q --locked -p vyron-settings --lib the_keychain -- --ignored'
       - name: A real SSH server, for the tests of the projects on another computer
         run: |
           sudo apt-get install -y -q openssh-server
