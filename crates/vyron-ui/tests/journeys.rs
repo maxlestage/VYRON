@@ -6,17 +6,26 @@
 //! - debug up to a breakpoint, look at the values, go on to the next one
 //!   and to the end;
 //! - change a file, save it and commit it with Git;
-//! - quit, and find the project, the tabs and the caret at the next launch.
+//! - quit, and find the project, the tabs and the caret at the next launch;
+//! - work for a long time, or be killed at any moment (see [`long`]).
 //!
 //! The language server and the debugger are this test program itself (see
 //! the `fake` modules): it runs without the test harness, so that what it
 //! writes, when it is one of them, is only the protocol.
+
+/// A test and its name, for the list in `main`.
+macro_rules! tests {
+    ($($name:ident),* $(,)?) => { [$((stringify!($name), $name as fn())),*] };
+}
 
 mod apart;
 #[path = "../../vyron-dap/tests/fake/mod.rs"]
 mod fake_dap;
 #[path = "../../vyron-lsp/tests/fake/mod.rs"]
 mod fake_lsp;
+mod long;
+
+use long::{a_long_day_leaves_nothing_behind, killed_at_any_moment_it_finds_its_work};
 
 use egui::{Event, Key, Modifiers, vec2};
 use egui_kittest::Harness;
@@ -440,12 +449,15 @@ fn the_session_comes_back() {
 fn main() {
     fake_lsp::serve_if_asked();
     fake_dap::serve_if_asked();
-    let tests: [(&str, fn()); 5] = [
-        ("open_a_project_and_search_it", open_a_project_and_search_it),
-        ("rename_a_name_everywhere", rename_a_name_everywhere),
-        ("debug_up_to_a_breakpoint", debug_up_to_a_breakpoint),
-        ("commit_a_change", commit_a_change),
-        ("the_session_comes_back", the_session_comes_back),
+    long::work_if_asked();
+    let tests = tests![
+        open_a_project_and_search_it,
+        rename_a_name_everywhere,
+        debug_up_to_a_breakpoint,
+        commit_a_change,
+        the_session_comes_back,
+        a_long_day_leaves_nothing_behind,
+        killed_at_any_moment_it_finds_its_work,
     ];
     // A name given on the command line runs only the journeys that contain it.
     let filter: Vec<String> = std::env::args()

@@ -7,6 +7,7 @@ use std::fmt;
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 use vyron_core::safe_file;
 
 /// Why a file could not be opened as text.
@@ -163,8 +164,36 @@ pub(crate) fn replace_waiting(
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&temp);
+    } else if wait {
+        sweep(dir, &name.to_string_lossy());
     }
     result
+}
+
+/// How old a file beside another must be to belong to nobody: a VYRON that
+/// writes it now takes less.
+const LEFT_BEHIND: Duration = Duration::from_secs(60);
+
+/// Takes away what a VYRON killed while it saved this file left beside it:
+/// Git would offer it in the next commit.
+fn sweep(dir: &Path, name: &str) {
+    let start = format!(".{name}.");
+    let is_left = |entry: &std::fs::DirEntry| {
+        let there = entry.file_name();
+        let number = there
+            .to_str()
+            .and_then(|there| there.strip_prefix(&start)?.strip_suffix(".vyron-tmp"));
+        number.is_some_and(|n| n.chars().all(|c| c.is_ascii_digit() || c == '-'))
+            && entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|when| when.elapsed().is_ok_and(|age| age > LEFT_BEHIND))
+    };
+    for left in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if is_left(&left) {
+            let _ = std::fs::remove_file(left.path());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -194,6 +223,38 @@ mod tests {
             read_text(&dir.join("missing"), 10),
             Err(ReadError::Io(_))
         ));
+    }
+
+    #[test]
+    fn what_a_killed_vyron_left_goes_with_the_next_save() {
+        let dir = temp_dir("left");
+        let old = std::time::SystemTime::now() - 2 * LEFT_BEHIND;
+        let left = |name: &str, old_one: bool| {
+            let file = std::fs::File::create(dir.join(name)).unwrap();
+            if old_one {
+                file.set_modified(old).unwrap();
+            }
+        };
+        left(".main.rs.41-7.vyron-tmp", true);
+        // Another VYRON may be writing this one.
+        left(".main.rs.42-0.vyron-tmp", false);
+        // Of another file, and what is not ours.
+        left(".main.rs.bak.41-8.vyron-tmp", true);
+        left(".main.rs.swp", true);
+        write_atomic(&dir.join("main.rs"), b"fn main() {}\n").unwrap();
+        let mut there: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        there.sort();
+        let kept = [
+            ".main.rs.42-0.vyron-tmp",
+            ".main.rs.bak.41-8.vyron-tmp",
+            ".main.rs.swp",
+            "main.rs",
+        ];
+        assert_eq!(there, kept);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

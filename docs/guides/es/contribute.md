@@ -45,6 +45,8 @@ Cada envío comprueba el formato, las dependencias (`cargo deny`: ningún fallo 
 
 En VYRON, *Ejecutar una tarea…* muestra también los controles del sitio y de los scripts (`.vyron/tasks.toml`). *Flujos* lo hace todo en un gesto, del formato al programa (`vyron.workflow.toml`).
 
+[La estrategia de tests](../../quality/test-strategy.md) (en francés) dice qué debe demostrar VYRON, y con qué test: un test renombrado o un punto nuevo se escribe también ahí.
+
 `scripts/mesures.sh ruta/a/vyron` mide el procesador, la memoria y el tiempo de los fotogramas con archivos de prueba; `scripts/delais.py`, el tiempo que espera una persona, con [sus objetivos](../../quality/performance-targets.md) (en francés); `scripts/mesures-site.py` rehace las cifras de la página de rendimiento del sitio (`site/mesures.json`), que la CI sustituye por las de cada versión compilada; `scripts/chiffres.sh > docs/chiffres.md` vuelve a contar los commits, los crates, las líneas y los tests.
 
 La CI queda en rojo si un programa pesa más de un 3 % por encima del tamaño guardado en `packaging/tailles.txt`: si tiene un motivo para crecer, escribe ahí su nuevo tamaño.

@@ -190,7 +190,7 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-filesystem/src/io.rs",
-        functions: &["write_atomic", "write_waiting", "replace_waiting"],
+        functions: &["write_atomic", "write_waiting", "replace_waiting", "sweep"],
         settled: false,
         why: "how the door writes a file whole",
     },

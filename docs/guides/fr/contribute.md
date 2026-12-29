@@ -45,6 +45,8 @@ Chaque envoi vérifie la mise en forme, les dépendances (`cargo deny` : aucune 
 
 Dans VYRON, *Lancer une tâche…* liste aussi les contrôles du site et des scripts (`.vyron/tasks.toml`). *Enchaînements* fait tout d'un geste, du format au programme (`vyron.workflow.toml`).
 
+[La stratégie de tests](../../quality/test-strategy.md) dit ce que VYRON doit prouver, et par quel test : un test renommé ou un point nouveau s'y écrit aussi.
+
 `scripts/mesures.sh chemin/vers/vyron` mesure le processeur, la mémoire et le temps des images sur des fichiers de test ; `scripts/delais.py`, le temps qu'une personne attend, avec [ses objectifs](../../quality/performance-targets.md) ; `scripts/mesures-site.py` refait les chiffres de la page Performances du site (`site/mesures.json`), que la CI remplace par ceux de chaque version construite ; `scripts/chiffres.sh > docs/chiffres.md` recompte les commits, les crates, les lignes et les tests.
 
 La CI est rouge si un programme dépasse de plus de 3 % la taille gardée dans `packaging/tailles.txt` : s'il a une raison de grossir, écrivez-y sa nouvelle taille.

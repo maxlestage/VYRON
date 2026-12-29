@@ -319,7 +319,7 @@ Quand cette phase sera découpée, vos sept essais y auront chacun leur point : 
 
 ### Phase 9 : la plateforme complète
 
-**Critère de sortie** : la plateforme est stable, extensible, documentée et exploitable en production.
+**Critère de sortie** : la plateforme est stable, extensible, documentée et exploitable en production. *[La stratégie de tests](quality/test-strategy.md) dit ce qui le prouve, point par point, et ce qui manque encore : les équipes (phase 5), les installateurs signés (question 5) et de vrais agents externes (P0-11).*
 
 | Code | Point | Déjà là |
 |---|---|---|
@@ -723,3 +723,4 @@ Répondez quand vous voulez, par le numéro. **« 3 oui » veut dire : je prends
 | 29/12/2026 | P9-06 | Lire le catalogue de quelqu'un d'autre demandait une variable d'environnement, et il prenait la place de celui de VYRON. | On colle son adresse dans *Extensions* : il se lit à côté, l'installation dit d'où vient chaque extension, et rien de ce qui vient d'ailleurs n'est remplacé ni retiré. | « Ajouter le catalogue de quelqu'un d'autre » |
 | 29/12/2026 | Débogueur | Relancer très vite le débogage d'un programme JavaScript qui tourne pouvait échouer, et même faire mourir ce programme : Node ne survit pas toujours à une connexion qui arrive pendant qu'il ferme son inspecteur (2 morts sur environ 900 passages au mauvais instant). | VYRON attend que l'inspecteur soit fermé avant de revenir, au plus une demi-seconde, et le programme écoute d'abord ceux qui l'attendent. Aucune mort sur 18 520 passages, dont environ 2 600 au mauvais instant. | « Revenir vite dans un programme JavaScript ne le fait plus mourir » |
 | 29/12/2026 | Phase 9, critère de sortie | Sous Linux, chaque ouverture de Project Graph laissait un peu plus de mémoire au programme : 63 Mo au départ, 648 après quatorze, avec une pointe à 917. | 257 Mo après quatorze, sans plus grimper, avec une pointe à 527 : la mémoire libérée resservait mal d'un fil à l'autre, VYRON a changé de gestionnaire. | « Sous Linux, la mémoire libérée ressert » |
+| 29/12/2026 | Phase 9, critère de sortie, P0-12 | Rien ne disait quels tests prouvent chaque demande de votre document. Un VYRON tué pendant un enregistrement laissait à jamais une copie cachée à côté du fichier, que Git proposait. | Trente-huit points, chacun avec ses tests ou ce qui manque, relus à chaque envoi. Deux parcours longs : une journée de travail, et VYRON tué dix fois. La copie part à l'enregistrement suivant. | « Dire ce que chaque test prouve, et essayer VYRON dans la durée » |

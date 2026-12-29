@@ -301,7 +301,7 @@ Des objectifs, pas des résultats. Ils se mesurent sur du matériel de référen
 Les chiffres viennent de `site/mesures.json` : une machine Linux à 4 cœurs, sans carte graphique, programme du commit `76cc14d`.
 
 ## 10. La qualité
-**Six niveaux de tests** : unitaires (L1), entre crates (L2), contrats (L3), interface et parcours (L4), sécurité et isolation (L5), charge, endurance et récupération (L6). L1, L2 et L4 sont solides ; L3 et L5 existent en partie ; L6 commence. La suite complète ne tourne aujourd'hui que sous Linux. Pas de pourcentage global artificiel : des objectifs par domaine, sur les comportements critiques.
+**Six niveaux de tests** : unitaires (L1), entre crates (L2), contrats (L3), interface et parcours (L4), sécurité et isolation (L5), charge, endurance et récupération (L6). La suite tourne sous Linux, Windows et macOS. Pas de pourcentage global artificiel : des objectifs par domaine, sur les comportements critiques. [La stratégie de tests](../quality/test-strategy.md) nomme les tests qui prouvent chacun, et ce qui manque.
 
 **Les essais que vous demandez**, et le point de la feuille de route qui les écrit :
 

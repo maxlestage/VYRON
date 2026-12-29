@@ -2,6 +2,9 @@
 //! text of its strings and its tests; its functions; whole words. No compiler
 //! is asked: a rule finds what was forgotten, not what somebody hides.
 
+#[allow(dead_code)]
+pub mod played;
+
 use std::path::Path;
 
 /// The code of a file, without its comments and the text of its strings; the
