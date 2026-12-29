@@ -349,6 +349,7 @@ commands = [
     "Toggle Terminal",
     "New Terminal",
     "Split Terminal",
+    "Choose Terminal Theme…",
     "Open Terminal Output in Editor",
     "Close Terminal",
     "Clear Terminal",
@@ -778,6 +779,12 @@ l_term_shell = "Default Shell"
 d_term_shell = "The shell of new terminals: a program or its path (zsh, /usr/bin/fish, pwsh.exe). Empty: the system's. The menu beside the + of the terminal opens one with another shell. A project cannot change it."
 l_term_args = "Shell Arguments"
 d_term_args = "Added when the shell starts, separated by spaces: -l for a login shell, for instance."
+tt_title = "Terminal Theme"
+tt_intro = "It applies at once to every open terminal, and leaves the theme of VYRON as it is."
+tt_setting = "The colors of the terminal, apart from those of VYRON: a well-known palette, a theme of VYRON, one of yours or that of an extension. The paint can button, above the terminal, shows them all."
+tt_as_vyron = "Same as VYRON"
+tt_palettes = "Well-Known Palettes"
+tt_of_vyron = "Themes of VYRON"
 l_term_clipboard = "Clipboard From the Terminal"
 d_term_clipboard = "A program of the terminal can ask to write to the clipboard (the OSC 52 sequence) and replace what you had copied. “Ask” shows you what it wants to copy."
 term_clipboard_modes = [

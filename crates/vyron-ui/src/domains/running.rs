@@ -34,6 +34,8 @@ impl Workbench {
             CommandId::KillTerminal => self.terminal_close(self.running.terminal.active),
             CommandId::ClearTerminal => self.terminal_clear(),
             CommandId::SplitTerminal => self.terminal_split(),
+            // The same button closes it.
+            CommandId::ChooseTerminalTheme => self.running.terminal.themes ^= true,
             CommandId::TerminalOutputToEditor => self.terminal_output_to_editor(),
             CommandId::RenameTerminal => {
                 self.show_terminal();

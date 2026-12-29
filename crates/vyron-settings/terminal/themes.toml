@@ -1,0 +1,348 @@
+# The themes of the terminal: well-known palettes that people already use in
+# other terminals, under their usual names. Each has the text, what is behind
+# it, the caret, the selection, then the eight colors a program names (black,
+# red, green, yellow, blue, magenta, cyan, white) and their bright forms. A bold
+# text takes the bright form of its color, but where `bold_is_bright` says no.
+#
+# The colors are those their authors publish: Dracula (Zeno Rocha), Nord (Sven
+# Greb), One Dark (Atom), Tokyo Night (Folke Lemaitre, Enkia), Catppuccin,
+# Gruvbox (Pavel Pertsev), Solarized (Ethan Schoonover), Rosé Pine, Kanagawa
+# (Tommaso Laurenzi), Everforest (Sainnhe Park), GitHub (Primer), Monokai (Wimer
+# Hazenberg), Night Owl (Sarah Drasner), Material (Mattia Astorino), Ayu (Ike
+# Ku), Iceberg (cocopon), Flexoki (Steph Ango), Cobalt 2 (Wes Bos) and Homebrew,
+# a profile of the terminal of macOS.
+#
+# One color differs: the bright black of Solarized Dark is its background, and
+# what is written with it could not be read. It is a little lighter here.
+
+[[theme]]
+name = "Dracula"
+kind = "dark"
+text = "#f8f8f2"
+background = "#282a36"
+caret = "#f8f8f2"
+selection = "#44475a"
+normal = ["#21222c", "#ff5555", "#50fa7b", "#f1fa8c", "#bd93f9", "#ff79c6", "#8be9fd", "#f8f8f2"]
+bright = ["#6272a4", "#ff6e6e", "#69ff94", "#ffffa5", "#d6acff", "#ff92df", "#a4ffff", "#ffffff"]
+
+[[theme]]
+name = "Nord"
+kind = "dark"
+text = "#d8dee9"
+background = "#2e3440"
+caret = "#d8dee9"
+selection = "#434c5e"
+normal = ["#3b4252", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#88c0d0", "#e5e9f0"]
+bright = ["#4c566a", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#8fbcbb", "#eceff4"]
+
+[[theme]]
+name = "One Dark"
+kind = "dark"
+text = "#abb2bf"
+background = "#282c34"
+caret = "#528bff"
+selection = "#3e4451"
+normal = ["#3f4451", "#e05561", "#8cc265", "#d18f52", "#4aa5f0", "#c162de", "#42b3c2", "#d7dae0"]
+bright = ["#4f5666", "#ff616e", "#a5e075", "#f0a45d", "#4dc4ff", "#de73ff", "#4cd1e0", "#e6e6e6"]
+
+[[theme]]
+name = "Tokyo Night"
+kind = "dark"
+text = "#c0caf5"
+background = "#1a1b26"
+caret = "#c0caf5"
+selection = "#283457"
+normal = ["#15161e", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6"]
+bright = ["#414868", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#c0caf5"]
+
+[[theme]]
+name = "Tokyo Night Storm"
+kind = "dark"
+text = "#c0caf5"
+background = "#24283b"
+caret = "#c0caf5"
+selection = "#2e3c64"
+normal = ["#1d202f", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6"]
+bright = ["#414868", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#c0caf5"]
+
+[[theme]]
+name = "Catppuccin Mocha"
+kind = "dark"
+text = "#cdd6f4"
+background = "#1e1e2e"
+caret = "#f5e0dc"
+selection = "#585b70"
+normal = ["#45475a", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5", "#a6adc8"]
+bright = ["#585b70", "#f37799", "#89d88b", "#ebd391", "#74a8fc", "#f2aede", "#6bd7ca", "#bac2de"]
+
+[[theme]]
+name = "Catppuccin Macchiato"
+kind = "dark"
+text = "#cad3f5"
+background = "#24273a"
+caret = "#f4dbd6"
+selection = "#5b6078"
+normal = ["#494d64", "#ed8796", "#a6da95", "#eed49f", "#8aadf4", "#f5bde6", "#8bd5ca", "#a5adcb"]
+bright = ["#5b6078", "#ec7486", "#8ccf7f", "#e1c682", "#78a1f6", "#f2a9dd", "#63cbc0", "#b8c0e0"]
+
+[[theme]]
+name = "Catppuccin Frappé"
+kind = "dark"
+text = "#c6d0f5"
+background = "#303446"
+caret = "#f2d5cf"
+selection = "#626880"
+normal = ["#51576d", "#e78284", "#a6d189", "#e5c890", "#8caaee", "#f4b8e4", "#81c8be", "#a5adce"]
+bright = ["#626880", "#e67172", "#8ec772", "#d9ba73", "#7b9ef0", "#f2a4db", "#5abfb5", "#b5bfe2"]
+
+[[theme]]
+name = "Gruvbox Dark"
+kind = "dark"
+text = "#ebdbb2"
+background = "#282828"
+caret = "#ebdbb2"
+selection = "#504945"
+normal = ["#3c3836", "#cc241d", "#98971a", "#d79921", "#458588", "#b16286", "#689d6a", "#a89984"]
+bright = ["#928374", "#fb4934", "#b8bb26", "#fabd2f", "#83a598", "#d3869b", "#8ec07c", "#ebdbb2"]
+
+[[theme]]
+name = "Solarized Dark"
+kind = "dark"
+text = "#839496"
+background = "#002b36"
+caret = "#839496"
+selection = "#274642"
+normal = ["#073642", "#dc322f", "#859900", "#b58900", "#268bd2", "#d33682", "#2aa198", "#eee8d5"]
+bright = ["#475b62", "#cb4b16", "#586e75", "#657b83", "#839496", "#6c71c4", "#93a1a1", "#fdf6e3"]
+bold_is_bright = false
+
+[[theme]]
+name = "Rosé Pine"
+kind = "dark"
+text = "#e0def4"
+background = "#191724"
+caret = "#e0def4"
+selection = "#403d52"
+normal = ["#26233a", "#eb6f92", "#31748f", "#f6c177", "#9ccfd8", "#c4a7e7", "#ebbcba", "#e0def4"]
+bright = ["#908caa", "#eb6f92", "#31748f", "#f6c177", "#9ccfd8", "#c4a7e7", "#ebbcba", "#e0def4"]
+
+[[theme]]
+name = "Rosé Pine Moon"
+kind = "dark"
+text = "#e0def4"
+background = "#232136"
+caret = "#e0def4"
+selection = "#44415a"
+normal = ["#393552", "#eb6f92", "#3e8fb0", "#f6c177", "#9ccfd8", "#c4a7e7", "#ea9a97", "#e0def4"]
+bright = ["#908caa", "#eb6f92", "#3e8fb0", "#f6c177", "#9ccfd8", "#c4a7e7", "#ea9a97", "#e0def4"]
+
+[[theme]]
+name = "Kanagawa Wave"
+kind = "dark"
+text = "#dcd7ba"
+background = "#1f1f28"
+caret = "#c8c093"
+selection = "#2d4f67"
+normal = ["#16161d", "#c34043", "#76946a", "#c0a36e", "#7e9cd8", "#957fb8", "#6a9589", "#c8c093"]
+bright = ["#727169", "#e82424", "#98bb6c", "#e6c384", "#7fb4ca", "#938aa9", "#7aa89f", "#dcd7ba"]
+
+[[theme]]
+name = "Everforest Dark"
+kind = "dark"
+text = "#d3c6aa"
+background = "#2d353b"
+caret = "#d3c6aa"
+selection = "#475258"
+normal = ["#343f44", "#e67e80", "#a7c080", "#dbbc7f", "#7fbbb3", "#d699b6", "#83c092", "#d3c6aa"]
+bright = ["#859289", "#e67e80", "#a7c080", "#dbbc7f", "#7fbbb3", "#d699b6", "#83c092", "#d3c6aa"]
+
+[[theme]]
+name = "GitHub Dark"
+kind = "dark"
+text = "#f0f6fc"
+background = "#0d1117"
+caret = "#4493f8"
+selection = "#1f4a80"
+normal = ["#656c76", "#ff7b72", "#3fb950", "#d29922", "#58a6ff", "#be8fff", "#39c5cf", "#d1d7e0"]
+bright = ["#9198a1", "#ffa198", "#56d364", "#e3b341", "#79c0ff", "#d2a8ff", "#56d4dd", "#f0f6fc"]
+
+[[theme]]
+name = "Monokai"
+kind = "dark"
+text = "#f8f8f2"
+background = "#272822"
+caret = "#f8f8f0"
+selection = "#49483e"
+normal = ["#333333", "#c4265e", "#86b42b", "#b3b42b", "#6a7ec8", "#8c6bc8", "#56adbc", "#e3e3dd"]
+bright = ["#666666", "#f92672", "#a6e22e", "#e2e22e", "#819aff", "#ae81ff", "#66d9ef", "#f8f8f2"]
+
+[[theme]]
+name = "Night Owl"
+kind = "dark"
+text = "#d6deeb"
+background = "#011627"
+caret = "#80a4c2"
+selection = "#1d3b53"
+normal = ["#011627", "#ef5350", "#22da6e", "#c5e478", "#82aaff", "#c792ea", "#21c7a8", "#ffffff"]
+bright = ["#575656", "#ef5350", "#22da6e", "#ffeb95", "#82aaff", "#c792ea", "#7fdbca", "#ffffff"]
+
+[[theme]]
+name = "Material Ocean"
+kind = "dark"
+text = "#babed8"
+background = "#0f111a"
+caret = "#ffcb6b"
+selection = "#2b3150"
+normal = ["#000000", "#f07178", "#c3e88d", "#ffcb6b", "#82aaff", "#c792ea", "#89ddff", "#ffffff"]
+bright = ["#464b5d", "#f07178", "#c3e88d", "#ffcb6b", "#82aaff", "#c792ea", "#89ddff", "#ffffff"]
+
+[[theme]]
+name = "Ayu Mirage"
+kind = "dark"
+text = "#cccac2"
+background = "#1f2430"
+caret = "#ffcc66"
+selection = "#2d4966"
+normal = ["#171b24", "#f28273", "#87d96c", "#fcca60", "#6acdff", "#ddbbff", "#93e2c8", "#c7c7c7"]
+bright = ["#686868", "#f28779", "#d5ff80", "#ffcd66", "#73d0ff", "#dfbfff", "#95e6cb", "#ffffff"]
+
+[[theme]]
+name = "Iceberg"
+kind = "dark"
+text = "#c6c8d1"
+background = "#161821"
+caret = "#c6c8d1"
+selection = "#272c42"
+normal = ["#1e2132", "#e27878", "#b4be82", "#e2a478", "#84a0c6", "#a093c7", "#89b8c2", "#c6c8d1"]
+bright = ["#6b7089", "#e98989", "#c0ca8e", "#e9b189", "#91acd1", "#ada0d3", "#95c4ce", "#d2d4de"]
+
+[[theme]]
+name = "Flexoki Dark"
+kind = "dark"
+text = "#cecdc3"
+background = "#100f0f"
+caret = "#cecdc3"
+selection = "#403e3c"
+normal = ["#1c1b1a", "#d14d41", "#879a39", "#d0a215", "#4385be", "#ce5d97", "#3aa99f", "#b7b5ac"]
+bright = ["#575653", "#d14d41", "#879a39", "#d0a215", "#4385be", "#ce5d97", "#3aa99f", "#cecdc3"]
+
+[[theme]]
+name = "Cobalt 2"
+kind = "dark"
+text = "#ffffff"
+background = "#132738"
+caret = "#f0cc09"
+selection = "#18354f"
+normal = ["#000000", "#ff0000", "#38de21", "#ffe50a", "#1460d2", "#ff005d", "#00bbbb", "#bbbbbb"]
+bright = ["#555555", "#f40e17", "#3bd01d", "#edc809", "#5555ff", "#ff55ff", "#6ae3fa", "#ffffff"]
+
+[[theme]]
+name = "Homebrew"
+kind = "dark"
+text = "#00ff00"
+background = "#000000"
+caret = "#23ff18"
+selection = "#083905"
+normal = ["#000000", "#990000", "#00a600", "#999900", "#0000b2", "#b200b2", "#00a6b2", "#bfbfbf"]
+bright = ["#666666", "#e50000", "#00d900", "#e5e500", "#0000ff", "#e500e5", "#00e5e5", "#e5e5e5"]
+
+[[theme]]
+name = "Solarized Light"
+kind = "light"
+text = "#657b83"
+background = "#fdf6e3"
+caret = "#657b83"
+selection = "#eee8d5"
+normal = ["#073642", "#dc322f", "#859900", "#b58900", "#268bd2", "#d33682", "#2aa198", "#eee8d5"]
+bright = ["#002b36", "#cb4b16", "#586e75", "#657b83", "#839496", "#6c71c4", "#93a1a1", "#fdf6e3"]
+bold_is_bright = false
+
+[[theme]]
+name = "Gruvbox Light"
+kind = "light"
+text = "#3c3836"
+background = "#fbf1c7"
+caret = "#3c3836"
+selection = "#d5c4a1"
+normal = ["#ebdbb2", "#cc241d", "#98971a", "#d79921", "#458588", "#b16286", "#689d6a", "#7c6f64"]
+bright = ["#928374", "#9d0006", "#79740e", "#b57614", "#076678", "#8f3f71", "#427b58", "#3c3836"]
+
+[[theme]]
+name = "Catppuccin Latte"
+kind = "light"
+text = "#4c4f69"
+background = "#eff1f5"
+caret = "#dc8a78"
+selection = "#acb0be"
+normal = ["#5c5f77", "#d20f39", "#40a02b", "#df8e1d", "#1e66f5", "#ea76cb", "#179299", "#acb0be"]
+bright = ["#6c6f85", "#de293e", "#49af3d", "#eea02d", "#456eff", "#fe85d8", "#2d9fa8", "#bcc0cc"]
+
+[[theme]]
+name = "Rosé Pine Dawn"
+kind = "light"
+text = "#575279"
+background = "#faf4ed"
+caret = "#575279"
+selection = "#dfdad9"
+normal = ["#f2e9e1", "#b4637a", "#286983", "#ea9d34", "#56949f", "#907aa9", "#d7827e", "#575279"]
+bright = ["#797593", "#b4637a", "#286983", "#ea9d34", "#56949f", "#907aa9", "#d7827e", "#575279"]
+
+[[theme]]
+name = "Tokyo Night Day"
+kind = "light"
+text = "#3760bf"
+background = "#e1e2e7"
+caret = "#3760bf"
+selection = "#b7c1e3"
+normal = ["#b4b5b9", "#f52a65", "#587539", "#8c6c3e", "#2e7de9", "#9854f1", "#007197", "#6172b0"]
+bright = ["#a1a6c5", "#f52a65", "#587539", "#8c6c3e", "#2e7de9", "#9854f1", "#007197", "#3760bf"]
+
+[[theme]]
+name = "GitHub Light"
+kind = "light"
+text = "#1f2328"
+background = "#ffffff"
+caret = "#0969da"
+selection = "#b6dcff"
+normal = ["#1f2328", "#cf222e", "#116329", "#4d2d00", "#0969da", "#8250df", "#1b7c83", "#59636e"]
+bright = ["#393f46", "#a40e26", "#1a7f37", "#633c01", "#218bff", "#a475f9", "#3192aa", "#818b98"]
+
+[[theme]]
+name = "Kanagawa Lotus"
+kind = "light"
+text = "#545464"
+background = "#f2ecbc"
+caret = "#43436c"
+selection = "#c7d7e0"
+normal = ["#1f1f28", "#c84053", "#6f894e", "#77713f", "#4d699b", "#b35b79", "#597b75", "#545464"]
+bright = ["#8a8980", "#d7474b", "#6e915f", "#836f4a", "#6693bf", "#624c83", "#5e857a", "#43436c"]
+
+[[theme]]
+name = "Everforest Light"
+kind = "light"
+text = "#5c6a72"
+background = "#fdf6e3"
+caret = "#5c6a72"
+selection = "#e6e2cc"
+normal = ["#5c6a72", "#f85552", "#8da101", "#dfa000", "#3a94c5", "#df69ba", "#35a77c", "#939f91"]
+bright = ["#5c6a72", "#f85552", "#8da101", "#dfa000", "#3a94c5", "#df69ba", "#35a77c", "#f4f0d9"]
+
+[[theme]]
+name = "Night Owl Light"
+kind = "light"
+text = "#403f53"
+background = "#fbfbfb"
+caret = "#90a7b2"
+selection = "#e0e0e0"
+normal = ["#403f53", "#de3d3b", "#08916a", "#e0af02", "#288ed7", "#d6438a", "#2aa298", "#93a1a1"]
+bright = ["#403f53", "#de3d3b", "#08916a", "#daaa01", "#288ed7", "#d6438a", "#2aa298", "#93a1a1"]
+
+[[theme]]
+name = "Flexoki Light"
+kind = "light"
+text = "#100f0f"
+background = "#fffcf0"
+caret = "#100f0f"
+selection = "#cecdc3"
+normal = ["#100f0f", "#af3029", "#66800b", "#ad8301", "#205ea6", "#a02f6f", "#24837b", "#f2f0e5"]
+bright = ["#575653", "#d14d41", "#879a39", "#d0a215", "#4385be", "#ce5d97", "#3aa99f", "#fffcf0"]

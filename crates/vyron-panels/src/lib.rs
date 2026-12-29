@@ -39,6 +39,7 @@ pub mod solutions;
 pub mod talk;
 pub mod team;
 pub mod terminal;
+pub mod terminal_look;
 pub mod verdict;
 pub mod workspaces;
 pub mod writing;

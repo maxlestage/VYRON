@@ -1,7 +1,8 @@
 //! Every setting, category by category.
 
 use super::*;
-use vyron_settings::{Theme, ThemeKind};
+use vyron_panels::terminal_look;
+use vyron_settings::{TerminalTheme, Theme, ThemeKind};
 
 pub(super) fn settings_rows(
     ui: &mut Ui,
@@ -17,7 +18,7 @@ pub(super) fn settings_rows(
     text_rows(ui, rows, prefs, t);
     files_rows(ui, rows, prefs, t);
     explorer_rows(ui, rows, prefs, t);
-    terminal_rows(ui, rows, prefs, t);
+    terminal_rows(ui, rows, prefs, t, themes);
     comfort_rows(ui, rows, prefs, t);
     updates_rows(ui, rows, prefs, t);
     neovim_rows(ui, rows, prefs, t, nvim_found);
@@ -509,10 +510,52 @@ fn explorer_rows(ui: &mut Ui, rows: &mut Rows, prefs: &mut Preferences, t: &'sta
     }
 }
 
-fn terminal_rows(ui: &mut Ui, rows: &mut Rows, prefs: &mut Preferences, t: &'static Strings) {
+fn terminal_rows(
+    ui: &mut Ui,
+    rows: &mut Rows,
+    prefs: &mut Preferences,
+    t: &'static Strings,
+    themes: &[Theme],
+) {
     use Category as C;
     let d = &mut prefs.draft;
     // Terminal.
+    rows.row(
+        ui,
+        C::Terminal,
+        t.tt_title,
+        t.tt_setting,
+        "terminal.theme",
+        |ui| {
+            let theme = &mut d.terminal.theme;
+            let shown = if theme.is_empty() {
+                t.tt_as_vyron
+            } else {
+                theme.as_str()
+            };
+            named(
+                egui::ComboBox::from_id_salt("vyron-terminal-theme")
+                    .selected_text(shown.to_owned())
+                    .width(180.0)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(theme, String::new(), t.tt_as_vyron);
+                        ui.separator();
+                        for own in TerminalTheme::all() {
+                            ui.selectable_value(theme, own.name.clone(), &own.name);
+                        }
+                        ui.separator();
+                        for other in terminal_look::others(themes) {
+                            ui.selectable_value(theme, other.name.clone(), &other.name);
+                        }
+                    })
+                    .response,
+                t.tt_title,
+            );
+            if let Some(look) = terminal_look::Look::named(theme, themes) {
+                terminal_look::swatches(ui, &look);
+            }
+        },
+    );
     rows.row(
         ui,
         C::Terminal,

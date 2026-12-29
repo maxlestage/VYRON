@@ -350,6 +350,7 @@ commands = [
     "Afficher ou masquer le terminal",
     "Nouveau terminal",
     "Diviser le terminal",
+    "Choisir le thème du terminal…",
     "Ouvrir la sortie du terminal dans l'éditeur",
     "Fermer le terminal",
     "Effacer le terminal",
@@ -779,6 +780,12 @@ l_term_shell = "Shell par défaut"
 d_term_shell = "Le shell des nouveaux terminaux : un programme ou son chemin (zsh, /usr/bin/fish, pwsh.exe). Vide : celui du système. Le menu à côté du + du terminal en ouvre un avec un autre shell. Un projet ne peut pas le changer."
 l_term_args = "Arguments du shell"
 d_term_args = "Ajoutés au lancement du shell, séparés par des espaces : -l pour un shell de connexion, par exemple."
+tt_title = "Thème du terminal"
+tt_intro = "Il s'applique tout de suite à tous les terminaux ouverts, sans changer le thème de VYRON."
+tt_setting = "Les couleurs du terminal, à part de celles de VYRON : une palette connue, un thème de VYRON, l'un des vôtres ou celui d'une extension. Le bouton au pot de peinture, au-dessus du terminal, les montre tous."
+tt_as_vyron = "Comme VYRON"
+tt_palettes = "Palettes connues"
+tt_of_vyron = "Thèmes de VYRON"
 l_term_clipboard = "Presse-papiers depuis le terminal"
 d_term_clipboard = "Un programme du terminal peut demander à écrire dans le presse-papiers (séquence OSC 52) et remplacer ce que vous aviez copié. « Demander » vous montre ce qu'il veut copier."
 term_clipboard_modes = [

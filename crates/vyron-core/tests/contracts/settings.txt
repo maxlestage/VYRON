@@ -1,4 +1,4 @@
-version 1.12
+version 1.13
 AiSettings.addresses: BTreeMap<String,String>
 AiSettings.agent: String
 AiSettings.agent_advice: bool
@@ -137,6 +137,7 @@ Settings.updates: UpdateSettings
 TerminalSettings.args: Vec<String>
 TerminalSettings.clipboard_write: ClipboardWrite
 TerminalSettings.shell: String
+TerminalSettings.theme: String
 ToolServer.args: Vec<String>
 ToolServer.external: bool #[serde(skip_serializing_if="is_off")]
 ToolServer.keep: Vec<String>

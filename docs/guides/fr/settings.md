@@ -20,6 +20,8 @@ L'interface parle français, anglais et espagnol : un clic sur la langue dans la
 
 VYRON peut suivre le thème clair ou sombre du système : *Préférences › Apparence › Suivre le système* (`appearance.follow_system`). Vous gardez alors un thème pour chacun. Choisir un thème de l'autre sorte arrête de suivre. Sous Linux, c'est le bureau qui répond ; s'il ne dit rien, le thème choisi reste.
 
+Le terminal peut porter un autre thème que VYRON : le pot de peinture de sa barre ouvre une galerie de 33 palettes connues (Dracula, Nord, Catppuccin, Solarized…) et de tous les thèmes de VYRON, les vôtres compris. Le choix s'applique tout de suite aux terminaux ouverts ; *Comme VYRON* revient en arrière (`terminal.theme`). Un texte qui se confondrait avec son fond, comme le début de certaines invites sur un thème clair, est rendu lisible.
+
 La police de l'éditeur (`appearance.editor_font`), la hauteur des lignes, les règles verticales, les numéros relatifs, la forme du curseur et la minicarte sont aussi dans les préférences. `Ctrl+molette` agrandit le texte de l'éditeur.
 
 ## Le confort

@@ -2,6 +2,7 @@
 //! with the colors of the theme, the keyboard sent as programs expect it,
 //! the mouse for selecting, scrolling and opening what the text names.
 
+use crate::terminal_look::{Look, is_drawn, readable};
 use egui::{Align2, Color32, FontId, Id, Key, Modifiers, Pos2, Rect, Stroke, pos2, vec2};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,7 +13,8 @@ use vyron_core::process::{Ended, plain, shell_starts_in};
 use vyron_panel::look::{Palette, mix};
 use vyron_terminal::engine::index::{Column, Line, Point, Side};
 use vyron_terminal::engine::term::TermMode;
-use vyron_terminal::engine::term::cell::Flags;
+use vyron_terminal::engine::term::cell::{Cell, Flags};
+use vyron_terminal::engine::term::color::Colors as Changed;
 use vyron_terminal::engine::vte::ansi::{Color, CursorShape, Rgb};
 use vyron_terminal::keys::{self, Mods};
 use vyron_terminal::shells::{self, Asked, Shell};
@@ -421,6 +423,8 @@ pub struct TerminalState {
     /// What a program asked to copy, waiting for an answer: the name of
     /// its terminal, and the text.
     pub clipboard_ask: Option<(String, String)>,
+    /// The gallery of its themes is open.
+    pub themes: bool,
 }
 
 impl TerminalState {
@@ -707,13 +711,43 @@ pub struct Run {
     strike: bool,
 }
 
+/// The color of a character and that behind it, as its program asks for them.
+fn colors_of(cell: &Cell, look: &Look, changed: &Changed) -> (Rgb, Rgb) {
+    let k = &look.colors;
+    // Bold makes the eight first colors bright, as terminals do.
+    let bright = look.bold_is_bright && cell.flags.contains(Flags::BOLD);
+    let mut fg = match cell.fg {
+        Color::Named(n) if bright && (n as usize) < 8 => {
+            k.resolve(Color::Indexed(n as u8 + 8), changed)
+        }
+        c => k.resolve(c, changed),
+    };
+    let mut bg = k.resolve(cell.bg, changed);
+    if cell.flags.contains(Flags::DIM) {
+        let less = |part: u8| (u16::from(part) * 2 / 3) as u8;
+        fg = Rgb {
+            r: less(fg.r),
+            g: less(fg.g),
+            b: less(fg.b),
+        };
+    }
+    if cell.flags.contains(Flags::INVERSE) {
+        std::mem::swap(&mut fg, &mut bg);
+    }
+    // A text asked in the very color of its background is hidden on purpose.
+    if cell.fg != cell.bg && !is_drawn(cell.c) {
+        fg = readable(fg, bg);
+    }
+    (fg, bg)
+}
+
 /// Draws the screen; returns how far up in the history it is.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     session: &Session,
     painter: &egui::Painter,
     g: &Geometry,
-    k: &Colors,
+    look: &Look,
     colors: &Palette,
     font: &FontId,
     italic: &FontId,
@@ -727,8 +761,9 @@ pub fn draw(
     let changed = content.colors;
     let selection = content.selection;
     let cursor = content.cursor;
+    let k = &look.colors;
     let default_bg = k.background;
-    let selected_bg = colors.selection;
+    let selected_bg = look.selection;
     let cell_rect = |row: usize, column: usize, width: usize| {
         Rect::from_min_size(
             pos2(
@@ -789,25 +824,7 @@ pub fn draw(
         } else {
             1
         };
-        // Bold makes the eight first colors bright, as terminals do.
-        let fg_color = match cell.fg {
-            Color::Named(n) if cell.flags.contains(Flags::BOLD) && (n as usize) < 8 => {
-                Color::Indexed(n as u8 + 8)
-            }
-            c => c,
-        };
-        let mut fg = k.resolve(fg_color, changed);
-        let mut bg = k.resolve(cell.bg, changed);
-        if cell.flags.contains(Flags::DIM) {
-            fg = Rgb {
-                r: (fg.r as u16 * 2 / 3) as u8,
-                g: (fg.g as u16 * 2 / 3) as u8,
-                b: (fg.b as u16 * 2 / 3) as u8,
-            };
-        }
-        if cell.flags.contains(Flags::INVERSE) {
-            std::mem::swap(&mut fg, &mut bg);
-        }
+        let (fg, bg) = colors_of(cell, look, changed);
         let mut bg32 = color32(bg);
         let selected = selection.is_some_and(|s| s.contains(p));
         if selected {
@@ -1040,9 +1057,13 @@ mod tests {
                 lines: LINES,
             };
             ui.label(v.tab.name());
-            let palette = ansi_colors(colors, true);
+            let look = Look {
+                colors: ansi_colors(colors, true),
+                selection: colors.selection,
+                bold_is_bright: true,
+            };
             let session = v.tab.session.as_mut().expect("a session");
-            session.update(&palette);
+            session.update(&look.colors);
             let events = ui.input(|i| i.events.clone());
             for e in events {
                 if let egui::Event::Key {
@@ -1060,7 +1081,7 @@ mod tests {
                 session,
                 painter,
                 &g,
-                &palette,
+                &look,
                 colors,
                 &font,
                 &italic,
@@ -1108,6 +1129,42 @@ mod tests {
         }
         stage.assert_shows(&["step 20", "error"]);
         assert_eq!(stage.view().offset, 0);
+    }
+
+    #[test]
+    fn what_a_program_writes_is_read_in_every_palette() {
+        use vyron_settings::TerminalTheme;
+        use vyron_terminal::engine::vte::ansi::NamedColor::{Background, Black, Blue, Foreground};
+        let changed = Changed::default();
+        let cell = |fg, bg, flags, c| Cell {
+            c,
+            fg: Color::Named(fg),
+            bg: Color::Named(bg),
+            flags,
+            ..Cell::default()
+        };
+        for theme in TerminalTheme::all() {
+            let look = Look::of_palette(theme);
+            let of = |cell| colors_of(&cell, &look, &changed);
+            // The first part of many prompts: the usual text, on black. That
+            // text is the black of several light palettes.
+            let (fg, bg) = of(cell(Foreground, Black, Flags::empty(), 'n'));
+            assert_ne!(fg, bg, "{}", theme.name);
+            // The arrow that ends it is of the very color of the black.
+            let (fg, _) = of(cell(Black, Background, Flags::empty(), '\u{e0b0}'));
+            assert_eq!(fg, look.colors.ansi[0], "{}", theme.name);
+            // Hidden on purpose.
+            let (fg, bg) = of(cell(Black, Black, Flags::empty(), 'n'));
+            assert_eq!(fg, bg, "{}", theme.name);
+        }
+        // A folder shown by `ls` is a bold blue; the bright blue of Solarized
+        // is a grey.
+        for (name, slot) in [("Dracula", 12), ("Solarized Light", 4)] {
+            let look = Look::of_palette(TerminalTheme::get(name).unwrap());
+            let folder = cell(Blue, Background, Flags::BOLD, 'd');
+            let (fg, _) = colors_of(&folder, &look, &changed);
+            assert_eq!(fg, look.colors.ansi[slot], "{name}");
+        }
     }
 
     #[test]

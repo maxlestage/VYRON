@@ -544,7 +544,7 @@ fn the_keyboard_goes_back_to_neovim() {
 }
 
 /// The search field of the settings, the first of their window.
-fn search_of_the_settings(h: &Window) -> egui_kittest::Node<'_> {
+pub(crate) fn search_of_the_settings(h: &Window) -> egui_kittest::Node<'_> {
     let window = h
         .ctx
         .memory(|m| m.area_rect(egui::Id::unique("vyron-preferences")))

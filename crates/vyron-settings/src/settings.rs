@@ -932,6 +932,10 @@ pub struct TerminalSettings {
     pub args: Vec<String>,
     /// Whether its programs may write to the clipboard.
     pub clipboard_write: ClipboardWrite,
+    /// The colors it takes: the name of a palette
+    /// ([`TerminalTheme`](crate::TerminalTheme)) or of a theme of VYRON;
+    /// empty, or a name nobody bears any more: those of VYRON.
+    pub theme: String,
 }
 
 /// Which versions VYRON updates itself to.

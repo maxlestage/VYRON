@@ -277,6 +277,10 @@ const OTHERS: &[(&str, &str)] = &[
     ),
     ("vyron-extensions/src/api.rs", "the version itself"),
     ("vyron-forge/src/azure.rs", "what a site answers"),
+    (
+        "vyron-settings/src/terminal_theme.rs",
+        "the palettes, built into the program",
+    ),
     ("vyron-forge/src/bitbucket.rs", "what a site answers"),
     ("vyron-forge/src/bitbucket_server.rs", "what a site answers"),
     ("vyron-forge/src/gitea.rs", "what a site answers"),

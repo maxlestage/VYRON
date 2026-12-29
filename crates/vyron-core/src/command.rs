@@ -739,6 +739,8 @@ pub enum CommandId {
     NewTerminal,
     /// Shows another shell beside the terminal; again, joins them back into tabs.
     SplitTerminal,
+    /// Opens the gallery of the themes of the terminal.
+    ChooseTerminalTheme,
     /// Opens the whole text of the terminal shown, history included, in a new tab.
     TerminalOutputToEditor,
     /// Closes the terminal shown, and stops its shell.
@@ -906,7 +908,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 412] = [
+    pub const ALL: [CommandId; 413] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1244,6 +1246,7 @@ impl CommandId {
         CommandId::ToggleTerminal,
         CommandId::NewTerminal,
         CommandId::SplitTerminal,
+        CommandId::ChooseTerminalTheme,
         CommandId::TerminalOutputToEditor,
         CommandId::KillTerminal,
         CommandId::ClearTerminal,
@@ -1676,6 +1679,7 @@ impl CommandId {
             CommandId::ToggleTerminal => "terminal.toggle",
             CommandId::NewTerminal => "terminal.new",
             CommandId::SplitTerminal => "terminal.split",
+            CommandId::ChooseTerminalTheme => "terminal.theme",
             CommandId::TerminalOutputToEditor => "terminal.output_to_editor",
             CommandId::KillTerminal => "terminal.kill",
             CommandId::ClearTerminal => "terminal.clear",

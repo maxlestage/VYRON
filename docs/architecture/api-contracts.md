@@ -15,7 +15,7 @@
 | `extension-data` | 1.0 | `extensions-kept/`, ce que chaque extension garde : un dossier par extension, un fichier pour tous les projets et un par projet | VYRON | [Écrire une extension](../guides/fr/write-an-extension.md#garder-des-données) |
 | `extension-uses` | 1.0 | `extensions-used/`, ce que chaque extension a fait de ses permissions : un dossier par extension, un fichier dedans | VYRON | [Le guide des extensions](../guides/fr/extensions.md#ce-quelle-a-fait-de-ses-droits) |
 | `update` | 1.0 | Le fichier signé `vyron-update.json` d'une version | VYRON et la publication | [Ce qu'une version doit passer](../quality/release-criteria.md) |
-| `settings` | 1.12 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
+| `settings` | 1.13 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
 | `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
 | `project-workflows` | 1.8 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
@@ -162,3 +162,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `settings` | 1.12 | 29/12/2026 | `extensions.catalogs`, facultatif : les adresses des catalogues que vous ajoutez à côté de celui de VYRON (P9-06). Seulement dans vos réglages : un projet n'en ajoute pas |
 | `extension-choices` | 1.2 | 29/12/2026 | `from`, facultatif : l'adresse du catalogue ajouté dont vient l'extension (P9-06). Sans elle, l'extension vient d'un dossier, de VYRON ou de son catalogue |
 | `extension-catalog` | 1.4 | 29/12/2026 | Rien de nouveau dans le fichier : VYRON retient, une fois le catalogue lu, l'adresse d'où il vient (P9-06) |
+| `settings` | 1.13 | 29/12/2026 | `terminal.theme`, facultatif : le nom du thème du terminal, une palette ou un thème de VYRON. Vide ou inconnu, le terminal suit VYRON. Seulement dans vos réglages : un projet n'en décide pas |

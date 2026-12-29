@@ -249,6 +249,40 @@ pub fn primary(ui: &mut Ui, enabled: bool, text: String, colors: &Palette) -> bo
     ui.add_enabled(enabled, b).clicked()
 }
 
+/// A small rounded choice, as in a filter; true when clicked.
+pub fn filter_chip(ui: &mut Ui, label: &str, selected: bool, colors: &Palette) -> bool {
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        strong(11.5),
+        if selected {
+            colors.accent_text
+        } else {
+            colors.text_muted
+        },
+    );
+    let size = vec2(galley.size().x + 20.0, 22.0);
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+    r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
+    let fill = if selected {
+        colors.accent
+    } else if r.hovered() {
+        colors.surface_alt
+    } else {
+        Color32::TRANSPARENT
+    };
+    let stroke = if selected { fill } else { colors.border };
+    ui.painter().rect(
+        rect,
+        11.0,
+        fill,
+        Stroke::new(1.0, stroke),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, colors.text);
+    r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

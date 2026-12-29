@@ -4,6 +4,7 @@
 //!   defaults, then the file of the user, then the `.vyron/settings.toml` of
 //!   the project. A layer only writes what it changes.
 //! - [`theme`]: the themes, the built-in ones and those of the user.
+//! - [`TerminalTheme`]: the palettes of the terminal.
 //! - [`State`]: what VYRON remembers between two launches (recent folders).
 //! - [`Keys`]: the keys of the providers of the assistant, in the keychain
 //!   of the system ([`Vault`]), or else in a file of their own that only the
@@ -16,6 +17,7 @@ mod by_hand;
 pub mod keys;
 pub mod settings;
 pub mod state;
+pub mod terminal_theme;
 pub mod theme;
 
 pub use keys::{Drawer, Keys, MemoryVault, NotKept, Place, Safe, SystemVault, Vault, git_id};
@@ -29,4 +31,5 @@ pub use state::{
     Agreed, ClosedFile, GitAccount, OpenFile, OpenSplit, OpenTerminal, Session, State, TrustBefore,
     Unknown,
 };
+pub use terminal_theme::TerminalTheme;
 pub use theme::{Color, SYNTAX_NAMES, Theme, ThemeColors, ThemeFile, ThemeKind, ThemeSet};

@@ -129,6 +129,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     }
     crate::breakpoint::card(wb, &ctx, t, &colors);
     crate::lsp::draw(wb, &ctx, t, &colors);
+    crate::terminal::themes_window(wb, &ctx, t, &colors);
     crate::guide::window(wb, &ctx, t, &colors);
     message_over_window(wb, &ctx, &colors);
     if modal::just_closed(&ctx) {

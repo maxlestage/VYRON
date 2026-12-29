@@ -702,3 +702,95 @@ fn the_tabs_of_the_bottom_panel_leave_their_room_to_the_buttons() {
     // The names are there as soon as they have the room.
     assert!(names[0] > 2 && names[1] > names[0], "{names:?}");
 }
+
+/// The terminal has a theme of its own: chosen in its gallery, which its
+/// button opens, or in the settings. That of VYRON does not move.
+#[test]
+fn the_terminal_has_a_theme_of_its_own() {
+    let dir = temp("term-theme");
+    let config = dir.join("config");
+    let options = || Options {
+        paths: Some(Paths::under(&config, &config)),
+        ..Options::default()
+    };
+    let mut h = harness(options(), vec![]);
+    let vyron = h.state().theme().clone();
+    let of_vyron = h.state().terminal_look();
+    // The welcome screen has the same words as the gallery.
+    h.state_mut().run(CommandId::NewFile);
+    h.state_mut().run(CommandId::NewTerminal);
+    settle(&mut h);
+    let button = "Choose Terminal Theme…";
+    h.get_by_role_and_label(Role::Button, button).click();
+    settle(&mut h);
+    h.get_by_label("Terminal Theme");
+    let click = |h: &mut crate::kept::Window, label: &str| {
+        h.get_by_role_and_label(Role::Button, label).click();
+        settle(h);
+    };
+    click(&mut h, "Light");
+    click(&mut h, "Solarized Light");
+    let look = h.state().terminal_look();
+    assert_eq!(look.background(), egui::Color32::from_rgb(0xfd, 0xf6, 0xe3));
+    assert_eq!(h.state().theme(), &vyron);
+    // It stays open for another try; a theme of VYRON is one too.
+    click(&mut h, "All");
+    click(&mut h, "Nord");
+    assert_eq!(h.state().settings().terminal.theme, "Nord");
+    h.key_press(Key::Escape);
+    settle(&mut h);
+    assert!(h.query_by_label("Terminal Theme").is_none());
+    drop(h);
+    // The next day.
+    let mut h = harness(options(), vec![]);
+    settle(&mut h);
+    let look = h.state().terminal_look();
+    assert_eq!(look.background(), egui::Color32::from_rgb(0x2e, 0x34, 0x40));
+    // The settings say it, and give the terminal back to VYRON.
+    h.state_mut().run(CommandId::OpenSettings);
+    settle(&mut h);
+    crate::windows::search_of_the_settings(&h).click();
+    settle(&mut h);
+    h.event(Event::Text("terminal.theme".into()));
+    settle(&mut h);
+    h.get_by_role_and_label(Role::ComboBox, "Terminal Theme")
+        .click();
+    settle(&mut h);
+    h.get_by_label("Same as VYRON").click();
+    settle(&mut h);
+    assert_eq!(h.state().settings().terminal.theme, "");
+    assert_eq!(h.state().terminal_look(), of_vyron);
+    // One that went with its extension leaves the colors of VYRON.
+    h.state_mut()
+        .change_settings(|s| s.terminal.theme = "Gone".into());
+    assert_eq!(h.state().terminal_look(), of_vyron);
+}
+
+/// A program that asks which color is behind it, to write in dark or in
+/// light, is told that of the terminal and not of VYRON.
+#[cfg(unix)]
+#[test]
+fn a_program_is_told_the_colors_of_the_terminal() {
+    let dir = temp("term-asks");
+    std::fs::create_dir_all(dir.join(".vyron")).unwrap();
+    std::fs::write(
+        dir.join("asks.sh"),
+        "stty raw -echo min 1 time 50\nprintf '\\033]11;?\\007'\n\
+         dd bs=1 count=24 2>/dev/null | tr -d '\\033\\007' > told.new\nmv told.new told\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join(".vyron/tasks.toml"),
+        "[[task]]\nname = \"ask\"\ncommand = \"sh asks.sh\"\ngroup = \"build\"\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut()
+        .change_settings(|s| s.terminal.theme = "Solarized Light".into());
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::RunBuildTask);
+    until(&mut h, "the answer", |_| dir.join("told").exists());
+    let told = std::fs::read_to_string(dir.join("told")).unwrap();
+    assert!(told.contains("fdfd/f6f6/e3e3"), "{told}");
+}

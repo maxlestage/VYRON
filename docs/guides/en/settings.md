@@ -20,6 +20,8 @@ The interface speaks French, English and Spanish: one click on the language in t
 
 VYRON can follow the light or dark theme of the system: *Preferences › Appearance › Follow the System* (`appearance.follow_system`). You then keep one theme for each. Choosing a theme of the other kind stops following. On Linux, the desktop answers; when it says nothing, the chosen theme stays.
 
+The terminal may wear another theme than VYRON: the paint can in its bar opens a gallery of 33 well-known palettes (Dracula, Nord, Catppuccin, Solarized…) and of every theme of VYRON, yours included. The choice applies at once to the terminals open; *Same as VYRON* goes back (`terminal.theme`). A text that would be lost in its background, as the start of some prompts on a light theme, is made readable.
+
 The font of the editor (`appearance.editor_font`), the height of lines, rulers, relative numbers, the caret style and the minimap are in the preferences too. `Ctrl+wheel` zooms the text of the editor.
 
 ## Comfort

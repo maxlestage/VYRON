@@ -2904,6 +2904,7 @@ fn window_command(command: CommandId) -> bool {
             | CommandId::ToggleTerminal
             | CommandId::NewTerminal
             | CommandId::SplitTerminal
+            | CommandId::ChooseTerminalTheme
             | CommandId::RunTask
             | CommandId::RunBuildTask
             | CommandId::RunTestTask

@@ -167,7 +167,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 412],
+    pub commands: [&'static str; 413],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -741,6 +741,18 @@ pub struct Strings {
     pub l_term_args: &'static str,
     /// Description of the arguments of the shell.
     pub d_term_args: &'static str,
+    /// The themes of the terminal, title of their gallery and setting.
+    pub tt_title: &'static str,
+    /// Under that title: what choosing one changes.
+    pub tt_intro: &'static str,
+    /// Description of the setting.
+    pub tt_setting: &'static str,
+    /// The first choice: the colors of the theme of VYRON.
+    pub tt_as_vyron: &'static str,
+    /// The palettes known from other terminals.
+    pub tt_palettes: &'static str,
+    /// The themes of VYRON, those of the person and of extensions included.
+    pub tt_of_vyron: &'static str,
     /// Setting: whether programs of the terminal may write to the clipboard.
     pub l_term_clipboard: &'static str,
     /// Its description.

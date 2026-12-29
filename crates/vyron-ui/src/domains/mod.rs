@@ -413,6 +413,7 @@ impl Domain {
             | CommandId::ToggleTerminal
             | CommandId::NewTerminal
             | CommandId::SplitTerminal
+            | CommandId::ChooseTerminalTheme
             | CommandId::TerminalOutputToEditor
             | CommandId::KillTerminal
             | CommandId::ClearTerminal

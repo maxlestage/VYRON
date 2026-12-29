@@ -20,8 +20,8 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::process::Ended;
 pub use vyron_panels::terminal::*;
+use vyron_panels::terminal_look::{self, Look};
 use vyron_platform_core::TaskId;
-use vyron_settings::ThemeKind;
 use vyron_terminal::engine::selection::{Selection, SelectionType};
 use vyron_terminal::engine::term::TermMode;
 use vyron_terminal::keys::{self, Mods};
@@ -592,10 +592,16 @@ impl Workbench {
         }
     }
 
+    /// What the terminal is dressed in: the theme the person chose for it, or
+    /// that of VYRON.
+    pub fn terminal_look(&self) -> Look {
+        let name = &self.config.settings.terminal.theme;
+        Look::asked(name, &self.config.themes, self.theme())
+    }
+
     /// Reads what the shells reported.
     pub(crate) fn terminal_poll(&mut self, ctx: &egui::Context) {
-        let dark = self.theme().kind == ThemeKind::Dark;
-        let palette = ansi_colors(&Palette::of(self.theme()), dark);
+        let palette = self.terminal_look().colors;
         let now = ctx.input(|i| i.time);
         let t = self.strings();
         let mut said = Vec::new();
@@ -790,6 +796,11 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
         wb.running.terminal.help ^= true;
         wb.running.terminal.focus = true;
     }
+    let themes = vyron_core::CommandId::ChooseTerminalTheme;
+    let open = wb.running.terminal.themes;
+    if icon_button(ui, icons::PAINTCAN, t.command(themes), 24.0, open, colors).clicked() {
+        wb.queue.push(themes);
+    }
     if !wb.running.terminal.tabs.is_empty() {
         let open = wb.running.terminal.find.is_some();
         let tip = match wb.config.keymap.label(vyron_core::CommandId::Find) {
@@ -982,6 +993,43 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
     }
 }
 
+/// The gallery of the themes of the terminal, when it is open. It stays after a
+/// choice: the next one is a click away.
+pub(crate) fn themes_window(
+    wb: &mut Workbench,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    if !wb.running.terminal.themes {
+        return;
+    }
+    let now = wb.theme();
+    let (chosen, themes) = (&wb.config.settings.terminal.theme, &wb.config.themes);
+    let mut picked = None;
+    let header = crate::modal::show(
+        ctx,
+        "vyron-terminal-themes",
+        t,
+        colors,
+        (icons::PAINTCAN, t.tt_title, ""),
+        (900.0, 640.0),
+        None,
+        |ui| {
+            let intro = RichText::new(t.tt_intro).size(12.0);
+            ui.label(intro.color(colors.text_muted));
+            ui.add_space(8.0);
+            picked = terminal_look::gallery(ui, chosen, themes, now, t, colors);
+        },
+    );
+    if let Some(name) = picked {
+        wb.change_settings(|s| s.terminal.theme = name);
+    }
+    if header.close {
+        wb.running.terminal.themes = false;
+    }
+}
+
 /// The menu of the shells: a new terminal with one of them, and the one
 /// new terminals start with.
 fn shell_menu(wb: &mut Workbench, button: &egui::Response, t: &Strings) {
@@ -1119,6 +1167,7 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     let rect = ui.available_rect_before_wrap();
     let rect = Rect::from_min_size(rect.min, vec2(rect.width(), rect.height().max(row_h)));
     ui.allocate_rect(rect, Sense::hover());
+    to_the_edges(wb, ui, rect, colors);
     // Split: the other side is drawn as it is, and a click gives it the
     // keyboard.
     wb.running.terminal.fix_split();
@@ -1220,8 +1269,7 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         open_link(wb, ui, link, t);
     }
 
-    let dark = wb.theme().kind == ThemeKind::Dark;
-    let palette = ansi_colors(colors, dark);
+    let look = wb.terminal_look();
     let tab = &wb.running.terminal.tabs[wb.running.terminal.active];
     let Some(session) = tab.session.as_ref() else {
         return;
@@ -1258,9 +1306,9 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         None => (&[][..], None),
     };
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, color32(palette.background));
+    painter.rect_filled(rect, 0.0, look.background());
     let offset = draw(
-        session, &painter, &geometry, &palette, colors, &font, &italic, focused, found, current,
+        session, &painter, &geometry, &look, colors, &font, &italic, focused, found, current,
     );
     if wb.running.terminal.find.is_some() {
         find_bar(wb, ui, rect, t, colors);
@@ -1337,6 +1385,28 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     }
 }
 
+/// A terminal of another color than the panel fills it to its edges, rather than
+/// being a box inside it. Not while VYRON writes there in its own colors.
+fn to_the_edges(wb: &Workbench, ui: &Ui, rect: Rect, colors: &Palette) {
+    let terminal = &wb.running.terminal;
+    let tab = terminal.tabs.get(terminal.active);
+    let behind = wb.terminal_look().background();
+    if behind == colors.surface
+        || !tab.is_some_and(|tab| tab.session.is_some() && !tab.is_connecting())
+    {
+        return;
+    }
+    // The margins of the panel, but for its line, and its corners.
+    let whole = Rect::from_min_max(rect.min - vec2(9.0, 0.0), rect.max + vec2(7.0, 5.0));
+    let round = egui::CornerRadius {
+        sw: 11,
+        se: 11,
+        ..Default::default()
+    };
+    let painter = ui.painter().with_clip_rect(whole);
+    painter.rect_filled(whole, round, behind);
+}
+
 /// The other computer of the terminal shown.
 fn tab_computer(wb: &Workbench) -> String {
     let t = &wb.running.terminal;
@@ -1364,10 +1434,9 @@ fn other_side(
     };
     // One that waits for the person says so once it is clicked.
     let _ = start_shown(wb, index, grid);
-    let dark = wb.theme().kind == ThemeKind::Dark;
-    let palette = ansi_colors(colors, dark);
+    let look = wb.terminal_look();
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, color32(palette.background));
+    painter.rect_filled(rect, 0.0, look.background());
     let Some(tab) = wb.running.terminal.tabs.get_mut(index) else {
         return;
     };
@@ -1384,7 +1453,7 @@ fn other_side(
             session,
             &painter,
             &geometry,
-            &palette,
+            &look,
             colors,
             font,
             italic,
@@ -1394,7 +1463,7 @@ fn other_side(
         );
     }
     // Dimmed a little: the keyboard is on the other side.
-    painter.rect_filled(rect, 0.0, colors.background.gamma_multiply(0.18));
+    painter.rect_filled(rect, 0.0, look.background().gamma_multiply(0.18));
     let r = ui.interact(rect, focus_id().with("other side"), Sense::click());
     if r.clicked() {
         wb.running.terminal.active = index;

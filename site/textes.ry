@@ -117,7 +117,7 @@ fr = typographie.francais({
   outils_titre: "Terminal, Git, débogueur : tout est là."
   outils_lead: "VYRON n'invente pas de nouveaux shells : il les orchestre. Et il intègre un vrai Git et un vrai débogueur."
   outils: [
-    ["terminal" "Terminal" "Plusieurs terminaux en onglets ou côte à côte, le shell de votre choix (Bash, Zsh, PowerShell…), la recherche dans la sortie, et vos onglets rouverts au lancement suivant." ["Onglets" "Shell au choix" "Recherche" "Onglets rouverts"]]
+    ["terminal" "Terminal" "Plusieurs terminaux en onglets ou côte à côte, le shell de votre choix (Bash, Zsh, PowerShell…), la recherche dans la sortie, vos onglets rouverts au lancement suivant, et son propre thème parmi 33 palettes connues." ["Onglets" "Shell au choix" "Recherche" "33 palettes"]]
     ["branche" "Git" "Cloner, commit, push, pull, branches à créer, fusionner ou supprimer, rebase interactif, cherry-pick, stash, conflits et historique, avec le git de votre ordinateur. Un projet en ligne se choisit dans la liste des vôtres (GitHub, GitLab, Gitea, Forgejo, Bitbucket, Azure DevOps) ou s'ouvre par son adresse, et se publie sans le cloner, même quand d'autres l'ont changé entre-temps. S'il est très gros, vous pouvez ne télécharger que les dossiers choisis. Les projets gardés sur votre ordinateur sont dans une liste : vous les mettez à jour ou les retirez sans perdre votre travail. Se connecter et publier n'ont pas encore été essayés avec un vrai compte, ni choisir des dossiers sur un vrai site, ni ouvrir un projet sur les vrais sites de Forgejo, Bitbucket et Azure DevOps." ["GitHub" "GitLab" "Conflits" "Différences"]]
     ["insecte" "Débogueur" "Points d'arrêt, pas à pas, pile d'appels, variables, arrêt là où le programme plante et une console pour évaluer une expression, en Rust, C, C++, Python, Go, Rythme, JavaScript et TypeScript." ["DAP" "Pas à pas" "Pile d'appels" "Exceptions"]]
   ]
@@ -260,6 +260,7 @@ fr = typographie.francais({
         {nom: "Nouveau terminal" touches: ["Ctrl" "Maj" "`"]}
         {nom: "Lancer la sélection dans le terminal" touches: []}
         {nom: "Effacer le terminal" touches: []}
+        {nom: "Choisir le thème du terminal" touches: []}
         {nom: "Fermer le terminal" touches: []}
       ]}
       {nom: "Confort" intro: "VYRON est fait pour de longues journées : le mode concentration ne garde que le code, des pauses sont proposées pour les yeux, les thèmes clairs et sombres se changent d'une touche. Tout se règle dans les préférences, chaque réglage avec son explication." actions: [
@@ -682,7 +683,7 @@ en = {
   outils_titre: "Terminal, Git, debugger: it's all there."
   outils_lead: "VYRON does not reinvent shells: it orchestrates them. And it builds in a real Git and a real debugger."
   outils: [
-    ["terminal" "Terminal" "Several terminals in tabs or side by side, the shell you choose (Bash, Zsh, PowerShell…), search in the output, and your tabs opened again at the next launch." ["Tabs" "Your shell" "Search" "Tabs reopened"]]
+    ["terminal" "Terminal" "Several terminals in tabs or side by side, the shell you choose (Bash, Zsh, PowerShell…), search in the output, your tabs opened again at the next launch, and a theme of its own among 33 well-known palettes." ["Tabs" "Your shell" "Search" "33 palettes"]]
     ["branche" "Git" "Clone, commit, push, pull, branches to make, merge or delete, interactive rebase, cherry-pick, stash, conflicts and history, with the git of your computer. An online project is chosen in the list of yours (GitHub, GitLab, Gitea, Forgejo, Bitbucket, Azure DevOps) or opens from its address, and is published without cloning it, even when others have changed it in the meantime. If it is very large, you can download only the folders you choose. The projects kept on your computer are in a list: you update or remove them without losing your work. Signing in and publishing have not been tried yet with a real account, nor choosing folders on a real site, nor opening a project on the real sites of Forgejo, Bitbucket and Azure DevOps." ["GitHub" "GitLab" "Conflicts" "Diffs"]]
     ["insecte" "Debugger" "Breakpoints, stepping, call stack, variables, a stop where the program crashes and a console to evaluate an expression, in Rust, C, C++, Python, Go, Rythme, JavaScript and TypeScript." ["DAP" "Stepping" "Call stack" "Exceptions"]]
   ]
@@ -825,6 +826,7 @@ en = {
         {nom: "New Terminal" touches: ["Ctrl" "Shift" "`"]}
         {nom: "Run Selection in Terminal" touches: []}
         {nom: "Clear Terminal" touches: []}
+        {nom: "Choose Terminal Theme" touches: []}
         {nom: "Close Terminal" touches: []}
       ]}
       {nom: "Comfort" intro: "VYRON is made for long days: focus mode keeps only the code, breaks are offered for the eyes, light and dark themes change with one key. Everything is set in the preferences, each setting with its explanation." actions: [
@@ -1247,7 +1249,7 @@ es = {
   outils_titre: "Terminal, Git, depurador: todo está ahí."
   outils_lead: "VYRON no reinventa los shells: los orquesta. E integra un Git de verdad y un depurador de verdad."
   outils: [
-    ["terminal" "Terminal" "Varios terminales en pestañas o lado a lado, el shell que elijas (Bash, Zsh, PowerShell…), búsqueda en la salida, y tus pestañas abiertas de nuevo en el siguiente arranque." ["Pestañas" "Shell a elegir" "Búsqueda" "Pestañas de vuelta"]]
+    ["terminal" "Terminal" "Varios terminales en pestañas o lado a lado, el shell que elijas (Bash, Zsh, PowerShell…), búsqueda en la salida, tus pestañas abiertas de nuevo en el siguiente arranque, y un tema propio entre 33 paletas conocidas." ["Pestañas" "Shell a elegir" "Búsqueda" "33 paletas"]]
     ["branche" "Git" "Clonar, commit, push, pull, ramas para crear, fusionar o eliminar, rebase interactivo, cherry-pick, stash, conflictos e historial, con el git de tu ordenador. Un proyecto en línea se elige en la lista de los tuyos (GitHub, GitLab, Gitea, Forgejo, Bitbucket, Azure DevOps) o se abre con su dirección, y se publica sin clonarlo, aunque otros lo hayan cambiado mientras tanto. Si es muy grande, puedes descargar solo las carpetas que elijas. Los proyectos guardados en tu ordenador están en una lista: los actualizas o los quitas sin perder tu trabajo. Conectarse y publicar aún no se han probado con una cuenta real, ni elegir carpetas en un sitio real, ni abrir un proyecto en los sitios reales de Forgejo, Bitbucket y Azure DevOps." ["GitHub" "GitLab" "Conflictos" "Diferencias"]]
     ["insecte" "Depurador" "Puntos de interrupción, paso a paso, pila de llamadas, variables, parada donde el programa falla y una consola para evaluar una expresión, en Rust, C, C++, Python, Go, Rythme, JavaScript y TypeScript." ["DAP" "Paso a paso" "Pila de llamadas" "Excepciones"]]
   ]
@@ -1390,6 +1392,7 @@ es = {
         {nom: "Nuevo terminal" touches: ["Ctrl" "Mayús" "`"]}
         {nom: "Ejecutar la selección en el terminal" touches: []}
         {nom: "Borrar el terminal" touches: []}
+        {nom: "Elegir el tema del terminal" touches: []}
         {nom: "Cerrar el terminal" touches: []}
       ]}
       {nom: "Comodidad" intro: "VYRON está hecho para jornadas largas: el modo concentración solo deja el código, se proponen pausas para los ojos, los temas claros y oscuros cambian con una tecla. Todo se ajusta en las preferencias, cada ajuste con su explicación." actions: [
