@@ -11,6 +11,7 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_forge as forge;
 use vyron_forge::releases::{self, Publisher};
+use vyron_forge::reviews::{self, Reviews};
 use vyron_forge::runs::{self, Connector};
 
 /// What the tokens VYRON asks for are to do: the same one lists the
@@ -78,6 +79,21 @@ impl Server {
         let kind = self.kind.ok_or(NoConnector::NotFollowed)?;
         let token = (self.token)().map_err(NoConnector::Token)?;
         runs::follow(kind, &self.address, &self.path, token.as_ref())
+            .map_err(NoConnector::Fault)?
+            .ok_or(NoConnector::NotFollowed)
+    }
+
+    /// Whether VYRON reads what people propose there.
+    pub fn has_reviews(&self) -> bool {
+        self.kind.is_some_and(reviews::read)
+    }
+
+    /// What reads the proposals, and answers them. It can wait for the
+    /// keychain: in a task.
+    pub fn reviews(&self) -> Result<Arc<dyn Reviews>, NoConnector> {
+        let kind = self.kind.ok_or(NoConnector::NotFollowed)?;
+        let token = (self.token)().map_err(NoConnector::Token)?;
+        reviews::reviews(kind, &self.address, &self.path, token.as_ref())
             .map_err(NoConnector::Fault)?
             .ok_or(NoConnector::NotFollowed)
     }

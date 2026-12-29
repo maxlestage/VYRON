@@ -201,7 +201,7 @@ pub(crate) fn page(address: &Address, said: Option<String>) -> Option<String> {
 
 /// Seconds since 1970 of a time as the servers write it. Gitea and Forgejo
 /// have one of the year 1, or of 1970, for what did not happen.
-fn when(time: Option<&str>) -> Option<i64> {
+pub(crate) fn when(time: Option<&str>) -> Option<i64> {
     let at: jiff::Timestamp = time?.parse().ok()?;
     Some(at.as_second()).filter(|at| *at > 0)
 }

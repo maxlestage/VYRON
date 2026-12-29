@@ -167,7 +167,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 413],
+    pub commands: [&'static str; 414],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -3727,6 +3727,106 @@ pub struct Strings {
     pub ar_taken: &'static str,
     /// The guide: Project Graph.
     pub gi_graph: &'static str,
+    /// Merge Requests: its title.
+    pub mr_title: &'static str,
+    /// Merge Requests: said where VYRON does not read proposals.
+    pub mr_none_here: &'static str,
+    /// Merge Requests: said while they are read.
+    pub mr_loading: &'static str,
+    /// Merge Requests: said when none waits.
+    pub mr_empty: &'static str,
+    /// Merge Requests: the button that goes back to the list.
+    pub mr_all: &'static str,
+    /// Merge Requests: a proposal its author has not finished.
+    pub mr_draft: &'static str,
+    /// Merge Requests: a proposal that is in.
+    pub mr_merged: &'static str,
+    /// Merge Requests: a proposal closed without going in.
+    pub mr_closed: &'static str,
+    /// Merge Requests: a proposal in conflict with the branch it goes to.
+    pub mr_conflict: &'static str,
+    /// Merge Requests: a proposal that something still holds.
+    pub mr_held: &'static str,
+    /// Merge Requests: what may hold a proposal.
+    pub mr_held_help: &'static str,
+    /// Merge Requests: who said yes.
+    pub mr_approved_by: &'static str,
+    /// Merge Requests: who asks for something to change.
+    pub mr_refused_by: &'static str,
+    /// Merge Requests: the link to its page on the server.
+    pub mr_page: &'static str,
+    /// Merge Requests: said to who has no account there.
+    pub mr_sign: &'static str,
+    /// Merge Requests: the row that shows the discussion.
+    pub mr_talk: &'static str,
+    /// Merge Requests: how many files it changes.
+    pub mr_files: &'static str,
+    /// Merge Requests: said when the server did not give all the files.
+    pub mr_cut: &'static str,
+    /// Merge Requests: said when its author wrote nothing.
+    pub mr_no_body: &'static str,
+    /// Merge Requests: said of a file without lines to show.
+    pub mr_no_lines: &'static str,
+    /// Merge Requests: said when a file is cut.
+    pub mr_long: &'static str,
+    /// Merge Requests: a comment on a line that changed since.
+    pub mr_outdated: &'static str,
+    /// Merge Requests: a talk that is over.
+    pub mr_settled: &'static str,
+    /// Merge Requests: what pressing a line does.
+    pub mr_comment_line: &'static str,
+    /// Merge Requests: the button that sends a comment.
+    pub mr_send: &'static str,
+    /// Merge Requests: the button that opens the answer to the whole proposal.
+    pub mr_answer: &'static str,
+    /// Merge Requests: the hint of the field of that answer.
+    pub mr_say_hint: &'static str,
+    /// Merge Requests: the button that says yes.
+    pub mr_approve: &'static str,
+    /// Merge Requests: the button that says that something must change.
+    pub mr_change: &'static str,
+    /// Merge Requests: the button that only sends the words.
+    pub mr_comment: &'static str,
+    /// Merge Requests: the button that begins a merge.
+    pub mr_merge: &'static str,
+    /// Merge Requests: asked before a merge: its number, and the branch.
+    pub mr_merge_ask: &'static str,
+    /// Merge Requests: the box that makes one commit of it.
+    pub mr_squash: &'static str,
+    /// Merge Requests: the button that confirms the merge.
+    pub mr_merge_yes: &'static str,
+    /// Merge Requests: said once a comment is sent.
+    pub mr_said: &'static str,
+    /// Merge Requests: said once the opinion is sent.
+    pub mr_judged: &'static str,
+    /// Merge Requests: said once it is merged: its number, and the branch.
+    pub mr_merged_in: &'static str,
+    /// Merge Requests: said once a proposal is made: its number, and the server.
+    pub mr_made: &'static str,
+    /// Merge Requests: the server refuses to give the proposals.
+    pub mr_not_read: &'static str,
+    /// Merge Requests: the server refuses a comment.
+    pub mr_not_said: &'static str,
+    /// Merge Requests: the server refuses an opinion.
+    pub mr_not_judged: &'static str,
+    /// Merge Requests: the server refuses a merge.
+    pub mr_not_merged: &'static str,
+    /// Merge Requests: the server refuses a new proposal.
+    pub mr_not_made: &'static str,
+    /// Merge Requests: the button that proposes the branch checked out.
+    pub mr_new: &'static str,
+    /// Merge Requests: said on the branch proposals go to.
+    pub mr_on_base: &'static str,
+    /// Merge Requests: the hint of the title of a new one.
+    pub mr_new_title: &'static str,
+    /// Merge Requests: the hint of its text.
+    pub mr_new_body: &'static str,
+    /// Merge Requests: the box of one that is not finished.
+    pub mr_new_draft: &'static str,
+    /// Merge Requests: what is to be done before.
+    pub mr_new_note: &'static str,
+    /// Merge Requests: the button that makes it.
+    pub mr_new_make: &'static str,
     /// Project Memory: its title.
     pub pm_title: &'static str,
     /// Project Memory: how many entries, and where they are kept.
@@ -6803,6 +6903,8 @@ pub struct Strings {
     pub pk_sent: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
+    /// The guide: Merge Requests.
+    pub gi_reviews: &'static str,
     /// The guide on Regex Lab.
     pub gi_regex: &'static str,
     /// The guide on the HTTP client.

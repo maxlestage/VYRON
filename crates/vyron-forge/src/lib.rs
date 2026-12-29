@@ -23,9 +23,10 @@
 //! another server, by an address in its answer. [`lfs`] has rules of its own
 //! for that, and the token does not go there either.
 //!
-//! What a service runs for a project is followed in [`runs`], and the page of
-//! a release is made in [`releases`]. Asking for one more run and making such
-//! a page are the only things here that change something on a server. The
+//! What a service runs for a project is followed in [`runs`], the page of a
+//! release is made in [`releases`], and what people propose is read and
+//! answered in [`reviews`]. These three are the only ones here that change
+//! something on a server, each when the person asks. The
 //! calls wait for the answer: they are made in a background task.
 
 mod address;
@@ -42,6 +43,7 @@ pub mod lfs;
 mod page;
 mod project;
 pub mod releases;
+pub mod reviews;
 pub mod runs;
 
 pub use address::Address;

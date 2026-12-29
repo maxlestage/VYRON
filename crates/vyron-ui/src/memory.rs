@@ -827,10 +827,8 @@ fn said_by(who: &str, time: i64, now: i64, t: &'static Strings) -> String {
 fn reply_ui(ui: &mut Ui, r: &Reply, new: bool, now: i64, t: &'static Strings, colors: &Palette) {
     ui.add_space(4.0);
     ui.horizontal_top(|ui| {
-        ui.add_space(10.0);
-        let line = ui.label(RichText::new("│").color(mix(colors.border, colors.text_muted, 0.4)));
-        line.on_hover_cursor(egui::CursorIcon::Default);
-        ui.vertical(|ui| {
+        ui.add_space(22.0);
+        let said = ui.vertical(|ui| {
             ui.horizontal(|ui| {
                 let who = match r.author.is_empty() {
                     true => t.pm_other_words,
@@ -844,6 +842,13 @@ fn reply_ui(ui: &mut Ui, r: &Reply, new: bool, now: i64, t: &'static Strings, co
             });
             ui.add(egui::Label::new(RichText::new(&r.text).color(colors.text)).wrap());
         });
+        let place = said.response.rect;
+        let color = mix(colors.border, colors.text_muted, 0.4);
+        ui.painter().vline(
+            place.left() - 10.0,
+            place.y_range(),
+            Stroke::new(1.0, color),
+        );
     });
 }
 

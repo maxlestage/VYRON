@@ -37,6 +37,8 @@ pub struct Understand {
     pub project_graph: crate::project_graph::GraphState,
     /// Visual Pipeline.
     pub pipeline: crate::pipeline::PipelineState,
+    /// Merge Requests.
+    pub reviews: vyron_tools::reviews::ReviewsState,
     /// The Performance Observatory window.
     pub observatory: crate::observatory::ObservatoryState,
     /// The Build Flow window.
@@ -74,6 +76,7 @@ impl Workbench {
             CommandId::ShowGraph => self.show_tool(|w| &mut w.understand.project_graph),
             CommandId::WhatMayBreak => self.what_may_break(),
             CommandId::ShowPipeline => self.show_tool(|w| &mut w.understand.pipeline),
+            CommandId::ShowReviews => self.show_tool(|w| &mut w.understand.reviews),
             CommandId::ShowObservatory => self.show_tool(|w| &mut w.understand.observatory),
             CommandId::ShowBuildFlow => self.show_tool(|w| &mut w.understand.build_flow),
             CommandId::ShowBuildCenter => self.show_tool(|w| &mut w.understand.build_center),
@@ -192,6 +195,7 @@ pub(crate) fn tools(wb: &mut Workbench, each: &mut impl Each) {
         &mut w.understand.project_graph
     });
     each.tool(wb, Id::ShowPipeline, Git, |w| &mut w.understand.pipeline);
+    each.tool(wb, Id::ShowReviews, Git, |w| &mut w.understand.reviews);
     each.tool(wb, Id::ShowObservatory, Files, |w| {
         &mut w.understand.observatory
     });

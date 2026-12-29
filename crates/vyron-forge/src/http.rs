@@ -88,7 +88,7 @@ pub(crate) struct Api {
     headers: &'static [(&'static str, &'static str)],
 }
 
-/// How a file is sent.
+/// How something is sent.
 #[derive(Clone, Copy)]
 pub(crate) enum Way {
     Post,
@@ -235,6 +235,31 @@ impl Api {
             200 | 201 => Ok(answer),
             400 | 409 | 422 => Err(Fault::NotNow),
             _ => self.good(answer, needs).and(Err(Fault::Unreadable)),
+        }
+    }
+
+    /// Asks for something to be done at `path`, as `what` says: once, and
+    /// nothing is followed nor tried again. Whatever the reason of a refusal
+    /// that is not about a right, it is not to be done now.
+    pub(crate) fn tell(
+        &self,
+        way: Way,
+        path: &str,
+        what: &serde_json::Value,
+        needs: Option<&'static str>,
+    ) -> Result<(), Fault> {
+        let url = format!("{}{path}", self.base);
+        let request = match way {
+            Way::Post => self.agent.post(url),
+            Way::Put => self.agent.put(url),
+        };
+        let request = self.signed(request, "application/json");
+        let request = request.header("Content-Type", "application/json");
+        let answer = self.answer(request.send(what.to_string().as_bytes()))?;
+        match answer.status {
+            200..=204 => Ok(()),
+            400 | 405 | 406 | 409 | 412 | 413 | 422 | 423 => Err(Fault::NotNow),
+            _ => self.good(answer, needs).map(|_| ()),
         }
     }
 

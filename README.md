@@ -17,6 +17,7 @@ VYRON already works, but no official release is out yet: every change makes a te
 - **Language servers** for some sixty languages, installed when you ask, **and a debugger** for Rust, C, C++, Python, Go, Rythme, JavaScript and TypeScript. [Languages](docs/guides/en/languages.md), [run and debug](docs/guides/en/run-and-debug.md)
 - **Git in the editor**: changes in the margin, staging a single change, history, rebase, conflicts. [Git](docs/guides/en/git.md)
 - **Online projects**: a project is chosen in the list of yours (GitHub, GitLab, Gitea, Forgejo, Bitbucket, Azure DevOps) or opens from its address, and is published without cloning it, even when others have changed it in the meantime. The projects kept on your computer are in a list: you update or remove them without losing your work. Signing in and publishing have not been tried yet with a real account, nor opening a project on the real sites of Forgejo, Bitbucket and Azure DevOps. [Git](docs/guides/en/git.md)
+- **Merge requests** of GitHub, GitLab, Gitea and Forgejo: read file by file, commented at the line, approved, merged after you agreed. Tried on imitated sites, not yet with a real account. [Merge requests](docs/guides/en/merge-requests.md)
 - **AI of your choice**, free, local or paid, and an agent that proves its fixes with the tests. [AI](docs/guides/en/ai.md)
 - **Help everywhere**: `F1` opens the guide inside VYRON, in French, English or Spanish.
 
@@ -44,6 +45,7 @@ One short guide per task.
 - [Tests](docs/guides/en/tests.md)
 - [Deploy, and go back](docs/guides/en/deploy.md)
 - [Work with Git](docs/guides/en/git.md)
+- [Merge requests](docs/guides/en/merge-requests.md)
 - [Work on another computer](docs/guides/en/another-computer.md) (trial)
 - [Work in the container of the project](docs/guides/en/dev-container.md) (beginning)
 - [Work with AI](docs/guides/en/ai.md)

@@ -478,6 +478,7 @@ fn tools_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
     });
     ui.separator();
     for c in [
+        CommandId::ShowReviews,
         CommandId::ShowPipeline,
         CommandId::ShowObservatory,
         CommandId::ShowBuildFlow,

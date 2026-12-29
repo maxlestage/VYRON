@@ -10,7 +10,7 @@ La phase 5 commence par ce qui passe par Git et par les sites Git, sans serveur 
 |---|---|---|
 | Notes, décisions, points d'attention, leurs réponses | `.vyron/memory.json` | avec le code, par Git |
 | Visites guidées, règles du projet, tâches, enchaînements | `.vyron/`, `.tours/`, `vyron.workflow.toml` | avec le code, par Git |
-| Demandes de fusion et leurs commentaires | le site Git | par le site, avec votre compte |
+| [Demandes de fusion](../guides/fr/merge-requests.md), leurs commentaires et leurs avis | le site Git | par le site, avec votre compte |
 
 Ce qui reste sur votre ordinateur : ce que vous avez déjà lu, vos réglages, vos clés, vos conversations avec l'IA, l'historique de Code Timeline.
 
@@ -36,6 +36,16 @@ Pour les notes, rien d'écrit ne se perd :
 - une note dont les deux côtés ont changé le texte garde le vôtre, et l'autre devient une réponse, *Sur l'autre branche* : à vous de choisir.
 
 Si l'une des trois versions ne se lit pas, VYRON ne touche à rien : le conflit de Git reste.
+
+## Les demandes de fusion
+
+VYRON les lit et y répond sur GitHub, GitLab, Gitea et Forgejo (`crates/vyron-forge/src/reviews.rs`, un contrat commun aux quatre). Trois règles :
+
+- rien ne part sans un geste de votre part, chaque chose une seule fois, jamais réessayée d'elle-même ;
+- un avis, un commentaire de ligne et une fusion nomment le commit que vous avez lu : si d'autres sont arrivés, le site refuse ;
+- quand un site refuse, ce que vous avez écrit reste dans la fenêtre.
+
+[Qui est qui](identity.md) dit d'où viennent les noms, et pourquoi aucun ne donne un droit.
 
 ## Ce qui attend un serveur
 

@@ -42,6 +42,7 @@ pub mod processes;
 pub mod project_graph;
 pub mod regex_lab;
 pub mod repo_weight;
+pub mod reviews;
 pub mod secret_history;
 pub mod security_lab;
 pub mod security_scanner;

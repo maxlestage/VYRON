@@ -363,6 +363,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowPipeline],
     },
     Topic {
+        icon: icons::MERGE,
+        title: |t| t.mr_title,
+        intro: |t| t.gi_reviews,
+        commands: &[C::ShowReviews],
+    },
+    Topic {
         icon: icons::REGEX,
         title: |t| t.rx_title,
         intro: |t| t.gi_regex,

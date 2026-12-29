@@ -566,6 +566,9 @@ pub enum CommandId {
     /// Visual Pipeline: the continuous integration of the project (GitHub Actions,
     /// GitLab CI) drawn as a graph of its jobs.
     ShowPipeline,
+    /// Merge Requests: what people propose for the project on its server, read,
+    /// talked about and merged.
+    ShowReviews,
     /// Regex Lab: a regular expression tried on a text, its matches and groups,
     /// explained piece by piece.
     ShowRegexLab,
@@ -908,7 +911,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 413] = [
+    pub const ALL: [CommandId; 414] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1169,6 +1172,7 @@ impl CommandId {
         CommandId::ShowMemory,
         CommandId::PinNote,
         CommandId::ShowPipeline,
+        CommandId::ShowReviews,
         CommandId::ShowRegexLab,
         CommandId::SendHttpRequest,
         CommandId::ShowTours,
@@ -1602,6 +1606,7 @@ impl CommandId {
             CommandId::ShowMemory => "project.memory",
             CommandId::PinNote => "memory.pin",
             CommandId::ShowPipeline => "project.pipeline",
+            CommandId::ShowReviews => "project.reviews",
             CommandId::ShowRegexLab => "tools.regex_lab",
             CommandId::SendHttpRequest => "http.send",
             CommandId::ShowTours => "tours.show",

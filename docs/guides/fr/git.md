@@ -32,7 +32,7 @@ Les tests sont trouvés en lisant le code : ceux qui importent le fichier ou por
 
 Un clic sur la branche dans la barre d'état liste les branches ; tapez un nouveau nom pour en créer une. Récupérer, tirer et pousser sont en tête de la vue Git.
 
-- **Fusionner** : *Git : fusionner une branche ici…*, puis choisissez-la : ses commits arrivent dans la branche où vous êtes. Enregistrez vos fichiers avant. Si les deux ont changé les mêmes lignes, la vue Git montre les fichiers à régler, ou abandonne la fusion.
+- **Fusionner** : *Git : fusionner une branche ici…*, puis choisissez-la : ses commits arrivent dans la branche où vous êtes. Enregistrez vos fichiers avant. Si les deux ont changé les mêmes lignes, la vue Git montre les fichiers à régler, ou abandonne la fusion. Pour en parler d'abord à plusieurs : [les demandes de fusion](merge-requests.md).
 - **Supprimer** : *Git : supprimer une branche…*. VYRON dit d'abord si des commits ne sont nulle part ailleurs, et lesquels. Seule la branche de cet ordinateur est supprimée ; celle du site reste. Le message donne son dernier commit : `git branch nom commit` la remet.
 - **Cloner** : *Fichier › Cloner un projet Git…*, son adresse ou votre liste, une branche, puis le dossier où le mettre. Vous avez tout l'historique et toutes les branches, dans un dossier à vous. Un jeton donné à VYRON n'y est pas écrit : pour tirer et pousser, Git se connecte à sa façon.
 

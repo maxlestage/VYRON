@@ -473,6 +473,7 @@ impl Domain {
             | CommandId::ShowMemory
             | CommandId::PinNote
             | CommandId::ShowPipeline
+            | CommandId::ShowReviews
             | CommandId::ShowObservatory
             | CommandId::ShowBuildFlow
             | CommandId::ShowBuildCenter

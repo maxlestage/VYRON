@@ -111,6 +111,8 @@ pub const LINK: &str = "\u{EB14}";
 pub const CLEAR: &str = "\u{EABF}";
 pub const PASS: &str = "\u{EBA4}";
 pub const ADD: &str = "\u{EA60}";
+/// Two branches that become one (`git-merge`).
+pub const MERGE: &str = "\u{EAFE}";
 pub const SYNC: &str = "\u{EA77}";
 pub const KEYWORD: &str = "\u{EB62}";
 /// A star: what is used the most.
