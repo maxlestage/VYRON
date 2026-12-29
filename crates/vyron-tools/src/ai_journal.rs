@@ -222,6 +222,7 @@ fn words(entry: &Entry, t: &Strings, colors: &Palette) -> (&'static str, String,
                 "not-trusted" => t.aj_held_trust,
                 "withdrawn" => t.aj_held_left,
                 "no-copy" => t.aj_held_copy,
+                "no-twin" => t.aj_held_twin,
                 "no-answer" => t.aj_held_answer,
                 _ => t.aj_held,
             };

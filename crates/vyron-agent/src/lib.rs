@@ -136,8 +136,7 @@ pub struct Task {
     /// [`vyron_sandbox::instead`] first.
     pub wall: Option<PathBuf>,
     /// Another place than this computer where the commands of the project
-    /// run: its development container. Not those of a copy, which it does not
-    /// see.
+    /// run: its development container. Those of a copy run in one made for it.
     pub elsewhere: Option<Arc<dyn vyron_core::process::Room>>,
     /// Its part among the agents of the project, and how many may work at
     /// once: it waits for its turn, and for the files that others have. None
@@ -259,6 +258,9 @@ impl Held {
 pub enum Update {
     /// The project was copied: how many files, and what the copy lacks.
     Copied(usize, Vec<aside::Left>),
+    /// The commands of the copy run in a container made for it, like that of
+    /// the project; or on this computer, and why.
+    Apart(Result<(), String>),
     /// This file was changed in the copy: its path in the project, that did
     /// not change.
     InCopy(String),
@@ -438,6 +440,7 @@ Rules:
         there = match (&task.elsewhere, ws.is_elsewhere()) {
             _ if !acts || !task.commands.may_run() => "",
             (None, _) => "",
+            (Some(_), true) if ws.is_copy() => IN_TWIN,
             (Some(_), true) => IN_CONTAINER,
             (Some(_), false) => NOT_IN_CONTAINER,
         },
@@ -512,6 +515,9 @@ const IN_COPY: &str = "- You work in a copy of the project: the person reviews y
 
 /// What the model is told of the container of the project.
 const IN_CONTAINER: &str = "- Commands and tests run in the development container of the project, which has its tools: those of the computer of the person are not there. The project is there under another name: in a command, write every path from the root of the project, never a whole path. What you install goes in the container only.\n";
+
+/// The same, in the container made for a copy.
+const IN_TWIN: &str = "- Commands and tests run in a container made for this copy, like the development container of the project: it has its tools, and what was installed in it; those of the computer of the person are not there. The copy is there under another name: in a command, write every path from its root, never a whole path. What you install outside of the copy goes away with this container. It has none of the folders that the container of the project has beside the project, but it has the same network: what a command changes in another container, like a database, stays changed.\n";
 
 /// What the model is told of it when its work is in a copy.
 const NOT_IN_CONTAINER: &str = "- The project has a development container, and the commands of this copy do not run in it, but on the computer of the person: a tool or a version may be missing. When one is, say so in the summary; do not install it for the whole computer.\n";
@@ -687,7 +693,15 @@ pub fn run(
     send(Update::Copied(copy.files(), copy.left().to_vec()));
     let mut ws = Workspace::new(copy.root(), &task.exclude);
     ws.set_copy_of(&task.root, copy.left().iter().map(|l| l.path.clone()));
-    if let Some(vyron) = task.wall.take() {
+    let wanted = task.elsewhere.as_ref().filter(|_| task.commands.may_run());
+    if let Some(made) = wanted.map(|room| room.of_copy(copy.root(), cancel)) {
+        let apart = made.map(|room| ws.set_elsewhere(Some(room)));
+        if !cancel.load(Ordering::Relaxed) {
+            send(Update::Apart(apart));
+        }
+    }
+    // What a container does not see needs no wall.
+    if let Some(vyron) = task.wall.take().filter(|_| !ws.is_elsewhere()) {
         let own = copy.beside();
         ws.set_behind(Behind { vyron, own });
     }
@@ -696,6 +710,7 @@ pub fn run(
     // The servers of the editor know the project, not what changes here.
     task.lookup = None;
     let outcome = work(task, &mut ws, cancel, answers, &mut send);
+    ws.no_more_commands();
     let copy = copy.lock().unwrap_or_else(PoisonError::into_inner);
     let (mut changes, mut back) = copy.bring_back();
     // A command may write anywhere in the copy; the project, only where the
@@ -732,7 +747,9 @@ fn work(
     send: &mut impl FnMut(Update),
 ) -> Outcome {
     ws.set_runs(task.runs.clone());
-    ws.set_elsewhere(task.elsewhere.clone());
+    if !ws.is_copy() {
+        ws.set_elsewhere(task.elsewhere.clone());
+    }
     ws.set_reach(task.reach.clone());
     if let Some(m) = task.memory.clone() {
         ws.set_memory(m);

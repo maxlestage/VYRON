@@ -344,15 +344,22 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
             }
         });
     }
-    let detail = match (mission.is_copied(), mission.walled) {
-        (true, true) => format!("{} {}", t.mission_in_copy_hint, t.mission_copy_walled),
-        (true, false) => format!("{} {}", t.mission_in_copy_hint, t.mission_copy_open),
-        (false, _) => level(mission.goes(), t).1.to_owned(),
-    };
-    let detail = match (mission.container, mission.is_copied()) {
-        (true, true) => format!("{detail} {}", t.mission_not_there),
-        (true, false) if mission.goes() == Autonomy::Act => format!("{detail} {}", t.mission_there),
-        _ => detail,
+    let detail = match mission.is_copied() {
+        true => {
+            let kept = match (mission.container, mission.walled) {
+                (true, _) => t.mission_twin,
+                (false, true) => t.mission_copy_walled,
+                (false, false) => t.mission_copy_open,
+            };
+            format!("{} {kept}", t.mission_in_copy_hint)
+        }
+        false => {
+            let detail = level(mission.goes(), t).1;
+            match mission.container && mission.goes() == Autonomy::Act {
+                true => format!("{detail} {}", t.mission_there),
+                false => detail.to_owned(),
+            }
+        }
     };
     ui.add(Label::new(small(detail)).wrap());
     if mission.goes() != Autonomy::Advise {
@@ -664,10 +671,11 @@ mod tests {
         stage.assert_shows(&["they read neither your other files nor your keys"]);
         stage.assert_hides(&["can still act outside the copy"]);
         stage.assert_hides(&["every change can be undone"]);
-        // The container of the project does not see the copy.
+        // With the container of the project, one is made for the copy.
         stage.view().container = true;
         stage.draw();
-        stage.assert_shows(&["run on your computer, not in the container"]);
+        stage.assert_shows(&["Of your files they see only this copy"]);
+        stage.assert_hides(&["they read neither your other files nor your keys"]);
         stage.view().in_copy = false;
         stage.draw();
         stage.assert_shows(&["The commands run in the container of the project."]);

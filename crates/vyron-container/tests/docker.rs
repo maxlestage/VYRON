@@ -13,7 +13,7 @@ use vyron_container::{
     Again, Ask, Description, Docker, Fault, Inside, Joined, Moment, Phase, Rooms, Run, Seen, Step,
     Unfit, read,
 };
-use vyron_core::process::{self, Ended, Order, Outputs, no_window};
+use vyron_core::process::{self, Ended, Order, Outputs, Room, no_window};
 use vyron_platform_core::TaskId;
 
 /// A small image, from a place that does not count its visitors.
@@ -760,4 +760,121 @@ fn who_shares_a_network_still_writes_for_the_person_here() {
         let said = command.output().unwrap().stdout;
         assert_eq!(String::from_utf8_lossy(&said), "0\n", "{web}");
     }
+}
+
+/// The container of a copy has what was installed in that of the project, and
+/// of this computer only the copy.
+#[test]
+#[ignore = "needs Docker"]
+fn a_copy_of_the_project_has_a_container_like_its_own() {
+    let mut shop = Project::new("twin");
+    shop.write(
+        ".devcontainer/Dockerfile",
+        &format!("FROM {IMAGE}\nRUN useradd -m -u 1717 nora\n"),
+    );
+    shop.write(
+        ".devcontainer/devcontainer.json",
+        r#"{ "name": "Shop", "build": { "dockerfile": "Dockerfile", "options": ["--network=host"] },
+             "remoteUser": "nora",
+             "containerEnv": { "SHELF": "three" },
+             "mounts": ["source=vyron-test-twin,target=/shelf,type=volume"],
+             "onCreateCommand": "echo installed > ~/tool" }"#,
+    );
+    shop.write("a.txt", "of the project");
+    shop.asks = shop.described().asks(&shop.root);
+    let inside = shop.start(Again::AsItIs).unwrap();
+    shop.run(&inside, "echo kept > ~/later");
+    let copy = shop.root.parent().unwrap().join("the copy, of it");
+    std::fs::create_dir(&copy).unwrap();
+    std::fs::write(copy.join("a.txt"), "of the copy").unwrap();
+    #[cfg(target_os = "linux")]
+    if owner(&copy) == 0 {
+        std::os::unix::fs::chown(&copy, Some(4321), Some(4321)).unwrap();
+    }
+
+    let joined = Joined {
+        docker: shop.docker.clone(),
+        inside: inside.clone(),
+        name: "Shop".into(),
+        root: shop.root.clone(),
+    };
+    let twins = || {
+        let mut command = std::process::Command::new(engine());
+        let all = ["ps", "-a", "--format", "{{.Names}}"];
+        let said = no_window(&mut command).args(all).output().unwrap().stdout;
+        let running = String::from_utf8(said).unwrap();
+        let mut command = std::process::Command::new(engine());
+        let all = ["image", "ls", "-q", "--filter", "label=dev.vyron.copy"];
+        let said = no_window(&mut command).args(all).output().unwrap().stdout;
+        let images = String::from_utf8(said).unwrap();
+        (
+            running.matches("vyron-twin-").count(),
+            images.lines().count(),
+        )
+    };
+    let stop = AtomicBool::new(false);
+    let twin = joined.of_copy(&copy, &stop).unwrap();
+    let run = |script: &str| {
+        let order = Order {
+            id: TaskId::random().unwrap(),
+            command: script.to_owned(),
+            through: Vec::new(),
+            folder: copy.clone(),
+            room: Some(twin.clone()),
+            limit: Some(Duration::from_secs(60)),
+            env: Vec::new(),
+            outputs: Outputs::Together,
+            may: &|| true,
+        };
+        let mut said = Vec::new();
+        let done = process::run(order, &AtomicBool::new(false), &mut |step| {
+            if let process::Step::Line(line) = step {
+                said.extend_from_slice(line);
+            }
+        });
+        (done.ended().clone(), String::from_utf8(said).unwrap())
+    };
+    // The copy is where the project is, and the project is not there.
+    let (ended, said) = run("id -un; cat a.txt; echo; cat ~/tool ~/later; echo $SHELF; pwd");
+    assert_eq!(ended, Ended::Succeeded, "{said}");
+    let place = copy.to_string_lossy();
+    let all = format!("nora\nof the copy\ninstalled\nkept\nthree\n{place}\n");
+    assert_eq!(said, all);
+    // Its volumes are not: what is written there would be of the project.
+    assert_eq!(run("ls /shelf 2>/dev/null").1, "");
+    let (_, mounts) = run("grep -c ' /shelf ' /proc/mounts");
+    assert_eq!(mounts, "0\n");
+    // What it writes is of the person, whoever wrote it.
+    assert_eq!(
+        run("mkdir -p out/in && echo new > out/in/b.txt").0,
+        Ended::Succeeded
+    );
+    let id = shop.docker.there(&shop.root, &stop).unwrap().unwrap();
+    assert_eq!(id, shop.there().unwrap(), "it is not that of the project");
+    assert_eq!(twins(), (1, 1));
+
+    twin.over();
+    assert_eq!(twins(), (0, 0));
+    let new = copy.join("out/in/b.txt");
+    assert_eq!(std::fs::read_to_string(&new).unwrap(), "new\n");
+    #[cfg(target_os = "linux")]
+    assert_eq!(owner(&new), owner(&copy));
+    assert!(!shop.root.join("out").exists());
+    // That of the project goes on.
+    assert_eq!(shop.run(&inside, "cat a.txt"), "of the project");
+
+    // Nobody says it is over: it goes all the same.
+    let left = joined.of_copy(&copy, &stop).unwrap();
+    assert_eq!(twins(), (1, 1));
+    drop(left);
+    assert_eq!(twins(), (0, 0));
+    // One that is told to stop makes nothing.
+    let stop = AtomicBool::new(true);
+    assert!(joined.of_copy(&copy, &stop).is_err());
+    assert_eq!(twins(), (0, 0));
+    let mut command = std::process::Command::new(engine());
+    shop.docker.remove(&shop.there().unwrap()).unwrap();
+    let _ = no_window(&mut command)
+        .args(["volume", "rm", "vyron-test-twin"])
+        .output();
 }

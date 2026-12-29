@@ -927,7 +927,7 @@ fn is_empty(value: &Value) -> bool {
 }
 
 /// A folder of this computer, for Docker.
-fn bind(source: &str, target: &str) -> Mount {
+pub(crate) fn bind(source: &str, target: &str) -> Mount {
     mount(joined(&[
         "type=bind".to_owned(),
         format!("source={source}"),

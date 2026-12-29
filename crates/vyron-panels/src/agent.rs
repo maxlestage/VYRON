@@ -37,6 +37,9 @@ pub enum Step {
     Act(Act, Option<(bool, String)>, bool),
     /// Nothing runs, and why.
     Held(Held),
+    /// The commands of the copy run on this computer, and not in a container
+    /// made for it: why.
+    NoTwin(String),
     /// A command allowed for good runs: what it may lose has no copy.
     NotCopied(Copying),
     /// A server of tools starts: how many it gives, or why it gives none.
@@ -151,7 +154,8 @@ pub struct Run {
     pub writing: Option<Writing>,
     /// The copy of the project it works in, when it does.
     pub copy: Option<InCopy>,
-    /// Its commands run in the development container of the project.
+    /// Its commands run in the development container of the project, or in
+    /// the one made for its copy.
     pub elsewhere: bool,
     /// What the agent is there for.
     pub specialty: Specialty,
@@ -365,6 +369,12 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
                     egui::Label::new(RichText::new(text).color(colors.warning).size(13.0)).wrap(),
                 );
             }
+            Step::NoTwin(why) => {
+                let text = fill(t.agent_no_twin, &[why]);
+                ui.add(
+                    egui::Label::new(RichText::new(text).color(colors.warning).size(13.0)).wrap(),
+                );
+            }
             Step::NotCopied(copies) => {
                 copying::not_copied(ui, copies, colors.text_muted, t);
             }
@@ -448,6 +458,7 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
                 let intro = match copies {
                     Copying::Walled { online: false } => t.agent_approve_walled,
                     Copying::Walled { online: true } => t.agent_approve_walled_online,
+                    _ if run.copy.is_some() && run.elsewhere => t.agent_approve_twin,
                     _ if run.copy.is_some() => t.agent_approve_copy,
                     _ if run.elsewhere => t.agent_approve_there,
                     _ => t.agent_approve,

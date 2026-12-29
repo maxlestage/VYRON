@@ -5,6 +5,8 @@
 use std::ffi::OsString;
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 /// A place where the commands of a project run.
 ///
@@ -51,6 +53,18 @@ pub trait Room: Debug + Send + Sync {
 
     /// Copies a file of there, one of a library for one, in this one of here.
     fn copy(&self, there: &str, to: &Path) -> Result<(), String>;
+
+    /// A place like this one for `copy`, a copy of the project: it sees the
+    /// copy where this one sees the project, and nothing else of this
+    /// computer. [`Room::over`] takes it away. An error says why there is
+    /// none.
+    fn of_copy(&self, _copy: &Path, _stop: &AtomicBool) -> Result<Arc<dyn Room>, String> {
+        Err("There is no such place for a copy.".into())
+    }
+
+    /// Nothing runs there any more: a place made for a copy gives back what
+    /// was written in it, and goes.
+    fn over(&self) {}
 }
 
 /// What enters a [`Room`].

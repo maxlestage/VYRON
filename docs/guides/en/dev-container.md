@@ -4,7 +4,7 @@
 
 Many projects describe their environment in a file, `.devcontainer/devcontainer.json`: which tools, in which versions. VYRON starts that environment with Docker or Podman. There is nothing else to install, and your files stay on your computer.
 
-**This is a beginning.** Terminals, tasks, tests, Build Center, workflows, the commands of the agent of VYRON, language servers and the debugger run in it. Debugging a program that already runs, Performance Observatory, Build Flow, external agents and an agent that works in a copy of the project still use the tools of your computer. It has been tried with a real Docker on Linux; not yet on Windows nor macOS.
+**This is a beginning.** Terminals, tasks, tests, Build Center, workflows, the commands of the agent of VYRON, language servers and the debugger run in it. Performance Observatory, Build Flow and external agents still use the tools of your computer. It has been tried with a real Docker on Linux; not yet on Windows nor macOS.
 
 ## Start it
 
@@ -50,6 +50,7 @@ There is nothing to set up: what you write in the container is yours here too, e
 - Test Radar, Build Center and workflows follow too, once the container is joined. Their errors still lead to your files.
 - If a language server is installed in the container, it is the one that completes and underlines: it knows the libraries of there. *Go to definition* opens their source, read-only. Otherwise VYRON keeps the one of your computer, and the status bar says so.
 - The debugger (F5) runs your program in the container, and stops on your files. If it is not installed there, the console gives the command: add it to the image so as not to do it again. *Attach to a Running Program* also shows the programs of the container, marked *Container*; when you stop, the program goes on. If the system refuses, add `"capAdd": ["SYS_PTRACE"]` to the description and remake the container: VYRON never gives that right by itself.
+- When the agent of VYRON works in a copy of the project, a container like it is made for that copy, with what you had installed, and removed at the end. Of your files it sees only this copy; the volumes of the project are not there. But it has the same network: a command you allow can change the database of another container.
 - A step done on your computer is done again in the container: its tools are other tools.
 - A step that asks for shelter (`writes` or `internet`) does not run there: VYRON puts up none inside a container, and says so.
 - The commands VYRON prepares are those of the container: the Python of its `.venv`, its programs, its shell. A `.venv` made on your computer does not work there: VYRON leaves it aside, make it again there.

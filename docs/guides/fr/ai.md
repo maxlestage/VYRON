@@ -56,7 +56,7 @@ Le rôle dit à qui vous confiez la mission. *Général* fait ce que vous demand
 
 *Essayer une autre solution*, sous des changements proposés, redonne la même demande à l'agent ou au modèle choisi, sans lui montrer la première réponse. VYRON montre alors les deux côte à côte : fichiers, lignes, temps, coût. *Lancer les tests sur les deux* les essaie chacune dans sa copie du projet et nomme les tests que l'une casse. Vous en gardez une ; l'autre est refusée. Ce que Git ignore, comme des dépendances installées, manque dans ces copies. Le bouton n'apparaît pas quand l'agent de VYRON a déjà écrit dans le projet.
 
-Sous Linux et macOS, un mur du système garde les commandes dans la copie : elles ne lisent ni vos autres fichiers, ni vos clés, et n'ont Internet que si la question le dit et que vous l'acceptez. Ailleurs, une commande que vous autorisez peut agir hors de la copie ; la fiche de la mission dit ce qu'il en est.
+Sous Linux et macOS, un mur du système garde les commandes dans la copie : elles ne lisent ni vos autres fichiers, ni vos clés, et n'ont Internet que si la question le dit et que vous l'acceptez. Ailleurs, une commande que vous autorisez peut agir hors de la copie ; la fiche de la mission dit ce qu'il en est. Avec le [conteneur du projet](dev-container.md), les commandes se lancent dans un conteneur fait pour la copie.
 
 *Où elle peut changer des fichiers* limite la mission à certains dossiers du projet : ailleurs, l'agent lit sans rien changer. VYRON garde ce choix pour chaque projet. Une commande que vous autorisez peut tout de même changer d'autres fichiers.
 

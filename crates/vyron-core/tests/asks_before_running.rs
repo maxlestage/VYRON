@@ -473,6 +473,13 @@ const KNOWN: &[Known] = &[
               STARTS, runs what a project says",
     },
     Known {
+        file: "vyron-container/src/engine/twin.rs",
+        functions: &["twin_of"],
+        settled: true,
+        why: "starts a container that only waits, for the copy of a mission: `run` of the \
+              agent makes it once it may run commands, and each of those is asked about",
+    },
+    Known {
         file: "vyron-core/src/ruff.rs",
         functions: &["format", "through"],
         settled: false,

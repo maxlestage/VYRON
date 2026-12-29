@@ -584,6 +584,8 @@ fn agent_updates(
                     copy.made = Some((files, left));
                 }
             }
+            Update::Apart(Ok(())) => run.elsewhere = true,
+            Update::Apart(Err(why)) => run.steps.push(Step::NoTwin(why)),
             Update::InCopy(path) => {
                 if let Some(copy) = &mut run.copy
                     && !copy.changed.contains(&path)

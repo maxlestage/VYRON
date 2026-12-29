@@ -5,6 +5,8 @@
 //! Its `docker` is given words, never a line for a shell, and what it answers
 //! is read as data. All this works on the thread that calls it.
 
+pub(crate) mod twin;
+
 use crate::compose::{Compose, Model, Unfit};
 use crate::description::{self, Ask, Command, Description, Moment, OfImage, Source, Variable};
 use crate::tools::bring::Finder;
@@ -29,6 +31,9 @@ const PRINT: &str = "dev.vyron.description";
 
 /// The containers that Compose started together.
 const GROUP: &str = "com.docker.compose.project";
+
+/// On what is made for a copy of the project: see [`twin`].
+const COPY: &str = "dev.vyron.copy";
 
 /// Where an image keeps what it says of itself.
 const METADATA: &str = "devcontainer.metadata";
@@ -74,6 +79,18 @@ impl OfPodman {
     pub fn people(&self) -> Option<String> {
         let (user, group) = self.numbers?;
         Some(format!("keep-id:uid={user},gid={group}"))
+    }
+
+    /// What `run` is told of it.
+    fn words(&self) -> Vec<String> {
+        let mut words = vec![format!("--security-opt={}", OfPodman::FILES)];
+        if let Some(people) = self.people() {
+            words.extend([
+                format!("--userns={people}"),
+                format!("--user={}", self.user),
+            ]);
+        }
+        words
     }
 
     /// The system can keep containers away from the files of the person. That
@@ -1477,13 +1494,7 @@ fn run_words(
     let mut args = words(&["run", "-d"]);
     // First: what the description says comes after, and wins.
     if let Some(told) = of_podman {
-        args.push(format!("--security-opt={}", OfPodman::FILES));
-        if let Some(people) = told.people() {
-            args.extend([
-                format!("--userns={people}"),
-                format!("--user={}", told.user),
-            ]);
-        }
+        args.extend(told.words());
     }
     let mut env = Vec::new();
     for (name, value) in labels(root, described) {

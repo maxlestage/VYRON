@@ -56,7 +56,7 @@ The role says who you give the mission to. *General* does what you ask. *Review*
 
 *Try another solution*, under proposed changes, gives the same request to the agent or the model chosen, without showing it the first answer. VYRON then shows both side by side: files, lines, time, cost. *Run the tests on both* tries each in its own copy of the project and names the tests that one breaks. You keep one; the other is refused. What Git ignores, such as installed dependencies, is missing from these copies. The button does not appear when VYRON's agent has already written in the project.
 
-On Linux and macOS, a wall of the system keeps the commands in the copy: they read neither your other files nor your keys, and have the Internet only if the question says so and you agree. Elsewhere, a command you allow can act outside the copy; the card of the mission says which.
+On Linux and macOS, a wall of the system keeps the commands in the copy: they read neither your other files nor your keys, and have the Internet only if the question says so and you agree. Elsewhere, a command you allow can act outside the copy; the card of the mission says which. With the [container of the project](dev-container.md), the commands run in a container made for the copy.
 
 *Where it may change files* keeps the mission to some folders of the project: elsewhere, the agent reads and changes nothing. VYRON keeps this choice for each project. A command you allow can still change other files.
 

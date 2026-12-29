@@ -4,7 +4,7 @@
 
 Muchos proyectos describen su entorno en un archivo `.devcontainer/devcontainer.json`: qué herramientas y en qué versiones. VYRON arranca ese entorno con Docker o Podman. No hay nada más que instalar, y tus archivos se quedan en tu ordenador.
 
-**Es un comienzo.** Los terminales, las tareas, las pruebas, Build Center, los flujos, los comandos del agente de VYRON, los servidores de lenguaje y el depurador se ejecutan en él. Depurar un programa ya iniciado, Performance Observatory, Build Flow, los agentes externos y un agente que trabaja en una copia del proyecto siguen usando las herramientas de tu ordenador. Se ha probado con un Docker real en Linux; todavía no en Windows ni en macOS.
+**Es un comienzo.** Los terminales, las tareas, las pruebas, Build Center, los flujos, los comandos del agente de VYRON, los servidores de lenguaje y el depurador se ejecutan en él. Performance Observatory, Build Flow y los agentes externos siguen usando las herramientas de tu ordenador. Se ha probado con un Docker real en Linux; todavía no en Windows ni en macOS.
 
 ## Arrancarlo
 
@@ -50,6 +50,7 @@ No hay nada que ajustar: lo que escribes en el contenedor también es tuyo aquí
 - Test Radar, Build Center y los flujos también lo siguen, una vez unido el contenedor. Sus errores siguen llevando a tus archivos.
 - Si hay un servidor de lenguaje instalado en el contenedor, es el que completa y subraya: conoce las bibliotecas de allí. *Ir a la definición* abre su código, en solo lectura. Si no, VYRON conserva el de tu ordenador, y la barra de estado lo dice.
 - El depurador (F5) ejecuta tu programa en el contenedor y se detiene en tus archivos. Si no está instalado allí, la consola da el comando: añádelo a la imagen para no repetirlo. *Conectarse a un programa en marcha* muestra también los programas del contenedor, marcados *Contenedor*; al detener, el programa continúa. Si el sistema lo rechaza, añade `"capAdd": ["SYS_PTRACE"]` a la descripción y rehaz el contenedor: VYRON nunca da ese derecho por sí solo.
+- Cuando el agente de VYRON trabaja en una copia del proyecto, se hace para ella un contenedor igual, con lo que habías instalado, y se elimina al final. De tus archivos solo ve esa copia; los volúmenes del proyecto no están. Pero tiene la misma red: un comando que aceptas puede cambiar la base de datos de otro contenedor.
 - Un paso hecho en tu ordenador se rehace en el contenedor: sus herramientas son otras.
 - Un paso que pide protección (`writes` o `internet`) no se lanza allí: VYRON no la pone dentro de un contenedor, y lo dice.
 - Los comandos que prepara VYRON son los del contenedor: el Python de su `.venv`, sus programas, su shell. Un `.venv` creado en tu ordenador no funciona allí: VYRON lo deja de lado, créalo de nuevo allí.

@@ -4,7 +4,8 @@
 use std::ffi::OsString;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 use vyron_core::process::{Entered, Room, moved};
 
 /// The place. Its commands have `ELSEWHERE=yes`.
@@ -15,6 +16,10 @@ pub struct Elsewhere {
     pub there: String,
     /// What was asked of it.
     pub asked: Mutex<Vec<String>>,
+    /// Why it makes no place for a copy, when it makes none.
+    pub refuses: Option<String>,
+    /// The places made for copies.
+    pub made: Mutex<Vec<Arc<Elsewhere>>>,
 }
 
 impl Elsewhere {
@@ -29,6 +34,8 @@ impl Elsewhere {
             root: root.to_path_buf(),
             there: there.to_string_lossy().into_owned(),
             asked: Mutex::default(),
+            refuses: None,
+            made: Mutex::default(),
         }
     }
 
@@ -104,6 +111,22 @@ impl Room for Elsewhere {
         std::fs::copy(there, to)
             .map(drop)
             .map_err(|e| e.to_string())
+    }
+
+    fn of_copy(&self, copy: &Path, _: &AtomicBool) -> Result<Arc<dyn Room>, String> {
+        if let Some(why) = &self.refuses {
+            return Err(why.clone());
+        }
+        let mut made = self.made.lock().unwrap();
+        let beside = PathBuf::from(format!("{}-{}", self.there, made.len()));
+        std::fs::create_dir(&beside).map_err(|e| e.to_string())?;
+        let twin = Arc::new(Elsewhere::of(copy, &beside));
+        made.push(twin.clone());
+        Ok(twin)
+    }
+
+    fn over(&self) {
+        self.asks("over".into());
     }
 }
 

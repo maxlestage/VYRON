@@ -390,10 +390,17 @@ impl Workspace {
         self.behind.is_some()
     }
 
-    /// The commands run there, and not on this computer. Not for a copy: that
-    /// place only has the project.
+    /// The commands run there, and not on this computer. For a copy, a place
+    /// that has it: that of the project only has the project.
     pub(crate) fn set_elsewhere(&mut self, room: Option<Arc<dyn Room>>) {
-        self.elsewhere = room.filter(|_| !self.is_copy());
+        self.elsewhere = room;
+    }
+
+    /// No command runs any more: what they wrote is there to be read.
+    pub(crate) fn no_more_commands(&mut self) {
+        if let Some(room) = self.elsewhere.take().filter(|_| self.is_copy()) {
+            room.over();
+        }
     }
 
     /// Whether they do.

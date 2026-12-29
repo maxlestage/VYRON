@@ -22,12 +22,14 @@ struct Done {
     seen: Vec<String>,
 }
 
-fn work(name: &str, in_copy: bool) -> Done {
+fn work(name: &str, in_copy: bool, refuses: Option<String>) -> Done {
     let base = project(name);
     let root = base.join("shop");
     std::fs::create_dir(&root).unwrap();
     std::fs::write(root.join("deploy.sh"), "#!/bin/sh\necho Nora\n").unwrap();
-    let place = Arc::new(Elsewhere::of(&root, &base));
+    let mut place = Elsewhere::of(&root, &base);
+    place.refuses = refuses;
+    let place = Arc::new(place);
     let (endpoint, server) = model(vec![WHERE, TESTS, END]);
     let task = Task {
         elsewhere: Some(place.clone()),
@@ -72,7 +74,7 @@ impl Done {
 
 #[test]
 fn a_mission_runs_its_commands_where_the_project_does() {
-    let done = work("elsewhere", false);
+    let done = work("elsewhere", false, None);
     // The person is asked as for any command.
     let asked = |u: &&Update| matches!(u, Update::Approve { .. });
     assert_eq!(done.updates.iter().filter(asked).count(), 2);
@@ -94,9 +96,35 @@ fn a_mission_runs_its_commands_where_the_project_does() {
 }
 
 #[test]
-fn a_mission_in_a_copy_stays_on_the_computer_and_knows_it() {
-    let done = work("elsewhere-copy", true);
+fn a_mission_in_a_copy_has_a_container_of_its_own() {
+    let done = work("elsewhere-copy", true, None);
+    // That of the project does nothing.
     assert_eq!(done.asked(), Vec::<String>::new());
+    assert!(done.updates.contains(&Update::Apart(Ok(()))));
+    let made = done.place.made.lock().unwrap();
+    assert_eq!(made.len(), 1);
+    // It is known before the model is asked anything, and each command is
+    // still asked about.
+    assert!(done.seen[0].contains("a container made for this copy"));
+    assert!(done.seen[0].contains("with sh at the root, on linux"));
+    let asked = |u: &&Update| matches!(u, Update::Approve { .. });
+    assert_eq!(done.updates.iter().filter(asked).count(), 2);
+    assert!(done.seen[1].contains("in the container: yes"));
+    assert_eq!(done.tests()[0].1, Some(0));
+    // It goes once, when nothing runs there any more.
+    let asked = made[0].asked.lock().unwrap();
+    let over = |a: &&String| a.as_str() == "over";
+    assert_eq!(asked.iter().filter(over).count(), 1);
+    assert_eq!(asked.last().unwrap(), "over", "{asked:?}");
+}
+
+#[test]
+fn without_a_container_for_the_copy_the_commands_stay_on_the_computer() {
+    let why = "no space left on device";
+    let done = work("elsewhere-refused", true, Some(why.to_owned()));
+    assert_eq!(done.asked(), Vec::<String>::new());
+    // The person and the model know it.
+    assert!(done.updates.contains(&Update::Apart(Err(why.into()))));
     assert!(done.seen[0].contains("the commands of this copy do not run in it"));
     assert!(done.seen[1].contains("in the container: "));
     assert!(!done.seen[1].contains("in the container: yes"));

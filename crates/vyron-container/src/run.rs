@@ -2,7 +2,7 @@
 //! terminal; what it runs there is ended with it.
 
 use crate::description::Variable;
-use crate::engine::{Docker, Fault, Inside};
+use crate::engine::{Docker, Fault, Inside, twin};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -140,9 +140,13 @@ impl Room for Joined {
         let copied = self.docker.copy(&self.inside.id, there, to);
         copied.map_err(said)
     }
+
+    fn of_copy(&self, copy: &Path, stop: &AtomicBool) -> Result<Arc<dyn Room>, String> {
+        twin::of_copy(self, copy, stop)
+    }
 }
 
-fn said(fault: Fault) -> String {
+pub(crate) fn said(fault: Fault) -> String {
     match fault {
         Fault::Silent(why) | Fault::Failed { said: why, .. } => why,
         Fault::NoDocker

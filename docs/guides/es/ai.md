@@ -56,7 +56,7 @@ El rol dice a quién confías la misión. *General* hace lo que pides. *Revisió
 
 *Probar otra solución*, bajo unos cambios propuestos, da la misma petición al agente o al modelo elegido, sin enseñarle la primera respuesta. VYRON muestra entonces las dos lado a lado: archivos, líneas, tiempo, coste. *Lanzar los tests en las dos* prueba cada una en su copia del proyecto y nombra los tests que una rompe. Te quedas con una; la otra se rechaza. Lo que Git ignora, como las dependencias instaladas, falta en estas copias. El botón no aparece cuando el agente de VYRON ya ha escrito en el proyecto.
 
-En Linux y macOS, un muro del sistema mantiene los comandos en la copia: no leen tus otros archivos ni tus claves, y solo tienen Internet si la pregunta lo dice y tú aceptas. En los demás sistemas, un comando que permites puede actuar fuera de la copia; la ficha de la misión lo dice.
+En Linux y macOS, un muro del sistema mantiene los comandos en la copia: no leen tus otros archivos ni tus claves, y solo tienen Internet si la pregunta lo dice y tú aceptas. En los demás sistemas, un comando que permites puede actuar fuera de la copia; la ficha de la misión lo dice. Con el [contenedor del proyecto](dev-container.md), los comandos se ejecutan en un contenedor hecho para la copia.
 
 *Dónde puede cambiar archivos* limita la misión a algunas carpetas del proyecto: en lo demás, el agente lee sin cambiar nada. VYRON guarda esta elección para cada proyecto. Un comando que permites puede cambiar otros archivos de todos modos.
 

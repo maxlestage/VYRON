@@ -6986,6 +6986,11 @@ pub struct Strings {
     pub agent_approve_copy: &'static str,
     /// Agent: the same, in the development container of the project.
     pub agent_approve_there: &'static str,
+    /// Agent: the same, in the container made for its copy.
+    pub agent_approve_twin: &'static str,
+    /// Agent: the commands of the copy run on this computer after all; {} is
+    /// why.
+    pub agent_no_twin: &'static str,
     /// Agent: the same, behind the wall of the system.
     pub agent_approve_walled: &'static str,
     /// The same, with the network.
@@ -7645,8 +7650,8 @@ pub struct Strings {
     /// Mission: where the commands run, for a project whose container is
     /// joined.
     pub mission_there: &'static str,
-    /// The same, for a mission in a copy: that container does not see it.
-    pub mission_not_there: &'static str,
+    /// The same, for a mission in a copy: one is made for it.
+    pub mission_twin: &'static str,
     /// `mission_folders_hint`, in a copy.
     pub mission_folders_copy_hint: &'static str,
     /// `mission_reads`, in a copy.
@@ -9575,6 +9580,8 @@ pub struct Strings {
     pub aj_held_left: &'static str,
     /// AI Journal: held: no copy could be made.
     pub aj_held_copy: &'static str,
+    /// AI Journal: held: no container could be made for the copy.
+    pub aj_held_twin: &'static str,
     /// AI Journal: held: nobody answered.
     pub aj_held_answer: &'static str,
     /// AI Journal: held for another reason.

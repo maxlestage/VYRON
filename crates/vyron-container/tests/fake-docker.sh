@@ -4,7 +4,9 @@
 # IN_THE_CONTAINER=yes and the programs of the folder `there` beside it. The
 # file `root` beside it names that folder of the project, and each file
 # `no-<command>` makes that command fail with what it holds. Compose answers
-# with the file `model`, where ROOT is the folder of the project.
+# with the file `model`, where ROOT is the folder of the project. A container
+# made for a copy is `def`, the file `twin` names the copy, and what runs there
+# has IN_THE_CONTAINER=twin.
 here=$(dirname "$0")
 said=$1
 echo "$*" >>"$here/asked"
@@ -22,7 +24,13 @@ image)
     inspect*) [ -e "$here/image" ] ;;
     esac
     ;;
-container) echo "$config" ;;
+container)
+    case "$*" in
+    *State.Running*) [ ! -e "$here/twin" ] || echo "vyron true def" ;;
+    *NetworkMode*) echo "vyron default bridge" ;;
+    *) echo "$config" ;;
+    esac
+    ;;
 compose)
     file=''
     group=''
@@ -59,6 +67,13 @@ pull)
     ;;
 build) echo "Step 1" ;;
 run)
+    if [ "$2" = -i ]; then
+        for word in "$@"; do
+            case $word in type=bind,source=*) copy=${word#*source=} ;; esac
+        done
+        echo "${copy%,target=*}" >"$here/twin"
+        exec cat >/dev/null
+    fi
     rm -f "$here/ready"
     for word in "$@"; do
         case $word in
@@ -72,7 +87,12 @@ run)
     ;;
 start) echo running >"$here/state" ;;
 stop) echo exited >"$here/state" ;;
-rm) rm -f "$here/state" ;;
+rm)
+    case "$*" in
+    *def) rm -f "$here/twin" ;;
+    *) rm -f "$here/state" ;;
+    esac
+    ;;
 cp)
     [ "$2" != -L ] || shift
     cp -R "${2#abc:}" "${3#abc:}"
@@ -82,7 +102,9 @@ exec)
     folder=''
     user=''
     hears=''
-    while [ "$1" != abc ]; do
+    root=$here/root
+    IN_THE_CONTAINER=yes
+    while [ "$1" != abc ] && [ "$1" != def ]; do
         case $1 in
         -i) hears=yes ;;
         -u) user=$2 && shift ;;
@@ -94,6 +116,7 @@ exec)
         esac
         shift
     done
+    [ "$1" = abc ] || root=$here/twin IN_THE_CONTAINER=twin
     shift
     if [ "$user" = 0 ]; then
         case "$*" in
@@ -112,8 +135,7 @@ exec)
     fi
     rest=${folder#/workspaces/}
     case $rest in */*) rest=/${rest#*/} ;; *) rest= ;; esac
-    cd "$(cat "$here/root")$rest" || exit 1
-    IN_THE_CONTAINER=yes
+    cd "$(cat "$root")$rest" || exit 1
     PATH=$here/there:$PATH
     export IN_THE_CONTAINER PATH
     # Nothing of what is written to `docker` reaches it without `-i`.

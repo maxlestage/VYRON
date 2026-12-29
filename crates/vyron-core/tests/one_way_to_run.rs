@@ -22,6 +22,10 @@ const ENGINE: &str = "vyron-core/src/process";
 
 /// What starts a program itself, and why the engine is not for it.
 const TALKED_WITH: &[(&str, &str)] = &[
+    (
+        "vyron-container/src/engine/twin.rs",
+        "a container that goes when VYRON does: it hears it",
+    ),
     ("vyron-dap/src/lib.rs", "a debugger, asked and answering"),
     (
         "vyron-dap/src/adapters.rs",

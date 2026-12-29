@@ -116,6 +116,7 @@ pub fn mission(scribe: &Scribe, update: &Update, steps: &[Step]) {
             };
             scribe.agent(What::Held, "", word);
         }
+        Update::Apart(Err(_)) => scribe.agent(What::Held, "", "no-twin"),
         Update::NotCopied(_) => scribe.agent(What::Held, "", "no-copy"),
         Update::Changed(changes) => {
             let files = changes.files.iter();
@@ -128,6 +129,7 @@ pub fn mission(scribe: &Scribe, update: &Update, steps: &[Step]) {
         Update::InCopy(path) => scribe.agent(What::Changed, path, "copy"),
         Update::Sent(sent) => sent_to(scribe, sent, ""),
         Update::Copied(..)
+        | Update::Apart(Ok(()))
         | Update::Back(_)
         | Update::Step(_)
         | Update::Spent(..)

@@ -6,7 +6,7 @@ use crate::common::*;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use vyron_core::CommandId;
 use vyron_ui::{Options, Workbench};
 use vyron_understand::test_radar::Outcome;
@@ -228,18 +228,23 @@ fn the_commands_found_are_those_of_the_container() {
     assert_eq!(command(&mut h), ("make check".into(), vec![here]));
 }
 
-/// The agent of VYRON works in the project: its commands do too.
-#[test]
-fn the_agent_runs_its_commands_in_the_container() {
-    let (root, docker) = shop("container-agent");
+/// Asks the agent to look, which it does by one command, and says yes to it
+/// once `question` is on the screen: the window at the end.
+fn the_agent_looks(
+    root: &Path,
+    docker: PathBuf,
+    in_copy: bool,
+    question: &str,
+) -> Harness<'static, Workbench> {
     let endpoint = script_server(vec![
         "I look.\n```json\n{\"tool\":\"run\",\"command\":\"echo agent $IN_THE_CONTAINER> agent.txt\"}\n```",
         "```json\n{\"tool\":\"finish\",\"summary\":\"Looked **there**.\"}\n```",
     ]);
-    let mut h = window(&root, docker);
+    let mut h = window(root, docker);
     h.state_mut().change_settings(|s| {
         s.ai.provider = "custom".into();
         s.ai.addresses.insert("custom".into(), endpoint);
+        s.ai.agent_copy = in_copy;
     });
     start(&mut h);
     h.key_press(egui::Key::Escape);
@@ -251,13 +256,64 @@ fn the_agent_runs_its_commands_in_the_container() {
     h.run();
     h.key_press(egui::Key::Enter);
     // The person knows where it will run before they say yes.
-    wait_for(&mut h, "run this command in the container of the project");
+    wait_for(&mut h, question);
+    wait_for(&mut h, "Allow");
     h.get_by_label_contains("Allow").scroll_to_me();
     h.run();
     h.get_by_label_contains("Allow").click();
     wait_for(&mut h, "Looked");
+    h
+}
+
+/// The agent of VYRON works in the project: its commands do too.
+#[test]
+fn the_agent_runs_its_commands_in_the_container() {
+    let (root, docker) = shop("container-agent");
+    let question = "run this command in the container of the project";
+    the_agent_looks(&root, docker, false, question);
     let said = std::fs::read_to_string(root.join("agent.txt")).unwrap();
     assert_eq!(said, "agent yes\n");
+}
+
+/// In a copy, they run in a container made for it, that goes at the end: what
+/// they wrote waits for the person, and the project has not changed.
+#[test]
+fn the_agent_of_a_copy_has_a_container_of_its_own() {
+    let (root, docker) = shop("container-twin");
+    let bin = docker.parent().unwrap().to_path_buf();
+    let question = "run this command in the container made for the copy";
+    let mut h = the_agent_looks(&root, docker, true, question);
+    wait_for(&mut h, "Nothing is written before you accept");
+    assert!(!root.join("agent.txt").exists());
+    settle(&mut h);
+    let accept = format!("{}  Write what is accepted", vyron_ui::icons::CHECK);
+    h.get_by_label(&accept).click_accesskit();
+    h.step();
+    settle(&mut h);
+    let said = std::fs::read_to_string(root.join("agent.txt")).unwrap();
+    assert_eq!(said, "agent twin\n");
+    assert!(!bin.join("twin").exists());
+    let asked = std::fs::read_to_string(bin.join("asked")).unwrap();
+    let made: Vec<&str> = asked.lines().filter(|l| l.starts_with("run -i")).collect();
+    assert_eq!(made.len(), 1, "{asked}");
+    // Of the computer, only the copy.
+    assert_eq!(made[0].matches("--mount").count(), 1, "{}", made[0]);
+    assert!(!made[0].contains(&*root.to_string_lossy()), "{}", made[0]);
+    assert!(asked.contains("rm --force --volumes def"), "{asked}");
+}
+
+/// Without room for it, the commands run on this computer, and it is told.
+#[test]
+fn a_copy_without_a_container_of_its_own_says_so() {
+    let (root, docker) = shop("container-no-twin");
+    let bin = docker.parent().unwrap().to_path_buf();
+    std::fs::write(bin.join("no-commit"), "no space left on device").unwrap();
+    let question = "The container of the copy could not be made";
+    let h = the_agent_looks(&root, docker, true, question);
+    let seen = drawn(&h);
+    assert!(seen.contains("no space left on device"), "{seen}");
+    let asked = std::fs::read_to_string(bin.join("asked")).unwrap();
+    assert!(!asked.contains("run -i"), "{asked}");
 }
 
 /// The language server of the container speaks of the files of there: its
