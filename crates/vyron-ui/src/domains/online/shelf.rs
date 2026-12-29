@@ -1307,6 +1307,11 @@ impl Workbench {
     fn online_forget_copy(&mut self, dir: &Path, folder: &Path) {
         self.state.forget_folder(folder);
         self.state.forget_folder(dir);
+        // What the file alone decides goes there too, or it would come back.
+        self.online_change_git_anyway(|state| {
+            state.forget_folder(folder);
+            state.forget_folder(dir);
+        });
         self.tabs.closed.retain(|tab| !tab.path.starts_with(folder));
         self.save_state();
         self.online_shelf_list();

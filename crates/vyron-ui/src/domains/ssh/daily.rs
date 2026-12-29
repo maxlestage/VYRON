@@ -520,8 +520,9 @@ impl Workbench {
         }
         for copy in gone {
             self.close_gone(&copy.folder);
-            self.state.forget_folder(&copy.folder);
             let folder = &copy.folder;
+            self.state.forget_folder(folder);
+            self.online_change_git_anyway(|state| state.forget_folder(folder));
             self.tabs.closed.retain(|tab| !tab.path.starts_with(folder));
         }
         self.save_state();
