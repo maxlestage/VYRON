@@ -93,3 +93,126 @@ fn a_certificate_that_is_not_one_is_said() {
     assert!(settings.certificate(&folder).is_err());
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+/// A real server of notices, in HTTPS, that is told once that an agent waits,
+/// and nothing of what it does. On Linux, where a test can have a certificate
+/// trusted by one program alone.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_notice_goes_to_the_address_of_the_person() {
+    use std::io::{BufRead, BufReader};
+    use vyron_collaboration::wire::*;
+    let folder = folder();
+    Store::create(&kept(&folder), "The shop").unwrap();
+    let made = rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
+    std::fs::write(folder.join("trusted.pem"), made.cert.pem()).unwrap();
+    let key = made.signing_key.serialize_der().try_into().unwrap();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![made.cert.der().clone()], key)
+        .unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let there = format!("localhost:{}", listener.local_addr().unwrap().port());
+    let (told, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let talk = rustls::ServerConnection::new(Arc::new(config.clone())).unwrap();
+            let mut stream = BufReader::new(StreamOwned::new(talk, stream));
+            let (mut head, mut line) = (String::new(), String::new());
+            while stream.read_line(&mut line).is_ok_and(|n| n > 2) {
+                head += &line;
+                line.clear();
+            }
+            let length = head.to_lowercase();
+            let length = length.split("content-length: ").nth(1).unwrap_or("0");
+            let length = length.split_whitespace().next().unwrap().parse().unwrap();
+            let mut body = vec![0; length];
+            stream.read_exact(&mut body).unwrap();
+            let answer = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let _ = stream.get_mut().write_all(answer);
+            let _ = stream.get_mut().flush();
+            told.send((head, String::from_utf8(body).unwrap())).unwrap();
+        }
+    });
+    let settings = format!("listen = \"127.0.0.1:0\"\nnotices = [\"{there}\"]\n");
+    std::fs::write(folder.join(FILE), settings).unwrap();
+    let mut program = std::process::Command::new(env!("CARGO_BIN_EXE_vyron-server"));
+    program.arg("serve").arg(&folder);
+    program.env("SSL_CERT_FILE", folder.join("trusted.pem"));
+    for proxy in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"] {
+        program.env_remove(proxy);
+    }
+    let mut program = program
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut said = BufReader::new(program.stderr.take().unwrap());
+    let mut line = String::new();
+    while !line.contains("answering at") {
+        line.clear();
+        assert!(said.read_line(&mut line).unwrap() > 0, "it does not start");
+    }
+    let at = line.rsplit("http://").next().unwrap();
+    let at: String = at
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || ".:".contains(*c))
+        .collect();
+    let up = Up::elsewhere(folder, at.parse().unwrap());
+
+    let nora = up.admin("Nora");
+    let mut phone = up::Browser::new(&up);
+    phone.enters(&nora);
+    let page = phone.get("/console/notices");
+    page.shows(&["Be told on your phone", &there]);
+    let mark = page.mark();
+    let to = |address: &str| [("mark", mark.clone()), ("address", address.to_owned())];
+    let mut set = |address: &str| {
+        let form = to(address);
+        let form = form.each_ref().map(|(name, value)| (*name, value.as_str()));
+        phone.ask("POST", "/console/notices", &form).status
+    };
+    for bad in [
+        "https://evil.example/x",
+        "http://localhost/x",
+        "javascript:x",
+    ] {
+        assert_eq!(set(bad), 422, "{bad}");
+    }
+    assert_eq!(set(&format!("https://{there}/nora-7fK2")), 303);
+    let mut desk = nora.listens();
+    let work = Work {
+        id: "w-1".into(),
+        kind: WorkKind::Agent,
+        title: "Secret plans".into(),
+        project: "shop".into(),
+        state: WorkState::Asks,
+        said: String::new(),
+        since: 1,
+        stops: false,
+        steps: Vec::new(),
+        changes: Vec::new(),
+        asks: Some(Asked {
+            number: 1,
+            to: AsksTo::Run,
+            what: "make secret".into(),
+            yes: true,
+        }),
+    };
+    for _ in 0..3 {
+        let works = vec![work.clone()];
+        desk.say(&Say::Works { works });
+    }
+    let (head, body) = heard.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert!(head.starts_with("POST /nora-7fK2 HTTP/1.1"), "{head}");
+    assert_eq!(body, "VYRON · shop : something waits for you.");
+    assert!(
+        heard.recv_timeout(Duration::from_millis(500)).is_err(),
+        "once"
+    );
+    program.kill().unwrap();
+    let _ = program.wait();
+    drop(up);
+}

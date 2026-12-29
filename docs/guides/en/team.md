@@ -51,6 +51,8 @@ Everything goes on. VYRON tries again by itself: what you wrote leaves then, and
 
 *Open the console*, at the bottom of the *Team* window, gives an address and a code. In any browser you see the projects, who is there, and the notes; you answer them, and an owner invites or takes someone out. The code is good once, for five minutes.
 
+Tick *My console shows what goes on here, and I answer it*: the page *Your work* then shows your agents and your workflows, to you alone. You read what they ask and what they change; you refuse, stop, or allow a command once. What could be lost is decided on the computer. Whoever runs the server could answer in your place, within these limits: [the details](../../platform/server.md#votre-travail-de-loin).
+
 ## A computer lost, someone who leaves
 
 *Your computers on this server* takes one out: it is cut at once. An owner takes someone out of the team in the same way. What they wrote stays.

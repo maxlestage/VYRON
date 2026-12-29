@@ -490,7 +490,144 @@ pub enum Say {
         #[serde(with = "text")]
         workspace: WorkspaceId,
     },
+    /// What goes on in this window, all of it, for the person alone: their
+    /// console shows it. Said only when they want it.
+    Works {
+        /// Each work.
+        works: Vec<Work>,
+    },
     /// Something a newer window says, not known here.
+    #[serde(other)]
+    Other,
+}
+
+/// The most works a window tells.
+pub const MOST_WORKS: usize = 20;
+
+/// Something that goes on in a window: an agent, a workflow, a pipeline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Work {
+    /// Which, in this window.
+    pub id: String,
+    /// What it is.
+    pub kind: WorkKind,
+    /// What was asked, or its name.
+    pub title: String,
+    /// The name of the project.
+    pub project: String,
+    /// Where it is.
+    pub state: WorkState,
+    /// In a line: what it does now, or what came of it.
+    #[serde(default)]
+    pub said: String,
+    /// Since when, in seconds since 1970.
+    pub since: i64,
+    /// Whether it can be stopped from afar.
+    #[serde(default)]
+    pub stops: bool,
+    /// Its steps, when it has some.
+    #[serde(default)]
+    pub steps: Vec<WorkStep>,
+    /// What it changed, or would change.
+    #[serde(default)]
+    pub changes: Vec<WorkChange>,
+    /// What it asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asks: Option<Asked>,
+}
+
+/// What a work is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WorkKind {
+    /// An agent, at a mission.
+    Agent,
+    /// A workflow of the project.
+    Workflow,
+    /// A pipeline of the site that has the code.
+    Pipeline,
+    /// Something a newer window has.
+    #[serde(other)]
+    Other,
+}
+
+/// Where a work is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WorkState {
+    /// It waits for its turn.
+    Waits,
+    /// It runs.
+    Runs,
+    /// It waits for the person.
+    Asks,
+    /// It ended well.
+    Done,
+    /// It failed.
+    Failed,
+    /// It was stopped, or left out.
+    Stopped,
+    /// Something a newer window has.
+    #[serde(other)]
+    Other,
+}
+
+/// A step of a work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkStep {
+    /// Its name.
+    pub name: String,
+    /// Where it is.
+    pub state: WorkState,
+}
+
+/// A file that a work changed, or would change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkChange {
+    /// Its path in the project.
+    pub path: String,
+    /// How many lines come.
+    pub added: usize,
+    /// How many go.
+    pub removed: usize,
+    /// The lines around what changes, each after its sign; empty when they
+    /// are too many, or not to be shown.
+    #[serde(default)]
+    pub lines: String,
+}
+
+/// What a work asks the person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asked {
+    /// Its number: an answer that comes late is not taken for the next one.
+    pub number: u64,
+    /// To do what.
+    pub to: AsksTo,
+    /// What exactly: the command, the file.
+    pub what: String,
+    /// Whether yes can be said from afar. No always can.
+    pub yes: bool,
+}
+
+/// What a work asks to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AsksTo {
+    /// To run a command.
+    Run,
+    /// To use a tool of a server of the person.
+    Use,
+    /// To change a file.
+    Change,
+    /// To delete one.
+    Delete,
+    /// To read a private one.
+    Read,
+    /// To go on past its limit.
+    Spend,
+    /// To do a step of a workflow.
+    Step,
+    /// Something else.
     #[serde(other)]
     Other,
 }
@@ -518,6 +655,21 @@ pub enum Tell {
         workspace: WorkspaceId,
         /// Who.
         people: Vec<Present>,
+    },
+    /// The person answers from their console. The window looks at it as if
+    /// anyone had said it: it says yes only to what it lets be done from afar.
+    Answer {
+        /// Which work, by the name the window gave it.
+        work: String,
+        /// The number of what it asked.
+        number: u64,
+        /// What they say.
+        yes: bool,
+    },
+    /// The person stops a work from their console.
+    Stop {
+        /// Which.
+        work: String,
     },
     /// This workspace is not one the person reaches, or not any more.
     Closed {

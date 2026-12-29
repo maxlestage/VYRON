@@ -5,6 +5,8 @@
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use std::collections::BTreeMap;
+use std::io::{Read, Write as _};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -45,6 +47,17 @@ impl Up {
         let folder = folder();
         Store::create(&kept(&folder), "The shop").unwrap();
         Up::on(folder)
+    }
+
+    /// One that answers there by itself, as a program of its own.
+    pub fn elsewhere(folder: PathBuf, at: SocketAddr) -> Up {
+        Up {
+            folder,
+            at,
+            stop: None,
+            thread: None,
+            keep: false,
+        }
     }
 
     /// The one of this folder.
@@ -338,4 +351,123 @@ pub fn ask<T: DeserializeOwned>(
         serde_json::from_str(&text).unwrap_or_else(|e| panic!("{status} {e}: {text}"));
     assert_eq!(refusal.status(), status, "{path}: {text}");
     Err(refusal)
+}
+
+/// A browser, that keeps its cookie and runs nothing.
+pub struct Browser {
+    at: SocketAddr,
+    pub cookie: Option<String>,
+    pub language: &'static str,
+}
+
+pub struct Page {
+    pub status: u16,
+    pub head: BTreeMap<String, String>,
+    pub body: String,
+}
+
+impl Page {
+    /// The mark of its forms.
+    pub fn mark(&self) -> String {
+        let start = "name=\"mark\" value=\"";
+        let at = self.body.find(start).expect("a form") + start.len();
+        self.body[at..].split('"').next().unwrap().to_owned()
+    }
+
+    #[track_caller]
+    pub fn shows(&self, parts: &[&str]) {
+        for part in parts {
+            assert!(self.body.contains(part), "no {part:?} in {}", self.body);
+        }
+    }
+}
+
+fn escaped(text: &str) -> String {
+    let good = |b: u8| b.is_ascii_alphanumeric();
+    text.bytes()
+        .map(|b| {
+            if good(b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+impl Browser {
+    pub fn new(up: &Up) -> Browser {
+        Browser {
+            at: up.at,
+            cookie: None,
+            language: "en",
+        }
+    }
+
+    pub fn ask(&mut self, way: &str, path: &str, form: &[(&str, &str)]) -> Page {
+        let body: Vec<String> = form
+            .iter()
+            .map(|(name, value)| format!("{name}={}", escaped(value)))
+            .collect();
+        let body = body.join("&");
+        let cookie = self
+            .cookie
+            .as_ref()
+            .map_or_else(String::new, |c| format!("Cookie: a=b; {c}\r\n"));
+        let mut stream = TcpStream::connect(self.at).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        write!(
+            stream,
+            "{way} {path} HTTP/1.1\r\nHost: {}\r\nAccept-Language: {}\r\n{cookie}Connection: close\r\n\
+             Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{body}",
+            self.at,
+            self.language,
+            body.len()
+        )
+        .unwrap();
+        let mut text = String::new();
+        stream.read_to_string(&mut text).unwrap();
+        let (head, body) = text.split_once("\r\n\r\n").unwrap();
+        let mut lines = head.lines();
+        let status = lines
+            .next()
+            .unwrap()
+            .split(' ')
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap();
+        let head: BTreeMap<String, String> = lines
+            .filter_map(|line| line.split_once(": "))
+            .map(|(name, value)| (name.to_lowercase(), value.to_owned()))
+            .collect();
+        if let Some(set) = head.get("set-cookie") {
+            self.cookie = Some(set.split(';').next().unwrap().to_owned());
+        }
+        Page {
+            status,
+            head,
+            body: body.to_owned(),
+        }
+    }
+
+    pub fn get(&mut self, path: &str) -> Page {
+        self.ask("GET", path, &[])
+    }
+
+    /// Sends a form, and goes where it leads.
+    pub fn send(&mut self, path: &str, form: &[(&str, &str)]) -> Page {
+        let done = self.ask("POST", path, form);
+        match done.head.get("location").cloned() {
+            Some(to) if done.status == 303 => self.get(to.split('#').next().unwrap()),
+            _ => done,
+        }
+    }
+
+    pub fn enters(&mut self, one: &One) -> Page {
+        let code: Code = one.post("/v1/me/console", &()).unwrap();
+        self.send("/console/enter", &[("code", &code.code)])
+    }
 }

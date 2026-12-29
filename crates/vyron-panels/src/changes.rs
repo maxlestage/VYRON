@@ -167,6 +167,23 @@ impl FileChange {
         self.pieces.iter().map(|p| p.1).collect()
     }
 
+    /// Its lines, as they are shown: those of the pieces that are not refused
+    /// when it is proposed.
+    pub fn told_rows(&self) -> Vec<&Row> {
+        if self.pieces.is_empty() {
+            return self.rows.iter().collect();
+        }
+        static BETWEEN: Row = Row::Skipped(0);
+        let mut all: Vec<&Row> = Vec::new();
+        for (_, _, rows) in &self.pieces {
+            if !all.is_empty() {
+                all.push(&BETWEEN);
+            }
+            all.extend(rows);
+        }
+        all
+    }
+
     /// What the person is told of it.
     pub fn notes(&self) -> &[Note] {
         &self.notes

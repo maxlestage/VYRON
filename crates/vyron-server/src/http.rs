@@ -54,6 +54,10 @@ pub struct Server {
     pub(crate) most_files: u64,
     /// How many contents may still come at the same time.
     pub(crate) coming: Arc<tokio::sync::Semaphore>,
+    /// The servers of notices that may be written to.
+    pub(crate) notices: Arc<[String]>,
+    /// How many notices may still go at the same time.
+    pub(crate) telling: Arc<tokio::sync::Semaphore>,
 }
 
 impl Server {
@@ -68,6 +72,8 @@ impl Server {
             secure: behind || settings.certificate.is_some(),
             most_files: settings.gigabytes_of_files.saturating_mul(1_000_000_000),
             coming: Arc::new(tokio::sync::Semaphore::new(files::AT_ONCE)),
+            notices: settings.notices.clone().into(),
+            telling: Arc::new(tokio::sync::Semaphore::new(crate::notices::AT_ONCE)),
         }
     }
 

@@ -49,3 +49,12 @@ button.main { background: var(--accent); border-color: var(--accent); color: var
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 summary { cursor: pointer; color: var(--accent); min-height: 32px; }
 ul { list-style: none; margin: 0; padding: 0; }
+
+pre { margin: 8px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--back);
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.asks { margin: 10px 0; padding-left: 12px; border-left: 3px solid var(--bad); }
+.lines { padding: 6px 0; }
+.line { display: block; min-height: 1.4em; padding: 0 10px; }
+.come { color: var(--good); }
+.gone { color: var(--bad); }
+.card h2 { margin: 0; }

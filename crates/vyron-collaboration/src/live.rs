@@ -49,6 +49,8 @@ enum Now {
     Here(WorkspaceId, Option<String>),
     /// They are not any more.
     Leave(WorkspaceId),
+    /// What goes on in the window.
+    Works(Vec<Work>),
 }
 
 /// A talk that lasts until it is dropped.
@@ -72,6 +74,7 @@ impl Live {
                     said,
                     hear,
                     follows: BTreeMap::new(),
+                    works: Vec::new(),
                     stale: None,
                 }
                 .run();
@@ -88,6 +91,12 @@ impl Live {
     /// Says that the person is there, at this file when they say it.
     pub fn here(&self, workspace: WorkspaceId, file: Option<String>) {
         let _ = self.say.send(Now::Here(workspace, file));
+    }
+
+    /// Says what goes on in the window, all of it, for the console of the
+    /// person. Nothing is said until this is.
+    pub fn works(&self, works: Vec<Work>) {
+        let _ = self.say.send(Now::Works(works));
     }
 
     /// Leaves a workspace: neither there, nor told.
@@ -109,6 +118,8 @@ struct Talk<F> {
     said: Receiver<Now>,
     hear: F,
     follows: BTreeMap<WorkspaceId, Follow>,
+    /// What goes on in the window, once it was said.
+    works: Vec<Work>,
     /// The session the server did not want.
     stale: Option<String>,
 }
@@ -182,6 +193,10 @@ impl<F: FnMut(Heard) -> bool> Talk<F> {
                 self.follows.remove(&workspace);
                 vec![Say::Away { workspace }]
             }
+            Now::Works(works) => {
+                self.works = works.clone();
+                vec![Say::Works { works }]
+            }
         }
     }
 
@@ -233,6 +248,10 @@ impl<F: FnMut(Heard) -> bool> Talk<F> {
             if let Some(file) = follow.here.clone() {
                 words.push(Say::Here { workspace, file });
             }
+        }
+        if !self.works.is_empty() {
+            let works = self.works.clone();
+            words.push(Say::Works { works });
         }
         if !words.into_iter().all(|say| send(&mut talk, &say)) {
             return cut;

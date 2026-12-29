@@ -23,6 +23,8 @@ enum Ask {
     Share(Option<WorkspaceId>),
     /// The others see the file looked at, or not.
     ShowFile(bool),
+    /// Their console shows what goes on here, or not.
+    ShowWork(bool),
     /// Something of the files of the project.
     Files(Act),
 }
@@ -98,6 +100,7 @@ pub(super) fn window(
         Some(Ask::Question(question)) => me.question = question,
         Some(Ask::Share(workspace)) => me.share(host, workspace),
         Some(Ask::ShowFile(shows)) => me.show_file(host, shows),
+        Some(Ask::ShowWork(shows)) => me.show_work(host, shows),
         Some(Ask::Files(act)) => {
             if let (Some(client), Some((_, workspace))) = (&me.client, &me.project) {
                 me.files.ask(host, client, *workspace, act);
@@ -486,6 +489,11 @@ fn computers(
                 });
             }
         }
+        let mut shows = state.place.as_ref().is_some_and(|place| place.shows_work);
+        if ui.checkbox(&mut shows, t.eq_show_work).changed() {
+            *ask = Some(Ask::ShowWork(shows));
+        }
+        muted(ui, t.eq_show_work_why, colors);
         ui.horizontal(|ui| {
             let add = egui::Button::new(t.eq_add_computer);
             let there = matches!(state.talk, Talk::Open);

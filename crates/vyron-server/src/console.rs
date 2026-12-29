@@ -8,6 +8,7 @@
 
 mod notes;
 mod words;
+mod work;
 
 use crate::http::{No, Server, id, knocks};
 use crate::store::{Caller, Store};
@@ -24,6 +25,7 @@ use vyron_collaboration::proof::print;
 use vyron_collaboration::wire::*;
 use vyron_platform_core::{ArtifactId, PersonId, TeamId, WorkspaceId};
 use words::Words;
+pub(crate) use words::of as words;
 
 /// The name of the cookie that holds the session.
 const COOKIE: &str = "vyron_console";
@@ -42,6 +44,13 @@ pub(crate) fn router(server: &Server) -> Router<Server> {
         .route("/console", get(home))
         .route("/console/style.css", get(style))
         .route("/console/leave", post(leave))
+        .route("/console/work", get(work::show))
+        .route(
+            "/console/notices",
+            get(work::notices).post(work::set_notice),
+        )
+        .route("/console/work/{window}/{work}", post(work::answer))
+        .route("/console/work/{window}/{work}/{number}", get(work::change))
         .route("/console/teams/{team}", get(team).post(invite))
         .route(
             "/console/teams/{team}/people/{person}",
@@ -317,7 +326,7 @@ async fn home(State(server): State<Server>, headers: HeaderMap) -> Response {
         Ok(me) => me,
         Err(No(why)) => return reader.refuses(why),
     };
-    let mut body = String::new();
+    let mut body = work::door(&server, &reader);
     if me.teams.is_empty() {
         let _ = write!(body, "<p class=\"soft\">{}</p>", w.no_team);
     }

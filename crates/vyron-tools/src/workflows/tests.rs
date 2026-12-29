@@ -605,6 +605,49 @@ fn all_in(folder: &Path) -> String {
     all
 }
 
+/// The console of the person is told where it is, and answers a step; not one
+/// that puts the project somewhere.
+#[test]
+fn a_step_is_answered_from_afar() {
+    let t = &vyron_core::i18n::EN;
+    let text = publishing("").replace("keys = [\"SHOP_TOKEN\"]\n", "");
+    let folder = Folder::with(&[(FILE, &text)]);
+    let mut stage = Stage::<WorkflowsState>::open(Fake::on(&folder.0));
+    assert!(stage.view().at_work(t).is_none());
+    run(&mut stage);
+    stage.wait(|p| p.view.at_work(t).is_some_and(|run| run.asks.is_some()));
+    let run = stage.view().at_work(t).unwrap();
+    let states: Vec<WorkState> = run.steps.iter().map(|step| step.state).collect();
+    assert_eq!(states, [WorkState::Done, WorkState::Asks]);
+    assert_eq!((run.name.as_str(), run.state), ("Publish", WorkState::Runs));
+    let (step, question, yes) = run.asks.unwrap();
+    assert_eq!(
+        question,
+        "Open it to everyone?\nOpen the shop\necho b>> ran.txt"
+    );
+    assert!(yes);
+    // Were it to put the project somewhere, yes would be said here only.
+    let going = |stage: &mut Stage<WorkflowsState>, target: Option<vyron_workflow::Target>| {
+        stage.view().going.as_mut().unwrap().workflow.target = target;
+        stage.view().at_work(t).unwrap().asks.unwrap().2
+    };
+    let target = vyron_workflow::Target {
+        name: "production".into(),
+        address: None,
+        back: None,
+    };
+    assert!(!going(&mut stage, Some(target)));
+    assert!(going(&mut stage, None));
+    // One that is over is not stopped by a word that comes late.
+    let before = run.started.checked_sub(Duration::from_secs(1)).unwrap();
+    stage.view().stop_from_afar(before);
+    stage.view().answer_from_afar(step, true);
+    stage.wait(|p| p.view.over().is_some());
+    let state = stage.view().at_work(t).unwrap().state;
+    assert_eq!(state, WorkState::Done);
+    assert!(folder.0.join("ran.txt").exists());
+}
+
 #[test]
 fn a_key_is_given_once_and_is_written_nowhere() {
     let (kept, folder) = (Folder::with(&[]), Folder::with(&[(FILE, &publishing(""))]));

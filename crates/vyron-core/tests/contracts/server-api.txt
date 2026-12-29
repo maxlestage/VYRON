@@ -8,6 +8,18 @@ Artifact.files: Vec<Piece>
 Artifact.id: ArtifactId #[serde(with="text")]
 Artifact.made: String
 Artifacts.artifacts: Vec<Artifact>
+Asked.number: u64
+Asked.to: AsksTo
+Asked.what: String
+Asked.yes: bool
+AsksTo::Change 
+AsksTo::Delete 
+AsksTo::Other  #[serde(other)]
+AsksTo::Read 
+AsksTo::Run 
+AsksTo::Spend 
+AsksTo::Step 
+AsksTo::Use 
 Awaited.missing: Vec<String>
 Code.code: String
 Code.until: i64
@@ -93,6 +105,7 @@ Say::Away {#[doc="Which."]#[serde(with="text")]workspace:WorkspaceId,}
 Say::Here {#[doc="Where."]#[serde(with="text")]workspace:WorkspaceId,#[doc="The file they look at,from the root of the project;none when they"]#[doc="do not say it."]#[serde(default,skip_serializing_if="Option::is_none")]file:Option<String>,}
 Say::Other  #[serde(other)]
 Say::Watch {#[doc="Which."]#[serde(with="text")]workspace:WorkspaceId,#[doc="The last number heard;0 to hear only what comes,from the number"]#[doc="that[`Tell::Watching`]says."]after:u64,}
+Say::Works {#[doc="Each work."]works:Vec<Work>,}
 Session.token: String
 Session.until: i64
 SetAccess.access: Option<Access>
@@ -100,11 +113,41 @@ SetRole.role: Role
 Team.name: String
 Team.people: Vec<Person>
 Team.team: TeamId #[serde(with="text")]
+Tell::Answer {#[doc="Which work,by the name the window gave it."]work:String,#[doc="The number of what it asked."]number:u64,#[doc="What they say."]yes:bool,}
 Tell::Closed {#[doc="Which."]#[serde(with="text")]workspace:WorkspaceId,}
 Tell::Event (Event)
 Tell::Other  #[serde(other)]
 Tell::Present {#[doc="Where."]#[serde(with="text")]workspace:WorkspaceId,#[doc="Who."]people:Vec<Present>,}
+Tell::Stop {#[doc="Which."]work:String,}
 Tell::Watching {#[doc="Which."]#[serde(with="text")]workspace:WorkspaceId,#[doc="The number."]after:u64,}
+Work.asks: Option<Asked> #[serde(default,skip_serializing_if="Option::is_none")]
+Work.changes: Vec<WorkChange> #[serde(default)]
+Work.id: String
+Work.kind: WorkKind
+Work.project: String
+Work.said: String #[serde(default)]
+Work.since: i64
+Work.state: WorkState
+Work.steps: Vec<WorkStep> #[serde(default)]
+Work.stops: bool #[serde(default)]
+Work.title: String
+WorkChange.added: usize
+WorkChange.lines: String #[serde(default)]
+WorkChange.path: String
+WorkChange.removed: usize
+WorkKind::Agent 
+WorkKind::Other  #[serde(other)]
+WorkKind::Pipeline 
+WorkKind::Workflow 
+WorkState::Asks 
+WorkState::Done 
+WorkState::Failed 
+WorkState::Other  #[serde(other)]
+WorkState::Runs 
+WorkState::Stopped 
+WorkState::Waits 
+WorkStep.name: String
+WorkStep.state: WorkState
 Workspace.access: Access
 Workspace.name: String
 Workspace.remote: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
@@ -113,13 +156,17 @@ Write.over: u64
 Write.text: String
 Written.written: u64
 enum Access #[serde(rename_all="lowercase")]
+enum AsksTo #[serde(rename_all="lowercase")]
 enum Happened #[serde(tag="what",rename_all="lowercase")]
 enum Refusal #[serde(tag="why",rename_all="lowercase")]
 enum Role #[serde(rename_all="lowercase")]
 enum Say #[serde(tag="say",rename_all="lowercase")]
 enum Tell #[serde(tag="tell",rename_all="lowercase")]
+enum WorkKind #[serde(rename_all="lowercase")]
+enum WorkState #[serde(rename_all="lowercase")]
 struct Artifact
 struct Artifacts
+struct Asked
 struct Awaited
 struct Code
 struct Device
@@ -146,6 +193,9 @@ struct Session
 struct SetAccess
 struct SetRole
 struct Team
+struct Work
+struct WorkChange
+struct WorkStep
 struct Workspace
 struct Write
 struct Written

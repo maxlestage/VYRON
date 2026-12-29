@@ -51,6 +51,8 @@ Todo sigue. VYRON lo vuelve a intentar solo: lo que escribiste sale entonces, y 
 
 *Abrir la consola*, abajo en la ventana *Equipo*, da una dirección y un código. En cualquier navegador ves los proyectos, quién está, y las notas; las respondes, y un propietario invita o quita a alguien. El código sirve una vez, durante cinco minutos.
 
+Marca *Mi consola muestra lo que está en marcha aquí, y respondo*: la página *Tu trabajo* muestra entonces, solo a ti, tus agentes y tus flujos. Lees lo que piden y lo que cambian; rechazas, paras, o permites un comando una vez. Lo que podría perderse se decide en el ordenador. Quien lleva el servidor podría responder en tu lugar, dentro de estos límites: [los detalles](../../platform/server.md#votre-travail-de-loin).
+
 ## Un ordenador perdido, alguien que se va
 
 *Tus ordenadores en este servidor* quita uno: se corta enseguida. Un propietario quita a alguien del equipo del mismo modo. Lo que esa persona escribió se queda.

@@ -22,6 +22,7 @@ mod breakpoint;
 pub use vyron_tools::build_center;
 pub use vyron_tools::build_flow;
 pub use vyron_tools::dev_container;
+mod afar;
 mod calculate;
 mod called;
 pub use vyron_editor_view::caret_history;

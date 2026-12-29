@@ -2485,6 +2485,7 @@ impl Workbench {
         self.nvim_poll();
         self.terminal_poll(&ctx);
         self.called_poll(&ctx);
+        self.afar_poll(&ctx);
         self.lsp_tick(&ctx);
         self.notebook_tick(&ctx);
         self.live_tick(&ctx);

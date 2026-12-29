@@ -60,6 +60,13 @@ impl PipelineState {
         self.follow.read.get(&w.file)?.run()
     }
 
+    /// The run that is followed, and the name of its workflow, for the console
+    /// of the person.
+    pub fn followed(&self) -> Option<(&Run, String)> {
+        let name = self.workflows.get(self.chosen)?.name.clone();
+        Some((self.run()?, name))
+    }
+
     /// Opens Visual Pipeline and reads the files of the CI again.
     fn show_pipeline(&mut self, host: &mut dyn Host) {
         let root = host.root();

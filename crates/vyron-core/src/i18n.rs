@@ -3917,6 +3917,18 @@ pub struct Strings {
     pub eq_console_how: &'static str,
     /// Team: how long the code and the page last.
     pub eq_console_more: &'static str,
+    /// Team: the box that lets the console of the person show what goes on here.
+    pub eq_show_work: &'static str,
+    /// Team: what it means.
+    pub eq_show_work_why: &'static str,
+    /// Your work, from the console: a command was allowed; {} is it.
+    pub af_allowed: &'static str,
+    /// Your work, from the console: something was refused; {} is it.
+    pub af_refused: &'static str,
+    /// Your work, from the console: something was stopped.
+    pub af_stopped: &'static str,
+    /// Your work, for the console: an external agent that never asks.
+    pub af_never_asks: &'static str,
     /// Team: the title of the files the project made.
     pub eq_files: &'static str,
     /// Team: no file was sent yet.

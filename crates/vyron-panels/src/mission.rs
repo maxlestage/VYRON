@@ -129,7 +129,7 @@ pub fn suggest(input: &mut String, specialty: Specialty, t: &Strings) {
 }
 
 /// The name of a limit.
-fn name(limit: Limit, t: &Strings) -> &'static str {
+pub fn name(limit: Limit, t: &Strings) -> &'static str {
     match limit {
         Limit::Steps => t.mission_steps,
         Limit::Tokens => t.mission_tokens,

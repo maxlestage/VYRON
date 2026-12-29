@@ -22,6 +22,9 @@ use vyron_collaboration::wire::{
     self, Access, Code, Event, Happened, Invitation, Me, Mine, Present, Refusal, Role, Tell,
     Workspace,
 };
+pub use vyron_collaboration::wire::{
+    Asked, AsksTo, MOST_WORKS, Work, WorkChange, WorkKind, WorkState, WorkStep,
+};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -60,6 +63,25 @@ pub enum Talk {
     Cut,
     /// It is over, and is not tried again: why.
     Over(Trouble),
+}
+
+/// What the person answers from their console, to what goes on here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FromAfar {
+    /// They answer the question of this number, of this work.
+    Answer {
+        /// Which work.
+        work: String,
+        /// The number of the question.
+        number: u64,
+        /// What they say.
+        yes: bool,
+    },
+    /// They stop this work.
+    Stop {
+        /// Which.
+        work: String,
+    },
 }
 
 /// Something the person asked for.
@@ -131,6 +153,10 @@ pub struct TeamState {
     reading: Option<Task<Result<Read, Trouble>>>,
     doing: Option<(Doing, Task<Result<Done, Trouble>>)>,
     told: Option<(Instant, Option<String>)>,
+    /// What goes on here, as the server was told.
+    works: Vec<Work>,
+    /// What the person answered from their console, until it is done.
+    afar: Vec<FromAfar>,
 }
 
 /// What a trouble is, for the person.
@@ -263,6 +289,7 @@ impl TeamState {
             kept
         });
         self.live = live.ok().map(|live| (live, told));
+        self.works = Vec::new();
         self.client = Some(client);
         self.project = None;
         self.read(host);
@@ -366,6 +393,12 @@ impl TeamState {
                 host.say(Level::Warn, t.eq_closed.to_owned());
                 self.stop_sharing(host);
             }
+            Heard::Told(Tell::Answer { work, number, yes }) => {
+                // The server took it as done: it is told what is so.
+                self.works.clear();
+                self.afar.push(FromAfar::Answer { work, number, yes });
+            }
+            Heard::Told(Tell::Stop { work }) => self.afar.push(FromAfar::Stop { work }),
             Heard::Told(Tell::Event(event)) if Some(event.workspace) == shared => {
                 self.happened(host, event);
             }
@@ -475,6 +508,40 @@ impl TeamState {
         self.present
             .iter()
             .filter(move |one| Some(one.person) != me)
+    }
+
+    /// Whether what goes on here is for the console of the person: they said
+    /// so, and there is a server.
+    pub fn tells_work(&self) -> bool {
+        self.live.is_some() && self.place.as_ref().is_some_and(|place| place.shows_work)
+    }
+
+    /// Tells the server what goes on here, when it changed.
+    pub fn tell_work(&mut self, mut works: Vec<Work>) {
+        works.truncate(MOST_WORKS);
+        if let Some((live, _)) = self.live.as_ref().filter(|_| works != self.works) {
+            live.works(works.clone());
+            self.works = works;
+        }
+    }
+
+    /// What the person answered from their console since the last time.
+    pub fn heard_from_afar(&mut self) -> Vec<FromAfar> {
+        std::mem::take(&mut self.afar)
+    }
+
+    /// Lets their console show what goes on here, or not any more.
+    fn show_work(&mut self, host: &dyn Host, shows: bool) {
+        let Some(path) = TeamState::kept(host) else {
+            return;
+        };
+        if let Ok(place) = TeamPlace::change(&path, |place| place.shows_work = shows) {
+            self.place = place;
+        }
+        if !shows {
+            self.tell_work(Vec::new());
+            self.afar.clear();
+        }
     }
 
     /// Whether the files of the project were read, and nothing is at work on

@@ -31,6 +31,11 @@ behind_a_server = false
 # How much room the files that people share may take, in gigabytes. 0: none is
 # taken. When it is full, nothing goes by itself: someone takes files away.
 gigabytes_of_files = 20
+
+# The servers of notices this one may write to when something waits for
+# someone, by their name: [\"ntfy.example.com\"]. Each person gives their own
+# address there, in the console. Empty: no notice goes anywhere.
+notices = []
 ";
 
 /// The settings.
@@ -47,6 +52,8 @@ pub struct Settings {
     pub behind_a_server: bool,
     /// The most the files that people share take, in gigabytes.
     pub gigabytes_of_files: u64,
+    /// The servers of notices it may write to.
+    pub notices: Vec<String>,
 }
 
 impl Default for Settings {
@@ -57,6 +64,7 @@ impl Default for Settings {
             key: None,
             behind_a_server: false,
             gigabytes_of_files: 20,
+            notices: Vec::new(),
         }
     }
 }

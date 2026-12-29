@@ -90,6 +90,10 @@ CREATE TABLE events (
     by TEXT NOT NULL, at INTEGER NOT NULL, what TEXT NOT NULL
 ) STRICT;
 CREATE INDEX events_of ON events (workspace, number);
+CREATE TABLE notices (
+    person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE,
+    address TEXT NOT NULL, language TEXT NOT NULL
+) STRICT;
 CREATE TABLE artifacts (
     workspace TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
     id TEXT NOT NULL, made TEXT NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL,
@@ -137,6 +141,15 @@ pub struct Known {
     pub devices: usize,
     /// When one of them last opened a session.
     pub seen: i64,
+}
+
+/// Where a person wants to be told that something waits for them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    /// The address, that whoever has it can write to.
+    pub address: String,
+    /// The language they read: `fr`.
+    pub language: String,
 }
 
 /// What the server keeps.
@@ -516,6 +529,42 @@ impl Store {
         };
         let found = self.db().query_row(sql, params![print(token), now], row);
         found.optional().map_err(broken)?.ok_or(Refusal::Session)
+    }
+
+    /// Where a person wants to be told.
+    pub fn notice(&self, person: PersonId) -> Answer<Option<Notice>> {
+        let sql = "SELECT address, language FROM notices WHERE person = ?1";
+        let row = |row: &Row| {
+            Ok(Notice {
+                address: row.get(0)?,
+                language: row.get(1)?,
+            })
+        };
+        let found = self.db().query_row(sql, [person.to_string()], row);
+        found.optional().map_err(broken)
+    }
+
+    /// Changes it, or forgets it.
+    pub fn set_notice(&self, person: PersonId, notice: Option<&Notice>) -> Answer<()> {
+        self.whole(|tx, _| {
+            let sql = "DELETE FROM notices WHERE person = ?1";
+            tx.execute(sql, [person.to_string()]).map_err(broken)?;
+            if let Some(notice) = notice {
+                let sql = "INSERT INTO notices VALUES (?1, ?2, ?3)";
+                let all = params![person.to_string(), notice.address, notice.language];
+                tx.execute(sql, all).map_err(broken)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// The name of a computer.
+    pub fn device_name(&self, device: DeviceId) -> Answer<String> {
+        let sql = "SELECT name FROM devices WHERE id = ?1";
+        let found = self
+            .db()
+            .query_row(sql, [device.to_string()], |row| row.get(0));
+        found.optional().map_err(broken)?.ok_or(Refusal::Missing)
     }
 
     /// Ends a session.

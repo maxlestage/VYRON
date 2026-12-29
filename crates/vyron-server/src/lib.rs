@@ -13,6 +13,7 @@ mod console;
 mod files;
 pub mod http;
 pub mod live;
+mod notices;
 pub mod settings;
 pub mod store;
 pub mod tls;

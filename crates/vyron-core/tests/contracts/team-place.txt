@@ -9,6 +9,7 @@ TeamPlace.projects: BTreeMap<String,SharedProject>
 TeamPlace.rest: Unknown #[serde(flatten)]
 TeamPlace.server: String
 TeamPlace.shows_file: bool
+TeamPlace.shows_work: bool
 TeamPlace.version: u32
 TeamPlace.web: String
 const TEAM:&str="team.json"

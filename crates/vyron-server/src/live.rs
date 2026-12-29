@@ -6,6 +6,7 @@
 //! looked at each time: whoever is taken out hears nothing more.
 
 use crate::http::{No, Server, caller, token};
+use crate::notices::{Word, news};
 use crate::store::Caller;
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -15,13 +16,14 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 use vyron_collaboration::wire::*;
 use vyron_platform_core::{PersonId, WorkspaceId};
 
-/// The longest thing a window says.
-const MOST_WORD: usize = 16 * 1024;
+/// The longest thing a window says: what goes on in it, with the lines that
+/// change.
+const MOST_WORD: usize = 1024 * 1024;
 /// The most workspaces one window follows.
 const MOST_WATCHED: usize = 50;
 /// How often the server looks whether a window is still there.
@@ -38,10 +40,34 @@ struct There {
     until: Instant,
 }
 
+/// What goes on in a window of someone.
+struct Desk {
+    person: PersonId,
+    /// The name of the computer.
+    device: String,
+    works: Vec<Work>,
+    /// Where it hears what the person answers.
+    to: mpsc::UnboundedSender<Tell>,
+}
+
+/// What goes on in one window of a person.
+#[derive(Debug, Clone)]
+pub(crate) struct AtDesk {
+    /// Which window.
+    pub(crate) window: u64,
+    /// On which computer.
+    pub(crate) device: String,
+    /// What goes on.
+    pub(crate) works: Vec<Work>,
+}
+
 /// Who is there now, and the bell that says that something changed.
 pub struct Live {
     bell: watch::Sender<u64>,
     there: Mutex<HashMap<WorkspaceId, BTreeMap<u64, There>>>,
+    /// What goes on in the windows that say it. It is written nowhere, and
+    /// goes with their talk.
+    desks: Mutex<BTreeMap<u64, Desk>>,
     next: AtomicU64,
 }
 
@@ -50,6 +76,7 @@ impl Live {
         Live {
             bell: watch::Sender::new(0),
             there: Mutex::default(),
+            desks: Mutex::default(),
             next: AtomicU64::new(1),
         }
     }
@@ -73,6 +100,89 @@ impl Live {
         if before.is_none_or(|before| before.file != file) {
             self.changed();
         }
+    }
+
+    fn sits(&self, window: u64, person: PersonId, device: String) -> mpsc::UnboundedReceiver<Tell> {
+        let (to, from) = mpsc::unbounded_channel();
+        let desk = Desk {
+            person,
+            device,
+            works: Vec::new(),
+            to,
+        };
+        let mut desks = self.desks.lock().unwrap_or_else(PoisonError::into_inner);
+        desks.insert(window, desk);
+        from
+    }
+
+    /// Takes what goes on in a window: what came since the last time.
+    fn works(&self, window: u64, mut works: Vec<Work>) -> Vec<(String, Word)> {
+        works.truncate(MOST_WORKS);
+        let mut desks = self.desks.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(desk) = desks.get_mut(&window) else {
+            return Vec::new();
+        };
+        let news = news(&desk.works, &works);
+        desk.works = works;
+        news
+    }
+
+    fn leaves(&self, window: u64) {
+        let mut desks = self.desks.lock().unwrap_or_else(PoisonError::into_inner);
+        desks.remove(&window);
+    }
+
+    /// What goes on in the windows of a person: theirs, and no other.
+    pub(crate) fn at_work(&self, person: PersonId) -> Vec<AtDesk> {
+        let desks = self.desks.lock().unwrap_or_else(PoisonError::into_inner);
+        let theirs = desks.iter().filter(|(_, desk)| desk.person == person);
+        theirs
+            .filter(|(_, desk)| !desk.works.is_empty())
+            .map(|(window, desk)| AtDesk {
+                window: *window,
+                device: desk.device.clone(),
+                works: desk.works.clone(),
+            })
+            .collect()
+    }
+
+    /// Gives an answer of a person to one of their windows. False when it is
+    /// not there any more, or asks something else.
+    pub(crate) fn answer(&self, person: PersonId, window: u64, tell: Tell) -> bool {
+        let mut desks = self.desks.lock().unwrap_or_else(PoisonError::into_inner);
+        let desk = desks.get_mut(&window).filter(|desk| desk.person == person);
+        let Some(desk) = desk else {
+            return false;
+        };
+        let work = |id: &str, works: &mut Vec<Work>| works.iter().position(|work| work.id == id);
+        match &tell {
+            Tell::Answer {
+                work: id,
+                number,
+                yes,
+            } => {
+                let Some(at) = work(id, &mut desk.works) else {
+                    return false;
+                };
+                let asks = &mut desk.works[at].asks;
+                if !asks
+                    .as_ref()
+                    .is_some_and(|a| a.number == *number && (a.yes || !yes))
+                {
+                    return false;
+                }
+                // Not twice: the window says the next one by itself.
+                *asks = None;
+                desk.works[at].state = WorkState::Runs;
+            }
+            Tell::Stop { work: id } => {
+                if work(id, &mut desk.works).is_none_or(|at| !desk.works[at].stops) {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        desk.to.send(tell).is_ok()
     }
 
     fn go(&self, window: u64, workspace: Option<WorkspaceId>) {
@@ -154,6 +264,7 @@ struct Gone<'a>(&'a Live, u64);
 impl Drop for Gone<'_> {
     fn drop(&mut self) {
         self.0.go(self.1, None);
+        self.0.leaves(self.1);
     }
 }
 
@@ -163,6 +274,11 @@ async fn talk(server: &Server, mut socket: WebSocket, who: Caller, token: &str, 
     beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut watched: HashMap<WorkspaceId, Watched> = HashMap::new();
     let mut heard = Instant::now();
+    let device = who.device;
+    let device = server.ask(move |store| store.device_name(device)).await;
+    let mut answers = server
+        .live
+        .sits(window, who.person, device.unwrap_or_default());
     loop {
         let look = tokio::select! {
             word = socket.recv() => {
@@ -183,6 +299,10 @@ async fn talk(server: &Server, mut socket: WebSocket, who: Caller, token: &str, 
             rang = bell.changed() => {
                 if rang.is_err() { return }
                 true
+            }
+            Some(answer) = answers.recv() => {
+                if !send(&mut socket, &answer).await { return }
+                false
             }
             _ = beat.tick() => {
                 // A window that sleeps, or whose network is gone.
@@ -238,6 +358,10 @@ async fn listen(
             }
         }
         Say::Away { workspace } => server.live.go(window, Some(workspace)),
+        Say::Works { works } => {
+            let news = server.live.works(window, works);
+            crate::notices::tell(server, person, news);
+        }
         Say::Other => {}
     }
     true

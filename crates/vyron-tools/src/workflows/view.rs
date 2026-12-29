@@ -851,7 +851,7 @@ pub(super) fn framed(ui: &mut Ui, colors: &Palette, add: impl FnOnce(&mut Ui)) {
 }
 
 /// What a step does, in a line.
-fn does(step: &Step, t: &Strings) -> String {
+pub(super) fn does(step: &Step, t: &Strings) -> String {
     match &step.act {
         Act::Command(command) => command.clone(),
         Act::Check(Check::Secrets) => t.wf_check_secrets.to_owned(),

@@ -46,6 +46,8 @@ pub struct TeamPlace {
     pub device: String,
     /// Whether the others see which file the person looks at.
     pub shows_file: bool,
+    /// Whether their console shows what goes on here, and may answer it.
+    pub shows_work: bool,
     /// The projects they share, by their folder.
     pub projects: BTreeMap<String, SharedProject>,
     /// What this VYRON does not know.

@@ -23,6 +23,7 @@ pub use vyron_workflow::Start;
 
 use crate::measured::{AWAY, Away};
 use crate::rewrite::{rewrite_file, text_in};
+use crate::team::{WorkState, WorkStep};
 use past::{Kept, Seen};
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
@@ -205,7 +206,82 @@ pub struct WorkflowsState {
     elsewhere: HashMap<PathBuf, Going>,
 }
 
+/// A workflow that runs, or that just ran, for the console of the person.
+pub struct AtWork {
+    /// When it started: which one it is.
+    pub started: Instant,
+    /// Its name.
+    pub name: String,
+    /// The project.
+    pub root: PathBuf,
+    /// Where it is.
+    pub state: WorkState,
+    /// Its name and how it goes, in a line.
+    pub said: String,
+    /// Its steps.
+    pub steps: Vec<WorkStep>,
+    /// The step that waits for the person, what it asks, and whether yes can
+    /// be said from afar: not when it puts the project somewhere.
+    pub asks: Option<(usize, String, bool)>,
+}
+
 impl WorkflowsState {
+    /// The one that runs, or that ran, for the project shown.
+    pub fn at_work(&self, t: &Strings) -> Option<AtWork> {
+        let (going, root) = (self.going.as_ref()?, self.root.clone()?);
+        let state = |step: &Shown| match (&step.left, step.asks, step.started) {
+            (Some(left), ..) => match &left.how {
+                How::Passed | How::Unchanged(_) => WorkState::Done,
+                How::Stopped | How::Refused | How::Skipped(_) | How::Aside(_) => WorkState::Stopped,
+                _ => WorkState::Failed,
+            },
+            (None, true, _) => WorkState::Asks,
+            (None, false, Some(_)) if going.running() => WorkState::Runs,
+            (None, false, _) if going.running() => WorkState::Waits,
+            _ => WorkState::Stopped,
+        };
+        let steps = going.workflow.steps.iter().zip(&going.steps);
+        let steps = steps.map(|(step, shown)| WorkStep {
+            name: step.name.clone(),
+            state: state(shown),
+        });
+        let steps: Vec<WorkStep> = steps.collect();
+        let asks = going.steps.iter().position(|step| step.asks);
+        let asks = asks.filter(|_| going.running()).map(|at| {
+            let step = &going.workflow.steps[at];
+            let question = step.ask.clone().unwrap_or_default();
+            let what = format!("{question}\n{}\n{}", step.name, view::does(step, t));
+            (at, what, going.workflow.target.is_none())
+        });
+        let whole = match &going.over {
+            _ if going.running() => WorkState::Runs,
+            Some((over, _)) => over.broken.map_or(WorkState::Done, |at| steps[at].state),
+            None => WorkState::Stopped,
+        };
+        Some(AtWork {
+            started: going.started,
+            name: going.workflow.name.clone(),
+            root,
+            state: whole,
+            said: String::new(),
+            steps,
+            asks,
+        })
+    }
+
+    /// The answer of the person to a step, from their console.
+    pub fn answer_from_afar(&mut self, step: usize, yes: bool) {
+        self.answers(step, yes);
+    }
+
+    /// The person stops the one that started then, from their console.
+    pub fn stop_from_afar(&mut self, started: Instant) {
+        let going = self.going.as_ref().filter(|going| going.started == started);
+        if let Some(task) = going.and_then(|going| going.task.as_ref()) {
+            task.stop();
+        }
+    }
+
     /// Whether one runs for the project shown.
     pub fn running(&self) -> bool {
         self.going.as_ref().is_some_and(Going::running)

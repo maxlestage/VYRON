@@ -3,132 +3,10 @@
 
 mod up;
 
-use std::collections::BTreeMap;
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
-use up::{One, Up};
+use up::{Browser, Up};
 use vyron_collaboration::wire::*;
 use vyron_understand::memory::Memory;
-
-/// A browser, that keeps its cookie and runs nothing.
-struct Browser {
-    at: SocketAddr,
-    cookie: Option<String>,
-    language: &'static str,
-}
-
-struct Page {
-    status: u16,
-    head: BTreeMap<String, String>,
-    body: String,
-}
-
-impl Page {
-    /// The mark of its forms.
-    fn mark(&self) -> String {
-        let start = "name=\"mark\" value=\"";
-        let at = self.body.find(start).expect("a form") + start.len();
-        self.body[at..].split('"').next().unwrap().to_owned()
-    }
-
-    #[track_caller]
-    fn shows(&self, parts: &[&str]) {
-        for part in parts {
-            assert!(self.body.contains(part), "no {part:?} in {}", self.body);
-        }
-    }
-}
-
-fn escaped(text: &str) -> String {
-    let good = |b: u8| b.is_ascii_alphanumeric();
-    text.bytes()
-        .map(|b| {
-            if good(b) {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect()
-}
-
-impl Browser {
-    fn new(up: &Up) -> Browser {
-        Browser {
-            at: up.at,
-            cookie: None,
-            language: "en",
-        }
-    }
-
-    fn ask(&mut self, way: &str, path: &str, form: &[(&str, &str)]) -> Page {
-        let body: Vec<String> = form
-            .iter()
-            .map(|(name, value)| format!("{name}={}", escaped(value)))
-            .collect();
-        let body = body.join("&");
-        let cookie = self
-            .cookie
-            .as_ref()
-            .map_or_else(String::new, |c| format!("Cookie: a=b; {c}\r\n"));
-        let mut stream = TcpStream::connect(self.at).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(20)))
-            .unwrap();
-        write!(
-            stream,
-            "{way} {path} HTTP/1.1\r\nHost: {}\r\nAccept-Language: {}\r\n{cookie}Connection: close\r\n\
-             Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{body}",
-            self.at,
-            self.language,
-            body.len()
-        )
-        .unwrap();
-        let mut text = String::new();
-        stream.read_to_string(&mut text).unwrap();
-        let (head, body) = text.split_once("\r\n\r\n").unwrap();
-        let mut lines = head.lines();
-        let status = lines
-            .next()
-            .unwrap()
-            .split(' ')
-            .nth(1)
-            .unwrap()
-            .parse()
-            .unwrap();
-        let head: BTreeMap<String, String> = lines
-            .filter_map(|line| line.split_once(": "))
-            .map(|(name, value)| (name.to_lowercase(), value.to_owned()))
-            .collect();
-        if let Some(set) = head.get("set-cookie") {
-            self.cookie = Some(set.split(';').next().unwrap().to_owned());
-        }
-        Page {
-            status,
-            head,
-            body: body.to_owned(),
-        }
-    }
-
-    fn get(&mut self, path: &str) -> Page {
-        self.ask("GET", path, &[])
-    }
-
-    /// Sends a form, and goes where it leads.
-    fn send(&mut self, path: &str, form: &[(&str, &str)]) -> Page {
-        let done = self.ask("POST", path, form);
-        match done.head.get("location").cloned() {
-            Some(to) if done.status == 303 => self.get(to.split('#').next().unwrap()),
-            _ => done,
-        }
-    }
-
-    fn enters(&mut self, one: &One) -> Page {
-        let code: Code = one.post("/v1/me/console", &()).unwrap();
-        self.send("/console/enter", &[("code", &code.code)])
-    }
-}
 
 #[test]
 fn a_person_reads_and_answers_from_a_phone() {
@@ -251,6 +129,141 @@ fn a_person_reads_and_answers_from_a_phone() {
     let page = phone.send("/console/leave", &[("mark", &mark)]);
     assert_eq!(page.status, 401);
     assert!(nora.get::<Me>("/v1/me").is_ok(), "only the page is closed");
+}
+
+fn at_work(id: &str, asks: Option<Asked>) -> Work {
+    Work {
+        id: id.into(),
+        kind: WorkKind::Agent,
+        title: "Prices in <cents>".into(),
+        project: "shop".into(),
+        state: if asks.is_some() {
+            WorkState::Asks
+        } else {
+            WorkState::Runs
+        },
+        said: "Step 3 of 20".into(),
+        since: 1,
+        stops: true,
+        steps: Vec::new(),
+        changes: vec![WorkChange {
+            path: "src/cart.rs".into(),
+            added: 1,
+            removed: 1,
+            lines: "@@ 3\n-let a = \"<b>\";\n+let a = 2;\n".into(),
+        }],
+        asks,
+    }
+}
+
+/// An agent that waits on a computer is answered from a phone: by its person,
+/// once, and only when it can be from afar.
+#[test]
+fn an_agent_is_answered_from_a_phone() {
+    let up = Up::new();
+    let nora = up.admin("Nora");
+    let (team, _) = nora.makes("Friends");
+    let ada = up.join(&nora.invites(team, Role::Owner), "Ada").unwrap();
+    let mut phone = Browser::new(&up);
+    phone.enters(&nora).shows(&["Your work"]);
+    phone.get("/console/work").shows(&["Nothing goes on now."]);
+    let mut desk = nora.listens();
+    let asked = |number, yes| {
+        Some(Asked {
+            number,
+            to: AsksTo::Run,
+            what: "cargo test && echo '<done>'".into(),
+            yes,
+        })
+    };
+    let tells = |desk: &mut up::Ear, works: Vec<Work>| desk.say(&Say::Works { works });
+    tells(
+        &mut desk,
+        vec![at_work("a-1", asked(7, true)), at_work("b-1", None)],
+    );
+    let sees = |phone: &mut Browser, part: &str| {
+        let end = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            let page = phone.get("/console/work");
+            if page.body.contains(part) {
+                return page;
+            }
+            assert!(std::time::Instant::now() < end, "no {part}: {}", page.body);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let page = sees(&mut phone, "Allow once");
+    page.shows(&[
+        "Waits for you",
+        "Prices in &lt;cents&gt;",
+        "laptop",
+        "It asks to run this command:",
+        "cargo test &amp;&amp; echo &#39;&lt;done&gt;&#39;",
+        "Step 3 of 20",
+        "src/cart.rs",
+        "+1",
+    ]);
+    assert_eq!(page.head["refresh"], "15");
+    phone.get("/console").shows(&["Waits for you · 1"]);
+    let after = "/console/work/";
+    let at = page.body.find(after).unwrap() + after.len();
+    let window = page.body[at..].split('/').next().unwrap().to_owned();
+    let place = format!("/console/work/{window}/a-1");
+    let lines = phone.get(&format!("{place}/0"));
+    lines.shows(&["-let a = &quot;&lt;b&gt;&quot;;", "+let a = 2;"]);
+
+    // Someone else, an owner of the same team, neither sees nor answers.
+    let mut theirs = Browser::new(&up);
+    let their_mark = theirs.enters(&ada).mark();
+    theirs.get("/console/work").shows(&["Nothing goes on now."]);
+    let yes = |mark: &str, number: &str| {
+        [("mark", mark), ("do", "yes"), ("number", number)]
+            .map(|(a, b)| (a.to_owned(), b.to_owned()))
+    };
+    let send = |who: &mut Browser, place: &str, form: &[(String, String)]| {
+        let form: Vec<(&str, &str)> = form.iter().map(|(a, b)| (&**a, &**b)).collect();
+        who.ask("POST", place, &form).status
+    };
+    assert_eq!(send(&mut theirs, &place, &yes(&their_mark, "7")), 404);
+    assert_eq!(theirs.get(&format!("{place}/0")).status, 404);
+
+    let mark = page.mark();
+    assert_eq!(send(&mut phone, &place, &yes("wrong", "7")), 403);
+    assert_eq!(
+        send(&mut phone, &place, &yes(&mark, "6")),
+        404,
+        "another question"
+    );
+    assert_eq!(send(&mut phone, &place, &yes(&mark, "7")), 303);
+    assert_eq!(send(&mut phone, &place, &yes(&mark, "7")), 404, "once");
+    let answer = |t: &Tell| matches!(t, Tell::Answer { .. } | Tell::Stop { .. });
+    let told = desk.until("the answer", answer);
+    let wanted = Tell::Answer {
+        work: "a-1".into(),
+        number: 7,
+        yes: true,
+    };
+    assert_eq!(told, wanted);
+
+    // What could be lost is allowed on the computer only; no is always heard.
+    tells(&mut desk, vec![at_work("a-1", asked(8, false))]);
+    let page = sees(&mut phone, "Yes is said on the computer only");
+    assert!(!page.body.contains("Allow once"));
+    assert_eq!(send(&mut phone, &place, &yes(&mark, "8")), 404);
+    let no = [("mark", &*mark), ("do", "no"), ("number", "8")];
+    assert_eq!(phone.ask("POST", &place, &no).status, 303);
+    assert!(matches!(
+        desk.until("no", answer),
+        Tell::Answer { yes: false, .. }
+    ));
+    let stop = [("mark", &*mark), ("do", "stop")];
+    assert_eq!(phone.ask("POST", &place, &stop).status, 303);
+    desk.until("stop", |t| *t == Tell::Stop { work: "a-1".into() });
+
+    // VYRON is closed: nothing is left of it on the server.
+    drop(desk);
+    sees(&mut phone, "Nothing goes on now.");
+    assert_eq!(phone.ask("POST", &place, &stop).status, 404);
 }
 
 /// The files of the team are saved from a page, and never opened in it.

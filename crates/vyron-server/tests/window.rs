@@ -311,6 +311,87 @@ fn files_made_here_are_taken_there() {
     assert_eq!(shelf(&his).all().0.len(), 1);
 }
 
+/// What goes on is told once the person ticked it, and answered from their
+/// console; unticked, nothing of it is left there.
+#[test]
+fn what_goes_on_is_seen_and_answered_from_the_console() {
+    use vyron_tools::team::{Asked, AsksTo, FromAfar, Work, WorkKind, WorkState};
+    let up = Up::new();
+    let desk = Desk::new();
+    let mut nora = desk.opens(&notes(&[]));
+    let first = up.store().invite_admin().unwrap().invitation;
+    join(&mut nora, &up, &first, "Nora Petit");
+    let work = Work {
+        id: "w-1".into(),
+        kind: WorkKind::Agent,
+        title: "Prices in cents".into(),
+        project: "shop".into(),
+        state: WorkState::Asks,
+        said: String::new(),
+        since: 1,
+        stops: true,
+        steps: Vec::new(),
+        changes: Vec::new(),
+        asks: Some(Asked {
+            number: 4,
+            to: AsksTo::Run,
+            what: "cargo test".into(),
+            yes: true,
+        }),
+    };
+    assert!(!nora.view().tells_work(), "nobody asked for it");
+    nora.click("My console shows what goes on here, and I answer it");
+    nora.assert_shows(&["Whoever runs the server could answer in your place."]);
+    assert!(nora.view().tells_work());
+    let again = work.clone();
+    nora.view().tell_work(vec![work]);
+    nora.click("Open the console");
+    nora.wait(|p| p.view.code.is_some());
+    let code = nora.view().code.clone().unwrap().code;
+    let mut phone = up::Browser::new(&up);
+    assert_eq!(phone.send("/console/enter", &[("code", &code)]).status, 200);
+    let sees = |nora: &mut Stage<TeamState>, phone: &mut up::Browser, part: &str| {
+        let mut page = phone.get("/console/work");
+        nora.wait(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            page = phone.get("/console/work");
+            page.body.contains(part)
+        });
+        page
+    };
+    let page = sees(&mut nora, &mut phone, "cargo test");
+    page.shows(&["Prices in cents", "Allow once"]);
+    let place = page.body.split("action=\"/console/work/").nth(1).unwrap();
+    let place = format!("/console/work/{}", place.split('"').next().unwrap());
+    let mark = page.mark();
+    let yes = [("mark", &*mark), ("do", "yes"), ("number", "4")];
+    assert_eq!(phone.ask("POST", &place, &yes).status, 303);
+    let mut answers = Vec::new();
+    nora.wait(|p| {
+        answers.extend(p.view.heard_from_afar());
+        !answers.is_empty()
+    });
+    let wanted = FromAfar::Answer {
+        work: "w-1".into(),
+        number: 4,
+        yes: true,
+    };
+    assert_eq!(answers, [wanted]);
+    // It was not done here: told again, it is asked again.
+    let work = again;
+    nora.view().tell_work(vec![work]);
+    sees(&mut nora, &mut phone, "Allow once");
+    nora.draw();
+    nora.click("My console shows what goes on here, and I answer it");
+    nora.wait(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        phone
+            .get("/console/work")
+            .body
+            .contains("Nothing goes on now.")
+    });
+}
+
 /// The server stops: what is written waits, and goes once it is back. VYRON
 /// that starts again finds its place, its key and what was put together.
 #[test]

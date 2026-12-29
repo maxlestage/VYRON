@@ -92,6 +92,18 @@ Les contenus sont dans le dossier `files`, un sous-dossier par projet. `vyron-se
 
 La page ne se rafraîchit pas seule : une réponse que l'on écrit ne doit pas disparaître.
 
+## Votre travail, de loin
+
+Un agent qui attend un oui attend tout seul quand vous n'êtes pas devant l'ordinateur. La page *Votre travail* de la console montre ce qui tourne dans vos fenêtres de VYRON : agents, enchaînements, et la CI que vous suivez. On y lit ce qui est demandé et ce qui a changé, ligne par ligne ; on y refuse, on y arrête, et on y autorise une commande une fois.
+
+- **Seulement si vous le voulez.** Une case, dans la fenêtre *Équipe*, éteinte au départ, sur chaque ordinateur.
+- **Pour vous seul.** Les autres membres de l'équipe, propriétaires compris, n'y voient rien. Le serveur n'écrit rien de tout cela sur son disque, et l'oublie dès que VYRON se ferme.
+- **Les secrets sont masqués** avant de partir, et aucune ligne d'un fichier privé ne part.
+- **Le serveur transporte, VYRON décide.** Une réponse qui arrive doit porter sur la question qui attend encore, mot pour mot. Un oui venu de loin ne vaut que pour une commande montrée en entier et dont les fichiers ont leur copie, pour continuer au-delà d'une limite, et pour une étape qui ne déploie rien. Supprimer, lire un fichier privé, changer un fichier qui lance du code, se servir d'un outil, déployer : le oui se dit sur l'ordinateur. Un non et un arrêt sont toujours entendus.
+- **Ce que cela suppose** : qui fait tourner le serveur pourrait répondre à votre place, dans ces limites. Ne cochez la case que sur un serveur en qui vous avez confiance.
+
+**Être prévenu.** La personne qui s'occupe du serveur peut nommer, dans `notices`, des serveurs de notifications qui ont une application pour téléphone et prennent un texte par `POST`. Chacun donne alors dans la console une adresse à lui. Quand quelque chose l'attend ou se termine, il reçoit le nom du projet et ces mots, jamais la commande ni un nom de fichier. Vide, comme au départ, rien ne part nulle part.
+
 ## Les chemins
 
 Tout est en JSON, sous `/v1` ; les types sont dans `crates/vyron-collaboration/src/wire.rs`. Un champ inconnu est ignoré, un mot inconnu mis de côté : un plus récent peut en dire plus. Un refus a toujours la même forme, `{"why": "missing"}`.
@@ -115,4 +127,4 @@ Une même adresse peut frapper trente fois par minute pour entrer, et poser douz
 
 ## Ce qui n'y est pas encore
 
-Des exécuteurs pour les enchaînements (P6-07). La console ne montre encore ni les enchaînements ni les demandes de fusion.
+Des exécuteurs pour les enchaînements (P6-07). La console ne montre pas encore les demandes de fusion : les sites qui les gardent ont leur page pour téléphone.
