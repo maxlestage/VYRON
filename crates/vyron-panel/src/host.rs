@@ -127,6 +127,10 @@ pub trait Host {
     /// What a reading of the project leaves out now: the files that are only
     /// online. A tool keeps it with what it reads.
     fn unread(&self) -> Unread;
+    /// Whether the project is whole on this computer, with its own
+    /// repository: neither a light copy of one online nor one of another
+    /// computer.
+    fn is_whole(&self) -> bool;
     /// Whether something of this path is only online: nothing is written at
     /// its place, and the window says why.
     fn keeps_from_writing(&mut self, path: &Path) -> bool;

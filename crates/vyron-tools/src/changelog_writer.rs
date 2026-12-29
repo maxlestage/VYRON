@@ -1,8 +1,11 @@
 //! Changelog Writer: the notes of the next release written from the
 //! commits since the last tag (`vyron-understand`).
 
+mod release;
+
 use crate::rewrite::rewrite_file;
 use egui::{Frame, Margin, RichText, ScrollArea, Ui};
+use release::Release;
 use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -45,12 +48,19 @@ pub struct ChangelogState {
     /// Whether the person wrote the version: it is then left as it is.
     by_hand: bool,
     job: Option<Task<Loaded>>,
+    /// The release being prepared, after its notes.
+    release: Option<Release>,
 }
 
 impl ChangelogState {
     /// Whether Git is being read.
     pub fn reading(&self) -> bool {
         self.job.is_some()
+    }
+
+    /// Whether a release is being read, written, committed or sent.
+    pub fn is_busy(&self) -> bool {
+        self.release.as_ref().is_some_and(Release::is_waited)
     }
 
     /// The Markdown of the release.
@@ -81,6 +91,9 @@ struct Asked {
     version: bool,
     copy: bool,
     write: bool,
+    /// Go to the next step: the files, the commit and the tag.
+    prepare: bool,
+    of_release: Option<release::Asked>,
 }
 
 /// Today, as `2026-12-06`.
@@ -155,6 +168,15 @@ impl ChangelogState {
 
     /// Takes what was read.
     fn changelog_poll(&mut self, host: &mut dyn Host) {
+        if let Some(release) = &mut self.release {
+            let new = release.poll(host);
+            let elsewhere = self.root.as_ref() != Some(&release.root);
+            if elsewhere && !release.is_busy() {
+                self.release = None;
+            } else if new && !elsewhere {
+                self.read_changelog(host, None);
+            }
+        }
         if let Some(data) = task::take(&mut self.job, host, |t| t.cw_title) {
             self.data = Some(data);
             self.by_hand = false;
@@ -207,6 +229,23 @@ impl ChangelogState {
         if asked.write {
             self.write_changelog(host);
         }
+        if asked.prepare
+            && let Some(root) = self.root.clone()
+        {
+            let since = self.data.as_ref().and_then(|data| data.since.clone());
+            let notes = self.markdown(host.strings());
+            let release = Release::of(host, root, since, self.version.clone(), notes);
+            self.release = Some(release);
+        }
+        match asked.of_release {
+            Some(release::Asked::Back) => self.release = None,
+            Some(asked) => {
+                if let Some(release) = &mut self.release {
+                    release.act(host, asked);
+                }
+            }
+            None => {}
+        }
     }
 }
 
@@ -218,6 +257,8 @@ impl ChangelogState {
         self.data = None;
         self.version.clear();
         self.by_hand = false;
+        // What is being written, committed or sent goes on to its end.
+        self.release.take_if(|release| !release.is_busy());
     }
 }
 
@@ -289,6 +330,11 @@ fn window(
                 ui.label(RichText::new(t.tm_no_folder).color(colors.text_muted));
                 return;
             }
+            let of_here = state.release.as_mut();
+            if let Some(release) = of_here.filter(|r| Some(&r.root) == state.root.as_ref()) {
+                asked.of_release = release.draw(ui, host, t, colors);
+                return;
+            }
             ui.label(
                 RichText::new(t.cw_intro)
                     .size(12.0)
@@ -343,6 +389,12 @@ fn window(
                                 .color(colors.text_muted),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            // Another project may still have its own on the way.
+                            let free = state.release.is_none();
+                            let label = format!("{}  {}", vyron_panel::icons::TAG, t.nv_open);
+                            if ui.add_enabled(free, egui::Button::new(label)).clicked() {
+                                asked.prepare = true;
+                            }
                             if ui
                                 .button(format!("{}  {}", vyron_panel::icons::SAVE, t.cw_write))
                                 .clicked()
@@ -524,7 +576,7 @@ mod tests {
     use vyron_panel::fake::Fake;
 
     /// Runs Git in the folder, as Nora, on this day.
-    fn git(root: &std::path::Path, day: &str, args: &[&str]) {
+    pub(super) fn git(root: &std::path::Path, day: &str, args: &[&str]) {
         let date = format!("{day}T12:00:00+00:00");
         let out = std::process::Command::new("git")
             .current_dir(root)
@@ -539,7 +591,7 @@ mod tests {
     }
 
     /// A shop released once, then three commits the day after.
-    fn shop() -> Folder {
+    pub(super) fn shop() -> Folder {
         let old = "# Changelog\n\n## [v1.2.0] - 2026-01-10\n\n- The shop opens\n";
         let folder = Folder::with(&[("CHANGELOG.md", old)]);
         let root = &folder.0;

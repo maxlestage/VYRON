@@ -3,6 +3,7 @@
 
 use crate::release::Number;
 use regex::Regex;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -33,7 +34,7 @@ const ENDS: [&str; 4] = ["csproj", "fsproj", "gemspec", "podspec"];
 const ALONE: [&str; 4] = ["version", "_version", "__version__", "__about__"];
 
 /// What a tool writes again by itself, with the versions of all it uses.
-const LOCKS: [&str; 10] = [
+pub(crate) const LOCKS: [&str; 10] = [
     "cargo.lock",
     "package-lock.json",
     "npm-shrinkwrap.json",
@@ -58,7 +59,7 @@ static SAID: LazyLock<Regex> = LazyLock::new(|| {
 static NUMBER: LazyLock<Regex> =
     LazyLock::new(|| crate::pattern::fixed(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.]*[0-9A-Za-z])?"));
 
-fn name_of(rel: &Path) -> String {
+pub(crate) fn name_of(rel: &Path) -> String {
     let name = rel.file_name().unwrap_or_default();
     name.to_string_lossy().to_ascii_lowercase()
 }
@@ -79,15 +80,25 @@ pub fn is_of_release(rel: &Path) -> bool {
 /// The version a file says, and its line from 1: that of the project, and not
 /// of what it uses.
 pub fn version_in(rel: &Path, text: &str) -> Option<(usize, String)> {
+    place_in(rel, text).map(|(line, place)| (line, text[place].to_owned()))
+}
+
+/// Where a file says its version: the line from 1, and the bytes of the number.
+pub fn place_in(rel: &Path, text: &str) -> Option<(usize, Range<usize>)> {
     let name = name_of(rel);
     if matches!(&*name, "version" | "version.txt") {
-        let first = text.lines().next()?.trim();
-        let number = first.trim_start_matches('v');
-        return Number::parse(number).map(|_| (1, number.to_owned()));
+        let first = text.lines().next()?.trim_end();
+        let number = first.trim_start().trim_start_matches('v');
+        let from = first.len() - number.len();
+        return Number::parse(number).map(|_| (1, from..first.len()));
     }
     let toml = name.ends_with(".toml");
     let (mut inside, mut of_parent) = (true, false);
-    for (at, line) in text.lines().enumerate() {
+    let mut next = 0;
+    for (at, line) in text.split_inclusive('\n').enumerate() {
+        let from = next;
+        next += line.len();
+        let line = line.trim_end_matches(['\n', '\r']);
         let start = line.trim_start();
         if toml && start.starts_with('[') {
             let table = start.trim_matches(|c: char| "[] \t".contains(c));
@@ -105,8 +116,8 @@ pub fn version_in(rel: &Path, text: &str) -> Option<(usize, String)> {
             let word = found.get(0).map_or("", |all| all.as_str());
             !word.starts_with('_') || line.contains("__version")
         });
-        if let Some(found) = found {
-            return Some((at + 1, found[1].to_owned()));
+        if let Some(number) = found.and_then(|found| found.get(1)) {
+            return Some((at + 1, from + number.start()..from + number.end()));
         }
     }
     None

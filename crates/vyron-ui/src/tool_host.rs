@@ -84,8 +84,7 @@ impl Host for Workbench {
 
     fn rooms(&self) -> Option<Rooms> {
         // Only a part of the project would be seen.
-        let whole = !self.is_ssh() && !self.is_online();
-        whole.then(|| self.running.rooms.clone())
+        self.is_whole().then(|| self.running.rooms.clone())
     }
 
     fn runs(&self) -> Runs {
@@ -106,6 +105,10 @@ impl Host for Workbench {
 
     fn root(&self) -> Option<PathBuf> {
         self.explorer.tree.as_ref().map(|t| t.root().to_path_buf())
+    }
+
+    fn is_whole(&self) -> bool {
+        !self.is_ssh() && !self.is_online()
     }
 
     fn unread(&self) -> Unread {

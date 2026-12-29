@@ -241,6 +241,10 @@ impl Host for Fake {
     fn exclude(&self) -> Arc<vyron_filesystem::Exclude> {
         Arc::new(vyron_filesystem::Exclude::default())
     }
+    fn is_whole(&self) -> bool {
+        self.away.is_none()
+    }
+
     fn unread(&self) -> Unread {
         match (&self.away, &self.root) {
             (Some(away), Some(root)) => Unread::of(away, root),

@@ -650,6 +650,22 @@ const WAYS: &[Way] = &[
         ),
     },
     Way {
+        file: "vyron-tools/src/changelog_writer/release.rs",
+        function: "go",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "a_release_is_told_and_shown_in_the_tabs",
+        ),
+    },
+    Way {
+        file: "vyron-tools/src/changelog_writer/release.rs",
+        function: "made",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "a_release_is_told_and_shown_in_the_tabs",
+        ),
+    },
+    Way {
         file: "vyron-tools/src/env_inspector.rs",
         function: "write_env_file",
         test: (

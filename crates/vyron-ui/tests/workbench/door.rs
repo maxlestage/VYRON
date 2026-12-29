@@ -654,6 +654,58 @@ fn what_the_other_tools_write_is_told_and_shown() {
     }
 }
 
+/// The next version is put in the files: the tab open on one of them follows,
+/// and Git has nothing left to commit.
+#[test]
+fn a_release_is_told_and_shown_in_the_tabs() {
+    let bench = Bench::new("release");
+    let manifest = bench.file("package.json", "{ \"version\": \"1.0.0\" }\n");
+    if !repository(&bench.shop) {
+        return;
+    }
+    for (key, value) in [
+        ("user.name", "Nora Petit"),
+        ("user.email", "nora@example.com"),
+        ("commit.gpgsign", "false"),
+        ("tag.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+    ] {
+        assert!(git(&bench.shop, &["config", key, value]));
+    }
+    assert!(git(&bench.shop, &["tag", "v1.0.0"]));
+    bench.file("cart.txt", "a cart\n");
+    assert!(git(&bench.shop, &["add", "."]));
+    assert!(git(&bench.shop, &["commit", "-qm", "feat: a cart"]));
+    let mut h = bench.window();
+    h.state_mut().open_path(manifest);
+    settle(&mut h);
+    let mut told = Told::default();
+    let _ = told.new_ones(h.state(), &bench.place);
+
+    h.state_mut().run(CommandId::ShowChangelogWriter);
+    read_by(&mut h, |wb| wb.understand.changelog.reading());
+    h.get_by_label_contains(EN.nv_open).click();
+    h.run_steps(2);
+    read_by(&mut h, |wb| wb.understand.changelog.is_busy());
+    h.get_by_label_contains(EN.nv_go).click();
+    h.run_steps(2);
+    read_by(&mut h, |wb| wb.understand.changelog.is_busy());
+    settle(&mut h);
+    let new = told.new_ones(h.state(), &bench.place);
+    assert_eq!(
+        new[..2],
+        ["Tool +shop/CHANGELOG.md", "Tool ~shop/package.json"]
+    );
+    assert!(new.contains(&"Git *shop".to_owned()), "{new:?}");
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.buffer.text(), "{ \"version\": \"1.1.0\" }\n");
+    assert!(git(&bench.shop, &["diff", "--quiet", "HEAD"]));
+    assert!(git(
+        &bench.shop,
+        &["rev-parse", "--verify", "v1.1.0^{commit}"]
+    ));
+}
+
 /// A new game is where the person chose, outside the project; a mechanic and
 /// a kit are files of the project.
 #[test]

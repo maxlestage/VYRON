@@ -35,6 +35,16 @@ A click on the branch in the status bar lists the branches; type a new name to m
 - **Delete**: *Git: Delete Branch…*. VYRON first says whether some commits are nowhere else, and which. Only the branch of this computer is deleted; the one on the site stays. The message gives its last commit: `git branch name commit` puts it back.
 - **Clone**: *File › Clone a Git Project…*, its address or your list, a branch, then the folder to put it in. You have the whole history and all the branches, in a folder of your own. A token given to VYRON is not written there: to pull and push, Git signs in its own way.
 
+## Prepare a release
+
+*Tools › Changelog Writer* (`Ctrl+Alt+Y`) sorts the commits since the last tag and suggests the next number. *Prepare the release…* does the rest, in a whole project of this computer:
+
+- **The files**: VYRON shows those that say the version (`Cargo.toml`, `package.json`, `pyproject.toml`…) and those that change with them, like `Cargo.lock`. Tick those that take the new number; a file of another number stays as it is.
+- **Commit and tag**: the number, the notes in `CHANGELOG.md`, a commit of these files alone, then the tag. Your other changes stay apart. *Only change the files* stops before Git.
+- **Send**: nothing leaves without your yes. VYRON says the branch, the tag and where they go; both leave together, or neither.
+
+VYRON stops if the tag exists already, or if one of these files has changes you have not committed yet.
+
 ## An online project, without cloning it
 
 *File › Open an Online Project…* opens a project in two ways:

@@ -64,6 +64,7 @@ pub mod last_check;
 mod lines;
 pub mod makers;
 pub mod memory;
+pub mod next_version;
 pub mod observatory;
 pub mod pipeline;
 pub mod radar;

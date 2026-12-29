@@ -52,7 +52,7 @@ Rename or move the folder of a project: VYRON finds its health curve, its past t
 
 - *Dependency Guardian* (`Ctrl+Alt+G`): each dependency, its latest version and its known flaws, those of what it brings included. *Licences* sorts all the components by what their licence asks, with who brings each one; they are read on your computer, nothing is sent. *Export the SBOM* writes all of it in a CycloneDX file.
 - *Visual Pipeline* (*Tools*): the CI of the project drawn as a graph, with its last twenty runs on GitHub, GitLab, Gitea or Forgejo, their logs and their errors. *Run again* takes a connected account, then your agreement.
-- *Changelog Writer* (*Tools*, `Ctrl+Alt+Y`): the commits since the last tag, sorted into a changelog.
+- *Changelog Writer* (*Tools*, `Ctrl+Alt+Y`): the commits since the last tag, sorted into a changelog; *Prepare the release…* puts the number in the files, commits and tags ([how](git.md#prepare-a-release)).
 
 ## Share what you know
 

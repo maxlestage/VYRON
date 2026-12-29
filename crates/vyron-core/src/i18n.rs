@@ -6435,6 +6435,74 @@ pub struct Strings {
     pub cw_dependencies: &'static str,
     /// Changelog Writer: section, maintenance (left out by default).
     pub cw_maintenance: &'static str,
+    /// Changelog Writer, the release: the button that goes to the next step.
+    pub nv_open: &'static str,
+    /// Changelog Writer, the release: the button that goes back to the notes.
+    pub nv_back: &'static str,
+    /// Changelog Writer, the release: the number of now, then the next one.
+    pub nv_from_to: &'static str,
+    /// Changelog Writer, the release: what the step does.
+    pub nv_intro: &'static str,
+    /// Changelog Writer, the release: above the files that say a version.
+    pub nv_files: &'static str,
+    /// Changelog Writer, the release: above the files that follow.
+    pub nv_also: &'static str,
+    /// Changelog Writer, the release: how many lines of a file change.
+    pub nv_lines: &'static str,
+    /// Changelog Writer, the release: what changes in CHANGELOG.md.
+    pub nv_notes: &'static str,
+    /// Changelog Writer, the release: CHANGELOG.md has the release already.
+    pub nv_notes_there: &'static str,
+    /// Changelog Writer, the release: no file says a version.
+    pub nv_no_file: &'static str,
+    /// Changelog Writer, the release: the files say the next version already.
+    pub nv_same: &'static str,
+    /// Changelog Writer, the release: above the files that say it already, not committed yet.
+    pub nv_already: &'static str,
+    /// Changelog Writer, the release: the version typed is no number to put in files.
+    pub nv_no_number: &'static str,
+    /// Changelog Writer, the release: the label of the message of the commit.
+    pub nv_message: &'static str,
+    /// Changelog Writer, the release: the message proposed for the commit.
+    pub nv_commit: &'static str,
+    /// Changelog Writer, the release: the button that does it all.
+    pub nv_go: &'static str,
+    /// Changelog Writer, the release: the button that only writes the files.
+    pub nv_only_files: &'static str,
+    /// Changelog Writer, the release: why not: the tag exists.
+    pub nv_taken: &'static str,
+    /// Changelog Writer, the release: why not: Git refuses this name.
+    pub nv_bad_tag: &'static str,
+    /// Changelog Writer, the release: why not: Git is in the middle of something.
+    pub nv_operation: &'static str,
+    /// Changelog Writer, the release: why not: a file has changes that are not of the release.
+    pub nv_changed: &'static str,
+    /// Changelog Writer, the release: other files with changes.
+    pub nv_others: &'static str,
+    /// Changelog Writer, the release: the branch is behind the one it follows.
+    pub nv_behind: &'static str,
+    /// Changelog Writer, the release: a project this step does not work for.
+    pub nv_not_here: &'static str,
+    /// Changelog Writer, the release: several files were changed.
+    pub nv_written_many: &'static str,
+    /// Changelog Writer, the release: a file changed since it was read.
+    pub nv_moved: &'static str,
+    /// Changelog Writer, the release: the release is committed and tagged.
+    pub nv_ready: &'static str,
+    /// Changelog Writer, the release: Git refused the commit.
+    pub nv_no_commit: &'static str,
+    /// Changelog Writer, the release: Git refused the tag.
+    pub nv_no_tag: &'static str,
+    /// Changelog Writer, the release: the button that sends the branch and the tag.
+    pub nv_send: &'static str,
+    /// Changelog Writer, the release: the question before it is sent.
+    pub nv_send_ask: &'static str,
+    /// Changelog Writer, the release: the button that sends for good.
+    pub nv_send_yes: &'static str,
+    /// Changelog Writer, the release: both were sent.
+    pub nv_sent: &'static str,
+    /// Changelog Writer, the release: no remote to send it to.
+    pub nv_no_remote: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
     /// The guide on Regex Lab.

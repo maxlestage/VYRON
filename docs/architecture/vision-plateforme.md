@@ -232,7 +232,7 @@ Trois catégories sont visées : extensions **UI** (panneaux, outils, thèmes), 
 ### 5.7 Delivery Engine
 | Demandé | État | Ce qui existe, et où |
 |---|---|---|
-| Gestion des versions | En partie | Changelog Writer propose le numéro et écrit les notes |
+| Gestion des versions | En partie | Changelog Writer propose le numéro, écrit les notes, met le numéro dans les fichiers, enregistre, étiquette, et envoie après un oui |
 | SBOM (la liste des composants d'un logiciel) | Oui | Export de `vyron-deps` : tous les composants, leurs licences et qui apporte quoi |
 | Vérification des dépendances | En partie | Versions et failles connues pour Cargo, npm, PyPI et Go ; les paquets de Rythme sont listés, sans contrôle : aucune base publique ne connaît leurs failles |
 | Signatures | En partie | Pour les mises à jour de VYRON seulement (`vyron-update`) |

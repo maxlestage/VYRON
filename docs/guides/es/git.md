@@ -35,6 +35,16 @@ Un clic en la rama de la barra de estado lista las ramas; escribe un nombre nuev
 - **Eliminar**: *Git: eliminar una rama…*. VYRON dice primero si hay commits que no están en ninguna otra parte, y cuáles. Solo se elimina la rama de este ordenador; la del sitio se queda. El mensaje da su último commit: `git branch nombre commit` la devuelve.
 - **Clonar**: *Archivo › Clonar un proyecto de Git…*, su dirección o tu lista, una rama y la carpeta donde ponerlo. Tienes todo el historial y todas las ramas, en una carpeta tuya. Un token dado a VYRON no se escribe allí: para integrar y enviar, Git se conecta a su manera.
 
+## Preparar una versión
+
+*Herramientas › Changelog Writer* (`Ctrl+Alt+Y`) ordena los commits desde la última etiqueta y propone el número siguiente. *Preparar la versión…* hace el resto, en un proyecto entero de este ordenador:
+
+- **Los archivos**: VYRON muestra los que dicen la versión (`Cargo.toml`, `package.json`, `pyproject.toml`…) y los que cambian con ellos, como `Cargo.lock`. Marca los que toman el nuevo número; un archivo de otro número se queda como está.
+- **Confirmar y etiquetar**: el número, las notas en `CHANGELOG.md`, un commit de esos archivos solamente y luego la etiqueta. Tus otros cambios quedan aparte. *Solo cambiar los archivos* se detiene antes de Git.
+- **Enviar**: nada sale sin tu sí. VYRON dice la rama, la etiqueta y adónde van; las dos salen juntas, o ninguna.
+
+VYRON se detiene si la etiqueta ya existe, o si uno de esos archivos tiene cambios que aún no has confirmado.
+
 ## Un proyecto en línea, sin clonarlo
 
 *Archivo › Abrir un proyecto en línea…* abre un proyecto de dos maneras:

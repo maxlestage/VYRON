@@ -77,6 +77,8 @@ pub(crate) struct Rewriting {
     root: PathBuf,
     /// The files left alone before it started, and why.
     left: Vec<String>,
+    /// How many files were written, once it is over.
+    written: usize,
     job: Task<(Rewritten, Changes)>,
 }
 
@@ -137,8 +139,14 @@ impl Rewriting {
         Rewriting {
             root: root.to_path_buf(),
             left,
+            written: 0,
             job,
         }
+    }
+
+    /// How many files were written, once it is over.
+    pub(crate) fn written(&self) -> usize {
+        self.written
     }
 
     /// Once it is over, tells what was written and says it, in the words of
@@ -162,6 +170,7 @@ impl Rewriting {
             }
         };
         host.changed(told);
+        self.written = done.files;
         let failed = done.failed.iter().map(|(rel, why)| {
             let why = t.plain(why);
             fill(t.save_error, &[&rel.display(), &why])
