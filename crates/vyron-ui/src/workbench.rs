@@ -2459,6 +2459,7 @@ impl Workbench {
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let _ = self.repaint.set(ctx.clone());
+        self.drawn(&ctx);
         self.count_frame(&ctx);
         self.poll();
         self.updates_poll();
@@ -2525,6 +2526,11 @@ impl Workbench {
         }
         self.track_navigation();
         self.update_title(&ctx);
+        self.close_window(&ctx);
+    }
+
+    /// Closes the window once nothing holds it any more.
+    pub(crate) fn close_window(&mut self, ctx: &egui::Context) {
         if self.app.closes_after_writes {
             if self.project_is_written() {
                 ctx.request_repaint_after(Duration::from_millis(100));
@@ -2601,24 +2607,32 @@ impl Workbench {
         }
     }
 
-    fn handle_window(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.viewport().close_requested()) && !self.app.closing {
-            self.app.agent_left = None;
-            if self.holds_closing() || self.external_asks_first(Leaving::Quit) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            } else if self.nvim_quit_first() {
-                // As in Neovide: Neovim asks about its unsaved buffers first.
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            } else if self.dirty_count() > 0 && !self.keep_unsaved() {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                self.app.confirm = Some(Confirm::Quit);
-            } else {
-                if self.dirty_count() == 0 {
-                    self.forget_unsaved();
-                }
-                self.app.closing = true;
-            }
+    /// The window is asked to close: it does, or something holds it, or a
+    /// question comes first. Whether it was asked at this image.
+    pub(crate) fn close_asked(&mut self, ctx: &egui::Context) -> bool {
+        if !ctx.input(|i| i.viewport().close_requested()) || self.app.closing {
+            return false;
         }
+        self.app.agent_left = None;
+        if self.holds_closing() || self.external_asks_first(Leaving::Quit) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        } else if self.nvim_quit_first() {
+            // As in Neovide: Neovim asks about its unsaved buffers first.
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        } else if self.dirty_count() > 0 && !self.keep_unsaved() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.app.confirm = Some(Confirm::Quit);
+        } else {
+            if self.dirty_count() == 0 {
+                self.forget_unsaved();
+            }
+            self.app.closing = true;
+        }
+        true
+    }
+
+    fn handle_window(&mut self, ctx: &egui::Context) {
+        self.close_asked(ctx);
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
                 .dropped_files
@@ -2822,7 +2836,7 @@ impl Workbench {
         }
     }
 
-    fn update_title(&mut self, ctx: &egui::Context) {
+    pub(crate) fn update_title(&mut self, ctx: &egui::Context) {
         let mut parts = Vec::new();
         if let Some(page) = self.online_page() {
             parts.push(page.title());

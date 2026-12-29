@@ -37,6 +37,7 @@ mod team;
 mod terminal;
 mod tools;
 mod trust;
+mod unseen;
 mod updates;
 mod versions;
 mod windows;

@@ -559,7 +559,7 @@ impl Workbench {
                 // Tried again in a moment, even with nothing changed: a disk
                 // that was full may have room.
                 self.guard.kept = !signature(self.to_keep(), &self.guard.unsaved);
-                self.guard.keep_since = Some(ctx.input(|i| i.time) + RETRY_AFTER);
+                self.guard.keep_since = Some(self.time(ctx) + RETRY_AFTER);
             }
         }
         // Closing: what is kept is kept, and may be another window's.
@@ -577,7 +577,7 @@ impl Workbench {
             self.guard.keep_since = None;
             return;
         }
-        let time = ctx.input(|i| i.time);
+        let time = self.time(ctx);
         if gone {
             self.guard.keep_since = Some(time - KEEP_AFTER);
         }

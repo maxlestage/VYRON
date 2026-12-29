@@ -62,6 +62,10 @@ impl Drop for Programs {
 }
 
 impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.workbench.logic(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.workbench.frame_took(frame.info().cpu_usage);
         self.workbench.ui(ui);

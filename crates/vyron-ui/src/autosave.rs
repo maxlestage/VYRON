@@ -55,7 +55,7 @@ impl Workbench {
 
     /// Each frame: saves what is due.
     pub(crate) fn auto_save(&mut self, ctx: &egui::Context) {
-        let now = ctx.input(|i| i.time);
+        let now = self.time(ctx);
         let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);
         let active = self.active.map(|i| self.docs[i].id);
         let state = &mut self.guard.auto_save;

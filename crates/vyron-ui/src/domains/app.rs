@@ -31,6 +31,8 @@ pub struct App {
     pub(crate) frames: crate::frames::FrameTimes,
     /// The processor time of the frame before, as the window told it.
     pub(crate) frame_cpu: Option<f32>,
+    /// When the window was last drawn.
+    pub(crate) drawn: crate::unseen::Drawn,
     /// The title of the window, as last set.
     pub(crate) title: String,
     /// VYRON quits once everything is saved.
@@ -80,6 +82,7 @@ impl App {
             open_url: None,
             frames: Default::default(),
             frame_cpu: None,
+            drawn: Default::default(),
             title: String::new(),
             quit_after_save: false,
             closing: false,
