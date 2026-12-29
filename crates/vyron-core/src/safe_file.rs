@@ -434,8 +434,9 @@ fn double(file: &Path, name: &Path, how: How) -> io::Result<()> {
     fill(name, &bytes, how, file)
 }
 
-/// How long the writing of another is waited for.
-const SOON: Duration = Duration::from_millis(100);
+/// How long the writing of another is waited for: a program being started
+/// holds the files open then until it runs, and a busy Mac takes its time.
+const SOON: Duration = Duration::from_millis(500);
 
 /// Writes the bytes in `new`, whole and on the disk, for the place of `file`.
 fn prepare(new: &Path, bytes: &[u8], how: How, file: &Path) -> io::Result<()> {
@@ -815,7 +816,9 @@ mod tests {
         // One that ends soon is waited for.
         let ends = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(20));
-            drop(theirs);
+            // Given back, and not only closed: a program that another test
+            // starts at this instant would hold it still.
+            theirs.unlock().unwrap();
         });
         save(&path, "[mine]").unwrap();
         ends.join().unwrap();
