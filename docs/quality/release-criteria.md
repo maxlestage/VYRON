@@ -8,7 +8,7 @@ Publier reste le geste du propriétaire. Cette page dit ce qui doit être vrai a
 - [ ] Le workflow **Rehearsal** est vert sur ce commit, ou sur un commit depuis lequel aucun des fichiers listés en tête de `.github/workflows/rehearsal.yml` n'a changé. Dans le doute, il se relance à la main (« Run workflow ») : une version A s'est installée puis est devenue la version B sur les trois systèmes.
 - [ ] Aucun problème critique connu dans les parcours principaux.
 - [ ] Les notes, sous `## Unreleased` dans `CHANGELOG.md`, sont écrites en français, en anglais et en espagnol, et relues par quelqu'un qui ne les a pas écrites.
-- [ ] Leurs avertissements disent encore vrai. Chacun part ou change avec son point de la feuille de route : les faux serveurs (P0-01), ce que l'agent change et qu'on ne peut plus annuler, ce que change une commande (P0-05), aucun vrai agent externe essayé (P0-11), les tests sous macOS (P0-12).
+- [ ] Leurs avertissements disent encore vrai. Chacun part ou change avec son point de la feuille de route : les faux serveurs (P0-01), ce que l'agent change et qu'on ne peut plus annuler, ce que change une commande (P0-05), les agents externes essayés avec un modèle imité (P0-11), l'équipe essayée sur un seul ordinateur (P6-01).
 - [ ] La licence dit qui a le droit d'utiliser VYRON (question 3 de la [feuille de route](../feuille-de-route-4.0.md)).
 - [ ] Sur GitHub, dans Settings › Environments › `release` : le secret `VYRON_UPDATE_KEY` est là, une relecture est obligatoire, et seules les étiquettes `v*` y ont accès.
 
@@ -23,7 +23,7 @@ Un paquet d'essai réglé sur « Stable » ne se voit pas proposer une préversi
 1. `scripts/release.sh 0.2.0-beta.1`, puis relire `CHANGELOG.md`.
 2. Les commandes que le script affiche : le commit, l'étiquette, l'envoi. L'envoi de l'étiquette publie.
 3. Approuver le job `release` sur GitHub.
-4. Vérifier la page de la version : 22 fichiers, les notes, la mention « Pre-release » pour une préversion.
+4. Vérifier la page de la version : 28 fichiers, les notes, la mention « Pre-release » pour une préversion.
 5. Installer un paquet téléchargé depuis cette page, sur un système au moins.
 
 Le même jour, corriger ce qui dit qu'aucune version n'est encore sortie : les trois README, les trois guides `install.md`, `site/contenu.ry` et son test dans `site/tests/site_test.ry`.
