@@ -1,6 +1,8 @@
 //! The step after the notes: the number of the version put in the files that
 //! say it, their commit and its tag, then, once the person said yes, both sent.
+//! Its page on the server comes after: see [`super::page`].
 
+use super::page::{self, Page};
 use crate::rewrite::{Rewriting, rewrite_file};
 use egui::{Button, RichText, ScrollArea, Ui, vec2};
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,12 +17,13 @@ use vyron_git::{Repo, Status};
 use vyron_panel::host::Host;
 use vyron_panel::icons;
 use vyron_panel::look::Palette;
+use vyron_panel::servers::Server;
 use vyron_panel::task::{self, Task, Writes};
 use vyron_understand::next_version::{Change, Manifests};
 use vyron_understand::versions::of_tag;
 
 /// The file of the notes.
-const NOTES: &str = "CHANGELOG.md";
+pub(super) const NOTES: &str = "CHANGELOG.md";
 
 /// What the project is before the release.
 struct Read {
@@ -34,6 +37,10 @@ struct Read {
     tag: bool,
     /// Whether the notes have this release already.
     noted: bool,
+    /// Where the branch goes when it is sent.
+    to: Option<Going>,
+    /// The address of this remote.
+    remote: Option<String>,
 }
 
 impl Read {
@@ -94,6 +101,13 @@ pub(super) struct Release {
     ready: Option<Ready>,
     /// Whether the question before sending is shown.
     asks: bool,
+    /// The server where a release has a page.
+    server: Option<Server>,
+    page: Option<Page>,
+    /// Whether the person came for the page of a tag that is there.
+    for_page: bool,
+    /// Whether it was looked at.
+    looked: bool,
 }
 
 /// What the person asked for.
@@ -103,6 +117,7 @@ pub(super) enum Asked {
     /// Write the files; whether to commit them too.
     Go(bool),
     Send,
+    Page(page::Asked),
 }
 
 /// Where a project is in its repository.
@@ -120,8 +135,12 @@ fn read(repo: &Repo, root: &Path, tag: &str, heading: &str) -> Option<Read> {
     let tracked = repo.tracked().into_iter();
     let ours = tracked.filter_map(|rel| Some(rel.strip_prefix(&within).ok()?.to_path_buf()));
     let noted = std::fs::read_to_string(root.join(NOTES));
+    let to = repo.going();
+    let remote = to.as_ref().map_or("origin", |to| &to.remote);
     Some(Read {
         manifests: Manifests::read(root, ours),
+        remote: repo.remote_url(remote),
+        to,
         within,
         status,
         taken: repo.has_tag(tag),
@@ -162,17 +181,87 @@ impl Release {
             step: None,
             ready: None,
             asks: false,
+            server: None,
+            page: None,
+            for_page: false,
+            looked: false,
+        }
+    }
+
+    /// The page of a release made before.
+    pub(super) fn page_of(host: &mut dyn Host, root: PathBuf, tag: String) -> Release {
+        let since = Some(tag.clone());
+        Release {
+            for_page: true,
+            ..Release::of(host, root, since, tag, String::new())
         }
     }
 
     /// Whether something is being done, that goes on wherever the person is.
     pub(super) fn is_busy(&self) -> bool {
-        self.step.is_some()
+        self.step.is_some() || self.page.as_ref().is_some_and(Page::is_busy)
     }
 
     /// The same, or whether the project is being read.
     pub(super) fn is_waited(&self) -> bool {
-        self.is_busy() || self.reading.is_some()
+        let looks = self.page.as_ref().is_some_and(Page::is_waited);
+        self.is_busy() || self.reading.is_some() || looks
+    }
+
+    /// Whether the tag was sent from here, or was there before.
+    fn may_have_a_page(&self) -> bool {
+        match &self.ready {
+            Some(ready) => ready.sent,
+            None => self.read.as_ref().is_some_and(|read| read.taken),
+        }
+    }
+
+    /// Follows the page of the release, on the server and with the account
+    /// there are now.
+    fn poll_page(&mut self, host: &mut dyn Host) {
+        if let Some(page) = &mut self.page {
+            page.poll(host, &self.root);
+        }
+        if host.root().as_ref() != Some(&self.root) || !self.may_have_a_page() {
+            return;
+        }
+        let remote = self.read.as_ref().and_then(|read| read.remote.as_deref());
+        let server = remote.and_then(|remote| host.server_of(remote));
+        self.server = server.filter(|server| server.kind.is_none() || server.has_releases());
+        let same = |page: &mut Page| match &self.server {
+            Some(server) => !page.is_on(server) && !page.is_busy(),
+            None => !page.is_busy(),
+        };
+        self.page.take_if(same);
+        // Asked for already: once, and again only when the person says so.
+        let known = self.server.as_ref().is_some_and(Server::has_releases);
+        if self.for_page && known && !std::mem::replace(&mut self.looked, true) {
+            self.act_on_page(host, page::Asked::Look);
+        }
+    }
+
+    fn act_on_page(&mut self, host: &mut dyn Host, asked: page::Asked) {
+        let Some(server) = self.server.clone() else {
+            return;
+        };
+        match asked {
+            page::Asked::Look => {
+                let number = of_tag(&self.tag);
+                let early = number.as_ref().is_some_and(|number| number.contains('-'));
+                let title = fill(
+                    host.strings().nv_commit,
+                    &[number.as_ref().unwrap_or(&self.tag)],
+                );
+                let page = Page::look(host, server, &self.root, &self.tag, title, early);
+                self.page = Some(page);
+            }
+            page::Asked::Make => {
+                if let Some(page) = &mut self.page {
+                    page.make(host);
+                }
+            }
+            page::Asked::Connect => host.connect_account(&server),
+        }
     }
 
     fn change_again(&mut self) {
@@ -184,6 +273,7 @@ impl Release {
 
     /// Takes what is over; `true` when Git has something new.
     pub(super) fn poll(&mut self, host: &mut dyn Host) -> bool {
+        self.poll_page(host);
         if let Some(read) = task::take(&mut self.reading, host, |t| t.cw_title).flatten() {
             let from = read.manifests.current(self.since.as_deref());
             self.numbers = from.zip(of_tag(&self.tag));
@@ -229,6 +319,8 @@ impl Release {
                         if let Some(ready) = &mut self.ready {
                             ready.sent = true;
                         }
+                        // The server has the tag now.
+                        self.page = None;
                     }
                     Some(Some(why)) => {
                         let text = fill(t.git_failed, &[&t.plain(&why)]);
@@ -339,6 +431,7 @@ impl Release {
             }
             Asked::Go(commit) => self.go(host, commit),
             Asked::Send => self.send(host),
+            Asked::Page(asked) => self.act_on_page(host, asked),
         }
     }
 
@@ -407,11 +500,18 @@ impl Release {
         self.step = Some(Step::Committing(work));
     }
 
+    /// Where the branch and the tag go.
+    fn to(&self) -> Option<&Going> {
+        match &self.ready {
+            Some(ready) => ready.to.as_ref(),
+            None => self.read.as_ref()?.to.as_ref(),
+        }
+    }
+
     /// Sends the branch and the tag: the person said yes.
     fn send(&mut self, host: &mut dyn Host) {
         self.asks = false;
-        let to = self.ready.as_ref().and_then(|ready| ready.to.clone());
-        let Some((to, repo)) = to.zip(host.git_repo()) else {
+        let Some((to, repo)) = self.to().cloned().zip(host.git_repo()) else {
             return;
         };
         if !host.may_run(&self.root) {
@@ -431,7 +531,7 @@ impl Release {
         &mut self,
         ui: &mut Ui,
         host: &dyn Host,
-        t: &Strings,
+        t: &'static Strings,
         colors: &Palette,
     ) -> Option<Asked> {
         let mut asked = None;
@@ -452,7 +552,7 @@ impl Release {
                 _ => String::new(),
             };
             ui.label(muted(said));
-            if self.is_busy() || self.reading.is_some() {
+            if self.is_waited() {
                 vyron_panel::spinner::spinner(ui);
             }
         });
@@ -466,6 +566,9 @@ impl Release {
             }
             return asked;
         };
+        if read.taken {
+            return asked.or(self.draw_taken(ui, t, colors));
+        }
         ui.label(muted(t.nv_intro.to_owned()));
         ui.add_space(8.0);
         let below = 150.0;
@@ -576,8 +679,28 @@ impl Release {
         asked
     }
 
+    /// The tag was there before: it can still be sent, and have its page.
+    fn draw_taken(&mut self, ui: &mut Ui, t: &'static Strings, colors: &Palette) -> Option<Asked> {
+        if !self.for_page {
+            let text = RichText::new(fill(t.nv_taken, &[&self.tag]));
+            ui.label(text.color(colors.error));
+        } else if self.server.is_none() {
+            ui.label(RichText::new(t.nv_page_nowhere).color(colors.text_muted));
+        }
+        let mut asked = None;
+        if self.page.as_ref().is_some_and(Page::lacks_the_tag) {
+            asked = self.draw_send(ui, t, colors);
+        }
+        asked.or(self.draw_page(ui, t, colors))
+    }
+
+    fn draw_page(&mut self, ui: &mut Ui, t: &'static Strings, colors: &Palette) -> Option<Asked> {
+        let server = self.server.as_ref()?;
+        page::draw(&mut self.page, server, ui, t, colors).map(Asked::Page)
+    }
+
     /// The release is made: what is there, and the way to send it.
-    fn draw_ready(&mut self, ui: &mut Ui, t: &Strings, colors: &Palette) -> Option<Asked> {
+    fn draw_ready(&mut self, ui: &mut Ui, t: &'static Strings, colors: &Palette) -> Option<Asked> {
         let ready = self.ready.as_ref()?;
         let text = |text: String| RichText::new(text).color(colors.text);
         let Some(to) = &ready.to else {
@@ -588,9 +711,15 @@ impl Release {
         if ready.sent {
             let said = fill(t.nv_sent, &[&self.tag, &to.branch, &to.remote]);
             ui.label(text(said));
-            return None;
+            return self.draw_page(ui, t, colors);
         }
         ui.label(text(fill(t.nv_ready, &[&self.tag, &ready.commit])));
+        self.draw_send(ui, t, colors)
+    }
+
+    /// The way to send the branch and the tag, and its question.
+    fn draw_send(&mut self, ui: &mut Ui, t: &'static Strings, colors: &Palette) -> Option<Asked> {
+        let to = self.to()?.clone();
         ui.add_space(8.0);
         let free = self.step.is_none();
         if !self.asks {
@@ -620,7 +749,7 @@ impl Release {
 }
 
 /// The button of the step.
-fn main(icon: &str, label: &str, colors: &Palette) -> Button<'static> {
+pub(super) fn main(icon: &str, label: &str, colors: &Palette) -> Button<'static> {
     let text = RichText::new(format!("{icon}  {label}")).color(colors.accent_text);
     Button::new(text)
         .fill(colors.accent)
@@ -629,7 +758,7 @@ fn main(icon: &str, label: &str, colors: &Palette) -> Button<'static> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::ChangelogState;
     use super::super::tests::{git, shop};
     use crate::stage::{Folder, Stage};
@@ -638,11 +767,11 @@ mod tests {
     use vyron_panel::fake::Fake;
     use vyron_panel::icons;
 
-    const DAY: &str = "2026-01-12";
+    pub(in crate::changelog_writer) const DAY: &str = "2026-01-12";
     const CARGO: &str = "[package]\nname = \"shop\"\nversion = \"1.2.0\"\n";
     const LOCK: &str = "[[package]]\nname = \"shop\"\nversion = \"1.2.0\"\n";
 
-    fn said(root: &Path, args: &[&str]) -> String {
+    pub(in crate::changelog_writer) fn said(root: &Path, args: &[&str]) -> String {
         let mut command = std::process::Command::new("git");
         vyron_core::process::no_window(&mut command);
         let out = command.current_dir(root).args(args).output().unwrap();
@@ -655,7 +784,9 @@ mod tests {
 
     /// The shop, with its manifest, its lock, a remote of this computer, and
     /// the step after the notes.
-    fn prepared(change: impl FnOnce(&Path)) -> (Folder, Folder, Stage<ChangelogState>) {
+    pub(in crate::changelog_writer) fn prepared(
+        change: impl FnOnce(&Path),
+    ) -> (Folder, Folder, Stage<ChangelogState>) {
         let (folder, there) = (shop(), Folder::with(&[]));
         let root = &folder.0;
         git(&there.0, DAY, &["init", "-q", "--bare"]);
@@ -695,11 +826,11 @@ mod tests {
         (folder, there, stage)
     }
 
-    fn button(icon: &str, label: &str) -> String {
+    pub(in crate::changelog_writer) fn button(icon: &str, label: &str) -> String {
         format!("{icon}  {label}")
     }
 
-    fn ends(stage: &mut Stage<ChangelogState>) {
+    pub(in crate::changelog_writer) fn ends(stage: &mut Stage<ChangelogState>) {
         stage.wait(|p| !p.view.is_busy());
     }
 
@@ -790,7 +921,7 @@ mod tests {
         stage.click("Prepare the release…");
         ends(&mut stage);
         stage.assert_shows(&["The tag v1.3.0 exists already"]);
-        assert!(!stage.is_enabled(&commit));
+        stage.assert_hides(&["Commit and tag", "Only change the files"]);
         assert_eq!(said(&folder.0, &["rev-parse", "HEAD"]), head);
     }
 

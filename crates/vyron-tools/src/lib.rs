@@ -58,6 +58,10 @@ mod in_part;
 mod rewrite;
 pub use rewrite::{say_written, written_and_left};
 #[cfg(test)]
+#[path = "../../vyron-forge/tests/fake/mod.rs"]
+#[allow(dead_code)]
+mod fake_forge;
+#[cfg(test)]
 #[path = "../../vyron-panel/tests/stage/mod.rs"]
 mod stage;
 

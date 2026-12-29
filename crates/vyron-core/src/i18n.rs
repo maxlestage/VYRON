@@ -6503,6 +6503,38 @@ pub struct Strings {
     pub nv_sent: &'static str,
     /// Changelog Writer, the release: no remote to send it to.
     pub nv_no_remote: &'static str,
+    /// Changelog Writer, the release: the way to the page of the last one.
+    pub nv_page_of: &'static str,
+    /// Changelog Writer, the release: the project is on no server with such pages.
+    pub nv_page_nowhere: &'static str,
+    /// Changelog Writer, the release: the software of the server is not known.
+    pub nv_page_unknown: &'static str,
+    /// Changelog Writer, the release: the way to its page on the server.
+    pub nv_page_look: &'static str,
+    /// Changelog Writer, the release: the server has not the tag.
+    pub nv_page_no_tag: &'static str,
+    /// Changelog Writer, the release: there is a page already.
+    pub nv_page_there: &'static str,
+    /// Changelog Writer, the release: opens the page in the browser.
+    pub nv_page_see: &'static str,
+    /// Changelog Writer, the release: an account is needed to make the page.
+    pub nv_page_account: &'static str,
+    /// Changelog Writer, the release: the title of the page.
+    pub nv_page_title: &'static str,
+    /// Changelog Writer, the release: the box of an early release.
+    pub nv_page_early: &'static str,
+    /// Changelog Writer, the release: above the notes of the page.
+    pub nv_page_notes: &'static str,
+    /// Changelog Writer, the release: the changelog has no notes for this one.
+    pub nv_page_no_notes: &'static str,
+    /// Changelog Writer, the release: the question before the page: tag, project, server, account.
+    pub nv_page_ask: &'static str,
+    /// Changelog Writer, the release: makes the page.
+    pub nv_page_yes: &'static str,
+    /// Changelog Writer, the release: the page was made.
+    pub nv_page_made: &'static str,
+    /// Changelog Writer, the release: the server refused the page.
+    pub nv_page_refused: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
     /// The guide on Regex Lab.

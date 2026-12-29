@@ -52,6 +52,9 @@ pub struct Asked {
     query: String,
     /// The whole head of the request.
     pub head: String,
+    /// What came after it.
+    #[allow(dead_code)]
+    pub body: String,
 }
 
 impl Asked {
@@ -65,7 +68,19 @@ impl Asked {
                 n => head.extend_from_slice(&buffer[..n]),
             }
         }
-        Asked::from_head(&String::from_utf8_lossy(&head))
+        let end = head.windows(4).position(|w| w == b"\r\n\r\n")? + 4;
+        let mut body = head.split_off(end);
+        let asked = Asked::from_head(&String::from_utf8_lossy(&head))?;
+        let whole = asked.header("content-length");
+        let whole = whole.and_then(|text| text.parse().ok()).unwrap_or(0);
+        while body.len() < whole {
+            match stream.read(&mut buffer).ok()? {
+                0 => return None,
+                n => body.extend_from_slice(&buffer[..n]),
+            }
+        }
+        let body = String::from_utf8_lossy(&body).into_owned();
+        Some(Asked { body, ..asked })
     }
 
     /// The question of this head of a request.
@@ -76,6 +91,7 @@ impl Asked {
             path: path.to_owned(),
             query: query.to_owned(),
             head: head.to_owned(),
+            body: String::new(),
         })
     }
 

@@ -1,10 +1,10 @@
 //! What a pipeline does on its server, on a fake server.
 
 use super::CI;
+use crate::fake_forge::{self as fake, Asked, Reply, secret};
 use crate::pipeline::PipelineState;
 use crate::pipeline::follow::{others, runs_of, runs_on};
 use crate::stage::{Folder, Stage};
-use fake::{Asked, Reply, secret};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
@@ -13,10 +13,6 @@ use vyron_forge::{Kind, Token};
 use vyron_panel::fake::Fake;
 use vyron_panel::servers::Server;
 use vyron_understand::pipeline::{Workflow, actions, gitlab_ci};
-
-#[path = "../../../../vyron-forge/tests/fake/mod.rs"]
-#[allow(dead_code)]
-mod fake;
 
 const LOG: &str = "\
 2026-12-28T09:00:00.0000000Z ##[group]Run cargo test

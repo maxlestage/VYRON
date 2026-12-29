@@ -658,6 +658,15 @@ pub fn section(changelog: &str, version: &str) -> Option<String> {
     said.then(|| format!("{}\n", changelog[all].trim_end()))
 }
 
+/// The notes of the release `tag`, as [`insert`] put them, without their
+/// heading. None when it is not there, or says nothing.
+pub fn release(changelog: &str, tag: &str) -> Option<String> {
+    let heading = format!("## [{tag}]");
+    let (all, text) = part(changelog, |line| line.starts_with(&heading))?;
+    let text = changelog[text..all.end].trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
 /// The changelog without its `## Unreleased` part: what it said is now
 /// said of a version.
 pub fn without_unreleased(changelog: &str) -> String {

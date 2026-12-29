@@ -212,6 +212,25 @@ impl Api {
         }
     }
 
+    /// Asks for something to be made at `path`, as `what` says: once, and
+    /// nothing is followed nor tried again.
+    pub(crate) fn make(
+        &self,
+        path: &str,
+        what: &serde_json::Value,
+        needs: Option<&'static str>,
+    ) -> Result<Answer, Fault> {
+        let request = self.agent.post(format!("{}{path}", self.base));
+        let request = self.signed(request, "application/json");
+        let request = request.header("Content-Type", "application/json");
+        let answer = self.answer(request.send(what.to_string().as_bytes()))?;
+        match answer.status {
+            200 | 201 => Ok(answer),
+            400 | 409 | 422 => Err(Fault::NotNow),
+            _ => self.good(answer, needs).and(Err(Fault::Unreadable)),
+        }
+    }
+
     /// Asks for the text at `path`, that can be long, and keeps its end.
     ///
     /// The server can answer with an address: it is asked in turn, without

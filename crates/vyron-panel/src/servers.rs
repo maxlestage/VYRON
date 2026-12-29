@@ -10,6 +10,7 @@ use std::time::Duration;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_forge as forge;
+use vyron_forge::releases::{self, Publisher};
 use vyron_forge::runs::{self, Connector};
 
 /// What the tokens VYRON asks for are to do: the same one lists the
@@ -62,7 +63,7 @@ pub enum NoConnector {
     Token(String),
     /// The server is not one that can be asked.
     Fault(forge::Fault),
-    /// What runs there is not followed.
+    /// What is asked for is not something VYRON does there.
     NotFollowed,
 }
 
@@ -77,6 +78,21 @@ impl Server {
         let kind = self.kind.ok_or(NoConnector::NotFollowed)?;
         let token = (self.token)().map_err(NoConnector::Token)?;
         runs::follow(kind, &self.address, &self.path, token.as_ref())
+            .map_err(NoConnector::Fault)?
+            .ok_or(NoConnector::NotFollowed)
+    }
+
+    /// Whether VYRON can make the page of a release there.
+    pub fn has_releases(&self) -> bool {
+        self.kind.is_some_and(releases::shown)
+    }
+
+    /// What makes the page of a release. It can wait for the keychain: in a
+    /// task.
+    pub fn publisher(&self) -> Result<Arc<dyn Publisher>, NoConnector> {
+        let kind = self.kind.ok_or(NoConnector::NotFollowed)?;
+        let token = (self.token)().map_err(NoConnector::Token)?;
+        releases::publisher(kind, &self.address, &self.path, token.as_ref())
             .map_err(NoConnector::Fault)?
             .ok_or(NoConnector::NotFollowed)
     }

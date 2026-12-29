@@ -23,8 +23,9 @@
 //! another server, by an address in its answer. [`lfs`] has rules of its own
 //! for that, and the token does not go there either.
 //!
-//! What a service runs for a project is followed in [`runs`]: asking for one
-//! more run is the only thing here that changes something on a server. The
+//! What a service runs for a project is followed in [`runs`], and the page of
+//! a release is made in [`releases`]. Asking for one more run and making such
+//! a page are the only things here that change something on a server. The
 //! calls wait for the answer: they are made in a background task.
 
 mod address;
@@ -40,6 +41,7 @@ mod kind;
 pub mod lfs;
 mod page;
 mod project;
+pub mod releases;
 pub mod runs;
 
 pub use address::Address;
@@ -48,6 +50,14 @@ pub use http::Token;
 pub use kind::{Kind, identify, locate};
 pub use page::{Purpose, TokenPage, boxes, token_page, tokens_page};
 pub use project::{Cursor, Files, Page, Project, Visibility};
+
+/// Whether this is the path of a project there: `nora/shop`.
+fn is_a_project(kind: Kind, path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    let whole = !parts.iter().any(|part| matches!(*part, "" | "." | ".."));
+    // Only GitLab puts a group in another one.
+    whole && (parts.len() == 2 || parts.len() > 2 && kind == Kind::GitLab)
+}
 
 /// Who a token belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]

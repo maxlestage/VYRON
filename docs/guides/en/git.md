@@ -42,6 +42,7 @@ A click on the branch in the status bar lists the branches; type a new name to m
 - **The files**: VYRON shows those that say the version (`Cargo.toml`, `package.json`, `pyproject.toml`…) and those that change with them, like `Cargo.lock`. Tick those that take the new number; a file of another number stays as it is.
 - **Commit and tag**: the number, the notes in `CHANGELOG.md`, a commit of these files alone, then the tag. Your other changes stay apart. *Only change the files* stops before Git.
 - **Send**: nothing leaves without your yes. VYRON says the branch, the tag and where they go; both leave together, or neither.
+- **The page of the release**: once the tag is sent, *Page of the release on…* looks at what there is on GitHub, GitLab, Gitea or Forgejo. If there is no page yet, VYRON shows the title, the notes read in `CHANGELOG.md`, the project and your account, then makes it after your yes. *Page of v1.2.0…*, next to the tag chosen, leads there too for a release made before. If the tag is not on the server, VYRON offers to send it first: without it, the site would put another one, in the wrong place.
 
 VYRON stops if the tag exists already, or if one of these files has changes you have not committed yet.
 
@@ -70,7 +71,7 @@ To open a project by its address, VYRON uses what Git already uses, or an access
 | Server | Rights of the token |
 | --- | --- |
 | GitHub | *Fine-grained token*, the projects VYRON may see, *Contents* in read and write; *Metadata* in read comes with it (*Workflows* too, to change the files of GitHub Actions; *Actions* in read to follow the CI of a private project, in write to run it again) |
-| GitLab | `read_api` and `write_repository` (`read_api` and `read_repository` to read only); `write_repository` alone opens a project by its address, but does not allow seeing the list; `api` to run the CI again |
+| GitLab | `read_api` and `write_repository` (`read_api` and `read_repository` to read only); `write_repository` alone opens a project by its address, but does not allow seeing the list; `api` to run the CI again or make the page of a release |
 | Gitea, Forgejo | `read:user` and `write:repository` (`read:user` and `read:repository` to read only) |
 | Bitbucket (bitbucket.org) | an API token *with scopes*, for the app Bitbucket: `read:user:bitbucket`, `read:workspace:bitbucket`, `read:repository:bitbucket` and `write:repository:bitbucket` (without the last one to read only). An app password does not work |
 | Bitbucket Data Center | *HTTP access token* of your account: *Project read* and *Repository write* (*Project read* and *Repository read* to read only) |

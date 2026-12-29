@@ -1,6 +1,7 @@
 //! Changelog Writer: the notes of the next release written from the
 //! commits since the last tag (`vyron-understand`).
 
+mod page;
 mod release;
 
 use crate::rewrite::rewrite_file;
@@ -93,6 +94,8 @@ struct Asked {
     write: bool,
     /// Go to the next step: the files, the commit and the tag.
     prepare: bool,
+    /// Look at the page of the release the commits start after.
+    page: bool,
     of_release: Option<release::Asked>,
 }
 
@@ -237,6 +240,12 @@ impl ChangelogState {
             let release = Release::of(host, root, since, self.version.clone(), notes);
             self.release = Some(release);
         }
+        let since = self.data.as_ref().and_then(|data| data.since.clone());
+        if let Some(tag) = since.filter(|_| asked.page)
+            && let Some(root) = self.root.clone()
+        {
+            self.release = Some(Release::page_of(host, root, tag));
+        }
         match asked.of_release {
             Some(release::Asked::Back) => self.release = None,
             Some(asked) => {
@@ -359,7 +368,7 @@ fn window(
                 data,
                 &mut state.version,
                 &mut state.options,
-                reading,
+                (reading, state.release.is_none()),
                 t,
                 colors,
                 &mut asked,
@@ -450,7 +459,7 @@ fn settings(
     data: &Loaded,
     version: &mut String,
     options: &mut Options,
-    reading: bool,
+    (reading, free): (bool, bool),
     t: &Strings,
     colors: &Palette,
     asked: &mut Asked,
@@ -479,6 +488,13 @@ fn settings(
             })
             .response
             .labelled_by(since_label.id);
+        if let Some(tag) = &data.since {
+            let text = fill(t.nv_page_of, &[tag]);
+            let label = format!("{}  {text}", vyron_panel::icons::GLOBE);
+            if ui.add_enabled(free, egui::Button::new(label)).clicked() {
+                asked.page = true;
+            }
+        }
         ui.add_space(12.0);
         let version_label = ui.label(RichText::new(t.cw_version).color(colors.text_muted));
         let field = ui

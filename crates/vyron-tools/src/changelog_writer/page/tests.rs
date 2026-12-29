@@ -1,0 +1,239 @@
+//! The page of a release, from the window to a fake GitHub.
+
+use super::super::ChangelogState;
+use super::super::release::tests::{DAY, button, ends, prepared, said};
+use super::super::tests::git;
+use crate::fake_forge::{self, Asked, Reply, secret};
+use crate::stage::{Folder, Stage};
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use vyron_core::log::Level;
+use vyron_forge::{Kind, Token};
+use vyron_panel::icons;
+use vyron_panel::servers::Server;
+
+/// A GitHub with the project of Nora.
+struct Hub {
+    server: fake_forge::Server,
+    /// Whether it has the tag.
+    tag: Arc<AtomicBool>,
+    /// Whether the release has its page.
+    page: Arc<AtomicBool>,
+    /// Whether it takes a new page.
+    takes: Arc<AtomicBool>,
+}
+
+fn hub() -> Hub {
+    let new = |yes| Arc::new(AtomicBool::new(yes));
+    let (tag, page, takes) = (new(true), new(false), new(true));
+    let all = (Arc::clone(&tag), Arc::clone(&page), Arc::clone(&takes));
+    let server = fake_forge::Server::new(move |asked| {
+        let is = |one: &AtomicBool| one.load(Ordering::SeqCst);
+        let host = asked.header("host").unwrap();
+        let shown = json!({"html_url": format!("http://{host}/nora/shop/releases/v1.3.0")});
+        let end = asked.path.split("/repos/nora/shop").nth(1).unwrap();
+        match end {
+            "/releases" if asked.head.starts_with("POST ") => {
+                if !is(&all.2) {
+                    return Reply::new(403, r#"{"message": "no"}"#);
+                }
+                all.1.store(true, Ordering::SeqCst);
+                Reply::new(201, shown.to_string())
+            }
+            "" => Reply::new(200, "{}"),
+            "/git/ref/tags/v1.3.0" if is(&all.0) => Reply::new(200, "{}"),
+            "/releases/tags/v1.3.0" if is(&all.1) => Reply::new(200, shown.to_string()),
+            _ => Reply::new(404, r#"{"message": "Not Found"}"#),
+        }
+    });
+    Hub {
+        server,
+        tag,
+        page,
+        takes,
+    }
+}
+
+impl Hub {
+    fn seen_by(&self, login: Option<&str>) -> Server {
+        let signed = login.is_some();
+        Server {
+            kind: Some(Kind::GitHub),
+            address: self.server.address(),
+            path: "nora/shop".into(),
+            login: login.map(str::to_owned),
+            token: Arc::new(move || Ok(signed.then(|| Token::new(&secret()).unwrap()))),
+        }
+    }
+
+    fn posts(&self) -> Vec<Asked> {
+        let seen = self.server.seen().into_iter();
+        seen.filter(|asked| asked.head.starts_with("POST "))
+            .collect()
+    }
+}
+
+/// The release made and sent, by the account `login`.
+fn sent(hub: &Hub, login: Option<&str>) -> (Folder, Folder, Stage<ChangelogState>) {
+    let (folder, there, mut stage) = prepared(|_| {});
+    stage.host().server = Some(hub.seen_by(login));
+    stage.click("Commit and tag");
+    ends(&mut stage);
+    stage.assert_hides(&["Page of the release"]);
+    stage.click("Send the branch and the tag…");
+    stage.click(&button(icons::SEND, "Send"));
+    ends(&mut stage);
+    (folder, there, stage)
+}
+
+fn looks(stage: &mut Stage<ChangelogState>) {
+    stage.click("Page of the release on");
+    ends(stage);
+}
+
+#[test]
+fn the_page_is_made_after_a_yes_with_the_notes_of_the_project() {
+    let hub = hub();
+    let (folder, _there, mut stage) = sent(&hub, Some("nora"));
+    // Nothing is asked to the server before the person wants to see.
+    assert!(hub.server.seen().is_empty());
+    let notes = folder.0.join("CHANGELOG.md");
+    let text = std::fs::read_to_string(&notes).unwrap();
+    std::fs::write(
+        &notes,
+        text.replace("### Added", "Said by Nora.\n\n### Added"),
+    )
+    .unwrap();
+    looks(&mut stage);
+    stage.assert_shows(&[
+        // With its port: another server may be on the same computer.
+        &format!(
+            "Make the page of v1.3.0 for nora/shop on {}, with",
+            hub.server.origin.trim_start_matches("http://")
+        ),
+        "with the account nora?",
+        "Said by Nora.",
+    ]);
+    stage.click("Cancel");
+    assert!(hub.posts().is_empty());
+    looks(&mut stage);
+    stage.click(&button(icons::GLOBE, "Make the page"));
+    ends(&mut stage);
+    stage.assert_shows(&["The page of v1.3.0 is on 127.0.0.1", "Open the page"]);
+    let posts = hub.posts();
+    let [post] = &posts[..] else {
+        panic!("{posts:?}")
+    };
+    let body: Value = serde_json::from_str(&post.body).unwrap();
+    assert_eq!(
+        (&body["tag_name"], &body["name"]),
+        (&json!("v1.3.0"), &json!("Version 1.3.0"))
+    );
+    assert_eq!(body["prerelease"], json!(false));
+    let sent = body["body"].as_str().unwrap();
+    assert!(sent.starts_with("Said by Nora.\n\n### Added"), "{sent}");
+    assert_eq!(stage.host().said.last().unwrap().0, Level::Info);
+    // From the notes too, where there is no new commit.
+    stage.click("Back to the notes");
+    stage.click("Page of v1.3.0…");
+    ends(&mut stage);
+    stage.draw();
+    ends(&mut stage);
+    stage.assert_shows(&["v1.3.0 has its page on 127.0.0.1"]);
+    stage.assert_hides(&["choose another number"]);
+    assert_eq!(hub.posts().len(), 1);
+}
+
+/// The server would make it on another commit: the tag goes first.
+#[test]
+fn a_tag_that_the_server_has_not_is_sent_first() {
+    let hub = hub();
+    hub.tag.store(false, Ordering::SeqCst);
+    let (folder, there, mut stage) = prepared(|_| {});
+    git(&folder.0, DAY, &["tag", "v1.3.0"]);
+    stage.click("Back to the notes");
+    stage.host().server = Some(hub.seen_by(Some("nora")));
+    stage.view().version = "v1.3.0".into();
+    stage.click("Prepare the release…");
+    ends(&mut stage);
+    stage.assert_hides(&["Send the branch and the tag…"]);
+    looks(&mut stage);
+    stage.assert_shows(&["The tag v1.3.0 is not on 127.0.0.1"]);
+    stage.assert_hides(&["Make the page"]);
+    stage.click("Send the branch and the tag…");
+    stage.click(&button(icons::SEND, "Send"));
+    ends(&mut stage);
+    let refs = ["for-each-ref", "--format=%(refname)"];
+    assert_eq!(said(&there.0, &refs), "refs/heads/main\nrefs/tags/v1.3.0");
+    hub.tag.store(true, Ordering::SeqCst);
+    looks(&mut stage);
+    stage.assert_shows(&["Make the page of v1.3.0", "says nothing of v1.3.0"]);
+    assert!(hub.posts().is_empty());
+}
+
+#[test]
+fn without_an_account_the_page_waits_for_one() {
+    let hub = hub();
+    let (_folder, _there, mut stage) = sent(&hub, None);
+    looks(&mut stage);
+    stage.assert_shows(&["It takes an account on 127.0.0.1"]);
+    stage.assert_hides(&["Make the page"]);
+    stage.click("Connect an account");
+    assert_eq!(stage.host().connected.len(), 1);
+    // Another account sees another page.
+    stage.host().server = Some(hub.seen_by(Some("nora")));
+    stage.draw();
+    stage.assert_hides(&["It takes an account"]);
+    looks(&mut stage);
+    stage.assert_shows(&["with the account nora?"]);
+}
+
+#[test]
+fn a_refusal_is_said_and_nothing_is_tried_again_alone() {
+    let hub = hub();
+    hub.takes.store(false, Ordering::SeqCst);
+    let (_folder, _there, mut stage) = sent(&hub, Some("nora"));
+    looks(&mut stage);
+    stage.click(&button(icons::GLOBE, "Make the page"));
+    ends(&mut stage);
+    stage.assert_shows(&["Contents: Read and write", "Page of the release on"]);
+    assert_eq!(stage.host().said.last().unwrap().0, Level::Error);
+    // Someone else made it meanwhile.
+    hub.page.store(true, Ordering::SeqCst);
+    looks(&mut stage);
+    stage.assert_shows(&["v1.3.0 has its page on 127.0.0.1"]);
+    assert_eq!(hub.posts().len(), 1);
+}
+
+/// Bitbucket and the like have no page for a release.
+#[test]
+fn a_service_without_such_pages_is_offered_none() {
+    let hub = hub();
+    let (_folder, _there, mut stage) = sent(&hub, Some("nora"));
+    let mut server = hub.seen_by(Some("nora"));
+    server.kind = Some(Kind::Bitbucket);
+    stage.host().server = Some(server);
+    stage.draw();
+    stage.assert_shows(&["v1.3.0 is sent"]);
+    stage.assert_hides(&["Page of the release"]);
+    stage.click("Back to the notes");
+    stage.click("Page of v1.3.0…");
+    ends(&mut stage);
+    stage.assert_shows(&["This project is not on a server where VYRON can show releases"]);
+    assert!(hub.server.seen().is_empty());
+    // A server of one's own, before its account.
+    let mut server = hub.seen_by(None);
+    server.kind = None;
+    stage.host().server = Some(server);
+    stage.draw();
+    stage.assert_shows(&["VYRON does not know what software runs 127.0.0.1"]);
+    stage.assert_hides(&["This project is not on a server"]);
+    stage.click("Connect an account");
+    assert_eq!(stage.host().connected.len(), 1);
+    // The page is looked at as soon as there is one.
+    stage.host().server = Some(hub.seen_by(Some("nora")));
+    stage.draw();
+    ends(&mut stage);
+    stage.assert_shows(&["with the account nora?"]);
+}

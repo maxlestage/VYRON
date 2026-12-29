@@ -184,7 +184,7 @@ pub fn is_going(run: &Run) -> bool {
 }
 
 /// The sentence of a fault met with this server.
-fn refused(fault: &Fault, server: &Server, t: &'static Strings) -> Refused {
+pub(crate) fn refused(fault: &Fault, server: &Server, t: &'static Strings) -> Refused {
     let host = server.address.host();
     let hidden = matches!(
         fault,
@@ -206,6 +206,18 @@ fn refused(fault: &Fault, server: &Server, t: &'static Strings) -> Refused {
     }
 }
 
+/// The sentence of what keeps from asking this server.
+pub(crate) fn unreached(why: NoConnector, server: &Server, t: &'static Strings) -> Refused {
+    match why {
+        NoConnector::Token(text) => Refused {
+            text,
+            sign_in: true,
+        },
+        NoConnector::Fault(fault) => refused(&fault, server, t),
+        NoConnector::NotFollowed => refused(&Fault::NotFound, server, t),
+    }
+}
+
 /// Does `ask` with the connector there is, or with a new one.
 pub(super) fn with<T>(
     server: &Server,
@@ -215,17 +227,7 @@ pub(super) fn with<T>(
 ) -> Found<T> {
     let connector = match known.map_or_else(|| server.connector(), Ok) {
         Ok(connector) => connector,
-        Err(why) => {
-            let no = match why {
-                NoConnector::Token(text) => Refused {
-                    text,
-                    sign_in: true,
-                },
-                NoConnector::Fault(fault) => refused(&fault, server, t),
-                NoConnector::NotFollowed => refused(&Fault::NotFound, server, t),
-            };
-            return (None, Err(no));
-        }
+        Err(why) => return (None, Err(unreached(why, server, t))),
     };
     match ask(&*connector) {
         Ok(found) => (Some(connector), Ok(found)),

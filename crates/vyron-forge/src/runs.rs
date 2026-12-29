@@ -7,8 +7,8 @@
 //!
 //! The rules of this crate hold here too, with two exceptions, both here:
 //!
-//! - [`Connector::again`] is the one question that changes something on a
-//!   server. It is sent once, whatever happens;
+//! - [`Connector::again`] is the one question here that changes something on
+//!   a server. It is sent once, whatever happens;
 //! - GitHub keeps the logs on another server, and answers with its address:
 //!   [`Api::text`](crate::http::Api) goes there without the token.
 //!
@@ -177,10 +177,7 @@ pub fn follow(
     path: &str,
     token: Option<&Token>,
 ) -> Result<Option<Arc<dyn Connector>>, Fault> {
-    let parts: Vec<&str> = path.split('/').collect();
-    let whole = !parts.iter().any(|part| matches!(*part, "" | "." | ".."));
-    // Only GitLab puts a group in another one.
-    if !followed(kind) || !whole || parts.len() < 2 || parts.len() > 2 && kind != Kind::GitLab {
+    if !followed(kind) || !crate::is_a_project(kind, path) {
         return Ok(None);
     }
     let api = match token {
@@ -197,7 +194,7 @@ pub fn follow(
 
 /// A page the server gives for one of its things, when it is under its own
 /// address: it is opened in a browser as if VYRON knew it.
-fn page(address: &Address, said: Option<String>) -> Option<String> {
+pub(crate) fn page(address: &Address, said: Option<String>) -> Option<String> {
     let under = format!("{}/", address.web());
     said.filter(|page| page.starts_with(&under) && page.bytes().all(|b| b.is_ascii_graphic()))
 }

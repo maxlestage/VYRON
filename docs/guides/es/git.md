@@ -42,6 +42,7 @@ Un clic en la rama de la barra de estado lista las ramas; escribe un nombre nuev
 - **Los archivos**: VYRON muestra los que dicen la versión (`Cargo.toml`, `package.json`, `pyproject.toml`…) y los que cambian con ellos, como `Cargo.lock`. Marca los que toman el nuevo número; un archivo de otro número se queda como está.
 - **Confirmar y etiquetar**: el número, las notas en `CHANGELOG.md`, un commit de esos archivos solamente y luego la etiqueta. Tus otros cambios quedan aparte. *Solo cambiar los archivos* se detiene antes de Git.
 - **Enviar**: nada sale sin tu sí. VYRON dice la rama, la etiqueta y adónde van; las dos salen juntas, o ninguna.
+- **La página de la versión**: una vez enviada la etiqueta, *Página de la versión en…* mira lo que hay en GitHub, GitLab, Gitea o Forgejo. Si aún no hay página, VYRON muestra el título, las notas leídas en `CHANGELOG.md`, el proyecto y tu cuenta, y la crea después de tu sí. *Página de v1.2.0…*, junto a la etiqueta elegida, también lleva ahí para una versión ya hecha. Si la etiqueta no está en el servidor, VYRON propone enviarla antes: sin ella, el sitio pondría otra, en el lugar equivocado.
 
 VYRON se detiene si la etiqueta ya existe, o si uno de esos archivos tiene cambios que aún no has confirmado.
 
@@ -70,7 +71,7 @@ Para abrir un proyecto por su dirección, VYRON usa lo que Git ya usa, o un toke
 | Servidor | Permisos del token |
 | --- | --- |
 | GitHub | *Fine-grained token*, los proyectos que VYRON puede ver, *Contents* en lectura y escritura; *Metadata* en lectura viene con él (*Workflows* también para cambiar los archivos de GitHub Actions; *Actions* en lectura para seguir la CI de un proyecto privado, en escritura para volver a lanzarla) |
-| GitLab | `read_api` y `write_repository` (`read_api` y `read_repository` para solo leer); `write_repository` solo abre un proyecto por su dirección, pero no permite ver la lista; `api` para volver a lanzar la CI |
+| GitLab | `read_api` y `write_repository` (`read_api` y `read_repository` para solo leer); `write_repository` solo abre un proyecto por su dirección, pero no permite ver la lista; `api` para volver a lanzar la CI o crear la página de una versión |
 | Gitea, Forgejo | `read:user` y `write:repository` (`read:user` y `read:repository` para solo leer) |
 | Bitbucket (bitbucket.org) | un token de API *with scopes*, para la aplicación Bitbucket: `read:user:bitbucket`, `read:workspace:bitbucket`, `read:repository:bitbucket` y `write:repository:bitbucket` (sin el último para solo leer). Una contraseña de aplicación no sirve |
 | Bitbucket Data Center | *HTTP access token* de tu cuenta: *Project read* y *Repository write* (*Project read* y *Repository read* para solo leer) |
