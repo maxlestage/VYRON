@@ -8,12 +8,15 @@
 //! dependencies, and nothing else, to those services. [`sbom`] writes them
 //! as a software bill of materials (CycloneDX).
 
+pub mod licence;
 pub mod sbom;
 pub mod scan;
 pub mod version;
+pub mod whole;
 
 pub use scan::scan;
 pub use version::{Behind, Version, behind};
+pub use whole::{Kept, Part, Whole, whole};
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -91,6 +94,11 @@ impl Dependency {
         self.resolved.as_deref().unwrap_or(&self.wanted)
     }
 
+    /// The version used, when it is known.
+    pub fn used(&self) -> Option<Used> {
+        Some(used(self.ecosystem, &self.name, self.resolved.as_ref()?))
+    }
+
     /// How it is known online.
     pub fn key(&self) -> (Ecosystem, String) {
         (self.ecosystem, self.name.clone())
@@ -165,6 +173,34 @@ impl Default for Sources {
     }
 }
 
+/// A version of a package: what OSV is asked about.
+pub type Used = (Ecosystem, String, String);
+
+/// A name as its registry compares it: for PyPI, `Web_Kit` is `web-kit`.
+pub(crate) fn same_name(ecosystem: Ecosystem, name: &str) -> String {
+    match ecosystem {
+        Ecosystem::PyPI => scan::normalize(name),
+        _ => name.to_owned(),
+    }
+}
+
+/// A version of a package, whatever the way its name is written.
+pub fn used(ecosystem: Ecosystem, name: &str, version: &str) -> Used {
+    (ecosystem, same_name(ecosystem, name), version.to_owned())
+}
+
+/// The versions used by a project, each once: those of the dependencies its
+/// manifests name, then those of the other packages it is made of.
+pub fn all_used(deps: &[Dependency], whole: &Whole) -> Vec<Used> {
+    let mut seen = HashSet::new();
+    deps.iter()
+        .filter(|d| d.ecosystem.is_checked())
+        .filter_map(Dependency::used)
+        .chain(whole.others(deps).filter_map(|i| whole.parts[i].used()))
+        .filter(|k| seen.insert(k.clone()))
+        .collect()
+}
+
 /// What the check found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Findings {
@@ -172,6 +208,9 @@ pub struct Findings {
     pub latest: HashMap<(Ecosystem, String), String>,
     /// The vulnerabilities of each (ecosystem, name, version used).
     pub advisories: HashMap<(Ecosystem, String, String), Vec<Advisory>>,
+    /// What OSV says of the versions used that is no vulnerability: nobody
+    /// maintains the package any more.
+    pub unmaintained: HashMap<Used, Vec<Advisory>>,
     /// Whether OSV answered about every version used: if not, no advisory
     /// does not mean no vulnerability.
     pub vulnerabilities_checked: bool,
@@ -185,13 +224,36 @@ pub struct Findings {
 impl Findings {
     /// The vulnerabilities of a dependency.
     pub fn advisories_of(&self, d: &Dependency) -> &[Advisory] {
-        d.resolved
-            .as_ref()
-            .and_then(|v| {
-                self.advisories
-                    .get(&(d.ecosystem, d.name.clone(), v.clone()))
-            })
+        self.of(d.used())
+    }
+
+    /// The vulnerabilities of a package the project is made of.
+    pub fn advisories_in(&self, part: &Part) -> &[Advisory] {
+        self.of(part.used())
+    }
+
+    fn of(&self, used: Option<Used>) -> &[Advisory] {
+        used.and_then(|k| self.advisories.get(&k))
             .map_or(&[], Vec::as_slice)
+    }
+
+    /// What says that nobody maintains a version of a package any more.
+    pub fn unmaintained_of(&self, used: Option<Used>) -> &[Advisory] {
+        used.and_then(|k| self.unmaintained.get(&k))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// The packages with a known vulnerability that no manifest names, with
+    /// their place in the project.
+    pub fn flawed_others<'a>(
+        &'a self,
+        deps: &[Dependency],
+        whole: &'a Whole,
+    ) -> impl Iterator<Item = (usize, &'a Part)> {
+        whole
+            .others(deps)
+            .map(|i| (i, &whole.parts[i]))
+            .filter(|(_, part)| !self.advisories_in(part).is_empty())
     }
 
     /// The latest version of a dependency, when known.
@@ -327,6 +389,19 @@ fn each<T: Sync, R: Send>(
         .collect()
 }
 
+/// Whether OSV's entry only tells that a package is not maintained any
+/// more, or something as harmless to know: RustSec lists that too.
+fn is_a_notice(v: &serde_json::Value) -> bool {
+    let affected = v.get("affected").and_then(|a| a.as_array());
+    let mut said = affected.into_iter().flatten().map(|a| {
+        a.get("database_specific")
+            .and_then(|d| d.get("informational"))
+            .and_then(|i| i.as_str())
+    });
+    let first = said.next().flatten();
+    matches!(first, Some("unmaintained" | "notice")) && said.all(|s| s == first)
+}
+
 /// The details of a vulnerability: its summary, severity and fixes for
 /// one package.
 fn advisory(v: &serde_json::Value, eco: Ecosystem, name: &str) -> Advisory {
@@ -359,7 +434,10 @@ fn advisory(v: &serde_json::Value, eco: Ecosystem, name: &str) -> Advisory {
         .flatten()
     {
         let package = affected.get("package");
-        let same = package.and_then(|p| p.get("name")).and_then(|n| n.as_str()) == Some(name)
+        let same = package
+            .and_then(|p| p.get("name"))
+            .and_then(|n| n.as_str())
+            .is_some_and(|n| same_name(eco, n) == same_name(eco, name))
             && package
                 .and_then(|p| p.get("ecosystem"))
                 .and_then(|e| e.as_str())
@@ -452,10 +530,17 @@ fn merge(mut list: Vec<Advisory>) -> Vec<Advisory> {
 }
 
 /// Checks the dependencies online: their latest versions, and the known
-/// vulnerabilities of the versions used. Blocks: run it on a thread.
-pub fn check(deps: &[Dependency], sources: &Sources, cancel: &AtomicBool) -> Findings {
+/// vulnerabilities of the versions used, those of the packages they bring
+/// (`whole`) included. Blocks: run it on a thread.
+pub fn check(
+    deps: &[Dependency],
+    whole: &Whole,
+    sources: &Sources,
+    cancel: &AtomicBool,
+) -> Findings {
     let agent = agent();
     let mut findings = Findings::default();
+    let used = all_used(deps, whole);
     let deps: Vec<&Dependency> = deps.iter().filter(|d| d.ecosystem.is_checked()).collect();
     // Each package once.
     let mut seen = HashSet::new();
@@ -476,12 +561,6 @@ pub fn check(deps: &[Dependency], sources: &Sources, cancel: &AtomicBool) -> Fin
         }
     }
     // The versions used, each once, asked to OSV in one request.
-    let mut seen = HashSet::new();
-    let used: Vec<(Ecosystem, String, String)> = deps
-        .iter()
-        .filter_map(|d| Some((d.ecosystem, d.name.clone(), d.resolved.clone()?)))
-        .filter(|k| seen.insert(k.clone()))
-        .collect();
     if used.is_empty() || cancel.load(Ordering::Relaxed) {
         return findings;
     }
@@ -561,20 +640,30 @@ pub fn check(deps: &[Dependency], sources: &Sources, cancel: &AtomicBool) -> Fin
         if ids.is_empty() {
             continue;
         }
-        let list = ids
+        let (notices, ids): (Vec<_>, Vec<_>) = ids
             .iter()
-            .map(|id| match details.get(id) {
-                Some(v) => advisory(v, key.0, &key.1),
-                None => Advisory {
-                    id: id.clone(),
-                    summary: String::new(),
-                    severity: None,
-                    fixed: Vec::new(),
-                    aliases: Vec::new(),
-                },
-            })
-            .collect();
-        findings.advisories.insert(key, merge(list));
+            .partition(|id| details.get(*id).is_some_and(is_a_notice));
+        let read = |ids: Vec<&String>| {
+            ids.into_iter()
+                .map(|id| match details.get(id) {
+                    Some(v) => advisory(v, key.0, &key.1),
+                    None => Advisory {
+                        id: id.clone(),
+                        summary: String::new(),
+                        severity: None,
+                        fixed: Vec::new(),
+                        aliases: Vec::new(),
+                    },
+                })
+                .collect::<Vec<_>>()
+        };
+        let (notices, flaws) = (merge(read(notices)), merge(read(ids)));
+        if !notices.is_empty() {
+            findings.unmaintained.insert(key.clone(), notices);
+        }
+        if !flaws.is_empty() {
+            findings.advisories.insert(key, flaws);
+        }
     }
     findings
 }
@@ -712,7 +801,7 @@ mod tests {
             dep(Ecosystem::Cargo, "serde", Some("1.0.200")),
             dep(Ecosystem::Cargo, "nowhere", None),
         ];
-        let f = check(&deps, &sources, &AtomicBool::new(false));
+        let f = check(&deps, &Whole::default(), &sources, &AtomicBool::new(false));
         assert_eq!(f.latest_of(&deps[0]), Some("1.0.228"));
         assert_eq!(f.latest_of(&deps[1]), Some("2.32.3"));
         assert_eq!(f.latest_of(&deps[2]), Some("22.10.1"));
@@ -750,6 +839,76 @@ mod tests {
         assert!(!batch.contains("@types/node"), "no version used, no query");
     }
 
+    /// The packages the dependencies bring are asked about too, not those
+    /// taken from an address: their names may be private.
+    #[test]
+    fn what_the_dependencies_bring_is_checked_too() {
+        let (address, seen) = server();
+        let sources = Sources {
+            pypi: format!("{address}/pypi"),
+            osv: format!("{address}/osv"),
+            ..Sources::default()
+        };
+        let part = |name: &str, version: &str, origin: Option<&str>| Part {
+            ecosystem: Ecosystem::PyPI,
+            name: name.into(),
+            version: Some(version.into()),
+            wanted: None,
+            dev: false,
+            file: PathBuf::new(),
+            licence: None,
+            digest: None,
+            origin: origin.map(str::to_owned),
+            brings: Vec::new(),
+        };
+        let deps = [dep(Ecosystem::PyPI, "Web_Kit", Some("1.0"))];
+        let whole = Whole {
+            parts: vec![
+                part("web-kit", "1.0", None),
+                part("requests", "2.31.0", None),
+                part("leaf", "3.0", None),
+                part("ours", "0.1", Some("https://example.com/ours")),
+            ],
+            short: Vec::new(),
+        };
+        let f = check(&deps, &whole, &sources, &AtomicBool::new(false));
+        assert!(f.vulnerabilities_checked, "{:?}", f.errors);
+        let flawed: Vec<usize> = f.flawed_others(&deps, &whole).map(|(i, _)| i).collect();
+        assert_eq!(flawed, [1]);
+        assert_eq!(f.advisories_in(&whole.parts[1])[0].fixed, ["2.32.0"]);
+        assert!(f.advisories_of(&deps[0]).is_empty());
+        let seen = seen.lock().unwrap();
+        let batch = seen
+            .iter()
+            .find(|s| s.starts_with("/osv/querybatch"))
+            .unwrap();
+        assert_eq!(batch.matches("web-kit").count(), 1, "{batch}");
+        assert!(!batch.contains("ours"), "{batch}");
+        // Only the packages named are looked for in their registry.
+        assert!(!seen.iter().any(|s| s.starts_with("/pypi/leaf")));
+    }
+
+    /// RustSec lists the packages nobody maintains with the flaws: it is
+    /// good to know, and no flaw.
+    #[test]
+    fn a_package_nobody_maintains_is_no_vulnerability() {
+        let entry = |said: &[serde_json::Value]| {
+            let affected: Vec<_> = said
+                .iter()
+                .map(|s| serde_json::json!({ "database_specific": { "informational": s } }))
+                .collect();
+            serde_json::json!({ "id": "RUSTSEC-0000-0001", "affected": affected })
+        };
+        let none = serde_json::Value::Null;
+        assert!(is_a_notice(&entry(&["unmaintained".into()])));
+        assert!(is_a_notice(&entry(&["notice".into(), "notice".into()])));
+        assert!(!is_a_notice(&entry(&["unsound".into()])));
+        assert!(!is_a_notice(&entry(std::slice::from_ref(&none))));
+        assert!(!is_a_notice(&entry(&["unmaintained".into(), none])));
+        assert!(!is_a_notice(&entry(&[])));
+        assert!(!is_a_notice(&serde_json::json!({})));
+    }
+
     #[test]
     fn vulnerabilities_nobody_answered_about_are_not_said_checked() {
         let (address, _) = server();
@@ -761,13 +920,13 @@ mod tests {
                 ..Sources::default()
             };
             let deps = [dep(Ecosystem::Cargo, "serde", Some("1.0.200"))];
-            let f = check(&deps, &sources, &AtomicBool::new(false));
+            let f = check(&deps, &Whole::default(), &sources, &AtomicBool::new(false));
             assert_eq!(f.latest_of(&deps[0]), Some("1.0.228"));
             assert!(!f.vulnerabilities_checked, "{osv}");
             assert_eq!(f.errors.len(), 1, "{osv}: {:?}", f.errors);
             // Without a version used, there is nothing to ask.
             let deps = [dep(Ecosystem::Cargo, "serde", None)];
-            let f = check(&deps, &sources, &AtomicBool::new(false));
+            let f = check(&deps, &Whole::default(), &sources, &AtomicBool::new(false));
             assert!(!f.vulnerabilities_checked && f.errors.is_empty());
         }
     }
@@ -779,7 +938,7 @@ mod tests {
             crates: "http://127.0.0.1:9/never".into(),
             ..Sources::default()
         };
-        let f = check(&deps, &sources, &AtomicBool::new(true));
+        let f = check(&deps, &Whole::default(), &sources, &AtomicBool::new(true));
         assert!(f.latest.is_empty() && f.advisories.is_empty());
         assert_eq!(
             go_escape("github.com/BurntSushi/toml"),

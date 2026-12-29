@@ -1,22 +1,31 @@
 //! The software bill of materials of a project, in CycloneDX 1.6: every
-//! dependency with its package URL, and the known vulnerabilities found
-//! by the last check, with their fix. Read by Dependency-Track, GitHub,
+//! package it is made of with its package URL, its licence, and those it
+//! brings, and the known vulnerabilities found by the last check, with
+//! their fix. Read by Dependency-Track, GitHub,
 //! GitLab, Grype and the other tools of the supply chain.
 
-use crate::{Dependency, Ecosystem, Findings};
+use crate::licence::Licence;
+use crate::{Dependency, Ecosystem, Findings, Part, Whole};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 
 /// A version a package URL can carry: `1.2.3` for `^1.2.3`, nothing for
-/// `*` or a range.
-fn plain_version(d: &Dependency) -> Option<String> {
-    if let Some(v) = &d.resolved {
+/// `*` or a range. Go keeps the `v` of its versions.
+fn plain_version(
+    ecosystem: Ecosystem,
+    resolved: Option<&str>,
+    wanted: Option<&str>,
+) -> Option<String> {
+    if ecosystem == Ecosystem::Go {
+        return resolved.or(wanted).map(str::to_owned);
+    }
+    if let Some(v) = resolved {
         return Some(v.trim_start_matches('v').to_owned());
     }
-    let v = d
-        .wanted
+    let v = wanted?
         .trim()
         .trim_start_matches(['^', '~', '=', 'v', ' '])
         .to_owned();
@@ -41,24 +50,70 @@ fn escape(s: &str) -> String {
 
 /// The package URL of a dependency: `pkg:cargo/serde@1.0.228`.
 pub fn purl(d: &Dependency) -> String {
-    let (kind, name) = match d.ecosystem {
-        Ecosystem::Cargo => ("cargo", escape(&d.name)),
+    let version = plain_version(d.ecosystem, d.resolved.as_deref(), Some(&d.wanted));
+    url(d.ecosystem, &d.name, version.as_deref())
+}
+
+/// That of a package the project is made of: from Git, it says where.
+fn purl_of(part: &Part) -> String {
+    let version = version_of(part);
+    let url = url(part.ecosystem, &part.name, version.as_deref());
+    match &part.origin {
+        Some(origin) => {
+            let origin = origin.strip_prefix("git+").unwrap_or(origin);
+            let kept = |b: u8| b.is_ascii_alphanumeric() || b"-_.~/:".contains(&b);
+            let origin: String = origin
+                .bytes()
+                .map(|b| match kept(b) {
+                    true => (b as char).to_string(),
+                    false => format!("%{b:02X}"),
+                })
+                .collect();
+            format!("{url}?vcs_url=git%2B{origin}")
+        }
+        None => url,
+    }
+}
+
+fn version_of(part: &Part) -> Option<String> {
+    plain_version(
+        part.ecosystem,
+        part.version.as_deref(),
+        part.wanted.as_deref(),
+    )
+}
+
+fn url(ecosystem: Ecosystem, name: &str, version: Option<&str>) -> String {
+    let (kind, name) = match ecosystem {
+        Ecosystem::Cargo => ("cargo", escape(name)),
         Ecosystem::Npm => (
             "npm",
             // `@scope/name`: the scope is the namespace.
-            match d.name.strip_prefix('@').and_then(|n| n.split_once('/')) {
+            match name.strip_prefix('@').and_then(|n| n.split_once('/')) {
                 Some((scope, name)) => format!("%40{}/{}", escape(scope), escape(name)),
-                None => escape(&d.name),
+                None => escape(name),
             },
         ),
-        Ecosystem::PyPI => ("pypi", escape(&d.name.to_lowercase().replace('_', "-"))),
-        Ecosystem::Go => ("golang", escape(&d.name)),
+        Ecosystem::PyPI => ("pypi", escape(&name.to_lowercase().replace('_', "-"))),
+        Ecosystem::Go => ("golang", escape(name)),
         // Rythme has no kind of its own in package URLs.
-        Ecosystem::Rythme => ("generic", escape(&d.name)),
+        Ecosystem::Rythme => ("generic", escape(name)),
     };
-    match plain_version(d) {
-        Some(v) => format!("pkg:{kind}/{name}@{}", escape(&v)),
+    match version {
+        Some(v) => format!("pkg:{kind}/{name}@{}", escape(v)),
         None => format!("pkg:{kind}/{name}"),
+    }
+}
+
+/// A licence, as CycloneDX writes it: one of SPDX, several put together,
+/// or the words of the author.
+fn licence(l: &Licence) -> Value {
+    if !l.known {
+        json!([{"license": {"name": l.text}}])
+    } else if l.text.contains([' ', '+']) || l.text.starts_with("LicenseRef-") {
+        json!([{"expression": l.text}])
+    } else {
+        json!([{"license": {"id": l.text}}])
     }
 }
 
@@ -86,46 +141,73 @@ fn serial(text: &str) -> String {
 pub fn cyclonedx(
     project: &str,
     root: &Path,
-    deps: &[Dependency],
+    whole: &Whole,
     findings: Option<&Findings>,
     timestamp: &str,
     tool_version: &str,
 ) -> String {
     let mut components: Vec<Value> = Vec::new();
-    let mut refs: Vec<String> = Vec::new();
+    let refs: Vec<String> = whole.parts.iter().map(purl_of).collect();
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut links: Vec<Value> = Vec::new();
     let mut vulnerabilities: Vec<Value> = Vec::new();
-    for d in deps {
-        let reference = purl(d);
-        if refs.contains(&reference) {
+    let named = |i: &usize| whole.parts[*i].wanted.is_some();
+    let of = |list: &mut dyn Iterator<Item = usize>| {
+        let mut list: Vec<&str> = list.map(|i| refs[i].as_str()).collect();
+        list.sort_unstable();
+        list.dedup();
+        list.into_iter().map(str::to_owned).collect::<Vec<_>>()
+    };
+    links.push(json!({
+        "ref": "project",
+        "dependsOn": of(&mut (0..whole.parts.len()).filter(named)),
+    }));
+    for (part, reference) in whole.parts.iter().zip(&refs) {
+        if !seen.insert(reference) {
             continue;
         }
-        refs.push(reference.clone());
-        let manifest = d
-            .manifest
+        let file = part
+            .file
             .strip_prefix(root)
-            .unwrap_or(&d.manifest)
+            .unwrap_or(&part.file)
             .to_string_lossy()
             .replace('\\', "/");
+        let mut properties = vec![
+            json!({"name": "vyron:ecosystem", "value": part.ecosystem.name()}),
+            json!({"name": "vyron:manifest", "value": file}),
+        ];
+        if let Some(wanted) = &part.wanted {
+            properties.push(json!({"name": "vyron:requested", "value": wanted}));
+        }
         let mut component = json!({
             "type": "library",
             "bom-ref": reference,
-            "name": d.name,
+            "name": part.name,
             "purl": reference,
-            "scope": if d.dev { "optional" } else { "required" },
-            "properties": [
-                {"name": "vyron:ecosystem", "value": d.ecosystem.name()},
-                {"name": "vyron:manifest", "value": manifest},
-                {"name": "vyron:requested", "value": d.wanted},
-            ],
+            "scope": if part.dev { "optional" } else { "required" },
+            "properties": properties,
         });
-        if let Some(v) = plain_version(d) {
+        if let Some(v) = version_of(part) {
             component["version"] = json!(v);
         }
+        if let Some(l) = &part.licence {
+            component["licenses"] = licence(l);
+        }
+        if let Some((algorithm, digest)) = &part.digest {
+            component["hashes"] = json!([{"alg": algorithm, "content": digest}]);
+        }
         components.push(component);
+        // Go does not say who brings whom: nothing is claimed of it.
+        if part.ecosystem != Ecosystem::Go {
+            links.push(json!({
+                "ref": reference,
+                "dependsOn": of(&mut part.brings.iter().copied()),
+            }));
+        }
         let Some(f) = findings else {
             continue;
         };
-        for a in f.advisories_of(d) {
+        for a in f.advisories_in(part) {
             let severity = a
                 .severity
                 .as_deref()
@@ -158,8 +240,8 @@ pub fn cyclonedx(
                         .collect(),
                 );
             }
-            if let Some(fix) = a.fix_for(d.version()) {
-                v["recommendation"] = json!(format!("Upgrade {} to {fix}", d.name));
+            if let Some(fix) = a.fix_for(part.version.as_deref().unwrap_or_default()) {
+                v["recommendation"] = json!(format!("Upgrade {} to {fix}", part.name));
             }
             vulnerabilities.push(v);
         }
@@ -178,7 +260,7 @@ pub fn cyclonedx(
             "component": {"type": "application", "bom-ref": "project", "name": project},
         },
         "components": components,
-        "dependencies": [{"ref": "project", "dependsOn": refs}],
+        "dependencies": links,
     });
     if findings.is_some() {
         bom["vulnerabilities"] = Value::Array(vulnerabilities);
@@ -226,7 +308,7 @@ mod tests {
                 "v1.10.0",
                 None
             )),
-            "pkg:golang/github.com/gin-gonic/gin@1.10.0"
+            "pkg:golang/github.com/gin-gonic/gin@v1.10.0"
         );
     }
 
@@ -237,6 +319,22 @@ mod tests {
         let mut jest = dep(Ecosystem::Npm, "jest", "^29.0.0", None);
         jest.dev = true;
         let deps = vec![lodash.clone(), jest, lodash.clone()];
+        let mut whole = crate::whole(Path::new("/p"), &deps, &crate::Kept::default());
+        assert_eq!(whole.parts.len(), 2, "the same package once");
+        // `jest` brings `chalk`, which the project does not name.
+        let (jest, lodash_at) = (0, 1);
+        whole.parts[lodash_at].licence = Some(Licence::spdx("MIT"));
+        whole.parts[lodash_at].digest = Some(("SHA-256", "ab".repeat(32)));
+        whole.parts[jest].licence = Licence::written("MIT/Apache-2.0");
+        whole.parts.push(Part {
+            name: "chalk".into(),
+            version: Some("5.3.0".into()),
+            wanted: None,
+            licence: Licence::written("Ask Nora Petit"),
+            brings: Vec::new(),
+            ..whole.parts[jest].clone()
+        });
+        whole.parts[jest].brings = vec![2];
         let mut findings = Findings::default();
         findings.advisories.insert(
             (Ecosystem::Npm, "lodash".into(), "4.17.20".into()),
@@ -251,7 +349,7 @@ mod tests {
         let text = cyclonedx(
             "shop",
             Path::new("/p"),
-            &deps,
+            &whole,
             Some(&findings),
             "2026-12-06T10:00:00Z",
             "0.9.0",
@@ -267,17 +365,28 @@ mod tests {
         );
         assert_eq!(bom["serialNumber"].as_str().unwrap().len(), 45);
         let components = bom["components"].as_array().unwrap();
-        assert_eq!(components.len(), 2, "the same package once");
-        assert_eq!(components[0]["purl"], "pkg:npm/lodash@4.17.20");
-        assert_eq!(components[0]["properties"][1]["value"], "web/package.json");
-        assert_eq!(components[1]["scope"], "optional");
+        assert_eq!(components.len(), 3);
+        assert_eq!(components[1]["purl"], "pkg:npm/lodash@4.17.20");
+        assert_eq!(components[1]["properties"][1]["value"], "web/package.json");
+        assert_eq!(components[1]["licenses"][0]["license"]["id"], "MIT");
+        assert_eq!(components[1]["hashes"][0]["alg"], "SHA-256");
+        assert_eq!(components[0]["scope"], "optional");
         assert_eq!(
-            bom["dependencies"][0]["dependsOn"]
-                .as_array()
-                .unwrap()
-                .len(),
-            2
+            components[0]["licenses"][0]["expression"],
+            "MIT OR Apache-2.0"
         );
+        assert_eq!(
+            components[2]["licenses"][0]["license"]["name"],
+            "Ask Nora Petit"
+        );
+        // The project brings the two it names, and one of them the third.
+        let links = &bom["dependencies"];
+        assert_eq!(
+            links[0]["dependsOn"],
+            json!(["pkg:npm/jest@29.0.0", "pkg:npm/lodash@4.17.20"])
+        );
+        assert_eq!(links[1]["ref"], "pkg:npm/jest@29.0.0");
+        assert_eq!(links[1]["dependsOn"], json!(["pkg:npm/chalk@5.3.0"]));
         let v = &bom["vulnerabilities"][0];
         assert_eq!(v["id"], "GHSA-35jh-r3h4-6jhm");
         assert_eq!(v["ratings"][0]["severity"], "high");
@@ -285,7 +394,7 @@ mod tests {
         assert_eq!(v["recommendation"], "Upgrade lodash to 4.17.21");
         assert_eq!(v["references"][0]["id"], "CVE-2021-23337");
         // Without a check, no vulnerabilities are claimed.
-        let bare = cyclonedx("shop", Path::new("/p"), &deps, None, "", "0.9.0");
+        let bare = cyclonedx("shop", Path::new("/p"), &whole, None, "", "0.9.0");
         assert!(!bare.contains("\"vulnerabilities\""));
     }
 }

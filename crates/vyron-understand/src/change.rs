@@ -13,7 +13,7 @@ use crate::graph::Graph;
 use crate::health::{self, DAYS, Found, HOT_COMMITS, Health, Kind, Step};
 use crate::hotspots::{self, FileHeat, Hotspots};
 use crate::knowledge::{self, ALONE, FileKnowledge, Knowledge, MOST_COMMITS};
-use crate::last_check::LastCheck;
+use crate::last_check::{LastCheck, made_of};
 use crate::radar::{self, Radar};
 use crate::test_radar::Run;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -584,9 +584,10 @@ pub fn read(
         (Scope::Branch, None) => {}
     }
 
+    let whole = made_of(root, &dependencies);
     let last = around.last.as_ref();
     let findings = last
-        .and_then(|l| l.read(&dependencies, now))
+        .and_then(|l| l.read(&dependencies, &whole, now))
         .map(|(found, _)| found)
         .or(around.findings);
     let place = Place {
@@ -602,6 +603,7 @@ pub fn read(
         hotspots,
         knowledge,
         dependencies,
+        whole,
         findings,
         runs: around.runs,
     };

@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_deps::{Behind, Dependency, Findings, Sources};
+use vyron_deps::licence::Asks;
+use vyron_deps::{Behind, Dependency, Findings, Sources, Whole};
 use vyron_filesystem::projects::{Known, Project};
 use vyron_panel::chrome::icon_button;
 use vyron_panel::host::Host;
@@ -29,6 +30,8 @@ pub enum Filter {
     Vulnerable,
     /// Those with a newer version.
     Outdated,
+    /// Everything the project is made of, by licence.
+    Licences,
 }
 
 /// The state of a dependency, once checked.
@@ -61,7 +64,7 @@ pub fn state(d: &Dependency, f: &Findings) -> State {
     }
 }
 
-type Checked = (Vec<Dependency>, Findings, Option<Arc<Project>>);
+type Checked = (Vec<Dependency>, Arc<Whole>, Findings, Option<Arc<Project>>);
 
 /// The Dependency Guardian window.
 #[derive(Default)]
@@ -72,6 +75,10 @@ pub struct GuardianState {
     pub root: Option<PathBuf>,
     /// Its dependencies.
     pub deps: Vec<Dependency>,
+    /// Everything the project is made of, once read.
+    pub whole: Option<Arc<Whole>>,
+    /// The reading of it: hundreds of small files.
+    reading: Option<Task<Whole>>,
     /// What the last check found.
     pub findings: Option<Findings>,
     /// When it was checked, in seconds since 1970.
@@ -136,8 +143,20 @@ impl GuardianState {
         self.project = root.as_deref().map(|root| host.project_now(root));
         self.deps = root.as_deref().map(vyron_deps::scan).unwrap_or_default();
         self.root = root;
+        self.read_whole(host);
         self.read = false;
         self.read_last(host);
+    }
+
+    /// Reads everything the project is made of, on a thread.
+    fn read_whole(&mut self, host: &dyn Host) {
+        self.whole = None;
+        self.reading = self.root.clone().map(|root| {
+            let deps = self.deps.clone();
+            Task::spawn("vyron-guardian-whole", &host.repaint(), move |_| {
+                vyron_deps::whole(&root, &deps, &vyron_deps::Kept::here())
+            })
+        });
     }
 
     /// Reads what the last check found, once the project is known.
@@ -150,16 +169,19 @@ impl GuardianState {
         {
             self.project = Some(host.project(root));
             self.deps = vyron_deps::scan(root);
+            self.read_whole(host);
         }
         let Some(last) = self.last_check(host) else {
             return;
         };
         self.read = true;
         // What the last check found is still true. It is read against the
-        // versions used now, but a check without an answer stays shown.
+        // versions used now, but a check without an answer stays shown. What
+        // the dependencies bring counts as soon as it is read.
+        let whole = self.whole.clone().unwrap_or_default();
         let unanswered = |f: &Findings| !f.vulnerabilities_checked && !f.ask_again;
         if !self.findings.as_ref().is_some_and(unanswered)
-            && let Some((mut found, at)) = last.and_then(|l| l.read(&self.deps, now_secs()))
+            && let Some((mut found, at)) = last.and_then(|l| l.read(&self.deps, &whole, now_secs()))
         {
             if let Some(shown) = self.findings.take() {
                 found.errors = shown.errors;
@@ -181,17 +203,24 @@ impl GuardianState {
 
     /// Checks the dependencies online, on a thread.
     pub fn check_dependencies(&mut self, host: &mut dyn Host) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
         if self.checking() || self.deps.is_empty() {
             return;
         }
         let deps = self.deps.clone();
+        let whole = self.whole.clone();
         let sources = self.sources.clone().unwrap_or_default();
         let project = self.project.clone();
         self.checking = Some(Task::spawn("vyron-guardian", &host.repaint(), move |w| {
-            let findings = vyron_deps::check(&deps, &sources, w.stop_flag());
+            let whole = whole.unwrap_or_else(|| {
+                Arc::new(vyron_deps::whole(&root, &deps, &vyron_deps::Kept::here()))
+            });
+            let findings = vyron_deps::check(&deps, &whole, &sources, w.stop_flag());
             // What is found is kept for the project.
             let project = project.and_then(|project| project.wait());
-            (deps, findings, project)
+            (deps, whole, findings, project)
         }));
     }
 
@@ -209,10 +238,11 @@ impl GuardianState {
             self.read_project(host, Some(root.clone()));
         }
         self.read_last(host);
-        self.bill = !self.read;
-        if self.bill {
+        let whole = self.whole.clone().filter(|_| self.read);
+        let Some(whole) = whole else {
+            self.bill = true;
             return;
-        }
+        };
         let g = &*self;
         // Without an answer about them, no vulnerability found means nothing.
         let findings = g.findings.as_ref().filter(|f| f.vulnerabilities_checked);
@@ -226,7 +256,7 @@ impl GuardianState {
         let text = vyron_deps::sbom::cyclonedx(
             &project,
             &root,
-            &g.deps,
+            &whole,
             findings,
             &stamp,
             env!("CARGO_PKG_VERSION"),
@@ -280,15 +310,22 @@ impl GuardianState {
     fn guardian_poll(&mut self, host: &mut dyn Host) {
         let stopped = self.checking.as_ref().is_some_and(Task::stopping);
         // Stopped, it found only a part: the last whole check stays.
-        if let Some((deps, findings, project)) =
+        if let Some((deps, whole, findings, project)) =
             task::take(&mut self.checking, host, |t| t.dg_title)
             && !stopped
         {
             self.read_last(host);
-            self.take_check(host, &deps, findings, project);
+            self.take_check(host, (&deps, &whole), findings, project);
         }
         self.read_last(host);
-        if self.read && std::mem::take(&mut self.bill) {
+        if let Some(whole) = task::take(&mut self.reading, host, |t| t.dg_title) {
+            self.whole = Some(Arc::new(whole));
+            // The last check is looked at again with what the dependencies
+            // bring: it may not have asked about all of it.
+            self.read = false;
+            self.read_last(host);
+        }
+        if self.read && self.whole.is_some() && std::mem::take(&mut self.bill) {
             self.export_sbom(host);
         }
     }
@@ -298,13 +335,13 @@ impl GuardianState {
     fn take_check(
         &mut self,
         host: &dyn Host,
-        deps: &[Dependency],
+        (deps, whole): (&[Dependency], &Whole),
         mut findings: Findings,
         project: Option<Arc<Project>>,
     ) {
         let now = now_secs();
         if let (Some(project), Some(dir)) = (&project, host.kept_file(LAST_CHECKS))
-            && let Err(e) = LastCheck::of_project(&dir, project).keep(deps, &findings, now)
+            && let Err(e) = LastCheck::of_project(&dir, project).keep(deps, whole, &findings, now)
         {
             tracing::warn!("could not keep the check of the dependencies: {e}");
         }
@@ -320,6 +357,7 @@ impl GuardianState {
             && let Some(known) = self.findings.take()
         {
             findings.advisories = known.advisories;
+            findings.unmaintained = known.unmaintained;
         }
         self.findings = Some(findings);
     }
@@ -330,6 +368,8 @@ impl GuardianState {
     /// is kept for it.
     fn forget(&mut self) {
         self.checking = None;
+        self.reading = None;
+        self.whole = None;
         self.root = None;
         self.project = None;
         self.deps.clear();
@@ -486,6 +526,24 @@ fn window(
                         ui.label(RichText::new(t.dg_none).color(colors.text_muted));
                         return;
                     }
+                    // The packages they bring that are vulnerable, and in the
+                    // whole list those nobody maintains any more.
+                    let others: Vec<usize> = match (&g.findings, &g.whole) {
+                        (Some(f), Some(whole)) => {
+                            f.flawed_others(&g.deps, whole).map(|(i, _)| i).collect()
+                        }
+                        _ => Vec::new(),
+                    };
+                    let mut listed = others.clone();
+                    if let (Some(f), Some(whole)) = (&g.findings, &g.whole)
+                        && g.filter == Filter::All
+                    {
+                        let left = |i: &usize| {
+                            !others.contains(i)
+                                && !f.unmaintained_of(whole.parts[*i].used()).is_empty()
+                        };
+                        listed.extend(whole.others(&g.deps).filter(left));
+                    }
                     // Checking, and what it found.
                     ui.horizontal(|ui| {
                         if g.checking() {
@@ -501,19 +559,10 @@ fn window(
                         {
                             check = true;
                         }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .button(format!("{}  {}", icons::SAVE, t.dg_sbom))
-                                .on_hover_text(t.dg_sbom_hint)
-                                .clicked()
-                            {
-                                sbom = true;
-                            }
-                        });
                         if let Some(f) = &g.findings {
                             let count =
                                 |s: State| g.deps.iter().filter(|d| state(d, f) == s).count();
-                            let vulnerable = count(State::Vulnerable);
+                            let vulnerable = count(State::Vulnerable) + others.len();
                             let outdated = count(State::Breaking) + count(State::Update);
                             let fine = count(State::UpToDate);
                             ui.label(
@@ -532,6 +581,15 @@ fn window(
                                     .color(colors.text_muted),
                             );
                         }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .button(format!("{}  {}", icons::SAVE, t.dg_sbom))
+                                .on_hover_text(t.dg_sbom_hint)
+                                .clicked()
+                            {
+                                sbom = true;
+                            }
+                        });
                     });
                     if g.findings.is_none() && !g.checking() {
                         ui.label(
@@ -560,6 +618,7 @@ fn window(
                             (Filter::All, t.dg_all),
                             (Filter::Vulnerable, t.dg_vulnerable),
                             (Filter::Outdated, t.dg_outdated),
+                            (Filter::Licences, t.dg_licences),
                         ] {
                             if ui.selectable_label(g.filter == filter, label).clicked() {
                                 g.filter = filter;
@@ -568,6 +627,15 @@ fn window(
                     });
                     ui.separator();
                     let root = g.root.clone().unwrap_or_default();
+                    if g.filter == Filter::Licences {
+                        match &g.whole {
+                            Some(whole) => licences(ui, whole, &root, t, colors),
+                            None => {
+                                vyron_panel::spinner::spinner(ui);
+                            }
+                        }
+                        return;
+                    }
                     let empty = Findings::default();
                     let f = g.findings.as_ref().unwrap_or(&empty);
                     let filter = g.filter;
@@ -584,6 +652,7 @@ fn window(
                                     Filter::Outdated => {
                                         matches!(s, State::Breaking | State::Update)
                                     }
+                                    Filter::Licences => false,
                                 };
                                 if !shown {
                                     continue;
@@ -600,6 +669,28 @@ fn window(
                                     );
                                 }
                                 row(ui, d, s, f, t, colors, &mut goto, &mut url);
+                            }
+                            // Then those no manifest names, with who brings
+                            // them.
+                            let Some(whole) = &g.whole else {
+                                return;
+                            };
+                            if listed.is_empty() || filter == Filter::Outdated {
+                                return;
+                            }
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(t.dg_others)
+                                    .size(11.5)
+                                    .strong()
+                                    .color(colors.text_muted),
+                            );
+                            for i in listed {
+                                let part = &whole.parts[i];
+                                part_row(ui, whole, i, t, colors);
+                                let version = part.version.as_deref().unwrap_or_default();
+                                flaws(ui, f.advisories_in(part), version, t, colors, &mut url);
+                                unmaintained(ui, f, part.used(), t, colors, &mut url);
                             }
                         });
                 });
@@ -630,6 +721,134 @@ fn window(
         return true;
     }
     false
+}
+
+/// What the licences of a kind ask, in a sentence, and how much it is to be
+/// looked at.
+fn asked(asks: Option<Asks>, t: &'static Strings, colors: &Palette) -> (&'static str, Color32) {
+    match asks {
+        Some(Asks::OverNetwork) => (t.dg_asks_network, colors.warning),
+        Some(Asks::TheWhole) => (t.dg_asks_whole, colors.warning),
+        Some(Asks::ToRead) => (t.dg_asks_reading, colors.warning),
+        None => (t.dg_no_licence, colors.warning),
+        Some(Asks::ItsFiles) => (t.dg_asks_files, colors.info),
+        Some(Asks::Notice) => (t.dg_asks_notice, colors.success),
+    }
+}
+
+/// The most letters of a licence shown on its line.
+const MOST_OF_A_NAME: usize = 70;
+
+/// A choice of licences in the order of the alphabet: `MIT OR Apache-2.0`
+/// and `Apache-2.0 OR MIT` are the same choice. Anything more is left as its
+/// author wrote it.
+fn in_one_order(text: &str) -> String {
+    if text.contains(['(', ',']) || text.contains(" AND ") {
+        return text.to_owned();
+    }
+    let mut choices: Vec<&str> = text.split(" OR ").collect();
+    choices.sort_unstable();
+    choices.join(" OR ")
+}
+
+/// Everything the project is made of, by licence: those that ask the most
+/// first, each with its packages and who brings them.
+fn licences(ui: &mut Ui, whole: &Whole, root: &Path, t: &'static Strings, colors: &Palette) {
+    let small = |text: String| RichText::new(text).size(11.5).color(colors.text_muted);
+    let named = whole.parts.iter().filter(|p| p.wanted.is_some()).count();
+    ui.label(fill(t.dg_whole, &[&whole.parts.len(), &named]));
+    ui.label(small(t.dg_licences_hint.to_owned()));
+    if !whole.short.is_empty() {
+        let files: Vec<String> = whole
+            .short
+            .iter()
+            .map(|f| f.strip_prefix(root).unwrap_or(f).display().to_string())
+            .collect();
+        let text = fill(t.dg_short, &[&files.join(", ")]);
+        ui.label(RichText::new(text).size(11.5).color(colors.warning));
+    }
+    // By what they ask, then by licence.
+    type Group = std::collections::BTreeMap<String, Vec<usize>>;
+    let mut groups: Vec<(Option<Asks>, Group)> = [
+        Some(Asks::OverNetwork),
+        Some(Asks::TheWhole),
+        Some(Asks::ToRead),
+        None,
+        Some(Asks::ItsFiles),
+        Some(Asks::Notice),
+    ]
+    .map(|asks| (asks, Group::new()))
+    .into();
+    for (i, part) in whole.parts.iter().enumerate() {
+        let asks = part.licence.as_ref().map(|l| l.asks());
+        let text = part.licence.as_ref().map_or("", |l| l.text.as_str());
+        let text = in_one_order(text);
+        if let Some((_, group)) = groups.iter_mut().find(|(a, _)| *a == asks) {
+            group.entry(text).or_default().push(i);
+        }
+    }
+    ScrollArea::vertical()
+        .id_salt("vyron-guardian-licences")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for (asks, group) in &groups {
+                if group.is_empty() {
+                    continue;
+                }
+                let (sentence, color) = asked(*asks, t, colors);
+                ui.add_space(8.0);
+                ui.label(RichText::new(sentence).size(12.5).strong().color(color));
+                let mut group: Vec<_> = group.iter().collect();
+                group.sort_by_key(|(_, parts)| std::cmp::Reverse(parts.len()));
+                for (text, parts) in group {
+                    let text = if text.is_empty() { t.dg_unnamed } else { text };
+                    // A name goes on one line: the long ones are whole below.
+                    let short: String = text.chars().take(MOST_OF_A_NAME).collect();
+                    let cut = short.len() < text.len();
+                    let more = if cut { "…" } else { "" };
+                    egui::CollapsingHeader::new(format!("{short}{more}  ·  {}", parts.len()))
+                        .id_salt((text, asks))
+                        .show(ui, |ui| {
+                            if cut {
+                                ui.label(small(text.to_owned()));
+                            }
+                            for i in parts {
+                                part_row(ui, whole, *i, t, colors);
+                            }
+                        });
+                }
+            }
+        });
+}
+
+/// A package the project is made of, and who brings it.
+fn part_row(ui: &mut Ui, whole: &Whole, i: usize, t: &'static Strings, colors: &Palette) {
+    let part = &whole.parts[i];
+    let height = ui.text_style_height(&egui::TextStyle::Body) + 4.0;
+    let (rect, _) =
+        ui.allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::hover());
+    // Thousands of packages may have the same licence.
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let mut ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    let ui = &mut ui;
+    ui.label(RichText::new(&part.name).monospace());
+    let version = part.version.as_deref().unwrap_or("?");
+    ui.label(RichText::new(version).monospace().size(12.0));
+    if part.dev {
+        chip(ui, "dev", colors.text_muted, colors);
+    }
+    let names = whole.brought_by(i);
+    if !names.is_empty() {
+        let text = fill(t.dg_brought, &[&names.join(" → ")]);
+        let text = RichText::new(text).size(11.5).color(colors.text_muted);
+        ui.add(egui::Label::new(text).truncate());
+    }
 }
 
 /// A dependency: its name, its versions, its state, and its
@@ -691,7 +910,45 @@ fn row(
             },
         );
     });
-    for a in f.advisories_of(d) {
+    flaws(ui, f.advisories_of(d), d.version(), t, colors, url);
+    unmaintained(ui, f, d.used(), t, colors, url);
+}
+
+/// That nobody maintains a package any more, and where it is said.
+fn unmaintained(
+    ui: &mut Ui,
+    f: &Findings,
+    used: Option<vyron_deps::Used>,
+    t: &'static Strings,
+    colors: &Palette,
+    url: &mut Option<String>,
+) {
+    for a in f.unmaintained_of(used) {
+        ui.horizontal(|ui| {
+            ui.add_space(26.0);
+            chip(ui, t.dg_unmaintained, colors.warning, colors);
+            if ui
+                .link(RichText::new(&a.id).monospace().size(12.0))
+                .clicked()
+            {
+                *url = Some(a.url());
+            }
+            ui.add(egui::Label::new(RichText::new(&a.summary).size(12.0)).truncate())
+                .on_hover_text(&a.summary);
+        });
+    }
+}
+
+/// The known vulnerabilities of a version, a line each.
+fn flaws(
+    ui: &mut Ui,
+    known: &[vyron_deps::Advisory],
+    version: &str,
+    t: &'static Strings,
+    colors: &Palette,
+    url: &mut Option<String>,
+) {
+    for a in known {
         ui.horizontal(|ui| {
             ui.add_space(26.0);
             chip(
@@ -707,7 +964,7 @@ fn row(
                 *url = Some(a.url());
             }
             // The fix for the version used; all of them on hover.
-            if let Some(fix) = a.fix_for(d.version()) {
+            if let Some(fix) = a.fix_for(version) {
                 ui.label(
                     RichText::new(fill(t.dg_fixed_in, &[&fix]))
                         .size(12.0)
@@ -864,6 +1121,17 @@ mod tests {
             "New major version",
         ]);
         stage.assert_hides(&["did not succeed"]);
+        // What it found fits in the window beside the button on the right.
+        let placed = stage.placed();
+        let of = |part: &str| {
+            placed
+                .iter()
+                .find(|(text, _)| text.contains(part))
+                .unwrap()
+                .1
+        };
+        assert!(of("Checked just now").right() < of("Export the SBOM").left());
+        assert!(of("Export the SBOM").right() <= 1280.0, "{placed:?}");
 
         // Each filter keeps its own.
         stage.click("Vulnerable");
@@ -876,6 +1144,70 @@ mod tests {
         stage.click("react");
         assert_eq!(stage.host().places, [(folder.0.join("package.json"), 2, 0)]);
         assert!(!stage.view().is_open());
+    }
+
+    /// A flaw may be in what a dependency brings: it is asked about, told
+    /// with who brings it, and kept for the next session.
+    #[test]
+    fn a_flaw_of_what_a_dependency_brings_is_told_with_who_brings_it() {
+        const FROM: &str = "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
+        let lock = |leaf: &str| {
+            format!(
+                "[[package]]\nname = \"openssl\"\nversion = \"{leaf}\"\n{FROM}\n\
+                 [[package]]\nname = \"serde\"\nversion = \"1.0.228\"\n{FROM}\
+                 dependencies = [\"openssl\"]\n\n\
+                 [[package]]\nname = \"shop\"\nversion = \"0.1.0\"\ndependencies = [\"serde\"]\n"
+            )
+        };
+        let folder = Folder::with(&[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"shop\"\n\n[dependencies]\nserde = \"1\"\n",
+            ),
+            ("Cargo.lock", &lock("0.10.55")),
+        ]);
+        let private = Folder::with(&[]);
+        let (sources, asked) = registries();
+        let on = || {
+            let mut host = Fake::on(&folder.0);
+            host.kept = Some(private.0.clone());
+            host
+        };
+        let told = [
+            "1 vulnerable · 0 to update · 1 up to date",
+            "Brought by your dependencies",
+            "openssl",
+            "by serde",
+            "RUSTSEC-0000-0042",
+            "fixed in 0.10.66",
+        ];
+        let mut stage = Stage::<GuardianState>::open(on());
+        stage.view().sources = Some(sources);
+        stage.click("Check online");
+        stage.wait(|p| p.view.findings.is_some() && p.view.whole.is_some());
+        stage.assert_shows(&told);
+        stage.click("Vulnerable");
+        stage.assert_shows(&told[1..]);
+        stage.assert_hides(&["1.0.228"]);
+        stage.click("To update");
+        stage.assert_hides(&["openssl"]);
+        // Its registry is not asked: only what the project names is updated
+        // by hand.
+        assert!(!asked.lock().unwrap().iter().any(|p| p == "/crates/openssl"));
+        drop(stage);
+
+        let mut stage = Stage::<GuardianState>::open(on());
+        stage.wait(|p| p.view.whole.is_some());
+        stage.assert_shows(&told);
+        stage.assert_hides(&["check online again"]);
+        drop(stage);
+
+        // Another version of what is brought: nobody asked about it.
+        std::fs::write(folder.0.join("Cargo.lock"), lock("0.10.70")).unwrap();
+        let mut stage = Stage::<GuardianState>::open(on());
+        stage.wait(|p| p.view.whole.is_some());
+        stage.assert_shows(&["0 vulnerable", "check online again"]);
+        stage.assert_hides(&["RUSTSEC-0000-0042"]);
     }
 
     #[test]
@@ -922,6 +1254,106 @@ mod tests {
         ] {
             assert!(text.contains(part), "{part} is not in {text}");
         }
+    }
+
+    /// Everything the project is made of, those its dependencies bring
+    /// included, by what their licences ask.
+    #[test]
+    fn the_licences_are_told_with_who_brings_each_package() {
+        let folder = Folder::with(&[
+            (
+                "package.json",
+                "{\"dependencies\": {\"web\": \"^1\"}, \"devDependencies\": {\"check\": \"^2\"}}",
+            ),
+            (
+                "package-lock.json",
+                "{\"packages\": {\"\": {\"dependencies\": {\"web\": \"^1\"}, \"devDependencies\": {\"check\": \"^2\"}}, \
+                 \"node_modules/web\": {\"version\": \"1.2.0\", \"license\": \"MIT\", \"dependencies\": {\"leaf\": \"1\"}}, \
+                 \"node_modules/leaf\": {\"version\": \"1.0.0\", \"license\": \"GPL-3.0-only\"}, \
+                 \"node_modules/check\": {\"version\": \"2.0.0\"}}}",
+            ),
+        ]);
+        let mut stage = Stage::<GuardianState>::open(Fake::on(&folder.0));
+        stage.assert_hides(&["leaf"]);
+        stage.wait(|p| p.view.whole.is_some());
+        stage.click("Licences");
+        stage.assert_shows(&[
+            "3 components, 2 of them named by the project",
+            "Ask for the source of the whole software for whoever receives it",
+            "GPL-3.0-only  ·  1",
+            "No licence found on this computer",
+            "No known licence  ·  1",
+            "Ask at most to keep their notice",
+            "MIT  ·  1",
+        ]);
+        stage.assert_hides(&["web", "without a lock file"]);
+        stage.click("GPL-3.0-only  ·  1");
+        stage.assert_shows(&["leaf", "1.0.0", "by web"]);
+
+        stage.click("Export the SBOM");
+        let text = std::fs::read_to_string(folder.0.join("sbom.cdx.json")).unwrap();
+        let bill: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(bill["components"].as_array().unwrap().len(), 3);
+        let leaf = &bill["components"][1];
+        assert_eq!(leaf["purl"], "pkg:npm/leaf@1.0.0");
+        assert_eq!(leaf["licenses"][0]["license"]["id"], "GPL-3.0-only");
+        assert_eq!(bill["components"][0]["scope"], "optional", "check");
+    }
+
+    /// The same choice is told once whatever its order, and a long licence
+    /// does not widen the window.
+    #[test]
+    fn a_long_licence_is_cut_and_a_choice_has_one_order() {
+        assert_eq!(in_one_order("MIT OR Apache-2.0"), "Apache-2.0 OR MIT");
+        assert_eq!(
+            in_one_order("(MIT OR Apache-2.0) AND ISC"),
+            "(MIT OR Apache-2.0) AND ISC"
+        );
+        let long = ["MIT AND ISC AND Zlib AND BSD-3-Clause"; 8].join(" AND ");
+        let folder = Folder::with(&[
+            (
+                "package.json",
+                "{\"dependencies\": {\"a\": \"1\", \"b\": \"1\", \"c\": \"1\"}}",
+            ),
+            (
+                "package-lock.json",
+                &format!(
+                    "{{\"packages\": {{\"\": {{}}, \
+                     \"node_modules/a\": {{\"version\": \"1.0.0\", \"license\": \"MIT OR Apache-2.0\"}}, \
+                     \"node_modules/b\": {{\"version\": \"1.0.0\", \"license\": \"Apache-2.0 OR MIT\"}}, \
+                     \"node_modules/c\": {{\"version\": \"1.0.0\", \"license\": \"{long}\"}}}}}}"
+                ),
+            ),
+        ]);
+        let mut stage = Stage::<GuardianState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.whole.is_some());
+        let place = |stage: &Stage<GuardianState>| {
+            let placed = stage.placed();
+            let title = placed
+                .iter()
+                .find(|(text, _)| text == "Dependency Guardian");
+            title.unwrap().1.left()
+        };
+        let before = place(&stage);
+        stage.click("Licences");
+        stage.assert_shows(&["Apache-2.0 OR MIT  ·  2", "…  ·  1"]);
+        assert_eq!(place(&stage), before);
+        stage.click(&format!("{}…  ·  1", &long[..MOST_OF_A_NAME]));
+        stage.assert_shows(&[&long]);
+        assert_eq!(place(&stage), before);
+    }
+
+    /// Without a lock file, the window says what it does not know.
+    #[test]
+    fn what_brings_others_without_saying_which_is_told() {
+        let folder = Folder::with(&[("package.json", "{\"dependencies\": {\"web\": \"^1\"}}")]);
+        let mut stage = Stage::<GuardianState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.whole.is_some());
+        stage.click("Licences");
+        stage.assert_shows(&[
+            "1 component, 1 of them named",
+            "without a lock file or an installation: package.json",
+        ]);
     }
 
     #[test]
@@ -1050,7 +1482,7 @@ mod tests {
             let dir = private.0.join(LAST_CHECKS);
             let deps = vyron_deps::scan(&folder.0);
             let last = LastCheck::of_project(&dir, &its(folder));
-            last.read(&deps, now_secs()).is_some()
+            last.read(&deps, &Whole::default(), now_secs()).is_some()
         };
         let mut host = Fake::on(&folder.0);
         host.kept = Some(private.0.clone());

@@ -58,7 +58,7 @@ Sous les domaines se trouve le cœur de la plateforme : espace de travail, évé
 | Debug Center | Points d'arrêt et inspection | En partie : cinq langages |
 | Performance Lab | Profilage (où passe le temps) et benchmarks (essais de vitesse) | En partie : Performance Observatory |
 | Security Center | Audit et secrets | Fait : Security Scanner, Code Radar, Security Toolkit |
-| Dependency Center | Versions, licences et vulnérabilités de ce que le projet utilise | En partie : Dependency Guardian, sans les licences |
+| Dependency Center | Versions, licences et vulnérabilités de ce que le projet utilise | Dependency Guardian, avec les licences de tous les composants |
 | Database Studio | SQL et administration des bases | En partie : requêtes, cellules, schémas, audit |
 | Game Studio | Outils de développement de jeux | Fait |
 | Model Studio | Modèles d'IA et données | Fait |
@@ -233,7 +233,7 @@ Trois catégories sont visées : extensions **UI** (panneaux, outils, thèmes), 
 | Demandé | État | Ce qui existe, et où |
 |---|---|---|
 | Gestion des versions | En partie | Changelog Writer propose le numéro et écrit les notes |
-| SBOM (la liste des composants d'un logiciel) | En partie | Export de `vyron-deps`, limité aux dépendances déclarées |
+| SBOM (la liste des composants d'un logiciel) | Oui | Export de `vyron-deps` : tous les composants, leurs licences et qui apporte quoi |
 | Vérification des dépendances | En partie | Versions et failles connues pour Cargo, npm, PyPI et Go ; les paquets de Rythme sont listés, sans contrôle : aucune base publique ne connaît leurs failles |
 | Signatures | En partie | Pour les mises à jour de VYRON seulement (`vyron-update`) |
 | Provenance, releases, publication, déploiements et leur historique, retour en arrière | Rien | — |

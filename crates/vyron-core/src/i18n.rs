@@ -3340,6 +3340,34 @@ pub struct Strings {
     pub dg_again: &'static str,
     /// Open the manifest at the line.
     pub dg_open: &'static str,
+    /// The list of the licences.
+    pub dg_licences: &'static str,
+    /// How many packages the project is made of, and how many it names.
+    pub dg_whole: &'static str,
+    /// Where the licences come from.
+    pub dg_licences_hint: &'static str,
+    /// The manifests whose packages bring others that are not known.
+    pub dg_short: &'static str,
+    /// Licences like the AGPL.
+    pub dg_asks_network: &'static str,
+    /// Licences like the GPL.
+    pub dg_asks_whole: &'static str,
+    /// Licences VYRON does not sort.
+    pub dg_asks_reading: &'static str,
+    /// Packages whose licence was not found.
+    pub dg_no_licence: &'static str,
+    /// Licences like the MPL.
+    pub dg_asks_files: &'static str,
+    /// Licences like MIT.
+    pub dg_asks_notice: &'static str,
+    /// The packages without a licence.
+    pub dg_unnamed: &'static str,
+    /// Which dependencies bring a package.
+    pub dg_brought: &'static str,
+    /// The packages no manifest names.
+    pub dg_others: &'static str,
+    /// A package nobody maintains any more.
+    pub dg_unmaintained: &'static str,
     /// Code Radar: its title.
     pub rd_title: &'static str,
     /// Code Radar: while it reads.

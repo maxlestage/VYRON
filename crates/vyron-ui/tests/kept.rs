@@ -28,7 +28,7 @@ use std::sync::atomic::AtomicBool;
 use vyron_agent::semantic::{Semantic, pieces};
 use vyron_ai::Provider;
 use vyron_core::Locale;
-use vyron_deps::{Advisory, Dependency, Ecosystem, Findings};
+use vyron_deps::{Advisory, Dependency, Ecosystem, Findings, Whole};
 use vyron_extensions::{Library, Manifest, Package, Signer};
 use vyron_filesystem::copies::{Copies, Did, Doing, Keeper};
 use vyron_filesystem::history::{Origin, record, record_at, versions};
@@ -614,7 +614,7 @@ fn write_the_examples() {
     days().iter().for_each(|d| kept_days.keep(d).unwrap());
     give(&kept_days.file, "health/project.jsonl");
     LastCheck::of(&dir.join("dependencies"), shop)
-        .keep(&dependencies(), &findings(), AT)
+        .keep(&dependencies(), &Whole::default(), &findings(), AT)
         .unwrap();
     let id = format!("{:016x}.json", fnv(SHOP.as_bytes()));
     give(
@@ -1061,7 +1061,8 @@ fn the_check_of_the_dependencies() {
     let dir = temp("dependencies");
     let name = format!("{:016x}.json", fnv(SHOP.as_bytes()));
     put("dependencies/project.json", &dir.join(name));
-    let read = LastCheck::of(&dir, Path::new(SHOP)).read(&dependencies(), AT + 60);
+    let read =
+        LastCheck::of(&dir, Path::new(SHOP)).read(&dependencies(), &Whole::default(), AT + 60);
     assert_eq!(read, Some((findings(), AT)));
     let _ = std::fs::remove_dir_all(dir);
 }

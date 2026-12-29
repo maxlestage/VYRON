@@ -1,4 +1,4 @@
-version 1.8
+version 1.9
 Advisory.aliases: Vec<String>
 Advisory.fixed: Vec<String>
 Advisory.id: String
@@ -98,6 +98,7 @@ Written.advisories: Vec<(Used,Vec<Advisory>)>
 Written.asked: Vec<Used>
 Written.at: i64
 Written.latest: Vec<Used>
+Written.unmaintained: Vec<(Used,Vec<Advisory>)> #[serde(default)]
 enum Ecosystem
 enum How #[serde(rename_all="lowercase")]
 enum Kind

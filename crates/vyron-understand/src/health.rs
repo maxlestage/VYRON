@@ -10,7 +10,7 @@
 use crate::health_days::{MOST_SPOTS, Spot};
 use crate::hotspots::Hotspots;
 use crate::knowledge::Knowledge;
-use crate::last_check::LastCheck;
+use crate::last_check::{LastCheck, made_of};
 use crate::radar::Radar;
 use crate::test_radar::{Outcome, Run};
 use std::collections::BTreeSet;
@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use vyron_core::severity::Severity;
 use vyron_deps::version::{Behind, behind};
-use vyron_deps::{Dependency, Findings};
+use vyron_deps::{Advisory, Dependency, Findings, Whole};
 use vyron_filesystem::exclude::Exclude;
 
 /// The most items a step lists.
@@ -180,6 +180,8 @@ pub struct Found {
     pub knowledge: Knowledge,
     /// The dependencies the manifests name.
     pub dependencies: Vec<Dependency>,
+    /// The project whole, with the packages these bring.
+    pub whole: Whole,
     /// What the Dependency Guardian found, when it ran.
     pub findings: Option<Findings>,
     /// The runs of the tests kept by Test Radar, oldest first.
@@ -253,26 +255,33 @@ pub fn assess(found: &Found) -> Health {
     let mut vulnerable = Vec::new();
     let mut late = Vec::new();
     if let Some(f) = &found.findings {
+        let flawed = |name: String, used: &str, advisories: &[Advisory]| {
+            let ids: Vec<&str> = advisories.iter().map(|a| a.id.as_str()).collect();
+            let fix = advisories
+                .iter()
+                .filter_map(|a| a.fix_for(used))
+                .max_by(|a, b| cmp_versions(a, b))
+                .unwrap_or_default()
+                .to_owned();
+            named(format!("{name} {used}"), vec![ids.join(", "), fix])
+        };
         for d in &found.dependencies {
             let used = d.version().to_owned();
             let advisories = f.advisories_of(d);
             if !advisories.is_empty() {
-                let ids: Vec<&str> = advisories.iter().map(|a| a.id.as_str()).collect();
-                let fix = advisories
-                    .iter()
-                    .filter_map(|a| a.fix_for(&used))
-                    .max_by(|a, b| cmp_versions(a, b))
-                    .unwrap_or_default()
-                    .to_owned();
-                vulnerable.push(named(
-                    format!("{} {used}", d.name),
-                    vec![ids.join(", "), fix],
-                ));
+                vulnerable.push(flawed(d.name.clone(), &used, advisories));
             } else if let Some(latest) = f.latest.get(&d.key())
                 && behind(&used, latest) != Behind::No
             {
                 late.push(named(format!("{} {used} → {latest}", d.name), Vec::new()));
             }
+        }
+        // Then those they bring, with who brings them.
+        for (i, part) in f.flawed_others(&found.dependencies, &found.whole) {
+            let mut way = found.whole.brought_by(i);
+            way.push(&part.name);
+            let used = part.version.as_deref().unwrap_or_default();
+            vulnerable.push(flawed(way.join(" → "), used, f.advisories_in(part)));
         }
     }
     steps.extend(step(Kind::Vulnerable, vulnerable));
@@ -451,8 +460,9 @@ pub fn scan(
         )
     });
     let now = jiff::Timestamp::now().as_second();
+    let whole = made_of(root, &dependencies);
     let findings = last
-        .and_then(|l| l.read(&dependencies, now))
+        .and_then(|l| l.read(&dependencies, &whole, now))
         .map(|(found, _)| found)
         .or(findings);
     assess(&Found {
@@ -460,6 +470,7 @@ pub fn scan(
         hotspots,
         knowledge,
         dependencies,
+        whole,
         findings,
         runs,
     })
@@ -499,7 +510,7 @@ mod tests {
     use crate::hotspots::FileHeat;
     use crate::test_radar::TestResult;
     use std::collections::HashMap;
-    use vyron_deps::{Advisory, Ecosystem};
+    use vyron_deps::Ecosystem;
     use vyron_git::authorship::Contribution;
     use vyron_security::secrets::{Secret, What};
 
@@ -621,6 +632,7 @@ mod tests {
             },
             knowledge,
             dependencies: vec![dep("time", "0.1.0"), dep("serde", "1.0.200")],
+            whole: Whole::default(),
             findings: Some(findings),
             runs: vec![
                 run(&[("total", Outcome::Passed), ("shipping", Outcome::Failed)]),
@@ -686,6 +698,42 @@ mod tests {
         assert_eq!(h.runs, 3);
         assert_eq!(h.dependencies, 2);
         assert!(h.in_git);
+    }
+
+    #[test]
+    fn a_flaw_of_what_a_dependency_brings_counts_with_who_brings_it() {
+        let part = |name: &str, version: &str, wanted: Option<&str>, brings| vyron_deps::Part {
+            ecosystem: Ecosystem::Cargo,
+            name: name.into(),
+            version: Some(version.into()),
+            wanted: wanted.map(str::to_owned),
+            dev: false,
+            file: "Cargo.lock".into(),
+            licence: None,
+            digest: None,
+            origin: None,
+            brings,
+        };
+        let mut f = Found {
+            dependencies: vec![dep("chrono", "0.4.1")],
+            whole: Whole {
+                parts: vec![
+                    part("chrono", "0.4.1", Some("0.4"), vec![1]),
+                    part("time", "0.1.0", None, Vec::new()),
+                ],
+                short: Vec::new(),
+            },
+            findings: found().findings,
+            ..Default::default()
+        };
+        let h = assess(&f);
+        assert_eq!(h.steps[0].kind, Kind::Vulnerable);
+        assert_eq!(h.steps[0].items[0].label, "chrono → time 0.1.0");
+        assert_eq!(h.steps[0].items[0].values, ["RUSTSEC-2020-0071", "0.2.23"]);
+        // Its version changed: the flaw left with it.
+        f.whole.parts[1].version = Some("0.2.27".into());
+        let kinds: Vec<Kind> = assess(&f).steps.iter().map(|s| s.kind).collect();
+        assert!(!kinds.contains(&Kind::Vulnerable), "{kinds:?}");
     }
 
     #[test]

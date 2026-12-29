@@ -50,7 +50,7 @@ Cambia el nombre o el lugar de la carpeta de un proyecto: VYRON encuentra su cur
 
 ## Dependencias y compilaciones
 
-- *Dependency Guardian* (`Ctrl+Alt+G`): cada dependencia, su última versión y sus fallos conocidos; *Exportar el SBOM* escribe un archivo CycloneDX.
+- *Dependency Guardian* (`Ctrl+Alt+G`): cada dependencia, su última versión y sus fallos conocidos, incluidos los de lo que trae. *Licencias* ordena todos los componentes según lo que pide su licencia, con quién trae cada uno; se leen en tu ordenador, sin enviar nada. *Exportar el SBOM* escribe todo eso en un archivo CycloneDX.
 - *Visual Pipeline* (*Herramientas*): la CI del proyecto dibujada como un grafo, con sus últimas veinte ejecuciones en GitHub, GitLab, Gitea o Forgejo, sus registros y sus errores. *Volver a lanzar* pide una cuenta conectada y luego tu acuerdo.
 - *Changelog Writer* (*Herramientas*, `Ctrl+Alt+Y`): los commits desde la última etiqueta, ordenados en un registro de cambios.
 

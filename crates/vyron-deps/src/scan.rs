@@ -45,7 +45,7 @@ const SKIPPED: &[&str] = &[
 ];
 
 /// The root and its folders, level by level, sorted by name.
-fn folders(root: &Path) -> Vec<PathBuf> {
+pub(crate) fn folders(root: &Path) -> Vec<PathBuf> {
     const DEPTH: usize = 3;
     const MOST: usize = 2_000;
     let mut all = vec![root.to_path_buf()];
@@ -78,7 +78,7 @@ fn folders(root: &Path) -> Vec<PathBuf> {
     all
 }
 
-fn read(path: &Path) -> Option<String> {
+pub(crate) fn read(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
@@ -102,7 +102,7 @@ fn line_of(text: &str, name: &str, quoted: bool) -> usize {
 
 // ── Cargo ───────────────────────────────────────────────────────────────
 
-/// The versions in a lock file in the TOML of Cargo, Poetry or uv: each
+/// The versions in a lock file in the TOML of Poetry or uv: each
 /// `[[package]]` with its `name` and `version` (the highest when a name
 /// comes several times).
 fn toml_lock(path: &Path) -> HashMap<String, String> {
@@ -129,6 +129,26 @@ fn toml_lock(path: &Path) -> HashMap<String, String> {
         if newer {
             map.insert(key, version.to_owned());
         }
+    }
+    map
+}
+
+/// The versions of each crate in a `Cargo.lock`, from the oldest.
+fn cargo_lock(path: &Path) -> HashMap<String, Vec<semver::Version>> {
+    let mut map: HashMap<String, Vec<semver::Version>> = HashMap::new();
+    let table = read(path).and_then(|t| t.parse::<toml::Table>().ok());
+    let packages = table.as_ref().and_then(|t| t.get("package")?.as_array());
+    for p in packages.into_iter().flatten() {
+        let text = |key: &str| p.get(key)?.as_str();
+        if let (Some(name), Some(version)) = (
+            text("name"),
+            text("version").and_then(|v| semver::Version::parse(v).ok()),
+        ) {
+            map.entry(normalize(name)).or_default().push(version);
+        }
+    }
+    for versions in map.values_mut() {
+        versions.sort();
     }
     map
 }
@@ -172,7 +192,17 @@ fn cargo(root: &Path, out: &mut Vec<Dependency>) {
     let Ok(table) = text.parse::<toml::Table>() else {
         return;
     };
-    let lock = toml_lock(&root.join("Cargo.lock"));
+    let lock = cargo_lock(&root.join("Cargo.lock"));
+    let used = |name: &str, wanted: &str| {
+        let versions = lock.get(&normalize(name))?;
+        let asked = semver::VersionReq::parse(wanted).ok();
+        // A crate may be there in several versions: another one brings the
+        // rest. The one used is the highest this manifest accepts.
+        let mut fits = versions
+            .iter()
+            .filter(|v| asked.as_ref().is_some_and(|asked| asked.matches(v)));
+        fits.next_back().or(versions.last()).map(|v| v.to_string())
+    };
     // `name.workspace = true` takes its version from the workspace.
     let workspace: HashMap<String, String> = table
         .get("workspace")
@@ -238,7 +268,7 @@ fn cargo(root: &Path, out: &mut Vec<Dependency>) {
                 }
                 out.push(Dependency {
                     ecosystem: Ecosystem::Cargo,
-                    resolved: lock.get(&normalize(&name)).cloned(),
+                    resolved: used(&name, &wanted),
                     line: line_of(text, key, false),
                     name,
                     wanted,
@@ -255,7 +285,10 @@ fn cargo_req(value: &toml::Value) -> Option<String> {
     match value {
         toml::Value::String(s) => Some(s.clone()),
         toml::Value::Table(t) => {
-            if t.contains_key("git") || t.contains_key("registry") {
+            if ["git", "registry", "path"]
+                .iter()
+                .any(|k| t.contains_key(*k))
+            {
                 return None;
             }
             t.get("version").and_then(|v| v.as_str()).map(String::from)
@@ -317,12 +350,12 @@ fn npm(root: &Path, out: &mut Vec<Dependency>) {
 // ── Python ──────────────────────────────────────────────────────────────
 
 /// The name of a Python package as the index compares them.
-fn normalize(name: &str) -> String {
+pub(crate) fn normalize(name: &str) -> String {
     name.to_ascii_lowercase().replace(['_', '.'], "-")
 }
 
 /// `requests[socks]>=2.31 ; python_version > "3.8"` → (`requests`, `>=2.31`).
-fn pep508(spec: &str) -> Option<(String, String)> {
+pub(crate) fn pep508(spec: &str) -> Option<(String, String)> {
     // What pip-compile and uv write after a version: ` --hash=…`, or a
     // backslash, and the hashes on the next lines.
     let spec = spec.split(" --").next()?.trim_end().trim_end_matches('\\');
@@ -568,15 +601,14 @@ fn go_local(text: &str) -> Vec<&str> {
         .collect()
 }
 
-fn go(root: &Path, out: &mut Vec<Dependency>) {
-    let manifest = root.join("go.mod");
-    let Some(text) = read(&manifest) else {
-        return;
-    };
-    let local = go_local(&text);
+/// The modules a `go.mod` asks of the proxy: name, version, line, and
+/// whether another one brings it.
+pub(crate) fn go_modules(text: &str) -> Vec<(&str, &str, usize, bool)> {
+    let mut out = Vec::new();
+    let local = go_local(text);
     let mut block = false;
-    for (i, line) in text.lines().enumerate() {
-        let line = line.split("//").next().unwrap_or_default().trim();
+    for (i, whole) in text.lines().enumerate() {
+        let line = whole.split("//").next().unwrap_or_default().trim();
         let entry = if block {
             if line == ")" {
                 block = false;
@@ -595,22 +627,30 @@ fn go(root: &Path, out: &mut Vec<Dependency>) {
         let (Some(module), Some(version)) = (parts.next(), parts.next()) else {
             continue;
         };
-        let indirect = text
-            .lines()
-            .nth(i)
-            .is_some_and(|l| l.contains("// indirect"));
-        if indirect || local.contains(&module) {
-            continue;
+        if !local.contains(&module) {
+            out.push((module, version, i, whole.contains("// indirect")));
         }
-        out.push(Dependency {
-            ecosystem: Ecosystem::Go,
-            name: module.to_owned(),
-            wanted: version.to_owned(),
-            resolved: Some(version.to_owned()),
-            dev: false,
-            manifest: manifest.clone(),
-            line: i,
-        });
+    }
+    out
+}
+
+fn go(root: &Path, out: &mut Vec<Dependency>) {
+    let manifest = root.join("go.mod");
+    let Some(text) = read(&manifest) else {
+        return;
+    };
+    for (module, version, line, indirect) in go_modules(&text) {
+        if !indirect {
+            out.push(Dependency {
+                ecosystem: Ecosystem::Go,
+                name: module.to_owned(),
+                wanted: version.to_owned(),
+                resolved: Some(version.to_owned()),
+                dev: false,
+                manifest: manifest.clone(),
+                line,
+            });
+        }
     }
 }
 
@@ -673,6 +713,31 @@ mod tests {
         deps.iter()
             .find(|d| d.name == name)
             .unwrap_or_else(|| panic!("{name} in {deps:?}"))
+    }
+
+    /// Another crate brings a newer `rand`: the one the project uses is
+    /// still the one it asks.
+    #[test]
+    fn of_two_versions_of_a_crate_the_one_asked_is_the_one_used() {
+        let root = temp("cargo-two");
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"shop\"\n[dependencies]\nrand = \"0.8\"\nmine = { path = \"mine\", version = \"1\" }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("Cargo.lock"),
+            "[[package]]\nname = \"rand\"\nversion = \"0.8.4\"\n\n[[package]]\nname = \"rand\"\nversion = \"0.9.1\"\n\n[[package]]\nname = \"mine\"\nversion = \"1.0.0\"\n",
+        )
+        .unwrap();
+        let deps = scan(&root);
+        assert_eq!(
+            deps.len(),
+            1,
+            "a crate of the project is not one of its dependencies"
+        );
+        assert_eq!(deps[0].resolved.as_deref(), Some("0.8.4"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -99,7 +99,12 @@ fn kept_by_path(paths: &Paths, project: &Path) {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap();
     LastCheck::of(&kept("dependencies"), project)
-        .keep(&[flask], &found, now.as_secs() as i64 - 60)
+        .keep(
+            &[flask],
+            &Default::default(),
+            &found,
+            now.as_secs() as i64 - 60,
+        )
         .unwrap();
 }
 

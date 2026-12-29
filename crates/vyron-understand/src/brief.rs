@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use vyron_deps::{Advisory, Dependency, Ecosystem, Findings};
+use vyron_deps::{Advisory, Dependency, Ecosystem, Findings, Whole};
 use vyron_filesystem::Away;
 use vyron_filesystem::exclude::Exclude;
 
@@ -351,7 +351,13 @@ pub fn tests(runs: &[Run], focus: Option<&Path>) -> String {
 
 /// The dependencies the manifests name and, when the Dependency Guardian
 /// checked them, those behind or with known vulnerabilities.
-pub fn dependencies(deps: &[Dependency], findings: Option<&Findings>, root: &Path) -> String {
+/// `whole` is the project with the packages these bring.
+pub fn dependencies(
+    deps: &[Dependency],
+    whole: &Whole,
+    findings: Option<&Findings>,
+    root: &Path,
+) -> String {
     if deps.is_empty() {
         return "No manifest of dependencies (Cargo, npm, Python, Go, Rythme) was found.".into();
     }
@@ -391,24 +397,36 @@ pub fn dependencies(deps: &[Dependency], findings: Option<&Findings>, root: &Pat
         Some(f) => {
             let mut weak = Vec::new();
             let mut behind = Vec::new();
+            let flaw = |package: &str, version: &str, a: &Advisory| {
+                format!(
+                    "- {package} — {} {}{}{}",
+                    a.id,
+                    a.severity.as_deref().unwrap_or_default(),
+                    if a.summary.is_empty() {
+                        String::new()
+                    } else {
+                        format!(": {}", a.summary)
+                    },
+                    a.fix_for(version)
+                        .map(|v| format!(" (fixed in {v})"))
+                        .unwrap_or_default()
+                )
+            };
+            for (i, part) in f.flawed_others(deps, whole) {
+                let version = part.version.as_deref().unwrap_or_default();
+                let way = whole.brought_by(i).join(" → ");
+                let package = if way.is_empty() {
+                    format!("{} {version}", part.name)
+                } else {
+                    format!("{} {version} (brought by {way})", part.name)
+                };
+                let found = f.advisories_in(part);
+                weak.extend(found.iter().map(|a| flaw(&package, version, a)));
+            }
             for d in deps {
-                for a in f.advisories_of(d) {
-                    weak.push(format!(
-                        "- {} {} — {} {}{}{}",
-                        d.name,
-                        d.version(),
-                        a.id,
-                        a.severity.as_deref().unwrap_or_default(),
-                        if a.summary.is_empty() {
-                            String::new()
-                        } else {
-                            format!(": {}", a.summary)
-                        },
-                        a.fix_for(d.version())
-                            .map(|v| format!(" (fixed in {v})"))
-                            .unwrap_or_default()
-                    ));
-                }
+                let package = format!("{} {}", d.name, d.version());
+                let found = f.advisories_of(d);
+                weak.extend(found.iter().map(|a| flaw(&package, d.version(), a)));
                 if let Some(latest) = f.latest_of(d)
                     && latest != d.version()
                     && vyron_deps::version::Version::parse(latest)
@@ -594,7 +612,7 @@ impl Found {
                 .collect(),
             vulnerabilities_checked: self.checked,
             ask_again: self.again,
-            errors: Vec::new(),
+            ..Findings::default()
         }
     }
 }
@@ -657,11 +675,11 @@ fn gathered(
         Fact::Experts => experts(&crate::knowledge::scan(root, exclude, cancel), focus),
         Fact::Graph => graph(&crate::graph::build(root, exclude, cancel), focus),
         Fact::Tests => tests(&sources.runs, focus),
-        Fact::Dependencies => dependencies(
-            &vyron_deps::scan::scan(root),
-            sources.findings.as_ref(),
-            root,
-        ),
+        Fact::Dependencies => {
+            let deps = vyron_deps::scan::scan(root);
+            let whole = crate::last_check::made_of(root, &deps);
+            dependencies(&deps, &whole, sources.findings.as_ref(), root)
+        }
         Fact::History => {
             let Some(repo) = vyron_git::Repo::discover(root) else {
                 return history(&[], focus, false);
@@ -763,7 +781,7 @@ mod tests {
             advisories: [((of.0, of.1, "1.0.0".to_owned()), vec![flaw])].into(),
             vulnerabilities_checked: true,
             ask_again: true,
-            errors: Vec::new(),
+            ..Findings::default()
         };
         let text = serde_json::to_string(&Found::of(&found)).unwrap();
         let back: Found = serde_json::from_str(&text).unwrap();
@@ -1011,24 +1029,24 @@ mod tests {
             dep("serde", "1.0.100", false),
             dep("tempfile", "3.1.0", true),
         ];
-        let text = dependencies(&deps, None, Path::new("/p"));
+        let text = dependencies(&deps, &Whole::default(), None, Path::new("/p"));
         assert_eq!(
             text,
             "Cargo.toml (Cargo):\nserde 1.0.100, tempfile 3.1.0 (dev)\nUpdates and vulnerabilities not checked: the Dependency Guardian has not run."
         );
         // Without an answer about the flaws, nothing is said to be safe.
         let mut f = Findings::default();
-        let text = dependencies(&deps, Some(&f), Path::new("/p"));
+        let text = dependencies(&deps, &Whole::default(), Some(&f), Path::new("/p"));
         assert!(text.contains("Vulnerabilities not checked"), "{text}");
         assert!(!text.contains("No known vulnerability"), "{text}");
         // The check kept is old: nothing failed, it is to be done again.
         f.ask_again = true;
-        let text = dependencies(&deps, Some(&f), Path::new("/p"));
+        let text = dependencies(&deps, &Whole::default(), Some(&f), Path::new("/p"));
         assert!(text.contains("to check again"), "{text}");
         assert!(!text.contains("gave no answer"), "{text}");
         f.ask_again = false;
         f.vulnerabilities_checked = true;
-        let text = dependencies(&deps, Some(&f), Path::new("/p"));
+        let text = dependencies(&deps, &Whole::default(), Some(&f), Path::new("/p"));
         assert!(text.contains("No known vulnerability."), "{text}");
         f.latest.insert(
             (vyron_deps::Ecosystem::Cargo, "serde".into()),
@@ -1052,13 +1070,40 @@ mod tests {
                 aliases: Vec::new(),
             }],
         );
-        let text = dependencies(&deps, Some(&f), Path::new("/p"));
+        let text = dependencies(&deps, &Whole::default(), Some(&f), Path::new("/p"));
         assert!(text.contains("Known vulnerabilities:\n- tempfile 3.1.0 — RUSTSEC-0000-0001 HIGH: A file may be read by others (fixed in 3.1.1)\n"), "{text}");
         assert!(
             text.ends_with("1 behind their latest version:\n- serde 1.0.100 → 1.0.229"),
             "{text}"
         );
-        assert!(dependencies(&[], None, Path::new("/p")).starts_with("No manifest"));
+        // The same, brought by another.
+        let part = |name: &str, version: &str, wanted: Option<&str>, brings| vyron_deps::Part {
+            ecosystem: vyron_deps::Ecosystem::Cargo,
+            name: name.into(),
+            version: Some(version.into()),
+            wanted: wanted.map(str::to_owned),
+            dev: false,
+            file: PathBuf::from("/p/Cargo.lock"),
+            licence: None,
+            digest: None,
+            origin: None,
+            brings,
+        };
+        let whole = Whole {
+            parts: vec![
+                part("serde", "1.0.100", Some("1"), vec![1]),
+                part("tempfile", "3.1.0", None, Vec::new()),
+            ],
+            short: Vec::new(),
+        };
+        let text = dependencies(&deps[..1], &whole, Some(&f), Path::new("/p"));
+        assert!(
+            text.contains("- tempfile 3.1.0 (brought by serde) — RUSTSEC-0000-0001 HIGH"),
+            "{text}"
+        );
+        assert!(
+            dependencies(&[], &Whole::default(), None, Path::new("/p")).starts_with("No manifest")
+        );
     }
 
     #[test]
