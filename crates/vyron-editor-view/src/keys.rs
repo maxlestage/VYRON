@@ -1,6 +1,6 @@
 //! Keyboard shortcuts: from the settings to egui.
 
-use egui::{Key, KeyboardShortcut, Modifiers};
+use egui::{Event, Key, KeyboardShortcut, Modifiers};
 use vyron_core::{CommandId, Shortcut};
 
 /// A shortcut egui can recognize.
@@ -20,6 +20,50 @@ pub fn to_egui(shortcut: &Shortcut) -> Option<KeyboardShortcut> {
         modifiers |= Modifiers::ALT;
     }
     Some(KeyboardShortcut::new(modifiers, key))
+}
+
+/// The shortcut these keys are; none when no shortcut has that key.
+pub fn from_egui(key: Key, held: Modifiers) -> Option<Shortcut> {
+    let shortcut = Shortcut {
+        command: held.command,
+        // Away from a Mac, Control is both.
+        ctrl: held.ctrl && (held.mac_cmd || !held.command),
+        shift: held.shift,
+        alt: held.alt,
+        key: key.name().to_owned(),
+    };
+    let read = shortcut.to_string().parse::<Shortcut>().ok()?;
+    to_egui(&read)
+        .is_some_and(|k| k.logical_key == key)
+        .then_some(read)
+}
+
+/// What the window hears when these keys are pressed: copying, cutting and
+/// pasting come as such, not as keys. Pasting is asked for, since only the
+/// window can read what was copied: none.
+pub fn pressed(shortcut: &Shortcut, mac: bool) -> Option<Event> {
+    let s = to_egui(shortcut)?;
+    let only = s.modifiers == Modifiers::COMMAND || (!mac && s.modifiers == Modifiers::CTRL);
+    match s.logical_key {
+        Key::C if only => return Some(Event::Copy),
+        Key::X if only => return Some(Event::Cut),
+        Key::V if only => return None,
+        _ => {}
+    }
+    let mut modifiers = s.modifiers;
+    if mac {
+        modifiers.mac_cmd = modifiers.command;
+    } else {
+        let control = modifiers.command || modifiers.ctrl;
+        (modifiers.command, modifiers.ctrl) = (control, control);
+    }
+    Some(Event::Key {
+        key: s.logical_key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    })
 }
 
 /// The shortcuts of the commands, ready to be checked.
@@ -99,6 +143,38 @@ mod tests {
         assert_eq!(to_egui(&sc("Mod+Comma")).unwrap().logical_key, Key::Comma);
         assert_eq!(to_egui(&sc("Ctrl+Tab")).unwrap().logical_key, Key::Tab);
         assert_eq!(to_egui(&sc("Mod++")).unwrap().logical_key, Key::Plus);
+    }
+
+    /// A command of the person presses what the keyboard would.
+    #[test]
+    fn keys_go_to_egui_and_come_back() {
+        for text in [
+            "Mod+Shift+P",
+            "Alt+Up",
+            "F5",
+            "Mod+Comma",
+            "Shift+Home",
+            "Mod+Alt+9",
+        ] {
+            for mac in [false, true] {
+                let Some(Event::Key { key, modifiers, .. }) = pressed(&sc(text), mac) else {
+                    panic!("{text}");
+                };
+                assert_eq!(from_egui(key, modifiers), Some(sc(text)), "{mac}");
+                assert!(modifiers.matches_logically(to_egui(&sc(text)).unwrap().modifiers));
+            }
+        }
+        // Control is a key of its own on a Mac only.
+        let control = |mac| match pressed(&sc("Ctrl+K"), mac) {
+            Some(Event::Key { key, modifiers, .. }) => from_egui(key, modifiers),
+            _ => None,
+        };
+        assert_eq!(control(true), Some(sc("Ctrl+K")));
+        assert_eq!(control(false), Some(sc("Mod+K")));
+        assert_eq!(pressed(&sc("Mod+C"), true), Some(Event::Copy));
+        assert_eq!(pressed(&sc("Ctrl+X"), false), Some(Event::Cut));
+        assert_eq!(pressed(&sc("Mod+V"), false), None);
+        assert_eq!(from_egui(Key::BrowserBack, Modifiers::NONE), None);
     }
 
     #[test]

@@ -35,3 +35,14 @@ The font of the editor (`appearance.editor_font`), the height of lines, rulers, 
 ## Shortcuts
 
 *Help › Every Keyboard Shortcut* lists them all, searchable by name or key. The preferences change them, or the `[keybindings]` table of `config.toml`: `"editor.rename" = "Mod+R"` (`Mod` is `Cmd` on macOS, `Ctrl` elsewhere).
+
+## Your commands
+
+What you do again and again becomes a command of your own, with a name and, if you like, a shortcut. *Edit › Your Commands* shows, makes and changes them; you have no file to write.
+
+- The steps are done one after the other: a command of VYRON or of an extension, a task of the project, keys, a text. For example: format, save, run the tests.
+- A recorded macro becomes a command: *Edit › Keep Macro as a Command* opens its steps, to read again before you keep them.
+- Run it with its shortcut, the palette or the window. The status bar says what it waits for; a click stops it.
+- A step that fails stops the rest, and VYRON says which one and why. It waits for the end of a formatting, a save, a task or an extension; other work goes on by itself.
+- A step that opens a window or asks something stops the rest too: the answer is yours. A task only runs in a folder you trust.
+- Your commands stay in your settings: a project cannot add any.

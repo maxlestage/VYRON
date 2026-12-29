@@ -16,6 +16,15 @@ pub(crate) struct TasksState {
     pub list: Vec<Task>,
     /// What the rerun command runs.
     pub last: Option<Task>,
+    /// The last one that started.
+    pub begun: Option<Begun>,
+}
+
+/// A task that started in a terminal.
+pub(crate) struct Begun {
+    /// Which run it is, as its terminal knows it; none when its end will not
+    /// be known.
+    pub run: Option<String>,
 }
 
 impl Workbench {
@@ -160,6 +169,7 @@ impl Workbench {
             tab.builds = builds.map(|root| (task.clone(), root));
             tab.run.clone()
         });
+        self.running.tasks.begun = Some(Begun { run: run.clone() });
         self.journal_task(&task.title(), run);
         self.running.tasks.last = Some(chosen);
     }

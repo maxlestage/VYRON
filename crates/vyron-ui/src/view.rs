@@ -49,6 +49,7 @@ use vyron_settings::Settings;
 
 use self::areas::{Area, Places};
 use self::comfort::*;
+pub(crate) use self::command_palette::category_of;
 use self::command_palette::*;
 use self::dialogs::*;
 use self::editors::*;

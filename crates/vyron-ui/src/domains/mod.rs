@@ -384,6 +384,8 @@ impl Domain {
             | CommandId::CaretsAtLineEnds
             | CommandId::ToggleMacroRecording
             | CommandId::PlayMacro
+            | CommandId::KeepMacro
+            | CommandId::ShowOwnCommands
             | CommandId::SplitEditor
             | CommandId::SplitEditorDown
             | CommandId::ToggleSplitOrientation

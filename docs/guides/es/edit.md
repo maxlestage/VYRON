@@ -31,7 +31,7 @@ El menú *Edición › Transformar* (y la paleta) actúa sobre la selección, o 
 - **Fragmentos**: un prefijo y `Tab` (`fn`, `test`, `for`…). Los tuyos van en `snippets/` junto a los ajustes, o en `.vyron/snippets/` para el equipo.
 - **Emmet** en HTML y CSS: `ul>li.item$*3` y `Tab`.
 - Las **etiquetas** se cierran solas en HTML, XML y JSX.
-- `Ctrl+Mayús+Alt+R` graba una macro, `Ctrl+Mayús+Alt+P` la repite.
+- `Ctrl+Mayús+Alt+R` graba una macro, `Ctrl+Mayús+Alt+P` la repite. *Edición › Guardar la macro como comando* la convierte en [uno de tus comandos](settings.md).
 - `Ctrl+Mayús+Alt+V` pega desde el historial de las 30 últimas copias.
 
 ## Leer el código

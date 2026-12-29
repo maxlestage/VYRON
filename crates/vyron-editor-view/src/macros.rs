@@ -4,6 +4,9 @@
 
 use egui::{Event, KeyboardShortcut};
 use std::collections::VecDeque;
+use vyron_core::steps::Step;
+
+use crate::keys::{Keymap, from_egui};
 
 /// The most events a macro keeps.
 pub const LONGEST: usize = 10_000;
@@ -71,10 +74,101 @@ impl Macros {
         true
     }
 
+    /// The macro as the steps of a command of the person, and how many of its
+    /// keys no step can say. What is a shortcut of `keymap` becomes its
+    /// command: it then does the same whatever its shortcut is later.
+    pub fn as_steps(&self, keymap: &Keymap) -> (Vec<Step>, usize) {
+        let mut out: Vec<Step> = Vec::new();
+        let mut lost = 0;
+        // Whether the last text is still being typed.
+        let mut typing = false;
+        let mut events = self.last.iter().peekable();
+        while let Some(event) = events.next() {
+            if let Some(text) = typed(event) {
+                // A bracket or a quote may bring the one that closes it, when
+                // it is typed alone: it stays so.
+                let plain = !text.chars().any(|c| "()[]{}\"'`<>*$".contains(c));
+                match out.last_mut() {
+                    Some(Step::Text(before)) if typing && plain => before.push_str(text),
+                    _ => out.push(Step::Text(text.to_owned())),
+                }
+                typing = plain;
+                continue;
+            }
+            let step = match event {
+                // The key of the text that comes with it.
+                Event::Key { key, modifiers, .. }
+                    if writes(*key, *modifiers)
+                        && events.peek().is_some_and(|e| typed(e).is_some()) =>
+                {
+                    continue;
+                }
+                Event::Paste(text) => Some(Step::Text(text.clone())),
+                Event::Copy => "Mod+C".parse().ok().map(Step::Keys),
+                Event::Cut => "Mod+X".parse().ok().map(Step::Keys),
+                key => said(key, keymap),
+            };
+            typing = false;
+            match step {
+                Some(step) => out.push(step),
+                None => lost += 1,
+            }
+        }
+        (out, lost)
+    }
+
     /// The events of the next key of the macro playing.
     pub fn next_step(&mut self) -> Option<Vec<Event>> {
         self.playing.pop_front()
     }
+}
+
+/// What this event writes.
+fn typed(e: &Event) -> Option<&str> {
+    match e {
+        Event::Text(text) | Event::Ime(egui::ImeEvent::Commit(text)) => Some(text),
+        _ => None,
+    }
+}
+
+/// Whether this key can write something: a text that comes right after
+/// another one, as an accent made of two keys, is not its own.
+fn writes(key: egui::Key, held: egui::Modifiers) -> bool {
+    use egui::Key as K;
+    let name = key.name();
+    let function = name.starts_with('F') && name[1..].parse::<u8>().is_ok();
+    let moves = matches!(
+        key,
+        K::ArrowDown
+            | K::ArrowLeft
+            | K::ArrowRight
+            | K::ArrowUp
+            | K::Home
+            | K::End
+            | K::PageUp
+            | K::PageDown
+            | K::Insert
+            | K::Delete
+            | K::Backspace
+            | K::Escape
+            | K::Enter
+            | K::Tab
+    );
+    // Control and Alt together are AltGr, which writes.
+    let commands = (held.ctrl || held.command) && !held.alt;
+    !function && !moves && !commands
+}
+
+/// The step that presses this key.
+fn said(e: &Event, keymap: &Keymap) -> Option<Step> {
+    let Event::Key { key, modifiers, .. } = e else {
+        return None;
+    };
+    let mut bindings = keymap.bindings().iter();
+    if let Some((command, _)) = bindings.find(|(_, s)| is_shortcut(e, std::slice::from_ref(s))) {
+        return Some(Step::Command(*command));
+    }
+    from_egui(*key, *modifiers).map(Step::Keys)
 }
 
 /// What a macro plays again: keys pressed (Control, Shift and the like
@@ -152,6 +246,68 @@ mod tests {
             repeat: false,
             modifiers,
         }
+    }
+
+    #[test]
+    fn a_macro_becomes_steps_that_do_the_same() {
+        use vyron_core::{CommandId, Shortcut};
+        let shortcut = |s: &str| s.parse::<Shortcut>().unwrap();
+        let map = [
+            (CommandId::Save, shortcut("Mod+S")),
+            (CommandId::SaveAs, shortcut("Mod+Shift+S")),
+        ];
+        let keymap = Keymap::new(&map, false);
+        let control = Modifiers::CTRL | Modifiers::COMMAND;
+        let mut m = Macros::default();
+        m.start();
+        m.record(
+            &[
+                key(Key::Home, Modifiers::SHIFT),
+                // An accent made of two keys comes without its key.
+                Event::Text("é".into()),
+                key(Key::S, control),
+                Event::Text("à".into()),
+                key(Key::End, Modifiers::NONE),
+                key(Key::N, Modifiers::SHIFT),
+                Event::Text("N".into()),
+                key(Key::O, Modifiers::NONE),
+                Event::Text("o".into()),
+                Event::Text("(".into()),
+                Event::Text("r".into()),
+                Event::Text("a".into()),
+                key(Key::Enter, Modifiers::NONE),
+                Event::Paste("a\nb".into()),
+                Event::Text("c".into()),
+                Event::Copy,
+                key(Key::S, control | Modifiers::SHIFT),
+                key(Key::S, control),
+                key(Key::BrowserBack, Modifiers::NONE),
+            ],
+            &[],
+        );
+        m.stop();
+        let (steps, lost) = m.as_steps(&keymap);
+        let steps: Vec<String> = steps.iter().map(Step::to_string).collect();
+        assert_eq!(
+            steps,
+            [
+                "keys: Shift+Home",
+                "text: é",
+                "file.save",
+                "text: à",
+                "keys: End",
+                "text: No",
+                "text: (",
+                "text: ra",
+                "keys: Enter",
+                "text: a\nb",
+                "text: c",
+                "keys: Mod+C",
+                "file.save_as",
+                "file.save",
+            ]
+        );
+        assert_eq!(lost, 1);
     }
 
     #[test]

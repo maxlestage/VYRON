@@ -73,4 +73,5 @@ pub(crate) fn windows(
 ) {
     crate::tours::window(wb, ctx, t, colors);
     crate::workspaces::window(wb, ctx, t, colors);
+    crate::own::window(wb, ctx, t, colors);
 }

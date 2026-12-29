@@ -1,4 +1,4 @@
-version 1.10
+version 1.11
 AiSettings.addresses: BTreeMap<String,String>
 AiSettings.agent: String
 AiSettings.agent_advice: bool
@@ -117,9 +117,13 @@ NeovimSettings.neovide_compatible: bool
 NeovimSettings.path: String
 NeovimSettings.server: String
 NeovimSettings.wsl: bool
+OwnCommand.keys: String #[serde(skip_serializing_if="String::is_empty")]
+OwnCommand.name: String
+OwnCommand.steps: Vec<String>
 Settings.ai: AiSettings
 Settings.appearance: Appearance
 Settings.comfort: ComfortSettings
+Settings.commands: Vec<OwnCommand>
 Settings.editor: EditorSettings
 Settings.explorer: ExplorerSettings
 Settings.files: FileSettings
@@ -156,6 +160,7 @@ struct FileSettings #[serde(default)]
 struct LayoutSettings #[serde(default)]
 struct MissionSettings #[serde(default)]
 struct NeovimSettings #[serde(default)]
+struct OwnCommand #[serde(default)]
 struct Settings #[serde(default)]
 struct TerminalSettings #[serde(default)]
 struct ToolServer #[serde(default)]

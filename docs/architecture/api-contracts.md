@@ -15,7 +15,7 @@
 | `extension-data` | 1.0 | `extensions-kept/`, ce que chaque extension garde : un dossier par extension, un fichier pour tous les projets et un par projet | VYRON | [Écrire une extension](../guides/fr/write-an-extension.md#garder-des-données) |
 | `extension-uses` | 1.0 | `extensions-used/`, ce que chaque extension a fait de ses permissions : un dossier par extension, un fichier dedans | VYRON | [Le guide des extensions](../guides/fr/extensions.md#ce-quelle-a-fait-de-ses-droits) |
 | `update` | 1.0 | Le fichier signé `vyron-update.json` d'une version | VYRON et la publication | [Ce qu'une version doit passer](../quality/release-criteria.md) |
-| `settings` | 1.10 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
+| `settings` | 1.11 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
 | `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
 | `project-workflows` | 1.8 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
@@ -156,3 +156,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `project-history` | 1.9 | 29/12/2026 | `unmaintained` dans le dernier contrôle des dépendances : les paquets que plus personne n'entretient, à part des failles ; un VYRON plus ancien ignore ce champ |
 | `project-workflows` | 1.8 | 29/12/2026 | `target`, `address` et `back` d'un enchaînement (P8-06, P8-07). `FORMAT` reste à 1, pour la même raison |
 | `deliveries` | 1.0 | 29/12/2026 | Première version : un fichier par projet, cinq cents déploiements au plus (P8-06) |
+| `settings` | 1.11 | 29/12/2026 | Vos commandes, `commands`, facultatif : leur nom, leur raccourci, et leurs étapes l'une après l'autre (P9-05). Seulement dans vos réglages : un projet n'en apporte pas |

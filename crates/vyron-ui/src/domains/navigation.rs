@@ -17,6 +17,12 @@ pub struct Navigation {
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The keyboard macro: being recorded, the last one, playing.
     pub macros: crate::macros::Macros,
+    /// A command of the person, while it runs.
+    pub(crate) own_run: Option<crate::own::Run>,
+    /// The window of the commands of the person.
+    pub(crate) own: vyron_panels::own::Own,
+    /// The tasks of the project when that window opened, by their titles.
+    pub(crate) own_tasks: Vec<String>,
     /// The places gone to, to go back and forward.
     pub(crate) history: crate::nav::NavState,
     /// The other side of the editor, when it is split in two.
@@ -239,6 +245,8 @@ impl Workbench {
                     self.say(Level::Info, text);
                 }
             }
+            CommandId::KeepMacro => self.keep_macro(),
+            CommandId::ShowOwnCommands => self.show_own(),
             CommandId::ToggleBookmark => self.toggle_bookmark(),
             CommandId::NextBookmark => self.go_to_bookmark(true),
             CommandId::PreviousBookmark => self.go_to_bookmark(false),

@@ -153,6 +153,8 @@ fn edit_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
     ui.separator();
     item(ui, wb, t, CommandId::ToggleMacroRecording);
     item(ui, wb, t, CommandId::PlayMacro);
+    item(ui, wb, t, CommandId::KeepMacro);
+    item(ui, wb, t, CommandId::ShowOwnCommands);
     ui.separator();
     for c in [
         CommandId::Find,

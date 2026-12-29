@@ -55,6 +55,7 @@ pub mod shfmt;
 pub mod short;
 pub mod shortcut;
 pub mod snippet;
+pub mod steps;
 pub mod tags;
 
 pub use command::CommandId;

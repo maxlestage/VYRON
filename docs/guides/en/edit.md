@@ -31,7 +31,7 @@ The *Edit › Transform* menu (and the palette) works on the selection, or on th
 - **Snippets**: a prefix then `Tab` (`fn`, `test`, `for`…). Your own go in `snippets/` beside the settings, or in `.vyron/snippets/` for the team.
 - **Emmet** in HTML and CSS: `ul>li.item$*3` then `Tab`.
 - **Tags** close by themselves in HTML, XML and JSX.
-- `Ctrl+Shift+Alt+R` records a macro, `Ctrl+Shift+Alt+P` plays it again.
+- `Ctrl+Shift+Alt+R` records a macro, `Ctrl+Shift+Alt+P` plays it again. *Edit › Keep Macro as a Command* makes it [one of your commands](settings.md).
 - `Ctrl+Shift+Alt+V` pastes from the history of the last 30 copies.
 
 ## Read the code

@@ -22,8 +22,8 @@ pub use keys::{Drawer, Keys, MemoryVault, NotKept, Place, Safe, SystemVault, Vau
 pub use settings::{
     AI_LEVELS, AiSettings, Appearance, AutoSave, ClipboardWrite, ComfortSettings, CursorStyle,
     EditorSettings, ExplorerSettings, ExternalAgent, FileNesting, FileSettings, LayoutSettings,
-    Loaded, MissionSettings, NeovimSettings, Paths, Settings, TerminalSettings, ToolServer,
-    UpdateChannel, UpdateSettings,
+    Loaded, MissionSettings, NeovimSettings, OwnCommand, Paths, Settings, TerminalSettings,
+    ToolServer, UpdateChannel, UpdateSettings,
 };
 pub use state::{
     Agreed, ClosedFile, GitAccount, OpenFile, OpenSplit, OpenTerminal, Session, State, TrustBefore,

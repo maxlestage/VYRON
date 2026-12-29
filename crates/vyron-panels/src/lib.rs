@@ -33,6 +33,7 @@ pub mod models_compare;
 pub mod notebook;
 pub mod noted;
 pub mod ollama;
+pub mod own;
 pub mod sent;
 pub mod solutions;
 pub mod talk;

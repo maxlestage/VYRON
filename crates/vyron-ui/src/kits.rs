@@ -84,6 +84,16 @@ pub(crate) struct Kits {
 }
 
 impl Kits {
+    /// The versions a project asks for are being looked at.
+    pub(crate) fn looks(&self) -> bool {
+        self.look.is_some()
+    }
+
+    /// The person is asked about them.
+    pub(crate) fn asks(&self) -> bool {
+        self.shown.is_some()
+    }
+
     /// Nothing more is looked at nor waited for: the folder is not trusted
     /// any more, or another is open.
     pub(crate) fn forget(&mut self) {

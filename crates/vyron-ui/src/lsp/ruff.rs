@@ -28,6 +28,13 @@ struct Run {
     task: Task<Result<String, String>>,
 }
 
+impl Ruff {
+    /// Whether a document is being formatted.
+    pub(crate) fn is_running(&self) -> bool {
+        !self.running.is_empty()
+    }
+}
+
 impl Workbench {
     /// Whether the server of a document formats it, now.
     fn server_formats(&mut self, index: usize) -> bool {

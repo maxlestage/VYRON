@@ -402,6 +402,10 @@ pub enum CommandId {
     ToggleMacroRecording,
     /// Play the keys recorded again.
     PlayMacro,
+    /// Keep the keys recorded as a command of the person.
+    KeepMacro,
+    /// The commands the person made of others.
+    ShowOwnCommands,
     /// Remove the spaces and tabs at the end of every line.
     TrimTrailingWhitespace,
     /// Collapses the blank lines at the end of the file to a single final line break.
@@ -902,7 +906,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 410] = [
+    pub const ALL: [CommandId; 412] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1089,6 +1093,8 @@ impl CommandId {
         CommandId::CopyPathAndLine,
         CommandId::ToggleMacroRecording,
         CommandId::PlayMacro,
+        CommandId::KeepMacro,
+        CommandId::ShowOwnCommands,
         CommandId::TrimTrailingWhitespace,
         CommandId::TrimFinalNewlines,
         CommandId::Fold,
@@ -1519,6 +1525,8 @@ impl CommandId {
             CommandId::CopyPathAndLine => "edit.copy_path_and_line",
             CommandId::ToggleMacroRecording => "edit.toggle_macro_recording",
             CommandId::PlayMacro => "edit.play_macro",
+            CommandId::KeepMacro => "edit.keep_macro",
+            CommandId::ShowOwnCommands => "edit.own_commands",
             CommandId::TrimTrailingWhitespace => "edit.trim_trailing_whitespace",
             CommandId::TrimFinalNewlines => "edit.trim_final_newlines",
             CommandId::Fold => "editor.fold",

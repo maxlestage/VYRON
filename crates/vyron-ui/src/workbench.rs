@@ -614,6 +614,7 @@ impl Workbench {
     pub fn busy_with(&self) -> impl Iterator<Item = &'static str> {
         let parts = [
             ("files", self.files_busy()),
+            ("a command of yours", self.navigation.own_run.is_some()),
             ("what follows a change", self.heard.is_busy()),
             ("the look of the system", self.config.system.is_busy()),
             ("the desktop", self.app.called.is_busy()),
@@ -879,6 +880,9 @@ impl Workbench {
             Level::Error => tracing::error!("{text}"),
             Level::Warn => tracing::warn!("{text}"),
             _ => tracing::info!("{text}"),
+        }
+        if let Some(run) = &mut self.navigation.own_run {
+            run.hears(level, &text);
         }
         // The log keeps the words of the library, the screen says what they
         // mean.
@@ -2480,6 +2484,8 @@ impl Workbench {
         self.apply_look(&ctx);
         self.handle_window(&ctx);
         self.macro_tick(&ctx);
+        self.own_tick(&ctx);
+        self.own_hears(&ctx);
         self.explorer_keys(&ctx);
         self.handle_shortcuts(&ctx);
         self.comfort_tick(&ctx);
@@ -2699,6 +2705,8 @@ impl Workbench {
         let ended = in_terminal && self.running.terminal.shows_the_end();
         let in_nvim = self.neovim_running() && focused == Some(crate::nvim_view::screen_id());
         let mac = ctx.os() == egui::os::OperatingSystem::Mac;
+        let free = (!in_terminal || ended) && !in_nvim && !crate::modal::is_open(ctx);
+        self.own_shortcuts(ctx, free);
         let bindings = self.config.keymap.bindings().to_vec();
         for (command, shortcut) in bindings {
             // Find, in the terminal or its search bar: the search of the terminal.
@@ -2926,7 +2934,7 @@ fn of_the_text(command: CommandId) -> bool {
 
 /// A shortcut matched by the place of its key rather than by its letter.
 /// The keys of a shortcut that can be found by their place on the keyboard.
-fn by_place(key: egui::Key) -> bool {
+pub(crate) fn by_place(key: egui::Key) -> bool {
     use egui::Key as K;
     matches!(
         key,

@@ -5,7 +5,7 @@ use vyron_filesystem::tasks::USER_FILE;
 use vyron_panel::unread::{self, Unread};
 
 /// The menu a command belongs to, shown before its name.
-pub(super) fn category_of(command: CommandId, t: &'static Strings) -> &'static str {
+pub(crate) fn category_of(command: CommandId, t: &'static Strings) -> &'static str {
     match command.id().split('.').next().unwrap_or_default() {
         "file" | "online" => t.menu_file,
         "edit" => t.menu_edit,
@@ -60,6 +60,8 @@ pub(super) enum Choice {
     /// A program that runs, to debug it: its number, and whether it is one of
     /// the container.
     Attach(u32, bool),
+    /// A command the person made, by its name.
+    Own(String),
     /// A command of an extension: the extension, the command.
     Extension(String, String),
 }
@@ -446,6 +448,7 @@ fn palette_choose(wb: &mut Workbench, mode: Mode, choice: Choice) {
         Choice::EncodeAs(step) => wb.encode_selection(step),
         Choice::InsertValue(v) => wb.insert_value(v),
         Choice::Attach(pid, there) => wb.attach_to(pid, there),
+        Choice::Own(name) => wb.run_own(&name),
         Choice::Extension(id, command) => wb.run_extension(&id, &command),
         Choice::Task(i) => {
             if let Some(task) = wb.running.tasks.list.get(i).cloned() {

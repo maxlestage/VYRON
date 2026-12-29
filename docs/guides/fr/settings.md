@@ -35,3 +35,14 @@ La police de l'éditeur (`appearance.editor_font`), la hauteur des lignes, les r
 ## Les raccourcis
 
 *Aide › Tous les raccourcis clavier* les liste tous, à chercher par nom ou par touche. Les préférences les changent, ou la table `[keybindings]` de `config.toml` : `"editor.rename" = "Mod+R"` (`Mod` vaut `Cmd` sous macOS, `Ctrl` ailleurs).
+
+## Vos commandes
+
+Ce que vous refaites souvent devient une commande à vous, avec un nom et, si vous voulez, un raccourci. *Édition › Vos commandes* les montre, les crée et les change ; vous n'avez aucun fichier à écrire.
+
+- Les étapes se font l'une après l'autre : une commande de VYRON ou d'une extension, une tâche du projet, des touches, un texte. Par exemple : mettre en forme, enregistrer, lancer les tests.
+- Une macro enregistrée devient une commande : *Édition › Garder la macro comme commande* ouvre ses étapes, à relire avant de les garder.
+- Elle se lance par son raccourci, par la palette ou par la fenêtre. La barre d'état dit ce qu'elle attend ; un clic l'arrête.
+- Une étape qui échoue arrête la suite, et VYRON dit laquelle et pourquoi. Il attend la fin d'une mise en forme, d'un enregistrement, d'une tâche ou d'une extension ; les autres travaux continuent de leur côté.
+- Une étape qui ouvre une fenêtre ou une question arrête la suite aussi : c'est à vous de répondre. Une tâche ne se lance que dans un dossier de confiance.
+- Vos commandes restent dans vos réglages : un projet ne peut pas en ajouter.

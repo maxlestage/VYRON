@@ -31,7 +31,7 @@ Le menu *Édition › Transformer* (et la palette) agit sur la sélection, ou su
 - **Extraits** : un préfixe puis `Tab` (`fn`, `test`, `for`…). Les vôtres vont dans `snippets/` à côté des réglages, ou dans `.vyron/snippets/` pour l'équipe.
 - **Emmet** en HTML et CSS : `ul>li.item$*3` puis `Tab`.
 - Les **balises** se ferment seules en HTML, XML et JSX.
-- `Ctrl+Maj+Alt+R` enregistre une macro, `Ctrl+Maj+Alt+P` la rejoue.
+- `Ctrl+Maj+Alt+R` enregistre une macro, `Ctrl+Maj+Alt+P` la rejoue. *Édition › Garder la macro comme commande* en fait [une de vos commandes](settings.md).
 - `Ctrl+Maj+Alt+V` colle depuis l'historique des 30 dernières copies.
 
 ## Lire le code

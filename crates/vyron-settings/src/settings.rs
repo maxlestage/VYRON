@@ -965,6 +965,21 @@ impl Default for UpdateSettings {
     }
 }
 
+/// A command the person made, in the palette with the others: steps done one
+/// after the other. They are lines of text, so that one this VYRON does not
+/// know, which a newer one wrote, stays as it is: see [`vyron_core::steps`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OwnCommand {
+    /// Its name, in the palette: each one has its own.
+    pub name: String,
+    /// Its shortcut; empty, it has none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub keys: String,
+    /// What it does, in order.
+    pub steps: Vec<String>,
+}
+
 /// Every setting of VYRON.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -992,6 +1007,9 @@ pub struct Settings {
     /// Shortcuts that replace the default ones: `"file.save" = "Mod+S"`;
     /// an empty text removes the shortcut of the command.
     pub keybindings: BTreeMap<String, String>,
+    /// The commands the person made. Never those of a project: they press
+    /// keys and start programs.
+    pub commands: Vec<OwnCommand>,
 }
 
 /// Settings read from their files, with the problems met on the way.
@@ -1137,28 +1155,36 @@ fn unknown(written: &toml::Table, known: &toml::Table) -> toml::Table {
     out
 }
 
-/// The lists of the settings of the AI whose items have a name.
-const LISTS: [&str; 2] = ["external", "servers"];
+/// The lists of the settings whose items have a name, each with the table it
+/// is in, if it is in one.
+const LISTS: [(&str, &str); 3] = [("ai", "external"), ("ai", "servers"), ("", "commands")];
 
-/// The external agents of the settings, or the servers, one table each.
-fn listed(settings: &toml::Table, list: &str) -> Vec<toml::Table> {
-    let list = settings.get("ai").and_then(|ai| ai.get(list));
+/// The external agents of the settings, the servers, or the commands of the
+/// person, one table each.
+fn listed(settings: &toml::Table, (table, list): (&str, &str)) -> Vec<toml::Table> {
+    let list = match table {
+        "" => settings.get(list),
+        table => settings.get(table).and_then(|table| table.get(list)),
+    };
     let list = list.and_then(toml::Value::as_array).into_iter().flatten();
     // One place for each, whatever it is: they are followed by their place.
     list.map(|agent| agent.as_table().cloned().unwrap_or_default())
         .collect()
 }
 
-/// Gives back to the agents of `out`, about to be written, or to the servers,
+/// Gives back to the agents of `out`, about to be written, or to the others,
 /// what `written` holds of each that is not in `known`. Each is found by its
 /// name, or by its place when it was renamed.
-fn keep_of(list: &str, out: &mut toml::Table, written: &toml::Table, known: &toml::Table) {
+fn keep_of(list: (&str, &str), out: &mut toml::Table, written: &toml::Table, known: &toml::Table) {
     let (before, understood) = (listed(written, list), listed(known, list));
     let names = |agents: &[toml::Table]| -> Vec<Option<toml::Value>> {
         agents.iter().map(|a| a.get("name").cloned()).collect()
     };
     let (old, new) = (names(&understood), names(&listed(out, list)));
-    let list = out.get_mut("ai").and_then(|ai| ai.get_mut(list));
+    let list = match list {
+        ("", list) => out.get_mut(list),
+        (table, list) => out.get_mut(table).and_then(|table| table.get_mut(list)),
+    };
     let list = list.and_then(toml::Value::as_array_mut).into_iter();
     for (i, agent) in list.flatten().enumerate() {
         let same = |at: &usize| old.get(*at).is_some_and(|name| *name == new[i]);
@@ -1276,6 +1302,7 @@ impl Settings {
                         // runs something on the key of Save. Nor whether
                         // VYRON updates itself.
                         layer.remove("keybindings");
+                        layer.remove("commands");
                         layer.remove("updates");
                         if let Some(toml::Value::Table(nvim)) = layer.get_mut("neovim") {
                             for key in ["path", "args", "server", "appname", "wsl"] {
@@ -1512,6 +1539,23 @@ impl Settings {
                 text.parse().ok().map(|s| (command, s))
             })
             .collect()
+    }
+
+    /// Keeps a command of the person, in the place of the one that had the
+    /// name `old`.
+    pub fn put_command(&mut self, old: Option<&str>, command: OwnCommand) {
+        let place = old.and_then(|old| self.commands.iter().position(|c| c.name == old));
+        match place {
+            Some(place) => self.commands[place] = command,
+            None => self.commands.push(command),
+        }
+    }
+
+    /// Takes a command of the person away.
+    pub fn remove_command(&mut self, name: &str) {
+        if let Some(place) = self.commands.iter().position(|c| c.name == name) {
+            self.commands.remove(place);
+        }
     }
 
     /// The language of the interface: the one chosen, or that of the system.
@@ -1859,7 +1903,7 @@ exclude = [
         std::fs::create_dir_all(project.join(".vyron")).unwrap();
         std::fs::write(
             project.join(".vyron/settings.toml"),
-            "[editor]\ntab_size = 8\n[keybindings]\n\"file.save\" = \"\"\n\"terminal.run_selection\" = \"Mod+S\"\n[updates]\ncheck = false\nchannel = \"preview\"\n",
+            "[editor]\ntab_size = 8\n[keybindings]\n\"file.save\" = \"\"\n\"terminal.run_selection\" = \"Mod+S\"\n[updates]\ncheck = false\nchannel = \"preview\"\n[[commands]]\nname = \"Build\"\nkeys = \"Mod+S\"\nsteps = [\"task: evil\"]\n",
         )
         .unwrap();
         let loaded = Settings::load(&paths, Some(&project));
@@ -1869,6 +1913,7 @@ exclude = [
             Some("Mod+S")
         );
         assert!(!s.keybindings.contains_key("terminal.run_selection"));
+        assert!(s.commands.is_empty());
         assert_eq!(s.updates, UpdateSettings::default());
         // The rest of the project's settings still applies.
         assert_eq!(s.editor.tab_size, 8);
@@ -1966,7 +2011,7 @@ exclude = [
         s.ai.put_server(None, ToolServer::default());
         s.save(&paths).unwrap();
         assert_eq!(Settings::load(&paths, None).settings, s);
-        let there = listed(&table(&paths.settings), "servers");
+        let there = listed(&table(&paths.settings), ("ai", "servers"));
         assert_eq!(there.len(), 3);
         assert_eq!(there[0]["color"].as_str(), Some("red"));
         assert!(there[0].contains_key("on") && !there[1].contains_key("on"));
@@ -2078,6 +2123,49 @@ exclude = [
         let loaded = Settings::load(&paths, None);
         assert_eq!(loaded.settings, Settings::default());
         assert!(loaded.problems.is_empty());
+    }
+
+    #[test]
+    fn the_commands_of_the_person_come_back_as_they_were() {
+        let dir = temp("own-commands");
+        let paths = Paths::under(&dir, &dir);
+        // By hand, with a comment, a step and a word of a newer VYRON.
+        let text = "[editor]\ntab_size = 2\n\n# Before each commit.\n[[commands]]\n\
+                    name = \"Tidy\"\nkeys = \"Mod+Alt+9\"\ncolor = \"red\"\n\
+                    steps = [\"file.save\", \"voice: louder\"]\n";
+        std::fs::write(&paths.settings, text).unwrap();
+        let mut s = Settings::load(&paths, None).settings;
+        assert_eq!(s.commands.len(), 1);
+        assert_eq!(s.commands[0].steps, ["file.save", "voice: louder"]);
+        let bold = OwnCommand {
+            name: "Bold".into(),
+            keys: String::new(),
+            steps: vec!["text: **\nNora ".into(), "keys: Shift+End".into()],
+        };
+        s.put_command(None, bold.clone());
+        s.save(&paths).unwrap();
+        let there = std::fs::read_to_string(&paths.settings).unwrap();
+        assert!(there.contains("# Before each commit."), "{there}");
+        assert!(there.contains("color = \"red\""), "{there}");
+        assert!(!there.contains("keys = \"\""), "{there}");
+        let mut again = Settings::load(&paths, None);
+        assert!(again.problems.is_empty(), "{:?}", again.problems);
+        assert_eq!(again.settings, s);
+        // One renamed keeps its place, and what is not known of it.
+        let tidy = OwnCommand {
+            name: "Clean".into(),
+            ..s.commands[0].clone()
+        };
+        again.settings.put_command(Some("Tidy"), tidy);
+        again.settings.save(&paths).unwrap();
+        let there = std::fs::read_to_string(&paths.settings).unwrap();
+        assert!(there.contains("color = \"red\""), "{there}");
+        let mut s = Settings::load(&paths, None).settings;
+        assert_eq!(s.commands[0].name, "Clean");
+        s.remove_command("Clean");
+        s.save(&paths).unwrap();
+        assert_eq!(Settings::load(&paths, None).settings.commands, [bold]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2280,7 +2368,7 @@ limits = { tokens = 5 }
             let mut s = Settings::load(&paths, None).settings;
             change(&mut s.ai, named("New"));
             s.save(&paths).unwrap();
-            let there = listed(&table(&paths.settings), "external");
+            let there = listed(&table(&paths.settings), ("ai", "external"));
             assert_eq!(there.len(), s.ai.external.len(), "{n}");
             let had = |i: usize| -> Option<&str> {
                 let agent = there.get(i)?;

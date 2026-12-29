@@ -167,7 +167,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 410],
+    pub commands: [&'static str; 412],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -11078,6 +11078,112 @@ pub struct Strings {
     pub kf_n_elsewhere: &'static str,
     pub kf_n_key: &'static str,
     pub kf_n_broke: &'static str,
+    /// What the window of the commands of the person is for.
+    pub own_help: &'static str,
+    /// The person made none yet.
+    pub own_none: &'static str,
+    /// Makes one.
+    pub own_new: &'static str,
+    /// Makes one of the macro; {} its keys.
+    pub own_from_macro: &'static str,
+    /// Runs one.
+    pub own_run: &'static str,
+    /// Opens the form of one.
+    pub own_change: &'static str,
+    /// Takes one away.
+    pub own_remove: &'static str,
+    /// Before one is taken away; {} its name.
+    pub own_remove_sure: &'static str,
+    /// How many steps one has.
+    pub own_steps: &'static str,
+    /// The form of one; {} its name.
+    pub own_of: &'static str,
+    /// Its name.
+    pub own_name: &'static str,
+    /// An example of a name.
+    pub own_name_hint: &'static str,
+    /// Its shortcut.
+    pub own_keys: &'static str,
+    /// Listens to the keys pressed.
+    pub own_press: &'static str,
+    /// While it listens.
+    pub own_listens: &'static str,
+    /// Takes the shortcut away.
+    pub own_no_keys: &'static str,
+    /// Above the steps.
+    pub own_order: &'static str,
+    /// The field that finds what to add.
+    pub own_add: &'static str,
+    /// Nothing has the name typed.
+    pub own_nothing: &'static str,
+    /// Adds a text.
+    pub own_add_text: &'static str,
+    /// Adds keys.
+    pub own_add_keys: &'static str,
+    /// In the field of a text.
+    pub own_text_hint: &'static str,
+    /// The text is written.
+    pub own_text_done: &'static str,
+    /// Kind of a step: a text.
+    pub own_text: &'static str,
+    /// Kind of a step: keys.
+    pub own_pressed: &'static str,
+    /// Kind of a step: a task.
+    pub own_task: &'static str,
+    /// Kind of a step: one this version does not know.
+    pub own_unknown: &'static str,
+    /// Moves a step up.
+    pub own_up: &'static str,
+    /// Moves a step down.
+    pub own_down: &'static str,
+    /// Takes a step away.
+    pub own_take: &'static str,
+    /// Its name is missing, or that of another.
+    pub own_bad_name: &'static str,
+    /// Its shortcut does something else; {} what.
+    pub own_bad_keys: &'static str,
+    /// Its shortcut would keep a key from being typed.
+    pub own_bad_alone: &'static str,
+    /// It has no step.
+    pub own_bad_steps: &'static str,
+    /// Keys of the macro no step can say.
+    pub own_lost: &'static str,
+    /// There is no macro to keep; {} what records one.
+    pub own_no_macro: &'static str,
+    /// While one runs: its name, the step, how many.
+    pub own_running: &'static str,
+    /// While it waits for a task: its name, and that of the task.
+    pub own_waits: &'static str,
+    /// Stops it.
+    pub own_stop: &'static str,
+    /// On what is said of it while it runs.
+    pub own_stop_help: &'static str,
+    /// One stopped: its name, the step, how many, and why.
+    pub own_stopped: &'static str,
+    /// The person stopped it; {} its name.
+    pub own_given_up: &'static str,
+    /// Why: a step this version does not know.
+    pub own_w_unknown: &'static str,
+    /// Why: a window waits for an answer.
+    pub own_w_window: &'static str,
+    /// Why: keys or a text, and nowhere to write.
+    pub own_w_editor: &'static str,
+    /// Why: the project has no such task.
+    pub own_w_no_task: &'static str,
+    /// Why: the task did not start.
+    pub own_w_not_started: &'static str,
+    /// Why: the task did not succeed.
+    pub own_w_failed: &'static str,
+    /// Why: nobody knows how the task ends.
+    pub own_w_unseen: &'static str,
+    /// Why: the extension is not there; {} what was asked.
+    pub own_w_extension: &'static str,
+    /// Another one runs; {} its name.
+    pub own_busy: &'static str,
+    /// A macro is being recorded.
+    pub own_recording: &'static str,
+    /// The guide's page about them.
+    pub gi_own: &'static str,
     /// The guide's page about workflows.
     pub gi_workflows: &'static str,
 }

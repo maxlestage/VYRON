@@ -411,6 +411,17 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowWorkflows],
     },
     Topic {
+        icon: icons::KEYWORD,
+        title: |t| t.command(C::ShowOwnCommands),
+        intro: |t| t.gi_own,
+        commands: &[
+            C::ShowOwnCommands,
+            C::ToggleMacroRecording,
+            C::PlayMacro,
+            C::KeepMacro,
+        ],
+    },
+    Topic {
         icon: icons::WORKTREE,
         title: |t| t.pw_title,
         intro: |t| t.gi_workspaces,

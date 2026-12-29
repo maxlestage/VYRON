@@ -35,3 +35,14 @@ La fuente del editor (`appearance.editor_font`), la altura de las líneas, las r
 ## Los atajos
 
 *Ayuda › Todos los atajos de teclado* los lista todos, para buscar por nombre o por tecla. Las preferencias los cambian, o la tabla `[keybindings]` de `config.toml`: `"editor.rename" = "Mod+R"` (`Mod` es `Cmd` en macOS y `Ctrl` en los demás).
+
+## Tus comandos
+
+Lo que repites a menudo se convierte en un comando tuyo, con un nombre y, si quieres, un atajo. *Edición › Tus comandos* los muestra, los crea y los cambia; no tienes que escribir ningún archivo.
+
+- Los pasos se hacen uno tras otro: un comando de VYRON o de una extensión, una tarea del proyecto, teclas, un texto. Por ejemplo: dar formato, guardar, lanzar las pruebas.
+- Una macro grabada se convierte en un comando: *Edición › Guardar la macro como comando* abre sus pasos, para releerlos antes de guardarlos.
+- Se lanza con su atajo, con la paleta o con la ventana. La barra de estado dice qué espera; un clic lo detiene.
+- Un paso que falla detiene los siguientes, y VYRON dice cuál y por qué. Espera el final de un formato, un guardado, una tarea o una extensión; los demás trabajos siguen por su lado.
+- Un paso que abre una ventana o una pregunta también detiene los siguientes: te toca a ti responder. Una tarea solo se lanza en una carpeta de confianza.
+- Tus comandos se quedan en tus ajustes: un proyecto no puede añadir ninguno.

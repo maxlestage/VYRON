@@ -112,6 +112,7 @@ pub(crate) use vyron_nvim_view as nvim_view;
 pub use vyron_tools::observatory;
 pub(crate) mod ollama;
 pub mod outline;
+mod own;
 pub mod palette;
 pub use vyron_tools::pipeline;
 pub use vyron_tools::port_monitor;

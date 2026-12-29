@@ -40,14 +40,15 @@ fn command_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> F
     // The commands of VYRON and those of the extensions, together,
     // the latter found by the name of their extension too.
     let added = wb.app.extensions.commands(wb.config.settings.locale());
-    let mut all: Vec<(
-        String,
-        Option<&crate::extensions::ExtCommand>,
-        Option<CommandId>,
-    )> = CommandId::ALL
+    enum Of<'a> {
+        Vyron(CommandId),
+        Person(&'a vyron_settings::OwnCommand),
+        Extension(&'a crate::extensions::ExtCommand),
+    }
+    let mut all: Vec<(String, Of<'_>)> = CommandId::ALL
         .iter()
         .filter(|c| wb.config.settings.layout.security_tools || !c.is_security())
-        .map(|c| (t.command(*c).to_owned(), None, Some(*c)))
+        .map(|c| (t.command(*c).to_owned(), Of::Vyron(*c)))
         .collect();
     // Nothing typed: the commands chosen lately come first.
     let used = if state.query.trim().is_empty() {
@@ -55,32 +56,42 @@ fn command_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> F
     } else {
         Vec::new()
     };
-    let rank = |c: &Option<CommandId>| {
-        c.and_then(|c| used.iter().position(|u| *u == c))
-            .unwrap_or(usize::MAX)
+    let rank = |of: &Of<'_>| match of {
+        Of::Vyron(c) => used.iter().position(|u| u == c).unwrap_or(usize::MAX),
+        _ => usize::MAX,
     };
-    all.sort_by_key(|(_, _, c)| rank(c));
-    all.extend(
-        added
-            .iter()
-            .map(|c| (format!("{}: {}", c.name, c.title), Some(c), None)),
-    );
+    all.sort_by_key(|(_, of)| rank(of));
+    let own = &wb.config.settings.commands;
+    all.extend(own.iter().map(|c| (c.name.clone(), Of::Person(c))));
+    let added = added.iter();
+    all.extend(added.map(|c| (format!("{}: {}", c.name, c.title), Of::Extension(c))));
     let english = Locale::En.strings();
     let abroad = |c: CommandId| (!std::ptr::eq(english, t)).then(|| english.command(c));
-    let items = crate::palette::filter_named(&state.query, &all, |(title, _, command)| {
-        (title.as_str(), command.and_then(abroad))
+    let items = crate::palette::filter_named(&state.query, &all, |(title, of)| {
+        let foreign = match of {
+            Of::Vyron(c) => abroad(*c),
+            _ => None,
+        };
+        (title.as_str(), foreign)
     })
     .into_iter()
-    .filter_map(|(_, ext, command)| match (ext, command) {
-        (Some(c), _) => Some(Item {
+    .map(|(_, of)| match of {
+        Of::Person(own) => Item {
+            category: format!("{}:", t.command(CommandId::ShowOwnCommands)),
+            name: own.name.clone(),
+            detail: String::new(),
+            keys: (own.keys.parse::<vyron_core::Shortcut>().ok())
+                .map(|keys| keys.label(cfg!(target_os = "macos"))),
+            choice: Choice::Own(own.name.clone()),
+        },
+        Of::Extension(c) => Item {
             category: format!("{}:", c.name),
             name: c.title.clone(),
             detail: String::new(),
             keys: None,
             choice: Choice::Extension(c.extension.clone(), c.command.clone()),
-        }),
-        (None, &None) => None,
-        (None, &Some(c)) => Some(Item {
+        },
+        &Of::Vyron(c) => Item {
             category: format!("{}:", category_of(c, t)),
             name: t.command(c).to_owned(),
             detail: if used.contains(&c) {
@@ -90,7 +101,7 @@ fn command_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> F
             },
             keys: wb.config.keymap.label(c).map(str::to_owned),
             choice: Choice::Command(c),
-        }),
+        },
     })
     .collect();
     (items, None)

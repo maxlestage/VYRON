@@ -318,7 +318,16 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                     }
                 }
                 let working = crate::extensions::working(wb, ui.ctx(), t);
+                let own = wb.own_running();
+                let mut stops = false;
                 match &wb.message {
+                    // A click stops it.
+                    _ if own.is_some() => {
+                        let text = format!("{}  {}", icons::STOP, own.unwrap_or_default());
+                        let free = room(ui, later);
+                        let said = fitted(ui, free, icons::STOP, &text, colors.text);
+                        stops = said.on_hover_text(t.own_stop_help).clicked();
+                    }
                     // What is being done now, rather than what was said.
                     _ if working.is_some() => {
                         if let Some(text) = working {
@@ -374,6 +383,9 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                             }
                         }
                     }
+                }
+                if stops {
+                    wb.stop_own();
                 }
                 let right = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     status_right(wb, ui, t, colors, whole, &mut asked);
