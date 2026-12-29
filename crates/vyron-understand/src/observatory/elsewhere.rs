@@ -15,26 +15,57 @@ use vyron_platform_core::TaskId;
 /// Tells what each process takes, until those of the command, known by the
 /// mark they were given, are gone. Nothing else than the shell and the usual
 /// programs of the smallest images.
+///
+/// No program is started for a process that is not of the command: with
+/// hundreds of them, the first look ended after the command, that seemed to
+/// take nothing. `ours` says whether one is; `whole`, that `grep` reads past
+/// a zero, which that of BusyBox does not.
 const EYES: &str = r#"
 echo "of $(getconf CLK_TCK 2>/dev/null || echo 100) $(getconf PAGESIZE 2>/dev/null || echo 4096) $(nproc 2>/dev/null || echo 0)"
+printf 'a\0b=c\0' | grep -q 'b=c' && whole=yes || whole=
 seen=' '
-run=
+run= told=
+ours() {
+  up=$1
+  while [ "$up" -gt 0 ] 2>/dev/null; do
+    case "$run " in *" $up "*) return 0 ;; esac
+    { read -r up < "/proc/$up/stat"; } 2>/dev/null || return 1
+    up=${up##*) } up=${up#? } up=${up%% *}
+  done
+  return 1
+}
 while :; do
-  found=
-  for p in /proc/[0-9]*; do
+  if [ -n "$run" ]; then :
+  elif [ -n "$whole" ]; then
+    for p in $(grep -ls '=MARK' /proc/[0-9]*/environ 2>/dev/null); do
+      p=${p#/proc/}
+      run="$run ${p%/environ}"
+    done
+  else
+    for p in /proc/[0-9]*; do
+      { read -r name < "$p/comm"; } 2>/dev/null || continue
+      case $seen in *" ${p#/proc/}:$name "*) continue ;; esac
+      if tr '\0' '\n' < "$p/environ" 2>/dev/null | grep -q '=MARK$'; then
+        run="$run ${p#/proc/}"
+      else
+        seen="$seen${p#/proc/}:$name "
+      fi
+    done
+  fi
+  [ -z "$run" ] || for p in /proc/[0-9]*; do
     n=${p#/proc/}
     { read -r name < "$p/comm"; } 2>/dev/null || continue
-    if [ -z "$run" ] && tr '\0' '\n' < "$p/environ" 2>/dev/null | grep -q '=MARK$'; then
-      echo "run $n"
-      found="$found $n"
-    fi
     case $seen in *" $n:$name "*) continue ;; esac
     seen="$seen$n:$name "
+    ours "$n" || continue
     printf 'new %s ' "$n"
     tr '\n' ' ' < "$p/cmdline" 2>/dev/null
     echo
   done
-  run=$run$found
+  if [ -n "$run" ] && [ -z "$told" ]; then
+    told=yes
+    for n in $run; do echo "run $n"; done
+  fi
   read -r up rest < /proc/uptime
   echo "at $up"
   cat /proc/[0-9]*/stat 2>/dev/null
@@ -109,6 +140,13 @@ pub(super) fn run(
             thread::sleep(Duration::from_millis(10));
         }
         over.store(true, Ordering::Relaxed);
+        // The last looks, told since the command ended.
+        for (cores, look) in looks.try_iter() {
+            watch.cores = cores.or(watch.cores);
+            if !look.is_empty() {
+                watch.take(look, say);
+            }
+        }
         Ok(done)
     })
 }
@@ -243,6 +281,8 @@ impl Told {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "linux")]
+    use super::EYES;
     use super::{Look, Told};
 
     fn said(told: &mut Told, lines: &str) -> Vec<Look> {
@@ -289,5 +329,47 @@ mod tests {
         }
         let (cores, looks) = told.line("end").unwrap();
         assert!(cores.is_none() && looks.is_empty());
+    }
+
+    /// With a `grep` that reads past a zero, and with one that does not.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_the_processes_of_the_command_are_told() {
+        use std::process::{Command, Stdio};
+        use vyron_core::process::no_window;
+        for (way, eyes) in [
+            ("whole", EYES.to_owned()),
+            ("one by one", EYES.replace("&& whole=yes ||", "&&")),
+        ] {
+            let mark = format!("mark-{}-{}", std::process::id(), way.len());
+            // One that has nothing to do with it, and the command, with a
+            // program of its own.
+            let shell = |script: &str| {
+                let mut command = Command::new("sh");
+                command.args(["-c", script]).stdout(Stdio::piped());
+                no_window(&mut command);
+                command
+            };
+            let mut other = shell("exec sleep 30").spawn().unwrap();
+            let mut ours = shell("sleep 1; true").env("ITS", &mark).spawn().unwrap();
+            // Until it is waited for, a process that ended is still there.
+            let id = ours.id();
+            let ended = std::thread::spawn(move || ours.wait().unwrap());
+            let told = shell(&eyes.replace("MARK", &mark)).output().unwrap();
+            other.kill().unwrap();
+            other.wait().unwrap();
+            assert!(ended.join().unwrap().success());
+            let told = String::from_utf8_lossy(&told.stdout).into_owned();
+            let new: Vec<&str> = told.lines().filter(|l| l.starts_with("new ")).collect();
+            assert!((1..=3).contains(&new.len()), "{way}: {new:?}");
+            let its = format!("new {id} ");
+            assert!(new.iter().any(|l| l.starts_with(&its)), "{way}: {new:?}");
+            let mut read = Told::default();
+            let looks: Vec<_> = told.lines().filter_map(|line| read.line(line)).collect();
+            assert!(read.roots.contains(&id), "{way}");
+            let seen = looks.iter().flat_map(|(_, look)| look);
+            assert!(seen.clone().any(|l| l.pid == id && l.memory > 0));
+            assert!(seen.clone().all(|l| l.pid != other.id()), "{way}");
+        }
     }
 }
