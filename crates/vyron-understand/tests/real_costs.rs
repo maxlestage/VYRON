@@ -126,7 +126,10 @@ fn try_one(root: &Path, command: &str, what: What, name: &str, line: usize) {
     if !here(what) {
         return;
     }
-    let costs = recorded(root, command, what).unwrap();
+    // What VYRON says then is to measure again.
+    let mut tries = (0..4).map(|_| recorded(root, command, what));
+    let costs = tries.find(|costs| *costs != Err(Problem::NotCaught));
+    let costs = costs.expect("never caught as it starts").unwrap();
     let worst = &costs.functions[0];
     assert_eq!((worst.name.as_str(), worst.worst_line()), (name, line));
     assert!(worst.own * 100 > costs.total * 60, "{worst:?}");

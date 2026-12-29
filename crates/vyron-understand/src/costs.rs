@@ -112,6 +112,10 @@ pub enum Problem {
     /// Nothing seen comes from the project: without the lines of its code, or
     /// too short.
     NothingSeen,
+    /// On macOS, what records it did not catch the program as it started, and
+    /// gave up. Nothing is wrong with the program: another try does it, most
+    /// often.
+    NotCaught,
     /// It was stopped.
     Stopped,
     /// Something else failed, and what.

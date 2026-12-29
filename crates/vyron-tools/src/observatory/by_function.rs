@@ -229,6 +229,7 @@ fn problem(problem: &Problem, t: &Strings) -> (String, Option<&'static str>) {
         Problem::NotOneProgram => t.po_not_one.to_owned(),
         Problem::NotBuilt => t.po_not_built.to_owned(),
         Problem::NothingSeen => t.po_nothing_seen.to_owned(),
+        Problem::NotCaught => t.po_not_caught.to_owned(),
         Problem::Stopped => t.po_stopped.to_owned(),
     };
     (text, None)

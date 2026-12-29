@@ -58,6 +58,18 @@ fn why(last: &[String]) -> Problem {
         let level = std::fs::read_to_string(LEVEL).unwrap_or_default();
         return Problem::Refused(level.trim().to_owned());
     }
+    // On macOS, samply 0.13 looks at the program while it starts another one,
+    // finds nobody, and gives up: its two threads say so, one after the other.
+    const LOST: [&str; 2] = [
+        "couldn't create root TaskProfiler",
+        "couldn't join sampler thread",
+    ];
+    if last
+        .iter()
+        .any(|line| LOST.iter().any(|lost| line.contains(lost)))
+    {
+        return Problem::NotCaught;
+    }
     let said = last.iter().filter(|line| !line.trim().is_empty());
     let said: Vec<&str> = said.map(|line| line.trim()).collect();
     Problem::Failed(format!("samply: {}", said.join(" ")))
@@ -397,5 +409,17 @@ mod tests {
         let last = ["".to_owned(), "error: no such command".to_owned()];
         let said = Problem::Failed("samply: error: no such command".to_owned());
         assert_eq!(why(&last), said);
+    }
+
+    /// What samply 0.13.1 wrote on a machine of GitHub; the first lines are
+    /// not kept when the program says a lot.
+    #[test]
+    fn a_program_not_caught_as_it_starts_is_told_apart() {
+        let first = "couldn't create root TaskProfiler: Ignorable(\"Could not check process libraries\", MachSendInvalidDest)";
+        let last = "couldn't join sampler thread: Any { .. }";
+        for line in [first, last] {
+            let said = ["test le_total ... ok".to_owned(), line.to_owned()];
+            assert_eq!(why(&said), Problem::NotCaught, "{line}");
+        }
     }
 }

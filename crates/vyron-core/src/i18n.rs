@@ -4190,6 +4190,8 @@ pub struct Strings {
     pub po_ok: &'static str,
     /// The run was stopped.
     pub po_stopped: &'static str,
+    /// Performance Observatory: samply did not catch the program as it started.
+    pub po_not_caught: &'static str,
     /// The run failed: its exit code.
     pub po_failed: &'static str,
     /// A run of several: its number, how many there are, how long it lasts,
