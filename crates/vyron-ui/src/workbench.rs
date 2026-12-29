@@ -438,6 +438,7 @@ impl Workbench {
             wb.running.debug.launches = crate::debug::Launches::beside(&paths.state);
         }
         wb.load_settings(theme_problems);
+        wb.bring_themes();
         wb.tell_state(state_read);
         let t = wb.strings();
         match told {
@@ -772,8 +773,13 @@ impl Workbench {
         self.save_state();
     }
 
+    /// The files the person leaves out in the settings.
+    pub(crate) fn excluded_files(&self) -> Exclude {
+        Exclude::new(&self.config.settings.files.exclude)
+    }
+
     fn after_settings_change(&mut self) {
-        let exclude = Exclude::new(&self.config.settings.files.exclude);
+        let exclude = self.excluded_files();
         let nest = &self.config.settings.explorer.file_nesting;
         let nesting = if nest.enabled {
             Nesting::new(&nest.patterns)
@@ -844,6 +850,7 @@ impl Workbench {
             Some(paths) => {
                 let (themes, problems) = ThemeSet::load(&paths.themes);
                 self.config.themes = themes;
+                self.bring_themes();
                 problems
             }
             None => Vec::new(),

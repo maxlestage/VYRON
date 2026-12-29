@@ -35,6 +35,9 @@ const KEPT: &[(&str, &str)] = &[
     ("1.6", "rythme"),
     ("1.7", "rythme"),
     ("1.8", "go"),
+    ("1.9", "rust"),
+    ("1.9", "rythme"),
+    ("1.9", "themes"),
 ];
 
 fn kept() -> PathBuf {
@@ -58,7 +61,11 @@ fn package(name: &str) -> Package {
         } else {
             "extension.wasm"
         };
-        std::fs::read(folder.join(main)).unwrap()
+        // One that only brings themes has no program.
+        match std::fs::read(folder.join(main)) {
+            Err(_) if name.ends_with("-themes") => Vec::new(),
+            read => read.unwrap(),
+        }
     };
     Package::new(&SANDBOX, &manifest, program, None)
         .unwrap_or_else(|e| panic!("{name} is no longer an extension: {e:?}"))
@@ -366,4 +373,41 @@ fn api_1_8_in_go() {
     let shown = eight.does_with("show", pressed()).reply;
     assert_eq!(shown.panel.unwrap().title, "Eight things");
     assert_eq!(shown.notify.as_deref(), Some("milk two litres"));
+}
+
+#[test]
+fn api_1_9_says_the_exact_place_and_lists_the_files() {
+    use vyron_extensions::Kind;
+    // The first looks at the selection, the second at the whole file.
+    for (name, last) in [("1.9-rust", 1), ("1.9-rythme", 3)] {
+        let nine = Tried::new(name);
+        std::fs::write(nine.dir.join("shop/.env"), "KEY=1").unwrap();
+        std::fs::create_dir_all(nine.dir.join("shop/src")).unwrap();
+        std::fs::write(nine.dir.join("shop/src/main.rs"), "").unwrap();
+        let found = nine.does("check").reply.problems;
+        let (known, milk) = found.split_last().unwrap();
+        for one in milk {
+            assert_eq!((one.from, one.to, one.kind), (1, 5, Kind::Error), "{name}");
+        }
+        assert_eq!(milk.last().unwrap().line, last, "{name}");
+        assert_eq!((known.from, known.to, known.kind), (0, 0, Kind::Info));
+        assert_eq!(known.path, "notes.md", "{name}");
+        // The one that keeps secrets is not told.
+        let said = nine.says("files");
+        let words = said.replace(['"', ',', '[', ']', '(', ')'], " ");
+        let files: Vec<&str> = words.split_whitespace().filter(|w| *w != "Ok").collect();
+        assert_eq!(files, ["notes.md", "src/main.rs"], "{name}");
+    }
+}
+
+#[test]
+fn api_1_9_brings_themes() {
+    let both = Tried::new("1.9-rythme");
+    let its = &both.library.get(&both.id).unwrap().manifest;
+    assert_eq!(its.themes[0].name, "Milk");
+    let only = Tried::new("1.9-themes");
+    let its = &only.library.get(&only.id).unwrap().manifest;
+    assert!(!its.runs());
+    let names: Vec<_> = its.themes.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["Evening", "Late evening"]);
 }

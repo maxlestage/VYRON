@@ -10,6 +10,7 @@ fn found(cx) = match cx.command
   "tidy" -> {replace: upper(cx.text)}
   "elsewhere" -> {problems: [{file: "b/c.py" line: 4 text: "there"} {file: "../out.txt" line: 7 text: "outside"}]}
   "refuses" -> Err("not this one")
+  "known" -> {problems: [{line: 3 kind: "info" text: "only to know"} {line: 1 kind: "error" text: "wrong"}]}
   "many" -> {problems: map(chars(repeat("x" 150)) fn(x) = {line: 1 text: x})}
   _ -> "nothing"
 end
@@ -45,11 +46,11 @@ impl Place {
 
     /// The project open, with the extension given these permissions.
     fn window(&self, permissions: &str) -> Workbench {
-        let ids = ["longs", "tidy", "elsewhere", "refuses", "many"];
+        let ids = ["longs", "tidy", "elsewhere", "refuses", "many", "known"];
         let commands =
             ids.map(|id| format!("\n[[commands]]\nid = \"{id}\"\ntitle = \"Do {id}\"\n"));
         let manifest = format!(
-            "id = \"nora.checker\"\nname = \"Checker\"\nversion = \"1.0.0\"\napi = \"1.5\"\n\
+            "id = \"nora.checker\"\nname = \"Checker\"\nversion = \"1.0.0\"\napi = \"1.9\"\n\
              main = \"main.ry\"\npermissions = [{permissions}]\n{}",
             commands.concat()
         );
@@ -130,6 +131,17 @@ fn it_looks_at_each_file_and_says_what_it_found_where() {
         done,
         Checked::Over([problem("a.py", 1, "not this one")].into())
     );
+}
+
+#[test]
+fn what_is_only_to_know_fails_nothing() {
+    let place = Place::new("known");
+    let mut wb = place.window(READS);
+    let checks = place.checks(&mut wb);
+    let (done, said) = run(&*checks, "known", Some(&["a.py"]));
+    let wrong = [problem("a.py", 1, "wrong")];
+    assert_eq!(done, Checked::Over(wrong.into()));
+    assert_eq!(said, ["known a.py python", "a.py:3 only to know"]);
 }
 
 #[test]
@@ -241,7 +253,7 @@ fn who_cannot_run_says_why() {
         "the extension “nora.checker” has no command “none”"
     );
     let all = checks.all();
-    assert_eq!(all.len(), 5);
+    assert_eq!(all.len(), 6);
     assert_eq!(
         all[0],
         ("nora.checker/longs".into(), "Checker · Do longs".into())

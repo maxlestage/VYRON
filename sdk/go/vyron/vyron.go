@@ -149,6 +149,41 @@ func Problem(line int, what string) { ProblemIn("", line, what) }
 // ProblemIn is the same in another file of the project, by its path in it.
 func ProblemIn(path string, line int, what string) { hostProblem(path, uint32(max(line, 0)), what) }
 
+// Kind is how serious what a command finds is.
+type Kind uint32
+
+const (
+	// KindWarning is something to look at, as all that says nothing of it.
+	KindWarning Kind = 0
+	// KindError has to be corrected.
+	KindError Kind = 1
+	// KindInfo is only to know: a step of a workflow passes with it.
+	KindInfo Kind = 3
+)
+
+// Found is something a command found, at its exact place.
+type Found struct {
+	// Path is the file, by its path in the project; empty for the one the
+	// command was given.
+	Path string
+	// Line is counted from 1.
+	Line int
+	// From is the first character of the line it is about, from 1, and To the
+	// one after the last. 0 and 0 are the whole line.
+	From, To int
+	// Kind is how serious it is.
+	Kind Kind
+	// What is wrong.
+	What string
+}
+
+// ProblemAt says what is wrong as Problem does, at its exact place in the line,
+// and how serious it is. Needs api = "1.9".
+func ProblemAt(f Found) {
+	at := func(n int) uint32 { return uint32(max(n, 0)) }
+	hostProblemAt(f.Path, at(f.Line), at(f.From), at(f.To), uint32(f.Kind), f.What)
+}
+
 // Why something was not done.
 var (
 	// ErrRefused: the extension.toml has not the permission.
@@ -179,6 +214,20 @@ func ReadFile(path string) (string, error) {
 		return "", ErrNotFound
 	}
 	return text, nil
+}
+
+// Files are those of the open project, by their paths in it, as ReadFile takes
+// them: 20,000 at most, but those the settings of VYRON leave out and those that
+// keep secrets. Needs project.read, and api = "1.9".
+func Files() ([]string, error) {
+	list, why := hostFiles()
+	switch {
+	case why == -1:
+		return nil, ErrRefused
+	case why < 0:
+		return nil, ErrNotFound
+	}
+	return strings.FieldsFunc(list, func(r rune) bool { return r == '\n' }), nil
 }
 
 // Place is where texts are kept.

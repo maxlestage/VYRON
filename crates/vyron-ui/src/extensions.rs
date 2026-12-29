@@ -3,6 +3,7 @@
 //! running them on the document.
 
 mod alone;
+mod found;
 mod key;
 mod panel;
 pub(crate) mod step;
@@ -22,8 +23,8 @@ use vyron_core::log::Level;
 use vyron_extensions::api::{Api, Side};
 use vyron_extensions::{
     API, Change, Entry, Index, InstallError, Installed, Library, Manifest, Moment, OnlineError,
-    Package, Permission, Pressed, Problem, Reply, Request, RunError, Signer, Unmet, Withdrawn,
-    catalog, online,
+    Package, Permission, Pressed, Reply, Request, RunError, Signer, Unmet, Withdrawn, catalog,
+    online,
 };
 use vyron_filesystem::project::Job;
 use vyron_panel::task::{Ended, Task};
@@ -382,6 +383,8 @@ impl Workbench {
         let done = library.install(package);
         self.app.extensions.alone.resume(&m.id);
         self.app.extensions.shown.close(&m.id);
+        self.forget_found_by(Some(&m.id));
+        self.bring_themes();
         match done {
             Ok(Change::Updated(from)) => {
                 let text = fill(
@@ -466,6 +469,8 @@ impl Workbench {
                     self.forget_extension_key(&manifest);
                 }
                 self.app.extensions.shown.close(id);
+                self.forget_found_by(Some(id));
+                self.bring_themes();
                 self.say(Level::Info, fill(t.ext_done_removed, &[&name]));
             }
             Err(InstallError::Newer) => self.extensions_newer(),
@@ -475,6 +480,7 @@ impl Workbench {
 
     /// Turns an extension on or off.
     pub(crate) fn enable_extension(&mut self, id: &str, enabled: bool) {
+        self.forget_found_by(Some(id));
         self.app.extensions.alone.resume(id);
         self.app.extensions.shown.close(id);
         if let Some(library) = &mut self.app.extensions.library
@@ -483,6 +489,24 @@ impl Workbench {
             match e {
                 InstallError::Newer => self.extensions_newer(),
                 e => self.say(Level::Error, e.to_string()),
+            }
+        }
+        self.bring_themes();
+    }
+
+    /// Puts the themes of the extensions that are turned on beside those of
+    /// VYRON and of the person, and takes away those of the others. The theme
+    /// chosen stays written in the settings: it comes back with its extension.
+    pub(crate) fn bring_themes(&mut self) {
+        let themes = &mut self.config.themes;
+        themes.leave_brought();
+        let locale = code(self.config.settings.locale());
+        let library = self.app.extensions.library.iter();
+        let all = library.flat_map(|library| &library.list);
+        for extension in all.filter(|e| e.enabled && !e.modified) {
+            let name = extension.manifest.name_in(locale);
+            if let Err((theme, why)) = themes.bring(&extension.manifest.themes, name) {
+                tracing::debug!("the theme {theme:?} of {name}: {why}");
             }
         }
     }
@@ -542,6 +566,7 @@ impl Workbench {
             again: false,
             root: self.root_open(),
             id: id.to_owned(),
+            command: command.to_owned(),
             name,
             target,
             since: Instant::now(),
@@ -594,6 +619,7 @@ impl Workbench {
         let library = self.app.extensions.library.as_ref()?;
         let installed = library.get(id).filter(|e| e.enabled)?;
         let runner = installed.runner(&library.sandbox);
+        let runner = runner.leaving_out(self.excluded_files());
         let services = &self.app.extensions.services;
         let runner = match alone {
             Some(moment) => runner.alone(moment),
@@ -654,7 +680,10 @@ impl Workbench {
     /// Takes the answer of the command running, if it came.
     pub(crate) fn extensions_poll(&mut self) {
         let root = self.root_open();
-        self.app.extensions.shown.stay_in(root.as_deref());
+        if self.app.extensions.shown.stay_in(root.as_deref()) {
+            self.forget_found_by(None);
+        }
+        self.found_poll();
         self.extensions_compiled();
         self.extensions_alone();
         self.extension_key_poll();
@@ -682,6 +711,8 @@ impl Workbench {
         if let Some(panel) = reply.panel {
             self.show_extension_panel(&running, panel, true);
         }
+        // Before the text changes: its lines are those of the text it read.
+        self.show_found(&running, &reply.problems);
         if let Some(text) = reply.replace_selection {
             let doc = running.target.as_ref().and_then(|(id, version, _)| {
                 self.docs
@@ -705,23 +736,6 @@ impl Workbench {
         if let Some(message) = reply.notify {
             self.say(Level::Info, format!("{} · {message}", running.name));
         }
-    }
-
-    /// Says what a command run outside a workflow found wrong: the first of
-    /// it, and how many there are.
-    fn say_found(&mut self, name: &str, problems: &[Problem]) {
-        let Some(first) = problems.first() else {
-            return;
-        };
-        let first = match first.path.as_str() {
-            "" => format!("{} (l. {})", first.what, first.line),
-            path => format!("{path}:{} {}", first.line, first.what),
-        };
-        let text = match problems.len() {
-            1 => format!("{name} · {first}"),
-            all => fill(self.strings().ext_found, &[&name, &all, &first]),
-        };
-        self.say(Level::Warn, text);
     }
 }
 
@@ -1237,10 +1251,12 @@ pub(crate) fn windows(
         }
         ui.add_space(8.0);
         ui.label(match m.service {
+            _ if !m.runs() => t.ext_ask_lead_themes,
             Some(_) => t.ext_ask_lead_service,
             None => t.ext_ask_lead,
         });
         ui.add_space(4.0);
+        themes(ui, m, colors, t);
         // What is new first, apart from what was agreed to already.
         if !had.is_empty() && !more.is_empty() {
             ui.label(RichText::new(t.ext_ask_more).strong());
@@ -1403,6 +1419,7 @@ mod tests {
         let (end, ended) = std::sync::mpsc::channel::<()>();
         wb.app.extensions.running = Some(Running {
             id: "nora.words".into(),
+            command: "count".into(),
             name: "Words".into(),
             target: None,
             from_panel: false,

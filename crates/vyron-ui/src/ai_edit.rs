@@ -806,6 +806,7 @@ mod tests {
                     source: Some("rustc".into()),
                     code: None,
                     raw: vyron_lsp::json!({}),
+                    by: None,
                 },
                 Diagnostic {
                     range: Span {
@@ -817,6 +818,7 @@ mod tests {
                     source: None,
                     code: None,
                     raw: vyron_lsp::json!({}),
+                    by: None,
                 },
             ],
         );

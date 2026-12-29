@@ -391,7 +391,7 @@ fn the_sdk_of_go_is_of_the_version_vyron_offers() {
     let imports: String = imports
         .map(|name| format!("(import \"vyron\" \"{name}\" (func))"))
         .collect();
-    assert_eq!(imports.matches("import").count(), 11);
+    assert_eq!(imports.matches("import").count(), 13);
     let compiled = |imports: &str| {
         let text = format!(
             r#"(module {imports} (memory (export "memory") 1)

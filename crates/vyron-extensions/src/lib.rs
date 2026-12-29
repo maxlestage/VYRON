@@ -36,7 +36,9 @@ pub use manifest::{
 pub use needs::Unmet;
 pub use online::{CATALOG_URL, Entry, Index, OnlineError, Withdrawn};
 pub use panel::{Panel, Pressed};
-pub use sandbox::{Outcome, Problem, Reply, Request, RunError, Sandbox, TABLE_ELEMENTS, TIME};
+pub use sandbox::{
+    Kind, Outcome, Problem, Reply, Request, RunError, Sandbox, TABLE_ELEMENTS, TIME,
+};
 pub use service::{Reach, Service, Talk};
 pub use signature::{AuthorKey, BadSignature, SIGNATURE, Signer};
 pub use used::{Use, Uses};

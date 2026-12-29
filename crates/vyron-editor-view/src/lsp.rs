@@ -13,7 +13,8 @@ use vyron_editor::{Rope, TextVersion};
 use vyron_filesystem::{DocumentAt, DocumentId};
 use vyron_lsp::Client;
 use vyron_lsp::proto::{
-    self, Block, Capabilities, Completion, Diagnostic, Encoding, Position, Severity, TextEdit,
+    self, Block, Capabilities, Completion, Diagnostic, Encoding, Finder, Position, Severity,
+    TextEdit,
 };
 use vyron_lsp::servers::{self, Server as Spec};
 use vyron_panel::icons;
@@ -705,6 +706,8 @@ pub struct LspState {
     pub pending: HashMap<(usize, i64), Pending>,
     /// The problems of each file.
     pub diagnostics: HashMap<PathBuf, Vec<Diagnostic>>,
+    /// The commands of extensions some of them come from.
+    pub finders: Vec<Finder>,
     /// Changes each time problems come.
     pub generation: u64,
     /// The generation at which the problems of each file last came.
@@ -883,15 +886,69 @@ impl LspState {
         (e, w)
     }
 
-    /// Puts the problems of a file found without a server (none: no
-    /// more), so that the marks of the editor follow.
-    pub fn set_diagnostics(&mut self, path: PathBuf, list: Vec<Diagnostic>) {
+    /// Puts the problems of a file that a server found, or VYRON without one
+    /// (none: no more), so that the marks of the editor follow. Those that
+    /// extensions found stay.
+    pub fn set_diagnostics(&mut self, path: PathBuf, mut list: Vec<Diagnostic>) {
+        let before = self.diagnostics.remove(&path).unwrap_or_default();
+        list.extend(before.into_iter().filter(|d| d.by.is_some()));
+        self.now_has(path, list);
+    }
+
+    fn now_has(&mut self, path: PathBuf, list: Vec<Diagnostic>) {
         self.generation += 1;
         self.changed.insert(path.clone(), self.generation);
         if list.is_empty() {
             self.diagnostics.remove(&path);
         } else {
             self.diagnostics.insert(path, list);
+        }
+    }
+
+    /// Puts what a command of an extension found, by file, in place of what it
+    /// had found when it was last given the same document.
+    pub fn found_by(&mut self, finder: Finder, found: HashMap<PathBuf, Vec<Diagnostic>>) {
+        self.forget_found(|known| *known == finder);
+        if found.is_empty() {
+            return;
+        }
+        for (path, list) in found {
+            let mut all = self.diagnostics.remove(&path).unwrap_or_default();
+            all.extend(list.into_iter().map(|d| Diagnostic {
+                by: Some(Box::new(finder.clone())),
+                ..d
+            }));
+            self.now_has(path, all);
+        }
+        self.finders.push(finder);
+    }
+
+    /// Takes back what some commands of extensions found.
+    pub fn forget_found(&mut self, gone: impl Fn(&Finder) -> bool) {
+        if !self.finders.iter().any(&gone) {
+            return;
+        }
+        self.finders.retain(|finder| !gone(finder));
+        let is_gone = |d: &Diagnostic| d.by.as_deref().is_some_and(&gone);
+        let files: Vec<PathBuf> = (self.diagnostics.iter())
+            .filter(|(_, list)| list.iter().any(is_gone))
+            .map(|(path, _)| path.clone())
+            .collect();
+        for path in files {
+            let mut list = self.diagnostics.remove(&path).unwrap_or_default();
+            list.retain(|d| !is_gone(d));
+            self.now_has(path, list);
+        }
+    }
+
+    /// How the places of a problem of a file are counted.
+    pub fn counted(&self, path: &Path, d: &Diagnostic) -> Encoding {
+        match d.by {
+            Some(_) => Encoding::default(),
+            None => (self.by_path.get(path))
+                .and_then(|&s| self.servers.get(s))
+                .map(Server::encoding)
+                .unwrap_or_default(),
         }
     }
 

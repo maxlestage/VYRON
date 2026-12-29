@@ -1107,6 +1107,7 @@ pub fn diagnostic(doc: &Document, t: &Strings, link: &BrokenLink) -> Diagnostic 
         source: Some("Markdown".to_owned()),
         code: None,
         raw: Value::Null,
+        by: None,
     }
 }
 

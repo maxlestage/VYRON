@@ -3,9 +3,12 @@
 //! install and at load; and the guide that tells it, held to the code.
 
 use std::path::{Path, PathBuf};
-use vyron_extensions::api::{MODULE, NEEDS, PANELS, PROBLEMS, RYTHME, SERVICE};
+use vyron_extensions::api::{MODULE, NEEDS, PANELS, PLACES, PROBLEMS, RYTHME, SERVICE, THEMES};
+use vyron_extensions::manifest::MOST_THEMES;
 use vyron_extensions::panel::{MOST_CHARS, MOST_ITEMS, MOST_PANEL};
-use vyron_extensions::sandbox::{MEMORY, MOST_BYTES, MOST_LOGS, MOST_PROBLEM, MOST_PROBLEMS, TIME};
+use vyron_extensions::sandbox::{
+    MEMORY, MOST_BYTES, MOST_FILES, MOST_LOGS, MOST_PROBLEM, MOST_PROBLEMS, TIME,
+};
 use vyron_extensions::service::{ANSWERS_IN, MOST_CALLS, MOST_READ, MOST_SENT, WAITS};
 use vyron_extensions::storage::{MOST_KEPT, MOST_NAME};
 use vyron_extensions::{
@@ -308,6 +311,29 @@ fn the_guide_tells_the_interface_as_the_code_has_it() {
         assert!(checks.contains(&format!("api = \"{PROBLEMS}\"")));
         for name in ["problem(", "problems", "replace", "Err("] {
             assert!(checks.contains(&format!("`{name}")), "{language}: {name}");
+        }
+        assert!(checks.contains(&format!("api = \"{PLACES}\"")));
+        for name in [
+            "from`",
+            "to`",
+            "kind`",
+            "problem_at(",
+            "list_files()",
+            "cx.files()",
+        ] {
+            assert!(checks.contains(&format!("`{name}")), "{language}: {name}");
+        }
+        let most = grouped(MOST_FILES);
+        assert!(checks.contains(&most), "{language}: {most}");
+        // The extension that only brings themes is one, as it is written there.
+        let themes = guide(language, "extension-themes.md");
+        let mut blocks = themes.split("```toml\n").skip(1);
+        let its = blocks.next().and_then(|b| b.split("```").next()).unwrap();
+        let its = Package::new(&Sandbox::new(), its, Vec::new(), None).unwrap();
+        assert_eq!(its.manifest.themes.len(), 2, "{language}");
+        assert_eq!(its.manifest.api, THEMES, "{language}");
+        for limit in [format!("{MOST_THEMES} "), "60 ".to_owned()] {
+            assert!(themes.contains(&limit), "{language}: {limit}");
         }
         let limits = [format!(" {MOST_PROBLEMS} "), grouped(MOST_PROBLEM)];
         for limit in limits {

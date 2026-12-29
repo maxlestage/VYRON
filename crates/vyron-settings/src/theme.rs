@@ -185,16 +185,22 @@ pub const SYNTAX_NAMES: &[&str] = &[
     "key",
 ];
 
-#[derive(Debug, Deserialize)]
+/// A theme as it is written: in a file of its own, or by an extension.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ThemeFile {
-    name: String,
-    kind: Option<ThemeKind>,
-    extends: Option<String>,
+pub struct ThemeFile {
+    /// The name, as shown in the preferences.
+    pub name: String,
+    /// Dark or light: that of the theme it extends, when it does not say.
+    pub kind: Option<ThemeKind>,
+    /// The theme whose colors it takes, but for those it writes.
+    pub extends: Option<String>,
+    /// Its colors, by the names of [`ThemeColors::NAMES`].
     #[serde(default)]
-    colors: BTreeMap<String, String>,
+    pub colors: BTreeMap<String, String>,
+    /// The colors of the code, by the names of [`SYNTAX_NAMES`].
     #[serde(default)]
-    syntax: BTreeMap<String, String>,
+    pub syntax: BTreeMap<String, String>,
 }
 
 const BUILT_IN: [&str; 35] = [
@@ -239,12 +245,17 @@ const BUILT_IN: [&str; 35] = [
 #[derive(Debug, Clone)]
 pub struct ThemeSet {
     themes: Vec<Theme>,
+    /// The names of those that extensions brought.
+    brought: Vec<String>,
 }
 
 impl ThemeSet {
     /// The built-in themes only.
     pub fn built_in() -> ThemeSet {
-        let mut set = ThemeSet { themes: Vec::new() };
+        let mut set = ThemeSet {
+            themes: Vec::new(),
+            brought: Vec::new(),
+        };
         for text in BUILT_IN {
             // One that could not be read would be missing from the names the
             // test `the_built_in_themes_are_complete` lists.
@@ -280,6 +291,46 @@ impl ThemeSet {
     /// Adds a theme written in TOML; one with the same name is replaced.
     pub fn add_text(&mut self, text: &str) -> Result<(), String> {
         let file: ThemeFile = toml::from_str(text).map_err(|e| e.message().to_owned())?;
+        let theme = self.made(file)?;
+        match self.themes.iter_mut().find(|t| t.name == theme.name) {
+            Some(existing) => *existing = theme,
+            None => self.themes.push(theme),
+        }
+        Ok(())
+    }
+
+    /// Adds the themes that an extension brings. They take the place of none:
+    /// with a name that is taken, the name of the extension comes after theirs.
+    /// The first that is not a theme stops it: its name, and why.
+    pub fn bring(&mut self, themes: &[ThemeFile], extension: &str) -> Result<(), (String, String)> {
+        // Those that had to change their name: one may extend another.
+        let mut renamed: BTreeMap<&str, String> = BTreeMap::new();
+        for written in themes {
+            let mut copy = written.clone();
+            if let Some(name) = copy.extends.as_ref().and_then(|n| renamed.get(n.as_str())) {
+                copy.extends = Some(name.clone());
+            }
+            let mut theme = self.made(copy).map_err(|why| (written.name.clone(), why))?;
+            if self.get(&theme.name).is_some() {
+                theme.name = format!("{} ({extension})", theme.name);
+                renamed.insert(&written.name, theme.name.clone());
+            }
+            if self.get(&theme.name).is_none() {
+                self.brought.push(theme.name.clone());
+                self.themes.push(theme);
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes away the themes that extensions brought.
+    pub fn leave_brought(&mut self) {
+        let brought = std::mem::take(&mut self.brought);
+        self.themes.retain(|theme| !brought.contains(&theme.name));
+    }
+
+    /// The theme that is written so, with what it takes from another.
+    fn made(&self, file: ThemeFile) -> Result<Theme, String> {
         let base = match &file.extends {
             Some(parent) => Some(
                 self.get(parent)
@@ -329,17 +380,12 @@ impl ThemeSet {
             .kind
             .or(base.as_ref().map(|b| b.kind))
             .ok_or("a theme needs a `kind`: \"dark\" or \"light\"")?;
-        let theme = Theme {
+        Ok(Theme {
             name: file.name,
             kind,
             colors,
             syntax,
-        };
-        match self.themes.iter_mut().find(|t| t.name == theme.name) {
-            Some(existing) => *existing = theme,
-            None => self.themes.push(theme),
-        }
-        Ok(())
+        })
     }
 
     /// The theme of this name.
@@ -361,6 +407,41 @@ impl ThemeSet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_themes_of_an_extension_take_the_place_of_none() {
+        let mut set = ThemeSet::built_in();
+        let own = set.themes.len();
+        set.add_text("name = \"Evening\"\nextends = \"VYRON Light\"")
+            .unwrap();
+        let written = |text: &str| toml::from_str::<ThemeFile>(text).unwrap();
+        let mine = [
+            written(
+                "name = \"Evening\"\nextends = \"VYRON Dark\"\ncolors = { accent = \"#ffb454\" }",
+            ),
+            written(
+                "name = \"Late\"\nextends = \"Evening\"\ncolors = { background = \"#000000\" }",
+            ),
+        ];
+        set.bring(&mine, "Two evenings").unwrap();
+        // That of the person is as it was; the other says whose it is.
+        assert_eq!(set.get("Evening").unwrap().kind, ThemeKind::Light);
+        let theirs = set.get("Evening (Two evenings)").unwrap();
+        assert_eq!(theirs.kind, ThemeKind::Dark);
+        // One extends the one it was written after, and not a namesake.
+        let late = set.get("Late").unwrap();
+        assert_eq!(late.colors.accent, theirs.colors.accent);
+        assert_eq!(late.kind, ThemeKind::Dark);
+        assert_ne!(late.colors.background, theirs.colors.background);
+
+        let bad = [written("name = \"Odd\"\nextends = \"Nobody\"")];
+        let (name, why) = set.bring(&bad, "Odd").unwrap_err();
+        assert!(name == "Odd" && why.contains("Nobody"), "{name}: {why}");
+
+        set.leave_brought();
+        assert_eq!(set.themes.len(), own + 1);
+        assert!(set.get("Evening").is_some() && set.get("Late").is_none());
+    }
 
     #[test]
     fn reads_colors() {

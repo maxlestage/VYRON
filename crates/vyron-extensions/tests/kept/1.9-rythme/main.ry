@@ -1,0 +1,17 @@
+fn milk(one) = {line: one[0] + 1 from: 1 to: 5 kind: "error" text: "Milk again"}
+
+fn check(cx)
+  found = filter(enumerate(lines(cx.text)) fn(one) = contains(one[1] "milk"))
+  known = {file: "notes.md" line: 1 kind: "info" text: "Only to know"}
+  {problems: map(found milk) + [known]}
+end
+
+fn names(all) = match all
+  Ok(list) -> join(list " ")
+  Err(why) -> why
+end
+
+fn run(cx) = match cx.command
+  "files" -> {notify: names(cx.files())}
+  _ -> check(cx)
+end

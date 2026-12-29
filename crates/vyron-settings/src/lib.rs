@@ -29,4 +29,4 @@ pub use state::{
     Agreed, ClosedFile, GitAccount, OpenFile, OpenSplit, OpenTerminal, Session, State, TrustBefore,
     Unknown,
 };
-pub use theme::{Color, SYNTAX_NAMES, Theme, ThemeColors, ThemeKind, ThemeSet};
+pub use theme::{Color, SYNTAX_NAMES, Theme, ThemeColors, ThemeFile, ThemeKind, ThemeSet};

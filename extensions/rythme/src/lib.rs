@@ -4,7 +4,8 @@
 //!
 //! A program has a function `run(cx)`. `cx` has the texts `command`,
 //! `language`, `locale`, `selection`, `text` and `path`, empty when there is
-//! none, `cx.file(path)`, a file of the project in a Result, and what it keeps:
+//! none, `cx.file(path)`, a file of the project in a Result, `cx.files()`, the
+//! paths of all of them, in a Result too, and what it keeps:
 //! `cx.kept(name)`, `cx.keep(name text)`, `cx.names()`, and the same for the
 //! project open, `cx.kept_here`, `cx.keep_here` and `cx.names_here`; run from
 //! its panel, `cx.field(name)`, what a field holds, and `cx.pressed`, what was
@@ -12,8 +13,9 @@
 //! text)` and `cx.ask(method path text)`, each `Ok({status type body})` or
 //! `Err(reason)`. It gives a text, put in place of the selection; or
 //! a record with `replace`, `notify`, `panel`, the panel to show, `problems`, a
-//! list of `{line text}`, with `file` for another than the document, or several
-//! of them; or `()` for nothing. Each may be in `Ok` or `Some`, and `None` is
+//! list of `{line text}`, with `file` for another than the document, `from` and
+//! `to` for its characters in the line, and `kind`, `"error"`, `"warning"` or
+//! `"info"`; or several of them; or `()` for nothing. Each may be in `Ok` or `Some`, and `None` is
 //! nothing; `Err(message)` tells the person why not.
 //!
 //! Sent without a command, the program is only checked: it is read, and must
@@ -71,24 +73,51 @@ const READ: BuiltinFn = |it, args, _| {
     };
     Ok(match read {
         Ok(text) => it.ok(Value::text(&text)),
-        Err(why) => it.err(Value::text(said(match why {
-            sdk::ReadError::Refused => [
-                "the extension has no permission project.read",
-                "l'extension n'a pas la permission project.read",
-                "la extensión no tiene el permiso project.read",
-            ],
-            sdk::ReadError::NotFound => [
-                "no such file in the project",
-                "ce fichier n'est pas dans le projet",
-                "ese archivo no está en el proyecto",
-            ],
-            sdk::ReadError::TooBig => [
-                "the file is too large",
-                "le fichier est trop gros",
-                "el archivo es demasiado grande",
-            ],
-        }))),
+        Err(why) => it.err(Value::text(not_read(why))),
     })
+};
+
+/// Why a file, or the list of them, could not be read.
+fn not_read(why: sdk::ReadError) -> &'static str {
+    said(match why {
+        sdk::ReadError::Refused => [
+            "the extension has no permission project.read",
+            "l'extension n'a pas la permission project.read",
+            "la extensión no tiene el permiso project.read",
+        ],
+        sdk::ReadError::NotFound => [
+            "no such file in the project",
+            "ce fichier n'est pas dans le projet",
+            "ese archivo no está en el proyecto",
+        ],
+        sdk::ReadError::TooBig => [
+            "the file is too large",
+            "le fichier est trop gros",
+            "el archivo es demasiado grande",
+        ],
+    })
+}
+
+/// `cx.files()`.
+static FILES: Builtin = Builtin {
+    name: "files",
+    sig: "files()",
+    min: 0,
+    max: 0,
+    cat: Category::Files,
+    en: "",
+    fr: "",
+    example: "",
+    func: |it, _, _| {
+        Ok(match sdk::files() {
+            Ok(files) => {
+                let files = files.iter().map(|file| Value::text(file)).collect();
+                it.ok(Value::list(files))
+            }
+            Err(sdk::ReadError::Refused) => it.err(Value::text(not_read(sdk::ReadError::Refused))),
+            Err(_) => it.err(Value::text(why_not(sdk::KeepError::NoProject))),
+        })
+    },
 };
 
 static READ_FILE: Builtin = Builtin {
@@ -399,6 +428,7 @@ fn answer(driver: &mut Driver, asked: &[(String, sdk::Value)]) -> Result<Reply, 
     cx.set("field".into(), Value::Builtin(&FIELD));
     // Not `read`: the language has a function of that name.
     cx.set("file".into(), Value::Builtin(&READ_FILE));
+    cx.set("files".into(), Value::Builtin(&FILES));
     for builtin in KEEPS.iter().chain(&ASKS) {
         cx.set(builtin.name.into(), Value::Builtin(builtin));
     }
@@ -475,11 +505,30 @@ fn problems(it: &Interp, value: &Value) -> Result<(), String> {
             return Err(not_a_reply(&what));
         };
         let (mut file, mut line, mut text) = (None, 1, None);
+        // What says more than a line is of a later version of the interface.
+        let mut exact: Option<sdk::Found> = None;
         for (name, value) in one.iter() {
             match (&**name, value) {
                 ("file", _) => file = field(it, name, value)?,
                 ("text", _) => text = field(it, name, value)?,
                 ("line", Value::Int(at)) => line = u32::try_from(*at).unwrap_or(1),
+                ("from", Value::Int(at)) => {
+                    exact.get_or_insert_default().from = u32::try_from(*at).unwrap_or(0);
+                }
+                ("to", Value::Int(at)) => {
+                    exact.get_or_insert_default().to = u32::try_from(*at).unwrap_or(0);
+                }
+                ("kind", Value::Text(kind)) => {
+                    exact.get_or_insert_default().kind = match kind.as_str() {
+                        "error" => sdk::Kind::Error,
+                        "warning" => sdk::Kind::Warning,
+                        "info" => sdk::Kind::Info,
+                        _ => {
+                            let what = format!("{{problems: [{{kind: \"{}\"}}]}}", kind.as_str());
+                            return Err(not_a_reply(&what));
+                        }
+                    };
+                }
                 _ => {
                     let what = format!("{{problems: [{{{name}: {}}}]}}", value.type_name());
                     return Err(not_a_reply(&what));
@@ -490,7 +539,16 @@ fn problems(it: &Interp, value: &Value) -> Result<(), String> {
             Some(Value::Text(text)) => text.as_str().to_owned(),
             _ => String::new(),
         };
-        sdk::problem_in(&said(&file), line, &said(&text));
+        let (path, what) = (&said(&file), &said(&text));
+        match exact {
+            None => sdk::problem_in(path, line, what),
+            Some(found) => sdk::problem_at(&sdk::Found {
+                path,
+                line,
+                what,
+                ..found
+            }),
+        }
     }
     Ok(())
 }

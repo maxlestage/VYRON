@@ -72,7 +72,22 @@ run = "python -m unittest"
 - Un `replace` différent du texte devient « changerait ce fichier » : une commande qui met en forme sert ainsi de vérification. **Rien n'est jamais écrit** dans le projet.
 - `notify` et ce qu'elle affiche sont dans la sortie de l'étape. Un panneau est ignoré.
 
-Lancée depuis la palette, la même commande dit son premier problème et leur nombre.
+Lancée depuis la palette, ou toute seule avec `on = ["save"]`, la même commande souligne ces endroits dans le texte et les ajoute à l'onglet *Problèmes*, à son nom. Relancée, elle remplace ce qu'elle avait dit du document ; le fermer l'efface.
+
+## L'endroit exact, et la gravité
+
+Avec `api = "1.9"`, un problème peut aussi dire ses caractères et s'il est grave :
+
+```rythme
+{line: 12 from: 5 to: 9 kind: "error" text: "This TODO names nobody"}
+```
+
+- `from` est le premier caractère, compté à partir de 1, `to` celui qui suit le dernier. Sans eux, toute la ligne est soulignée.
+- `kind` vaut `"error"`, `"warning"` (sans rien dire) ou `"info"`. Une étape échoue pour les deux premiers ; une information est seulement écrite dans sa sortie.
+
+## Tous les fichiers du projet
+
+`cx.files()` donne les chemins des fichiers du projet, dans un `Result`, tels que `cx.file` les prend. Il demande `project.read` et `api = "1.9"`. 20 000 au plus, sans ceux que vos réglages excluent ni ceux qui gardent des secrets.
 
 ## Comme les autres étapes
 
@@ -94,3 +109,5 @@ for (at, line) in cx.text.unwrap_or_default().lines().enumerate() {
 ```
 
 Un module écrit sans le SDK importe de `vyron` `problem(ptr, len, line, ptr, len)` : le chemin, vide pour le fichier reçu, la ligne à partir de 1, et le texte, de 1 000 octets au plus.
+
+Pour l'endroit exact, avec `extension_for!("1.9", run)` : `problem_at(&Found { line, from, to, kind: Kind::Error, what, path: "" })`, et `files()`. En Go, `vyron.ProblemAt(vyron.Found{…})` et `vyron.Files()`. Sans SDK, `problem_at(ptr, len, line, from, to, kind, ptr, len)`, où `kind` vaut 1 pour une erreur, 2 pour un avertissement, 3 pour une information, et `list_files() -> i64`, un chemin par ligne.

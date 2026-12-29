@@ -94,6 +94,7 @@ impl Workbench {
         self.app.extensions.alone.now = Some(Now {
             running: Running {
                 id: call.extension.clone(),
+                command: call.command.clone(),
                 name,
                 target: Some(target),
                 from_panel: false,
@@ -113,6 +114,8 @@ impl Workbench {
         if let Some(panel) = reply.panel {
             self.show_extension_panel(&now.running, panel, false);
         }
+        // Before the text changes: its lines are those of the text it read.
+        self.show_found(&now.running, &reply.problems);
         if let Some(new) = reply.replace_selection {
             self.changed_alone(now, &new);
         }

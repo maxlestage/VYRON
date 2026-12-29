@@ -1,0 +1,15 @@
+id = "nora.nine-rust"
+name = "Nine"
+version = "1.0.0"
+author = "Nora Petit"
+api = "1.9"
+main = "extension.wasm"
+permissions = ["editor.read", "notify", "project.read"]
+
+[[commands]]
+id = "check"
+title = "Check"
+
+[[commands]]
+id = "files"
+title = "Files"

@@ -22,6 +22,7 @@ sha2.workspace = true
 ureq.workspace = true
 vyron-update.workspace = true
 vyron-filesystem.workspace = true
+vyron-settings.workspace = true
 vyron-platform-core.workspace = true
 
 [dev-dependencies]

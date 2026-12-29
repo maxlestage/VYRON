@@ -28,8 +28,10 @@
 //! An extension that keeps something ([`keep`]) is of a later version, that
 //! both say: `vyron_extension::extension_for!("1.2", run);` and `api = "1.2"`.
 //! One that shows a [`panel`] beside the code is of version 1.4, one that says
-//! what is wrong in a file ([`problem`]), of version 1.5, and one that talks to
-//! a [`service`], of version 1.6.
+//! what is wrong in a file ([`problem`]), of version 1.5, one that talks to a
+//! [`service`], of version 1.6, and one that says where in a line it is and how
+//! serious ([`problem_at`]), or asks for the [`files`] of the project, of
+//! version 1.9.
 
 mod json;
 pub mod panel;
@@ -186,6 +188,53 @@ pub fn problem_in(path: &str, line: u32, what: &str) {
     host::problem(path, line, what);
 }
 
+/// How serious what a command finds is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Kind {
+    /// It has to be corrected.
+    Error = 1,
+    /// Something to look at.
+    #[default]
+    Warning = 2,
+    /// Only to know: a step of a workflow passes with it.
+    Info = 3,
+}
+
+/// Something a command found, at its exact place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Found<'a> {
+    /// The file, by its path in the project; empty for the one the command was
+    /// given.
+    pub path: &'a str,
+    /// The line, from 1.
+    pub line: u32,
+    /// The first character of the line it is about, from 1; 0 for all of it.
+    pub from: u32,
+    /// The character after the last; 0 for the end of the line.
+    pub to: u32,
+    /// How serious it is.
+    pub kind: Kind,
+    /// What is wrong.
+    pub what: &'a str,
+}
+
+/// Says what is wrong as [`problem`] does, at its exact place in the line, and
+/// how serious it is. Of version 1.9.
+#[inline]
+pub fn problem_at(found: &Found) {
+    host::problem_at(found);
+}
+
+/// The files of the open project, by their paths in it, as [`read_file`] takes
+/// them: 20,000 at most, but those the settings of VYRON
+/// leave out and those that keep secrets.
+/// Needs the permission `project.read`. Of version 1.9.
+#[inline]
+pub fn files() -> Result<Vec<String>, ReadError> {
+    let list = host::list_files()?;
+    Ok(list.lines().map(str::to_owned).collect())
+}
+
 /// Writes a line in the log of VYRON.
 pub fn log(line: &str) {
     host::log(line);
@@ -282,6 +331,19 @@ mod host {
         fn vyron_panel_pressed() -> i64;
         #[link_name = "problem"]
         fn vyron_problem(path: *const u8, path_len: usize, line: u32, ptr: *const u8, len: usize);
+        #[link_name = "problem_at"]
+        fn vyron_problem_at(
+            path: *const u8,
+            path_len: usize,
+            line: u32,
+            from: u32,
+            to: u32,
+            kind: u32,
+            ptr: *const u8,
+            len: usize,
+        );
+        #[link_name = "list_files"]
+        fn vyron_list_files() -> i64;
         #[link_name = "service_call"]
         fn vyron_service_call(ptr: *const u8, len: usize) -> i64;
     }
@@ -290,6 +352,38 @@ mod host {
     pub fn problem(path: &str, line: u32, what: &str) {
         // SAFETY: VYRON reads the bytes of the two texts before it returns.
         unsafe { vyron_problem(path.as_ptr(), path.len(), line, what.as_ptr(), what.len()) }
+    }
+
+    #[inline]
+    pub fn problem_at(found: &super::Found) {
+        let super::Found { path, what, .. } = found;
+        // SAFETY: VYRON reads the bytes of the two texts before it returns.
+        unsafe {
+            vyron_problem_at(
+                path.as_ptr(),
+                path.len(),
+                found.line,
+                found.from,
+                found.to,
+                found.kind as u32,
+                what.as_ptr(),
+                what.len(),
+            )
+        }
+    }
+
+    #[inline]
+    pub fn list_files() -> Result<String, ReadError> {
+        // SAFETY: nothing of the memory is read.
+        let packed = unsafe { vyron_list_files() };
+        match packed {
+            -1 => Err(ReadError::Refused),
+            p if p < 0 => Err(ReadError::NotFound),
+            p => {
+                let bytes = super::__take(p as u64);
+                Ok(String::from_utf8_lossy(&bytes).into_owned())
+            }
+        }
     }
 
     /// The answer, in JSON; or the number that says why there is none.
@@ -482,6 +576,12 @@ mod host {
 
     #[inline]
     pub fn problem(_path: &str, _line: u32, _what: &str) {}
+
+    pub fn problem_at(_found: &super::Found) {}
+
+    pub fn list_files() -> Result<String, ReadError> {
+        Err(ReadError::NotFound)
+    }
 
     /// A test has no service.
     #[inline]

@@ -7224,6 +7224,10 @@ pub struct Strings {
     pub ext_panel_no_file: &'static str,
     /// The same as `ext_ask_lead`, for one that talks to a service.
     pub ext_ask_lead_service: &'static str,
+    /// What is said of an extension that only brings themes, before it is installed.
+    pub ext_ask_lead_themes: &'static str,
+    /// The themes an extension brings: how many, and their names.
+    pub ext_themes: &'static str,
     /// Under the address of the service of an extension: what may leave.
     pub ext_service_leaves: &'static str,
     /// Why an extension that talks to a service did not run on a document.

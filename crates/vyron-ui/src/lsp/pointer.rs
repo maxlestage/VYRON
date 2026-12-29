@@ -148,21 +148,15 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
         doc.view.marks = Arc::new(marks);
         doc.view.marks_key = key;
     } else if doc.view.marks_key != key {
-        let enc = doc
-            .path
-            .as_ref()
-            .and_then(|p| wb.language.lsp.by_path.get(p))
-            .and_then(|&s| wb.language.lsp.servers.get(s))
-            .map(Server::encoding)
-            .unwrap_or_default();
         let marks: Vec<Mark> = doc
             .path
             .as_ref()
-            .and_then(|p| wb.language.lsp.diagnostics.get(p))
-            .map(|list| {
+            .and_then(|p| Some((p, wb.language.lsp.diagnostics.get(p)?)))
+            .map(|(path, list)| {
                 let mut m: Vec<Mark> = list
                     .iter()
                     .map(|d| {
+                        let enc = wb.language.lsp.counted(path, d);
                         let a = from_lsp(doc, d.range.start, enc);
                         let b = from_lsp(doc, d.range.end, enc);
                         let mut message = d.message.clone();

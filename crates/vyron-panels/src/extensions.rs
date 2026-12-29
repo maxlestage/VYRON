@@ -150,7 +150,9 @@ fn plain(wants: &impl std::fmt::Display) -> String {
 pub struct Running {
     /// The extension, by its id.
     pub id: String,
-    /// The command, by its name.
+    /// The command, by its id.
+    pub command: String,
+    /// The name of the extension.
     pub name: String,
     /// The document it was run on, its version then, and what its answer
     /// replaces.
@@ -721,6 +723,10 @@ pub fn describe(ui: &mut Ui, m: &Manifest, locale: &str, colors: &Palette, t: &S
         let needs = fill(t.ext_needs, &[&needs.join(", ")]);
         ui.label(RichText::new(needs).color(colors.text_muted).small());
     }
+    themes(ui, m, colors, t);
+    if !m.runs() {
+        return;
+    }
     ui.label(
         RichText::new(match m.commands.iter().filter(|c| c.palette).count() {
             1 => t.ext_command_one.to_owned(),
@@ -729,6 +735,17 @@ pub fn describe(ui: &mut Ui, m: &Manifest, locale: &str, colors: &Palette, t: &S
         .color(colors.text_muted)
         .small(),
     );
+}
+
+/// The themes it brings, by their names, and where they are chosen.
+pub fn themes(ui: &mut Ui, m: &Manifest, colors: &Palette, t: &Strings) {
+    if m.themes.is_empty() {
+        return;
+    }
+    let names: Vec<&str> = m.themes.iter().map(|theme| theme.name.as_str()).collect();
+    let text = fill(t.ext_themes, &[&names.len(), &names.join(", ")]);
+    let text = RichText::new(text).color(colors.text).small();
+    ui.add(egui::Label::new(text).wrap());
 }
 
 /// The permissions, one a line, or that it has none; and the address of the

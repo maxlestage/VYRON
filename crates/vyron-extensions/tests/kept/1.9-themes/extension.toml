@@ -1,0 +1,22 @@
+id = "nora.nine-themes"
+name = "Two evenings"
+version = "1.0.0"
+author = "Nora Petit"
+api = "1.9"
+
+[[themes]]
+name = "Evening"
+kind = "dark"
+extends = "VYRON Dark"
+
+[themes.colors]
+background = "#101418"
+accent = "#ffb454"
+
+[themes.syntax]
+keyword = "#ffb454"
+
+[[themes]]
+name = "Late evening"
+extends = "Evening"
+colors = { background = "#000000" }

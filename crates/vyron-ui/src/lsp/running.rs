@@ -399,16 +399,7 @@ impl Workbench {
                 "textDocument/publishDiagnostics" => {
                     if let Some((path, list)) = proto::diagnostics(&params) {
                         let path = std::fs::canonicalize(&path).unwrap_or(path);
-                        self.language.lsp.generation += 1;
-                        self.language
-                            .lsp
-                            .changed
-                            .insert(path.clone(), self.language.lsp.generation);
-                        if list.is_empty() {
-                            self.language.lsp.diagnostics.remove(&path);
-                        } else {
-                            self.language.lsp.diagnostics.insert(path, list);
-                        }
+                        self.language.lsp.set_diagnostics(path, list);
                     }
                 }
                 "$/progress" => {
@@ -539,12 +530,8 @@ impl Workbench {
             .map(|(p, _)| p.clone())
             .collect();
         for path in files {
-            if self.language.lsp.diagnostics.remove(&path).is_some() {
-                self.language.lsp.generation += 1;
-                self.language
-                    .lsp
-                    .changed
-                    .insert(path, self.language.lsp.generation);
+            if self.language.lsp.diagnostics.contains_key(&path) {
+                self.language.lsp.set_diagnostics(path, Vec::new());
             }
         }
         let server = &mut self.language.lsp.servers[s];
@@ -633,7 +620,11 @@ impl Workbench {
             .found
             .retain(|language, _| chosen.contains(language));
         self.language.lsp.told.clear();
-        self.language.lsp.diagnostics.clear();
+        // What the extensions found does not depend on them.
+        self.language.lsp.diagnostics.retain(|_, list| {
+            list.retain(|d| d.by.is_some());
+            !list.is_empty()
+        });
         self.language.lsp.changed.clear();
         self.language.lsp.generation += 1;
         self.language.lsp.menu = None;

@@ -76,6 +76,12 @@ func vyronPanelPressed() int64
 //go:wasmimport vyron problem
 func vyronProblem(path string, line uint32, what string)
 
+//go:wasmimport vyron problem_at
+func vyronProblemAt(path string, line, from, to, kind uint32, what string)
+
+//go:wasmimport vyron list_files
+func vyronListFiles() int64
+
 //go:wasmimport vyron service_call
 func vyronServiceCall(json string) int64
 
@@ -89,4 +95,8 @@ func hostNames(p Place) (string, int64)                 { return taken(vyronKept
 func hostShow(json string) int64                        { return vyronPanelShow(json) }
 func hostField(name string) (string, int64)             { return taken(vyronPanelField(name)) }
 func hostPressed() (string, int64)                      { return taken(vyronPanelPressed()) }
-func hostCall(json string) (string, int64)              { return taken(vyronServiceCall(json)) }
+func hostProblemAt(path string, line, from, to, kind uint32, what string) {
+	vyronProblemAt(path, line, from, to, kind, what)
+}
+func hostFiles() (string, int64)           { return taken(vyronListFiles()) }
+func hostCall(json string) (string, int64) { return taken(vyronServiceCall(json)) }

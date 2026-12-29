@@ -1166,6 +1166,20 @@ pub struct Diagnostic {
     pub code: Option<String>,
     /// As the server sent it: given back when asking for its fixes.
     pub raw: Value,
+    /// The command of an extension that found it; none for a server.
+    pub by: Option<Box<Finder>>,
+}
+
+/// A command of an extension that found problems: what it said of a file goes
+/// when it says something else of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finder {
+    /// The extension, by its id.
+    pub extension: String,
+    /// The command, by its id.
+    pub command: String,
+    /// The document it was given.
+    pub given: Option<PathBuf>,
 }
 
 /// The problems of a file: its path, and them.
@@ -1192,6 +1206,7 @@ pub fn diagnostics(params: &Value) -> Option<(PathBuf, Vec<Diagnostic>)> {
                     _ => None,
                 },
                 raw: d.clone(),
+                by: None,
             })
         })
         .collect();

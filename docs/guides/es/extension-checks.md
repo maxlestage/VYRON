@@ -72,7 +72,22 @@ run = "python -m unittest"
 - Un `replace` distinto del texto se vuelve «cambiaría este archivo»: un comando que da formato sirve así de comprobación. **Nunca se escribe nada** en el proyecto.
 - `notify` y lo que imprime están en la salida del paso. Un panel se ignora.
 
-Ejecutado desde la paleta, el mismo comando dice su primer problema y cuántos hay.
+Lanzado desde la paleta, o solo con `on = ["save"]`, el mismo comando subraya esos lugares en el texto y los añade a la pestaña *Problemas*, con su nombre. Lanzado otra vez, sustituye lo que había dicho del documento; al cerrarlo, desaparece.
+
+## El lugar exacto, y la gravedad
+
+Con `api = "1.9"`, un problema también puede decir sus caracteres y si es grave:
+
+```rythme
+{line: 12 from: 5 to: 9 kind: "error" text: "This TODO names nobody"}
+```
+
+- `from` es el primer carácter, contado desde 1, `to` el que sigue al último. Sin ellos, se subraya toda la línea.
+- `kind` vale `"error"`, `"warning"` (sin decir nada) o `"info"`. Un paso falla con los dos primeros; una información solo se escribe en su salida.
+
+## Todos los archivos del proyecto
+
+`cx.files()` da las rutas de los archivos del proyecto, en un `Result`, como las toma `cx.file`. Pide `project.read` y `api = "1.9"`. 20.000 como máximo, sin los que tus ajustes excluyen ni los que guardan secretos.
 
 ## Como los demás pasos
 
@@ -94,3 +109,5 @@ for (at, line) in cx.text.unwrap_or_default().lines().enumerate() {
 ```
 
 Un módulo escrito sin el SDK importa de `vyron` `problem(ptr, len, line, ptr, len)`: la ruta, vacía para el archivo recibido, la línea desde 1 y el texto, de 1.000 bytes como máximo.
+
+Para el lugar exacto, con `extension_for!("1.9", run)`: `problem_at(&Found { line, from, to, kind: Kind::Error, what, path: "" })`, y `files()`. En Go, `vyron.ProblemAt(vyron.Found{…})` y `vyron.Files()`. Sin SDK, `problem_at(ptr, len, line, from, to, kind, ptr, len)`, donde `kind` vale 1 para un error, 2 para un aviso, 3 para una información, y `list_files() -> i64`, una ruta por línea.

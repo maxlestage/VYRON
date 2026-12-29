@@ -30,6 +30,11 @@ const SAME_LAYER: &[(&str, &str, &str)] = &[
         "which files keep secrets",
     ),
     (
+        "vyron-extensions",
+        "vyron-settings",
+        "the themes an extension brings",
+    ),
+    (
         "vyron-understand",
         "vyron-filesystem",
         "the files of the project",

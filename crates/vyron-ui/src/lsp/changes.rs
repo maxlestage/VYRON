@@ -270,7 +270,9 @@ impl Workbench {
             .into_iter()
             .flatten()
             .filter(|d| {
-                d.range.start.line <= range.end.line && d.range.end.line >= range.start.line
+                d.by.is_none()
+                    && d.range.start.line <= range.end.line
+                    && d.range.end.line >= range.start.line
             })
             .map(|d| d.raw.clone())
             .collect();

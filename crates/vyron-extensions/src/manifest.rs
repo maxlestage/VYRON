@@ -29,12 +29,20 @@
 //!
 //! With `api = "1.7"`, `[needs]` names the extensions this one needs
 //! ([`crate::needs`]), and `category` where the catalog puts it.
+//!
+//! With `api = "1.9"`, `[[themes]]` are the themes it brings, each written as
+//! those of a person are. One that brings nothing else has no command, no
+//! module and no permission.
 
-use crate::api::{API, Api, FIRST, MOMENTS, NEEDS, PANELS, RYTHME, SERVICE, STORAGE, Side};
+use crate::api::{API, Api, FIRST, MOMENTS, NEEDS, PANELS, RYTHME, SERVICE, STORAGE, Side, THEMES};
 use crate::service::Service;
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
+use vyron_settings::{ThemeFile, ThemeSet};
+
+/// The most themes an extension may bring.
+pub const MOST_THEMES: usize = 20;
 
 /// The version of VYRON, which extensions say they work with.
 pub const VYRON_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -251,6 +259,9 @@ pub struct Manifest {
     /// The commands it adds.
     #[serde(default)]
     pub commands: Vec<Command>,
+    /// The themes it brings.
+    #[serde(default)]
+    pub themes: Vec<ThemeFile>,
 }
 
 fn first_api() -> Api {
@@ -303,7 +314,12 @@ pub enum ManifestError {
     BadNeed(String),
     /// One of its commands runs by itself without the permission for it.
     Unasked(Permission),
-    /// It has no command, or two with the same id, or one without a title.
+    /// It brings themes, for a version of the interface that had none: which.
+    NoThemes(Api),
+    /// One of its themes is not one: its name, and why.
+    BadTheme(String, String),
+    /// It has no command, or two with the same id, or one without a title; or
+    /// it only brings themes, and asks for more than that.
     BadCommands,
 }
 
@@ -353,6 +369,11 @@ impl fmt::Display for ManifestError {
                 "a command runs by itself: write the permission \"{}\"",
                 p.key()
             ),
+            ManifestError::NoThemes(api) => write!(
+                f,
+                "extension API {api} has no themes: write api = \"{THEMES}\""
+            ),
+            ManifestError::BadTheme(name, why) => write!(f, "theme {name:?}: {why}"),
             ManifestError::BadCommands => f.write_str("no command, or invalid commands"),
         }
     }
@@ -447,10 +468,15 @@ impl Manifest {
         if let Some(moment) = moments.find(|m| !manifest.may(m.permission())) {
             return Err(ManifestError::Unasked(moment.permission()));
         }
+        manifest.check_themes()?;
         let mut ids: Vec<&str> = manifest.commands.iter().map(|c| c.id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();
-        if manifest.commands.is_empty()
+        // One that runs nothing brings themes, and asks for nothing.
+        let nothing = manifest.themes.is_empty()
+            || !manifest.permissions.is_empty()
+            || manifest.main != default_main();
+        if (!manifest.runs() && nothing)
             || ids.len() != manifest.commands.len()
             || manifest
                 .commands
@@ -469,6 +495,44 @@ impl Manifest {
         Ok(manifest)
     }
 
+    /// Whether each theme it brings is one, with a name of its own.
+    fn check_themes(&self) -> Result<(), ManifestError> {
+        if self.themes.is_empty() {
+            return Ok(());
+        }
+        if self.api < THEMES {
+            return Err(ManifestError::NoThemes(self.api));
+        }
+        let bad = |name: &str, why: &str| {
+            let name = name.chars().take(60).collect();
+            Err(ManifestError::BadTheme(name, why.to_owned()))
+        };
+        let mut names = HashSet::new();
+        for (i, theme) in self.themes.iter().enumerate() {
+            let name = &theme.name;
+            if i == MOST_THEMES {
+                return bad(name, &format!("an extension brings {MOST_THEMES} at most"));
+            }
+            let long = name.chars().count() > 60 || name.contains(char::is_control);
+            if name.trim().is_empty() || long {
+                return bad(name, "a name has 1 to 60 characters, on one line");
+            }
+            if !names.insert(name) {
+                return bad(name, "it brings two of this name");
+            }
+        }
+        let (mut all, own) = (ThemeSet::built_in(), &self.name);
+        match all.bring(&self.themes, own) {
+            Ok(()) => Ok(()),
+            Err((name, why)) => bad(&name, &why),
+        }
+    }
+
+    /// Whether it runs something: one that only brings themes has no module.
+    pub fn runs(&self) -> bool {
+        !self.commands.is_empty()
+    }
+
     /// Its name in a language, in English when it has no translation.
     pub fn name_in(&self, language: &str) -> &str {
         self.names.get(language).unwrap_or(&self.name)
@@ -480,11 +544,12 @@ impl Manifest {
     }
 
     /// Where the catalog puts it. One that does not say is of the platform when
-    /// it talks to a service, of the interface when it shows a panel.
+    /// it talks to a service, of the interface when it shows a panel or only
+    /// brings themes.
     pub fn category(&self) -> Category {
         self.category.unwrap_or(match () {
             _ if self.may(Permission::Service) => Category::Platform,
-            _ if self.may(Permission::Panel) => Category::Ui,
+            _ if self.may(Permission::Panel) || !self.runs() => Category::Ui,
             _ => Category::Engine,
         })
     }

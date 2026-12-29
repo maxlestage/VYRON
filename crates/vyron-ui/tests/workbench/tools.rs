@@ -4824,6 +4824,244 @@ fn an_extension_tidies_what_the_person_saves_once_they_agreed() {
     assert!(aside.is_none());
 }
 
+/// What an extension finds is underlined in the text and listed among the
+/// problems, under its name, beside what the language servers say. It follows
+/// what it says next, and goes with the document, the project and itself.
+#[test]
+fn what_an_extension_finds_is_shown_where_it_is() {
+    let config = temp("extension-finds");
+    let source = temp("extension-watch");
+    let manifest = "id = \"nora.watch\"\nname = \"Watch\"\nversion = \"1.0.0\"\n\
+         api = \"1.5\"\nmain = \"main.ry\"\n\
+         permissions = [\"editor.read\", \"on.save\", \"project.read\"]\n\n\
+         [[commands]]\nid = \"check\"\ntitle = \"Look for what is left\"\non = [\"save\"]\n";
+    std::fs::write(source.join("extension.toml"), manifest).unwrap();
+    // One in the document, one in another file, one outside of the project.
+    let program = "fn run(cx)\n  numbered = enumerate(lines(cx.text))\n  \
+         left = filter(numbered fn(one) = contains(one[1] \"LEFT\"))\n  \
+         here = map(left fn(one) = {line: one[0] + 1 text: \"This is left\"})\n  \
+         there = map(left fn(one) = {file: \"other.txt\" line: 2 text: \"Left because of it\"})\n  \
+         out = map(left fn(one) = {file: \"../out.txt\" line: 1 text: \"Outside\"})\n  \
+         {problems: here + there + out}\nend\n";
+    std::fs::write(source.join("main.ry"), program).unwrap();
+    let project = temp("extension-finds-in");
+    let first = project.join("first.json");
+    std::fs::write(&first, "{\n  \"é\": \"LEFT\",\n  \"b\": 1\n}\n").unwrap();
+    std::fs::write(project.join("other.txt"), "one\n    two\n").unwrap();
+
+    let mut h = harness(
+        Options {
+            paths: Some(Paths::under(&config, &config)),
+            folder: Some(project.clone()),
+            ..Options::default()
+        },
+        vec![Some(source)],
+    );
+    settle(&mut h);
+    h.state_mut().run(CommandId::InstallExtension);
+    settle(&mut h);
+    h.get_by_label("Allow and install").click();
+    settle(&mut h);
+    h.state_mut().open_path(first.clone());
+    settle(&mut h);
+
+    // Its line without the blanks before it, counted as the text is.
+    palette_run(&mut h, "look for what is left");
+    wait_for_extension(&mut h, |wb| wb.problem_counts() == (0, 2));
+    let marked = |h: &Harness<'static, Workbench>| -> Vec<(String, String)> {
+        let doc = h.state().active_document().unwrap();
+        (doc.view.marks.iter())
+            .map(|m| {
+                let text = doc.buffer.rope().slice(m.range.start, m.range.end);
+                (text, m.message.clone())
+            })
+            .collect()
+    };
+    let here = ("\"é\": \"LEFT\",".to_owned(), "This is left".to_owned());
+    assert_eq!(marked(&h), [here]);
+    // Said, all three of them, in the status bar.
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.starts_with("Watch · 3 "), "{said}");
+
+    // In the list, under its name; a click leads there.
+    h.state_mut().run(CommandId::ShowProblems);
+    settle(&mut h);
+    h.get_by_label_contains("This is left   Watch  [2:3]");
+    h.get_by_label_contains("Left because of it   Watch  [2:1]")
+        .click();
+    settle(&mut h);
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.title(), "other.txt");
+    assert_eq!(doc.buffer.caret_position().0, 1);
+    h.state_mut().open_path(first.clone());
+    settle(&mut h);
+
+    // What is found without it comes and goes beside.
+    h.state_mut().run(CommandId::SelectAll);
+    h.event(Event::Paste("{\n  \"LEFT\": True\n}\n".into()));
+    h.run_steps(3);
+    assert_eq!(h.state().problem_counts(), (1, 2));
+
+    // Saved: what it says now takes the place of what it said.
+    h.state_mut().run(CommandId::Save);
+    let line = ("\"LEFT\": True".to_owned(), "This is left".to_owned());
+    let start = Instant::now();
+    while !marked(&h).contains(&line) {
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "{:?}",
+            marked(&h)
+        );
+        wait(&mut h, 10);
+    }
+    assert_eq!(h.state().problem_counts(), (1, 2));
+    h.state_mut().run(CommandId::SelectAll);
+    h.event(Event::Paste("{\n  \"a\": 1\n}\n".into()));
+    h.run();
+    h.state_mut().run(CommandId::Save);
+    wait_for_extension(&mut h, |wb| wb.problem_counts() == (0, 0));
+    assert_eq!(marked(&h), []);
+
+    // Closed, turned off, or in another project: nothing more of it.
+    let again = |h: &mut Harness<'static, Workbench>| {
+        h.state_mut().open_path(first.clone());
+        settle(h);
+        h.state_mut().run(CommandId::SelectAll);
+        h.event(Event::Paste("{\"LEFT\": 1}\n".into()));
+        h.run();
+        h.state_mut().run(CommandId::Save);
+        wait_for_extension(h, |wb| wb.problem_counts() == (0, 2));
+    };
+    again(&mut h);
+    h.state_mut().run(CommandId::CloseTab);
+    h.run_steps(3);
+    assert_eq!(h.state().problem_counts(), (0, 0));
+    again(&mut h);
+    h.state_mut().run(CommandId::ShowExtensions);
+    settle(&mut h);
+    h.get_by_label("Enabled Watch").click();
+    h.run_steps(3);
+    assert_eq!(h.state().problem_counts(), (0, 0));
+    h.get_by_label("Enabled Watch").click();
+    h.run_steps(3);
+    again(&mut h);
+    h.state_mut().open_path(temp("extension-finds-elsewhere"));
+    settle(&mut h);
+    assert_eq!(h.state().problem_counts(), (0, 0));
+}
+
+/// What says its exact place is underlined there and nowhere else, whatever
+/// the characters before it, and with how serious it is.
+#[test]
+fn an_extension_says_the_exact_place_and_how_serious() {
+    let config = temp("extension-exact");
+    let source = temp("extension-exact-from");
+    let manifest = "id = \"nora.exact\"\nname = \"Exact\"\nversion = \"1.0.0\"\n\
+         api = \"1.9\"\nmain = \"main.ry\"\npermissions = [\"editor.read\"]\n\n\
+         [[commands]]\nid = \"check\"\ntitle = \"Look exactly\"\n";
+    std::fs::write(source.join("extension.toml"), manifest).unwrap();
+    let program = "fn run(cx) = {problems: [\n  \
+         {line: 1 from: 4 to: 8 kind: \"error\" text: \"A word\"}\n  \
+         {line: 2 from: 3 kind: \"info\" text: \"To the end\"}\n  \
+         {line: 2 from: 90 to: 95 text: \"Further than the line\"}\n]}\n";
+    std::fs::write(source.join("main.ry"), program).unwrap();
+    let project = temp("extension-exact-in");
+    let file = project.join("notes.txt");
+    std::fs::write(&file, "😀é milk\n  bread\n").unwrap();
+    let mut h = harness(
+        Options {
+            paths: Some(Paths::under(&config, &config)),
+            folder: Some(project),
+            ..Options::default()
+        },
+        vec![Some(source)],
+    );
+    settle(&mut h);
+    h.state_mut().run(CommandId::InstallExtension);
+    settle(&mut h);
+    h.get_by_label("Allow and install").click();
+    settle(&mut h);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    palette_run(&mut h, "look exactly");
+    // An information is neither an error nor a warning.
+    wait_for_extension(&mut h, |wb| wb.problem_counts() == (1, 1));
+    let doc = h.state().active_document().unwrap();
+    let mut marks: Vec<(String, String)> = (doc.view.marks.iter())
+        .map(|m| {
+            let text = doc.buffer.rope().slice(m.range.start, m.range.end);
+            (m.message.clone(), text)
+        })
+        .collect();
+    marks.sort();
+    let expected = [
+        ("A word", "milk"),
+        ("Further than the line", "bread"),
+        ("To the end", "bread"),
+    ];
+    assert_eq!(marks, expected.map(|(m, t)| (m.to_owned(), t.to_owned())));
+}
+
+/// The themes of an extension are chosen as the others are, leave with it, and
+/// come back with it.
+#[test]
+fn the_themes_of_an_extension_come_and_go_with_it() {
+    let config = temp("extension-themes");
+    let source = temp("extension-themes-from");
+    let guide = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guides/en");
+    let guide = std::fs::read_to_string(guide.join("extension-themes.md")).unwrap();
+    let manifest = guide.split("```toml\n").nth(1).unwrap();
+    let manifest = manifest.split("```").next().unwrap();
+    std::fs::write(source.join("extension.toml"), manifest).unwrap();
+    let paths = Paths::under(&config, &config);
+    let options = |paths: &Paths| Options {
+        paths: Some(paths.clone()),
+        ..Options::default()
+    };
+    let mut h = harness(options(&paths), vec![Some(source)]);
+    settle(&mut h);
+    let before = h.state().theme().name.clone();
+    h.state_mut().run(CommandId::InstallExtension);
+    settle(&mut h);
+    // The question says what comes, and that nothing runs.
+    h.get_by_label_contains("no program runs");
+    h.get_by_label_contains("2 themes, to choose in the settings: Evening, Late evening");
+    h.get_by_label("Allow and install").click();
+    settle(&mut h);
+    assert_eq!(h.state().theme().name, before);
+    h.state_mut()
+        .change_settings(|s| s.appearance.theme = "Late evening".into());
+    settle(&mut h);
+    let theme = h.state().theme();
+    assert_eq!(theme.name, "Late evening");
+    // It takes from the one it extends, that is brought too.
+    let color = |c: vyron_settings::Color| (c.r, c.g, c.b);
+    assert_eq!(color(theme.colors.background), (0, 0, 0));
+    assert_eq!(color(theme.colors.accent), (0xff, 0xb4, 0x54));
+
+    // The next day, it is there from the first frame.
+    drop(h);
+    let mut h = harness(options(&paths), vec![]);
+    assert_eq!(h.state().theme().name, "Late evening");
+    settle(&mut h);
+    h.state_mut().run(CommandId::ReloadSettings);
+    settle(&mut h);
+    assert_eq!(h.state().theme().name, "Late evening");
+
+    // Turned off, it leaves; turned on, the choice is still there.
+    h.state_mut().run(CommandId::ShowExtensions);
+    settle(&mut h);
+    h.get_by_label("Enabled Two evenings").click();
+    settle(&mut h);
+    assert_eq!(h.state().theme().name, "VYRON Dark");
+    h.get_by_label("Enabled Two evenings").click();
+    settle(&mut h);
+    assert_eq!(h.state().theme().name, "Late evening");
+    h.get_by_label("Uninstall").click();
+    settle(&mut h);
+    assert_eq!(h.state().theme().name, "VYRON Dark");
+}
+
 /// The extension of the guide « Show a panel from an extension », in a folder.
 fn todo_of_the_guide(name: &str) -> PathBuf {
     extension_of("extension-panels.md", name)

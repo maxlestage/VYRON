@@ -1,0 +1,20 @@
+id = "nora.nine-rythme"
+name = "Nine"
+version = "1.0.0"
+author = "Nora Petit"
+api = "1.9"
+main = "main.ry"
+permissions = ["editor.read", "notify", "project.read"]
+
+[[commands]]
+id = "check"
+title = "Check"
+
+[[commands]]
+id = "files"
+title = "Files"
+
+[[themes]]
+name = "Milk"
+extends = "VYRON Light"
+colors = { background = "#fffdf5" }

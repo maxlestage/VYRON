@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use vyron_extensions::sandbox::{MOST_PROBLEM, MOST_PROBLEMS};
 use vyron_extensions::{
-    Change, InstallError, Library, Manifest, Package, Permission, Pressed, Reply, Request,
+    Change, InstallError, Kind, Library, Manifest, Package, Permission, Pressed, Reply, Request,
     RunError, Sandbox, catalog,
 };
 
@@ -1108,4 +1108,99 @@ fn what_is_found_needs_an_interface_that_has_it() {
     let why = finding("1.4", &older).unwrap_err().to_string();
     let expected = "is of extension API 1.5, it says 1.4";
     assert!(why.contains(expected), "{why}");
+}
+
+#[test]
+fn an_exact_place_and_the_files_need_an_interface_that_has_them() {
+    let sandbox = Sandbox::new();
+    let dir = folder("places");
+    let run = |api: &str, more: &str, program: &str| {
+        let manifest = format!(
+            "id = \"test.places\"\nname = \"Places\"\nversion = \"1.0.0\"\napi = \"{api}\"\n\
+             main = \"main.ry\"\n{more}\n[[commands]]\nid = \"go\"\ntitle = \"Go\"\n"
+        );
+        let package = Package::new(&sandbox, &manifest, program.into(), None).unwrap();
+        let mut library = Library::open(&dir);
+        library.install(&package).unwrap();
+        let runner = library.get("test.places").unwrap().runner(&sandbox);
+        let done = runner.run(None, request("go", "a"));
+        std::fs::remove_dir_all(&dir).unwrap();
+        done
+    };
+    let exact = "fn run(cx) = {problems: [{line: 2 from: 3 to: 2 kind: \"error\" text: \"No\"}]}";
+    let why = run("1.8", "", exact).unwrap_err().to_string();
+    let expected = "are of extension API 1.9, it says 1.8";
+    assert!(why.contains(expected), "{why}");
+    let found = run("1.9", "", exact).unwrap().reply.problems;
+    // An end before the start is that of the line.
+    let place = (found[0].line, found[0].from, found[0].to);
+    assert_eq!((place, found[0].kind), ((2, 3, 0), Kind::Error));
+    // What says no more than a line is still of the interface before.
+    let line = "fn run(cx) = {problems: [{line: 2 text: \"No\"}]}";
+    let found = run("1.5", "", line).unwrap().reply.problems;
+    assert_eq!((found[0].from, found[0].kind), (0, Kind::Warning));
+    let odd = "fn run(cx) = {problems: [{line: 2 kind: \"grave\" text: \"No\"}]}";
+    let why = run("1.9", "", odd).unwrap_err().to_string();
+    assert!(why.contains("grave"), "{why}");
+
+    // The list of the files is a permission, and needs a project.
+    let files = "fn run(cx) = match cx.files()\n  Ok(_) -> {notify: \"all\"}\n  Err(why) -> {notify: why}\nend";
+    let says = |more: &str| run("1.9", more, files).unwrap().reply.notify;
+    let refused = says("permissions = [\"notify\"]").unwrap();
+    assert!(refused.contains("project.read"), "{refused}");
+    let none = says("permissions = [\"notify\", \"project.read\"]").unwrap();
+    assert!(!none.contains("project.read") && none != "all", "{none}");
+}
+
+#[test]
+fn an_extension_may_only_bring_themes() {
+    let sandbox = Sandbox::new();
+    let written = |api: &str, more: &str| {
+        format!(
+            "id = \"test.colors\"\nname = \"Colors\"\nversion = \"1.0.0\"\napi = \"{api}\"\n{more}"
+        )
+    };
+    let evening = "[[themes]]\nname = \"Evening\"\nextends = \"VYRON Dark\"\n";
+    let whole = |manifest: &str, wasm: &[u8]| Package::new(&sandbox, manifest, wasm.to_vec(), None);
+    let package = whole(&written("1.9", evening), b"").unwrap();
+    assert!(!package.manifest.runs());
+
+    // It is installed, and there the next day as it was.
+    let dir = folder("themes");
+    let source = dir.join("source");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(source.join("extension.toml"), written("1.9", evening)).unwrap();
+    let read = Package::from_folder(&sandbox, &source).unwrap();
+    let mut library = Library::open(&dir.join("installed"));
+    library.install(&read).unwrap();
+    let library = Library::open(&dir.join("installed"));
+    let there = library.get("test.colors").unwrap();
+    assert!(there.enabled && !there.modified);
+    assert_eq!(there.manifest.themes[0].name, "Evening");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // What is not a theme, or asks for what nothing would use, is refused.
+    let permission = format!("permissions = [\"project.read\"]\n{evening}");
+    let twice = format!("{evening}{evening}");
+    let odd = format!("{evening}colors = {{ sky = \"#0000ff\" }}\n");
+    let many: String = (0..21)
+        .map(|n| evening.replace("Evening", &format!("Evening {n}")))
+        .collect();
+    for (manifest, expected) in [
+        (written("1.8", evening), "write api = \"1.9\""),
+        (written("1.9", ""), "command"),
+        (written("1.9", &permission), "command"),
+        (written("1.9", &twice), "two of this name"),
+        (written("1.9", &odd), "sky"),
+        (written("1.9", &many), "20 at most"),
+        (
+            written("1.9", &evening.replace("VYRON Dark", "Nobody")),
+            "Nobody",
+        ),
+    ] {
+        let why = whole(&manifest, b"").unwrap_err().to_string();
+        assert!(why.contains(expected), "{expected}: {why}");
+    }
+    let hidden = whole(&written("1.9", evening), b"\0asm").unwrap_err();
+    assert!(hidden.to_string().contains("command"), "{hidden}");
 }

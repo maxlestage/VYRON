@@ -46,6 +46,14 @@
 //! - since version 1.5, `problem(path: i32, path_len: i32, line: i32, ptr: i32,
 //!   len: i32)`: something wrong at this line, from 1, of this file of the
 //!   project, or of the document when the path is empty ([`Problem`]);
+//! - since version 1.9, `problem_at(path: i32, path_len: i32, line: i32, from:
+//!   i32, to: i32, kind: i32, ptr: i32, len: i32)`: the same, about the
+//!   characters of the line from `from`, counted from 1, up to `to`, which is
+//!   not one of them, 0 and 0 for the whole line; `kind` is 1 for an error, 2
+//!   for a warning, 3 for what is only to know ([`Kind`]); and, with the
+//!   permission [`Permission::ProjectRead`], `list_files() -> i64`: the files
+//!   of the project, a path each line, but those that keep secrets, 20,000 at
+//!   most ([`MOST_FILES`]), as `read_file` answers;
 //! - since version 1.6, with the permission [`Permission::Service`],
 //!   `service_call(ptr: i32, len: i32) -> i64`: a request to its service
 //!   ([`crate::service`]), in JSON: `{"method": "GET", "path": "…", "body":
@@ -58,7 +66,7 @@
 //! the interpreter of the language, is given its program with each command
 //! ([`crate::rythme`]), within the same limits and with the same permissions.
 
-use crate::api::{API, Api, FIRST, GO, PANELS, PROBLEMS, SERVICE, STORAGE};
+use crate::api::{API, Api, FIRST, GO, PANELS, PLACES, PROBLEMS, SERVICE, STORAGE};
 use crate::go;
 use crate::manifest::{Manifest, Permission, api_mismatch};
 use crate::panel::{MOST_PANEL, Panel, Pressed};
@@ -75,7 +83,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
-use vyron_filesystem::is_private;
+use vyron_filesystem::project::list_files;
+use vyron_filesystem::{Exclude, is_private};
 use vyron_platform_core::permission::{Actor, Wish, refusal};
 use wasmtime::{
     Caller, Config, Engine, Extern, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Trap,
@@ -102,6 +111,9 @@ pub const TABLE_ELEMENTS: usize = 10_000;
 pub const MOST_PROBLEMS: usize = 200;
 /// See [`MOST_PROBLEMS`].
 pub const MOST_PROBLEM: usize = 1_000;
+/// The most files of the project a command is told: those the nearest to its
+/// root.
+pub const MOST_FILES: usize = 20_000;
 /// The most a command may answer, and a file it may read.
 pub const MOST_BYTES: usize = 8 << 20;
 /// The most lines a command may log.
@@ -135,6 +147,8 @@ const KEEPS: [&str; 4] = ["kept_get", "kept_set", "kept_forget", "kept_names"];
 const SHOWS: [&str; 3] = ["panel_show", "panel_field", "panel_pressed"];
 /// The same, since the version of the interface that finds something wrong.
 const FINDS: [&str; 1] = ["problem"];
+/// The same, since the version of the interface that says exact places.
+const PLACED: [&str; 2] = ["problem_at", "list_files"];
 /// The same, since the version of the interface that talks to a service.
 const TALKS: [&str; 1] = ["service_call"];
 
@@ -189,8 +203,38 @@ pub struct Problem {
     pub path: String,
     /// The line, from 1.
     pub line: usize,
+    /// The first character of the line it is about, from 1, and the one after
+    /// the last: 0 and 0 for the whole line.
+    pub from: usize,
+    /// See `from`.
+    pub to: usize,
+    /// How serious it is.
+    pub kind: Kind,
     /// What is wrong.
     pub what: String,
+}
+
+/// How serious what a command finds is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Kind {
+    /// It has to be corrected.
+    Error,
+    /// Something to look at, as all that says nothing of it.
+    #[default]
+    Warning,
+    /// Only to know: a step of a workflow passes with it.
+    Info,
+}
+
+impl Kind {
+    /// The number a module says it by; anything else is a warning.
+    fn said(number: u32) -> Kind {
+        match number {
+            1 => Kind::Error,
+            3 => Kind::Info,
+            _ => Kind::Warning,
+        }
+    }
 }
 
 /// What a module is sent: a request, and for that of Rythme the program and
@@ -305,6 +349,8 @@ pub(crate) struct Means {
     pub talk: Option<Talk>,
     /// Whether it only looks: what it would change is not changed.
     pub looks: bool,
+    /// What the list of the files of the project leaves out.
+    pub exclude: Exclude,
 }
 
 /// What came of a command that ran.
@@ -349,6 +395,8 @@ pub(crate) struct Host {
     limits: StoreLimits,
     may_read: bool,
     root: Option<PathBuf>,
+    /// What the list of the files leaves out.
+    exclude: Exclude,
     may_keep: bool,
     /// What it keeps; none when nothing can be.
     kept: Option<Visit>,
@@ -358,6 +406,8 @@ pub(crate) struct Host {
     /// The panel it described last, in JSON.
     panel: Option<String>,
     problems: Vec<Problem>,
+    /// Whether it used what version 1.9 of the interface added.
+    placed: bool,
     /// Its service, when it has one. It is then not given the files that keep
     /// secrets, whether something can leave now or not: it may keep what it
     /// reads for another time.
@@ -391,12 +441,14 @@ impl Host {
                 .build(),
             may_read,
             root: project.map(Path::to_path_buf),
+            exclude: Exclude::default(),
             may_keep: false,
             kept: None,
             may_show: false,
             pressed: None,
             panel: None,
             problems: Vec::new(),
+            placed: false,
             line: None,
             logs: Vec::new(),
             uses: Uses::default(),
@@ -447,7 +499,7 @@ impl Sandbox {
         for import in module.imports() {
             let asked = (import.module(), import.name());
             let ours = asked.0 == "vyron"
-                && [&OFFERED[..], &KEEPS, &SHOWS, &FINDS, &TALKS]
+                && [&OFFERED[..], &KEEPS, &SHOWS, &FINDS, &TALKS, &PLACED]
                     .iter()
                     .any(|names| names.contains(&asked.1));
             let of_go = asked.0 == go::WASI && go::offers(asked.1);
@@ -643,6 +695,7 @@ impl Sandbox {
         host.line = (manifest.service.clone())
             .map(|service| Line::new(service, means.talk, &request.locale));
         host.may_keep = manifest.may(Permission::Storage);
+        host.exclude = means.exclude;
         host.kept = means.drawer.filter(|_| host.may_keep).map(Visit::new);
         host.may_show = manifest.may(Permission::Panel);
         host.pressed = request.pressed.take();
@@ -671,6 +724,12 @@ impl Sandbox {
             if !problems.is_empty() && manifest.api < PROBLEMS {
                 return Err(RunError::Invalid(format!(
                     "a problem is of extension API {PROBLEMS}, it says {}",
+                    manifest.api
+                )));
+            }
+            if store.data().placed && manifest.api < PLACES {
+                return Err(RunError::Invalid(format!(
+                    "a place in a line and the list of the files are of extension API {PLACES}, it says {}",
                     manifest.api
                 )));
             }
@@ -902,6 +961,7 @@ fn linker(engine: &Engine, rythme: bool, module: &Module) -> Result<Linker<Host>
     link_kept(&mut linker)
         .and_then(|()| link_panel(&mut linker))
         .and_then(|()| link_problem(&mut linker))
+        .and_then(|()| link_files(&mut linker))
         .and_then(|()| link_service(&mut linker))
         .map_err(|e| RunError::Invalid(first_line(&e)))?;
     Ok(linker)
@@ -913,16 +973,18 @@ fn linker(engine: &Engine, rythme: bool, module: &Module) -> Result<Linker<Host>
 fn is_secret(root: Option<&Path>, path: &str) -> bool {
     let whole = root.map_or_else(|| PathBuf::from(path), |root| root.join(path));
     let real = whole.canonicalize().unwrap_or(whole);
-    let named = |path: &str| {
-        // What Git keeps has the addresses of the project, and their keys.
-        let git = path.split(['/', '\\']).any(|part| part == ".git");
-        let wish = Wish::Send {
-            private: git || is_private(path),
-            stays_here: false,
-        };
-        refusal(Actor::External, &wish).is_some()
+    is_named_secret(path) || is_named_secret(&real.to_string_lossy())
+}
+
+/// Whether a file keeps secrets, by this name alone.
+fn is_named_secret(path: &str) -> bool {
+    // What Git keeps has the addresses of the project, and their keys.
+    let git = path.split(['/', '\\']).any(|part| part == ".git");
+    let wish = Wish::Send {
+        private: git || is_private(path),
+        stays_here: false,
     };
-    named(path) || named(&real.to_string_lossy())
+    refusal(Actor::External, &wish).is_some()
 }
 
 /// What the module sends and reads of its service, for the linker.
@@ -977,27 +1039,97 @@ enum Told {
     Error { error: String },
 }
 
+/// The files of the project, for the linker: their paths in it, one by line.
+///
+/// Those that keep secrets are not among them, whatever the extension may do:
+/// one that looks at every file does not read them without knowing it.
+fn link_files(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
+    linker.func_wrap(
+        "vyron",
+        "list_files",
+        |mut caller: Caller<'_, Host>| -> wasmtime::Result<i64> {
+            let host = caller.data_mut();
+            host.placed = true;
+            if !host.may_read {
+                host.uses.refuse(Permission::ProjectRead);
+                return Ok(READ_REFUSED);
+            }
+            let Some(root) = host.root.as_deref() else {
+                return Ok(READ_NOT_FOUND);
+            };
+            let none = AtomicBool::new(false);
+            let (files, _) = list_files(root, &host.exclude, &none);
+            let mut list = String::new();
+            let named = files.iter().filter_map(|file| file.to_str());
+            for file in named.filter(|file| !file.contains('\n')).take(MOST_FILES) {
+                let file = file.replace('\\', "/");
+                if list.len() + file.len() >= MOST_BYTES {
+                    break;
+                }
+                // No link is among them: what they lead to has its own name.
+                if !is_named_secret(&file) {
+                    list.push_str(&file);
+                    list.push('\n');
+                }
+            }
+            host.uses.did(Permission::ProjectRead, "");
+            Ok(hand(&mut caller, list.as_bytes())?.unwrap_or(READ_NOT_FOUND))
+        },
+    )?;
+    Ok(())
+}
+
 /// What an extension finds wrong, for the linker.
 fn link_problem(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
     linker.func_wrap(
         "vyron",
         "problem",
         |mut caller: Caller<'_, Host>, path: u32, path_len: u32, line: u32, ptr: u32, len: u32| {
-            if caller.data().problems.len() == MOST_PROBLEMS {
-                return;
-            }
-            let Some(path) = text(&mut caller, path, path_len, 4096) else {
-                return;
-            };
-            let what = some_text(&mut caller, ptr, len, MOST_PROBLEM);
-            caller.data_mut().problems.push(Problem {
-                path,
-                line: (line as usize).max(1),
-                what: what.trim().to_owned(),
-            });
+            let whole = ([line, 0, 0], Kind::Warning);
+            found(&mut caller, [path, path_len], whole, [ptr, len]);
+        },
+    )?;
+    linker.func_wrap(
+        "vyron",
+        "problem_at",
+        |mut caller: Caller<'_, Host>,
+         path: u32,
+         path_len: u32,
+         line: u32,
+         from: u32,
+         to: u32,
+         kind: u32,
+         ptr: u32,
+         len: u32| {
+            caller.data_mut().placed = true;
+            let place = ([line, from, to], Kind::said(kind));
+            found(&mut caller, [path, path_len], place, [ptr, len]);
         },
     )?;
     Ok(())
+}
+
+/// Keeps something a command found: the file, its place there with how serious
+/// it is, and what it is.
+fn found(caller: &mut Caller<'_, Host>, file: [u32; 2], place: ([u32; 3], Kind), what: [u32; 2]) {
+    if caller.data().problems.len() == MOST_PROBLEMS {
+        return;
+    }
+    let Some(path) = text(caller, file[0], file[1], 4096) else {
+        return;
+    };
+    let what = some_text(caller, what[0], what[1], MOST_PROBLEM);
+    let ([line, from, to], kind) = place;
+    let (from, to) = (from as usize, to as usize);
+    caller.data_mut().problems.push(Problem {
+        path,
+        line: (line as usize).max(1),
+        from,
+        // Without an end after its start, it goes on to the end of the line.
+        to: if from > 0 && to > from { to } else { 0 },
+        kind,
+        what: what.trim().to_owned(),
+    });
 }
 
 /// The start of a text of the memory of a module, `most` bytes of it.

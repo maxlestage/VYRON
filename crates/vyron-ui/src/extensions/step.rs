@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use vyron_core::checks::{Checked, Checks, Problem, named};
 use vyron_core::i18n::{Strings, fill};
 use vyron_core::language::Language;
-use vyron_extensions::{Permission, Reply, Request, RunError, Runner};
+use vyron_extensions::{Kind, Permission, Reply, Request, RunError, Runner};
 use vyron_filesystem::io::{ReadError, read_bytes};
 use vyron_filesystem::projects::Known;
 use vyron_filesystem::text::decode;
@@ -30,7 +30,7 @@ pub(crate) fn checks(wb: &mut Workbench, root: &Path) -> Option<Arc<dyn Checks>>
     let library = wb.app.extensions.library.as_ref()?;
     let services = &wb.app.extensions.services;
     let one = |e: &vyron_extensions::Installed| Extension {
-        runner: e.runner(&library.sandbox),
+        runner: (e.runner(&library.sandbox)).leaving_out(wb.excluded_files()),
         on: e.enabled || e.modified,
         caller: services.caller(&e.manifest, || wb.extension_keys()),
     };
@@ -216,6 +216,17 @@ impl Checks for Step {
                 Ok(mut reply) => {
                     if let Some(message) = reply.notify.take() {
                         say(message);
+                    }
+                    // What is only to know is said, and nothing is wrong.
+                    let (known, wrong): (Vec<_>, Vec<_>) = (reply.problems.into_iter())
+                        .partition(|problem| problem.kind == Kind::Info);
+                    reply.problems = wrong;
+                    for one in known {
+                        let file = match (one.path.as_str(), given) {
+                            ("", Some((file, _))) => vyron_core::paths::readable(file),
+                            (path, _) => path.to_owned(),
+                        };
+                        say(format!("{file}:{} {}", one.line, one.what));
                     }
                     Ok(self.found(command, given, reply))
                 }

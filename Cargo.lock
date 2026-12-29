@@ -5854,6 +5854,7 @@ dependencies = [
  "vyron-filesystem",
  "vyron-net",
  "vyron-platform-core",
+ "vyron-settings",
  "vyron-update",
  "wasmtime",
  "wat",

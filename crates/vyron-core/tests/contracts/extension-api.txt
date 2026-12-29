@@ -1,4 +1,4 @@
-version 1.8
+version 1.9
 Address.host: String
 Address.under: String
 Answer.body: String
@@ -41,6 +41,18 @@ Context: PartialEq
 Context: fn from_json(json:&str)->Option<Context>
 Context: fn selection(&self)->&str
 Context: fn selection_or_text(&self)->&str
+Found.from: u32
+Found.kind: Kind
+Found.line: u32
+Found.path: &'a str
+Found.to: u32
+Found.what: &'a str
+Found: Clone
+Found: Copy
+Found: Debug
+Found: Default
+Found: Eq
+Found: PartialEq
 Header.around: (String,String)
 Header.name: String
 KeepError: Clone
@@ -52,6 +64,15 @@ KeepError::BadName
 KeepError::Full 
 KeepError::NoProject 
 KeepError::Refused 
+Kind: Clone
+Kind: Copy
+Kind: Debug
+Kind: Default
+Kind: Eq
+Kind: PartialEq
+Kind::Error 
+Kind::Info 
+Kind::Warning 
 Loose.button: Option<String>
 Loose.check: Option<String>
 Loose.choice: Option<String>
@@ -83,6 +104,7 @@ Manifest.needs: BTreeMap<String,semver::VersionReq> #[serde(default)]
 Manifest.panel: Option<String> #[serde(default)]
 Manifest.permissions: Vec<Permission> #[serde(default)]
 Manifest.service: Option<Service> #[serde(default)]
+Manifest.themes: Vec<ThemeFile> #[serde(default)]
 Manifest.version: semver::Version
 Manifest.vyron: Option<semver::VersionReq> #[serde(default)]
 Moment::Open  #[serde(rename="open")]
@@ -201,6 +223,7 @@ const MOST_BYTES:usize=8<<20
 const MOST_CALL:usize=2*MOST_SENT+(64<<10)
 const MOST_CALLS:usize=20
 const MOST_CHARS:usize=2_000
+const MOST_FILES:usize=20_000
 const MOST_ITEMS:usize=1_000
 const MOST_LOGS:usize=200
 const MOST_PANEL:usize=512<<10
@@ -223,6 +246,7 @@ const WAITS:Duration=Duration::from_secs(30)
 const fn __api_of(version:&str)->u32
 enum Category #[serde(rename_all="lowercase")]
 enum KeepError
+enum Kind
 enum Moment
 enum PanelError
 enum Permission
@@ -239,11 +263,13 @@ fn __run(ptr:u32,len:u32,run:fn(Context)->Reply)->u64
 fn __take(packed:u64)->Vec<u8>
 fn call(method:&str,path:&str,body:Option<&str>,kind:Option<&str>,)->Result<Answer,String>
 fn field(name:&str)->Option<String>
+fn files()->Result<Vec<String>,ReadError>
 fn forget(place:Place,name:&str)->Result<(),KeepError>
 fn get(path:&str)->Result<Answer,String>
 fn keep(place:Place,name:&str,text:&str)->Result<(),KeepError>
 fn kept(place:Place,name:&str)->Result<Option<String>,KeepError>
 fn kept_names(place:Place)->Result<Vec<String>,KeepError>
+fn list_files()->Result<String,ReadError>
 fn log(_line:&str)
 fn log(line:&str)
 fn panel_field(_name:&str)->Option<String>
@@ -257,6 +283,9 @@ fn pressed()->Option<String>
 fn problem(_path:&str,_line:u32,_what:&str)
 fn problem(line:u32,what:&str)
 fn problem(path:&str,line:u32,what:&str)
+fn problem_at(_found:&super::Found)
+fn problem_at(found:&Found)
+fn problem_at(found:&super::Found)
 fn problem_in(path:&str,line:u32,what:&str)
 fn read_file(_path:&str)->Result<String,ReadError>
 fn read_file(path:&str)->Result<String,ReadError>
@@ -267,11 +296,13 @@ import #[link_name="kept_forget"] fn vyron_kept_forget(place:u32,ptr:*const u8,l
 import #[link_name="kept_get"] fn vyron_kept_get(place:u32,ptr:*const u8,len:usize)->i64
 import #[link_name="kept_names"] fn vyron_kept_names(place:u32)->i64
 import #[link_name="kept_set"] fn vyron_kept_set(place:u32,ptr:*const u8,len:usize,text:*const u8,text_len:usize,)->i64
+import #[link_name="list_files"] fn vyron_list_files()->i64
 import #[link_name="log"] fn vyron_log(ptr:*const u8,len:usize)
 import #[link_name="panel_field"] fn vyron_panel_field(ptr:*const u8,len:usize)->i64
 import #[link_name="panel_pressed"] fn vyron_panel_pressed()->i64
 import #[link_name="panel_show"] fn vyron_panel_show(ptr:*const u8,len:usize)->i64
 import #[link_name="problem"] fn vyron_problem(path:*const u8,path_len:usize,line:u32,ptr:*const u8,len:usize)
+import #[link_name="problem_at"] fn vyron_problem_at(path:*const u8,path_len:usize,line:u32,from:u32,to:u32,kind:u32,ptr:*const u8,len:usize,)
 import #[link_name="read_file"] fn vyron_read_file(ptr:*const u8,len:usize)->i64
 import #[link_name="service_call"] fn vyron_service_call(ptr:*const u8,len:usize)->i64
 macro extension ($run:path)=>{#[doc="The version of the interface this extension was made for."]#[unsafe(no_mangle)]pub extern"C"fn vyron_api()->u32{$crate::__api()}#[doc="Room for what VYRON sends."]#[unsafe(no_mangle)]pub extern"C"fn vyron_alloc(len:u32)->u32{$crate::__alloc(len)}#[doc="Runs a command."]#[unsafe(no_mangle)]pub extern"C"fn vyron_run(ptr:u32,len:u32)->u64{$crate::__run(ptr,len,$run)}};
@@ -282,6 +313,7 @@ struct Answer
 struct Call #[serde(default)]
 struct Command #[serde(deny_unknown_fields)]
 struct Context
+struct Found<'a>
 struct Header #[serde(try_from="String")]
 struct Loose #[serde(default,deny_unknown_fields)]
 struct Manifest #[serde(deny_unknown_fields)]

@@ -90,13 +90,15 @@ impl Shown {
     }
 
     /// Closes them all when the project open is another one: they speak of the
-    /// one before.
-    pub fn stay_in(&mut self, root: Option<&Path>) {
-        if self.root.as_deref() != root {
+    /// one before. Says whether it is another one.
+    pub fn stay_in(&mut self, root: Option<&Path>) -> bool {
+        let another = self.root.as_deref() != root;
+        if another {
             self.list.clear();
             self.seen = 0;
             self.root = root.map(Path::to_path_buf);
         }
+        another
     }
 
     /// The language the panel seen has to be described in again, if it is not

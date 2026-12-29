@@ -19,6 +19,9 @@ func badName(name string) bool {
 func hostLog(string)                      {}
 func hostProblem(string, uint32, string)  {}
 func hostReadFile(string) (string, int64) { return "", -2 }
+func hostFiles() (string, int64)          { return "", -2 }
+
+func hostProblemAt(string, uint32, uint32, uint32, uint32, string) {}
 
 func hostKept(p Place, name string) (string, int64) {
 	text, there := keptHere[p][name]

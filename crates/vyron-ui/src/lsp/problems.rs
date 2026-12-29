@@ -120,7 +120,7 @@ pub(crate) fn problems_view(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors
                             colors,
                         );
                         if fix.clicked() {
-                            go = Some((path.clone(), d.range.start));
+                            go = Some((path.clone(), d));
                             fix_it = true;
                         }
                         let r = ui
@@ -134,22 +134,16 @@ pub(crate) fn problems_view(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors
                             )
                             .on_hover_text(&d.message);
                         if r.clicked() {
-                            go = Some((path.clone(), d.range.start));
+                            go = Some((path.clone(), d));
                         }
                     });
                 }
             }
         });
-    if let Some((path, p)) = go {
-        let enc = wb
-            .language
-            .lsp
-            .by_path
-            .get(&path)
-            .and_then(|&s| wb.language.lsp.servers.get(s))
-            .map(Server::encoding)
-            .unwrap_or_default();
-        wb.lsp_open_location(&path, p, enc);
+    if let Some((path, d)) = go {
+        let enc = wb.language.lsp.counted(&path, d);
+        let start = d.range.start;
+        wb.lsp_open_location(&path, start, enc);
         if fix_it {
             wb.fix_with_assistant();
         }

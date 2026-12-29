@@ -9,7 +9,9 @@
 //! 1.5, what it finds wrong in a file ([`PROBLEMS`]); 1.6, the one service it
 //! talks to ([`SERVICE`]); 1.7, the other extensions it needs, and the
 //! category the catalog puts it in ([`NEEDS`]); 1.8, the extensions written in
-//! Go ([`GO`]). The SDK writes for [`MODULE`] unless it is told
+//! Go ([`GO`]); 1.9, the themes it brings ([`THEMES`]), the exact place of what
+//! it finds and how serious it is, and the list of the files of the project
+//! ([`PLACES`]). The SDK writes for [`MODULE`] unless it is told
 //! another, so that what does not need more runs on an older VYRON too. The
 //! rules:
 //!
@@ -35,7 +37,7 @@ pub struct Api {
 }
 
 /// The version of the interface this VYRON offers.
-pub const API: Api = Api { major: 1, minor: 8 };
+pub const API: Api = Api { major: 1, minor: 9 };
 
 /// The version the SDK writes for when it is told none: the first, that every
 /// VYRON of the same major version runs.
@@ -72,6 +74,14 @@ pub const NEEDS: Api = Api { major: 1, minor: 7 };
 /// The first version an extension may be written in Go for: a module that asks
 /// for the system Go builds for, WASI, and is given an empty one.
 pub const GO: Api = Api { major: 1, minor: 8 };
+
+/// The first version an extension may bring themes for: `[[themes]]` in the
+/// manifest. One that only brings some has no command and no module.
+pub const THEMES: Api = Api { major: 1, minor: 9 };
+
+/// The first version a command may say where in a line a problem is, and how
+/// serious, and read the list of the files of the project for.
+pub const PLACES: Api = Api { major: 1, minor: 9 };
 
 /// The version an extension that does not say is made for: the first.
 pub const FIRST: Api = Api { major: 1, minor: 0 };
@@ -174,13 +184,13 @@ mod tests {
         ] {
             assert_eq!(Api::parse(bad), None, "{bad}");
         }
-        assert_eq!(API.to_string(), "1.8");
+        assert_eq!(API.to_string(), "1.9");
         let api = Api {
             major: 3,
             minor: 65_535,
         };
         assert_eq!(Api::unpacked(api.packed()), api);
-        assert_eq!(API.packed(), 0x0001_0008);
+        assert_eq!(API.packed(), 0x0001_0009);
     }
 
     #[test]
@@ -194,7 +204,8 @@ mod tests {
         assert_eq!(v(2, 0).to_update(host), Some(Side::Vyron));
         assert_eq!(v(0, 9).to_update(host), Some(Side::Extension));
         for known in [
-            FIRST, MODULE, RYTHME, STORAGE, MOMENTS, PANELS, PROBLEMS, SERVICE,
+            FIRST, MODULE, RYTHME, STORAGE, MOMENTS, PANELS, PROBLEMS, SERVICE, NEEDS, GO, THEMES,
+            PLACES,
         ] {
             assert!(known.runs_on(API));
         }

@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
+use vyron_filesystem::Exclude;
 
 /// The file the extensions turned off are kept in.
 const STATE: &str = "state.toml";
@@ -68,11 +69,14 @@ impl Files {
     pub(crate) fn of_folder(folder: &Path) -> Result<Files, InstallError> {
         let manifest =
             std::fs::read_to_string(folder.join(MANIFEST)).map_err(|_| InstallError::NoManifest)?;
-        let name = Manifest::parse(&manifest)
-            .map_err(InstallError::Manifest)?
-            .main;
-        let main =
-            std::fs::read(folder.join(&name)).map_err(|_| InstallError::NoModule(name.clone()))?;
+        let parsed = Manifest::parse(&manifest).map_err(InstallError::Manifest)?;
+        let (runs, name) = (parsed.runs(), parsed.main);
+        // One that only brings themes has an empty module.
+        let main = match std::fs::read(folder.join(&name)) {
+            Ok(main) => main,
+            Err(_) if !runs => Vec::new(),
+            Err(_) => return Err(InstallError::NoModule(name)),
+        };
         // One there that cannot be read is not one that is not there.
         let signature = match std::fs::read_to_string(folder.join(SIGNATURE)) {
             Ok(text) => Some(text),
@@ -186,9 +190,16 @@ impl Package {
         readme: Option<String>,
     ) -> Result<Package, InstallError> {
         let package = Package::unchecked(manifest_text, wasm, readme)?;
-        sandbox
-            .check(&package.wasm, &package.manifest)
-            .map_err(InstallError::Module)?;
+        match package.manifest.runs() {
+            true => sandbox
+                .check(&package.wasm, &package.manifest)
+                .map_err(InstallError::Module)?,
+            // What nothing would ever run is not installed.
+            false if !package.wasm.is_empty() => {
+                return Err(InstallError::Manifest(ManifestError::BadCommands));
+            }
+            false => {}
+        }
         Ok(package)
     }
 
@@ -280,6 +291,7 @@ impl Installed {
                 .map(|extensions| Drawer::of(extensions, &self.folder, &self.manifest.id)),
             talk: None,
             looks: false,
+            exclude: usually_left_out(),
             alone: None,
             ledger: self.folder.parent().map(|extensions| {
                 let id = &self.manifest.id;
@@ -287,6 +299,11 @@ impl Installed {
             }),
         }
     }
+}
+
+/// What the settings leave out of the files when a person changed nothing.
+fn usually_left_out() -> Exclude {
+    Exclude::new(&vyron_settings::Settings::default().files.exclude)
 }
 
 /// What runs the commands of an extension.
@@ -304,6 +321,8 @@ pub struct Runner {
     talk: Option<Talk>,
     /// Whether it only looks: what it would change is not changed.
     looks: bool,
+    /// What the list of the files of the project leaves out.
+    exclude: Exclude,
     /// What made it run, when nobody asked for it.
     alone: Option<Moment>,
     /// Where what it does is counted.
@@ -330,6 +349,7 @@ impl Runner {
             drawer: Some(Drawer::of(&extensions, folder, id)),
             talk: None,
             looks: false,
+            exclude: usually_left_out(),
             alone: None,
             ledger: None,
         }
@@ -346,6 +366,13 @@ impl Runner {
     /// for its command. Without this, nothing leaves.
     pub fn talking(mut self, talk: Talk) -> Runner {
         self.talk = Some(talk);
+        self
+    }
+
+    /// The same, that is not told of these files of the project: those the
+    /// person left out in the settings.
+    pub fn leaving_out(mut self, exclude: Exclude) -> Runner {
+        self.exclude = exclude;
         self
     }
 
@@ -391,6 +418,7 @@ impl Runner {
                     drawer: self.drawer.clone(),
                     talk: self.talk.clone(),
                     looks: self.looks,
+                    exclude: self.exclude.clone(),
                 };
                 let document = request.path.clone().unwrap_or_default();
                 let ran_alone = |ran: &Ran| ran.reply != Err(RunError::Secret);

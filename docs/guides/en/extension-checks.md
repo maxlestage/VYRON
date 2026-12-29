@@ -72,7 +72,22 @@ run = "python -m unittest"
 - A `replace` that differs from the text becomes “would change this file”: a command that formats is thus a check. **Nothing is ever written** in the project.
 - `notify` and what it prints are in the output of the step. A panel is ignored.
 
-Run from the palette, the same command says its first problem and how many there are.
+Run from the palette, or by itself with `on = ["save"]`, the same command underlines these places in the text and adds them to the *Problems* tab, under its name. Run again, it replaces what it said of the document; closing it takes that away.
+
+## The exact place, and how serious
+
+With `api = "1.9"`, a problem may also say its characters and how serious it is:
+
+```rythme
+{line: 12 from: 5 to: 9 kind: "error" text: "This TODO names nobody"}
+```
+
+- `from` is the first character, counted from 1, `to` the one after the last. Without them, the whole line is underlined.
+- `kind` is `"error"`, `"warning"` (when nothing is said) or `"info"`. A step fails for the first two; an information is only written in its output.
+
+## All the files of the project
+
+`cx.files()` gives the paths of the files of the project, in a `Result`, as `cx.file` takes them. It needs `project.read` and `api = "1.9"`. 20,000 at most, without those your settings leave out nor those that keep secrets.
 
 ## Like the other steps
 
@@ -94,3 +109,5 @@ for (at, line) in cx.text.unwrap_or_default().lines().enumerate() {
 ```
 
 A module written without the SDK imports from `vyron` `problem(ptr, len, line, ptr, len)`: the path, empty for the file given, the line from 1, and the text, of 1,000 bytes at most.
+
+For the exact place, with `extension_for!("1.9", run)`: `problem_at(&Found { line, from, to, kind: Kind::Error, what, path: "" })`, and `files()`. In Go, `vyron.ProblemAt(vyron.Found{…})` and `vyron.Files()`. Without an SDK, `problem_at(ptr, len, line, from, to, kind, ptr, len)`, where `kind` is 1 for an error, 2 for a warning, 3 for an information, and `list_files() -> i64`, a path each line.

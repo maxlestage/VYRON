@@ -361,6 +361,7 @@ fn diagnostic(doc: &Document, t: &Strings, p: &Problem) -> Diagnostic {
         source: Some("JSON".to_owned()),
         code: None,
         raw: Value::Null,
+        by: None,
     }
 }
 
