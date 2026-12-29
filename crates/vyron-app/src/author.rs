@@ -105,6 +105,26 @@ pub fn withdraw(id: &str, catalog: &Path, why: &str) -> Result<String, String> {
     ))
 }
 
+/// Looks at an extension as the catalog of VYRON does before a person reads
+/// it: what is to be corrected is an error.
+pub fn check(folder: &Path, catalog: Option<&Path>) -> Result<String, String> {
+    let report = vyron_extensions::proposed::check(&Sandbox::new(), folder, catalog);
+    let list = |title: &str, all: &[String]| match all.is_empty() {
+        true => String::new(),
+        false => format!("\n{title}\n  - {}", all.join("\n  - ")),
+    };
+    let faults = list("to correct:", &report.faults);
+    let remarks = list(
+        "the person who accepts it will look at this:",
+        &report.remarks,
+    );
+    let shown = folder.display();
+    match report.is_ready() {
+        true => Ok(format!("{shown}: ready to be proposed{remarks}")),
+        false => Err(format!("{shown}: not ready{faults}{remarks}")),
+    }
+}
+
 /// What an extension is, for the one who makes it.
 fn ready(package: &Package) -> String {
     let m = &package.manifest;

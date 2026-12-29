@@ -42,6 +42,13 @@ pub enum Action {
         /// Why, for whoever has it.
         why: String,
     },
+    /// Looks at an extension as it is before it goes in the catalog of VYRON.
+    Check {
+        /// The folder of the extension.
+        folder: PathBuf,
+        /// The folder of the catalog it would go in.
+        catalog: Option<PathBuf>,
+    },
     /// Makes the key of an author of extensions, in this file.
     NewKey(PathBuf),
     /// Signs the extension of a folder, with the key of a file.
@@ -65,6 +72,7 @@ Usage: vyron [PATH]...
        vyron --sign-extension FOLDER FILE
        vyron --publish-extension FOLDER CATALOG
        vyron --withdraw-extension ID CATALOG WHY
+       vyron --check-extension FOLDER [CATALOG]
 
   PATH            a folder to open as the project, or files to open
   -h, --help      print this help
@@ -87,6 +95,10 @@ Usage: vyron [PATH]...
   --withdraw-extension ID CATALOG WHY
                                 take one back from it: whoever has it is told
                                 why, in quotes
+  --check-extension FOLDER CATALOG
+                                say what the catalog of VYRON would refuse of
+                                it, before you propose it; CATALOG is the one
+                                it would go in, and may be left out
 
 Settings: the config.toml file in VYRON's settings folder
 (Preferences → Open the file). Log: VYRON_LOG=debug for details.
@@ -138,6 +150,20 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Action, String>
                 "--publish-extension" => {
                     let [folder, catalog] = exactly(flag, args)?;
                     return Ok(Action::Publish { folder, catalog });
+                }
+                "--check-extension" => {
+                    let mut rest: Vec<PathBuf> = args.map(PathBuf::from).collect();
+                    if !(1..=2).contains(&rest.len()) {
+                        let given = rest.len();
+                        return Err(format!(
+                            "{flag} takes a folder, and a catalog, {given} given\n\n{HELP}"
+                        ));
+                    }
+                    let catalog = (rest.len() == 2).then(|| rest.remove(1));
+                    return Ok(Action::Check {
+                        folder: rest.remove(0),
+                        catalog,
+                    });
                 }
                 "--withdraw-extension" => {
                     let [id, catalog, why] = exactly(flag, args)?;
@@ -234,7 +260,17 @@ mod tests {
         };
         let given = ["--withdraw-extension", "nora.sort", "ours", "It is wrong."];
         assert_eq!(args(&given), Ok(withdraw));
+        let check = |catalog: Option<&str>| {
+            Ok(Action::Check {
+                folder: "sort".into(),
+                catalog: catalog.map(PathBuf::from),
+            })
+        };
+        assert_eq!(args(&["--check-extension", "sort"]), check(None));
+        let given = ["--check-extension", "sort", "ours"];
+        assert_eq!(args(&given), check(Some("ours")));
         for (wrong, given) in [
+            (&["--check-extension"][..], "0 given"),
             (&["--publish-extension", "sort"][..], "2 thing(s), 1 given"),
             (&["--sign-extension", "sort"][..], "2 thing(s), 1 given"),
             (&["--new-extension-key"][..], "1 thing(s), 0 given"),

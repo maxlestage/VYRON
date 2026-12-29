@@ -174,6 +174,9 @@ fn main() -> ExitCode {
         Ok(args::Action::Withdraw { id, catalog, why }) => {
             return done(author::withdraw(&id, &catalog, &why));
         }
+        Ok(args::Action::Check { folder, catalog }) => {
+            return done(author::check(&folder, catalog.as_deref()));
+        }
         Ok(args::Action::Try {
             folder,
             command,

@@ -122,4 +122,4 @@ Un catálogo es una carpeta: un índice, y los archivos de cada extensión. El c
 
 - **Para una versión nueva**, cambia `version`, firma, y repite el comando: a quien tiene la extensión se le propone la actualización.
 - **Una versión ya puesta no cambia más**, y solo tu clave da la siguiente: el comando rechaza lo demás.
-- El catálogo que VYRON lee por sí mismo, en su propio sitio, solo tiene por ahora sus propias extensiones.
+- El catálogo que VYRON lee por sí mismo, en su propio sitio, acepta también las de otros autores, una vez comprobadas y aceptadas: [propón la tuya](propose-an-extension.md).

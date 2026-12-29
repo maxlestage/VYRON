@@ -122,4 +122,4 @@ Un catalogue est un dossier : un index, et les fichiers de chaque extension. La 
 
 - **Pour une nouvelle version**, changez `version`, signez, et relancez la commande : ceux qui ont l'extension se voient proposer la mise à jour.
 - **Une version déjà là ne change plus**, et seule votre clé donne la suivante : la commande refuse le reste.
-- Le catalogue que VYRON lit de lui-même, sur son propre site, n'a pour l'instant que ses propres extensions.
+- Le catalogue que VYRON lit de lui-même, sur son propre site, accueille aussi celles d'autres auteurs, une fois vérifiées et acceptées : [proposez la vôtre](propose-an-extension.md).

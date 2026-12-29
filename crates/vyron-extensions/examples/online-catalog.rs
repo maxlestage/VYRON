@@ -10,6 +10,7 @@
 //! there is kept if the index did not change; else nothing is written.
 
 use vyron_extensions::online::{SIGNATURE_SUFFIX, signed};
+use vyron_extensions::proposed;
 use vyron_extensions::publish::{withdrawn, write_files};
 use vyron_update::{TRUSTED_KEYS, sign, verify};
 
@@ -29,6 +30,8 @@ fn main() {
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.join("extension.toml").is_file())
         .collect();
+    // Those of others that were accepted: being there is the yes.
+    folders.extend(proposed::folders(&root.join("community")).expect("the proposals"));
     folders.sort();
     let packages: Vec<Package> = folders
         .iter()

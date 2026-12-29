@@ -20,6 +20,7 @@ pub mod manifest;
 pub mod needs;
 pub mod online;
 pub mod panel;
+pub mod proposed;
 pub mod publish;
 mod rythme;
 pub mod sandbox;

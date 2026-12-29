@@ -48,17 +48,51 @@ pub fn publish(sandbox: &Sandbox, extension: &Path, catalog: &Path) -> Result<Pa
         ));
     }
     let mut index = read(catalog)?;
+    if place(sandbox, &index, &package, catalog)? == Place::There {
+        return Ok(package);
+    }
     let mut new = Index::of(std::slice::from_ref(&package)).extensions;
-    let id = &package.manifest.id;
-    if let Some(at) = index.extensions.iter().position(|one| one.id == *id) {
-        let there = index.extensions.remove(at);
-        let (before, after) = (&there.version, &package.manifest.version);
+    index.extensions.retain(|one| one.id != package.manifest.id);
+    for entry in &new {
+        write_files(catalog, entry, &package)?;
+    }
+    index.extensions.append(&mut new);
+    index.extensions.sort_by(|a, b| a.id.cmp(&b.id));
+    // The index comes last: whoever reads it finds what it says.
+    write(catalog, &index)?;
+    Ok(package)
+}
+
+/// Where an extension would go in a catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// It is not there yet.
+    New,
+    /// After the version that is there.
+    After,
+    /// It is there, the same.
+    There,
+}
+
+/// Where an extension goes in a catalog, or why it does not: a version once
+/// there never changes, and no other author takes its place.
+pub fn place(
+    sandbox: &Sandbox,
+    index: &Index,
+    package: &Package,
+    catalog: &Path,
+) -> Result<Place, String> {
+    let (id, after) = (&package.manifest.id, &package.manifest.version);
+    let there = index.extensions.iter().find(|one| one.id == *id);
+    if let Some(there) = there {
+        let before = &there.version;
         if there.semver().is_some_and(|before| before > *after) {
             return Err(format!("{id} {before} is there: {after} is older"));
         }
         if *before == after.to_string() {
-            return match new.first() == Some(&there) {
-                true => Ok(package),
+            let same = Index::of(std::slice::from_ref(package)).extensions;
+            return match same.first() == Some(there) {
+                true => Ok(Place::There),
                 false => Err(format!(
                     "{id} {before} is there with other files: change its version"
                 )),
@@ -74,20 +108,16 @@ pub fn publish(sandbox: &Sandbox, extension: &Path, catalog: &Path) -> Result<Pa
             ));
         }
     }
-    if let Some(back) = index.withdrawn(id, &package.manifest.version) {
+    if let Some(back) = index.withdrawn(id, after) {
         return Err(format!(
-            "{id} {} was withdrawn ({}): change its version",
-            package.manifest.version, back.why
+            "{id} {after} was withdrawn ({}): change its version",
+            back.why
         ));
     }
-    for entry in &new {
-        write_files(catalog, entry, &package)?;
-    }
-    index.extensions.append(&mut new);
-    index.extensions.sort_by(|a, b| a.id.cmp(&b.id));
-    // The index comes last: whoever reads it finds what it says.
-    write(catalog, &index)?;
-    Ok(package)
+    Ok(match there {
+        Some(_) => Place::After,
+        None => Place::New,
+    })
 }
 
 /// Takes an extension back from a catalog: it is not offered any more, and

@@ -63,6 +63,7 @@ One short guide per task.
 - [An extension that talks to a service](docs/guides/en/extension-services.md)
 - [An extension that brings themes](docs/guides/en/extension-themes.md)
 - [Sign an extension](docs/guides/en/sign-an-extension.md)
+- [Propose an extension](docs/guides/en/propose-an-extension.md)
 
 **Help and take part**
 

@@ -122,4 +122,4 @@ A catalog is a folder: an index, and the files of each extension. The command ma
 
 - **For a new version**, change `version`, sign, and run the command again: whoever has the extension is offered the update.
 - **A version once there no longer changes**, and only your key gives the next one: the command refuses the rest.
-- The catalog that VYRON reads by itself, on its own website, has only its own extensions for now.
+- The catalog that VYRON reads by itself, on its own site, takes those of other authors too, once they are checked and accepted: [propose yours](propose-an-extension.md).

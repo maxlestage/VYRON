@@ -63,6 +63,7 @@ Un guide court par tâche.
 - [Une extension qui parle à un service](docs/guides/fr/extension-services.md)
 - [Une extension qui apporte des thèmes](docs/guides/fr/extension-themes.md)
 - [Signer une extension](docs/guides/fr/sign-an-extension.md)
+- [Proposer une extension](docs/guides/fr/propose-an-extension.md)
 
 **Aide et participation**
 
