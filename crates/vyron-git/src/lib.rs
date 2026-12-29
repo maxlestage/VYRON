@@ -17,6 +17,7 @@ pub mod history;
 pub mod losable;
 pub mod online;
 pub mod sequence;
+pub mod signing;
 pub mod tagged;
 pub mod trust;
 pub mod worktree;

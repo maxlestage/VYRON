@@ -127,9 +127,8 @@ fn within(repo: &Repo, root: &Path) -> Option<PathBuf> {
     Some(inside.to_path_buf())
 }
 
-/// What the project at `root` says before the release `tag`, whose notes have
-/// the heading `heading`. Blocks.
-fn read(repo: &Repo, root: &Path, tag: &str, heading: &str) -> Option<Read> {
+/// What the project at `root` says before the release `tag`. Blocks.
+fn read(repo: &Repo, root: &Path, tag: &str) -> Option<Read> {
     let status = repo.status().ok()?;
     let within = within(repo, root)?;
     let tracked = repo.tracked().into_iter();
@@ -145,7 +144,7 @@ fn read(repo: &Repo, root: &Path, tag: &str, heading: &str) -> Option<Read> {
         status,
         taken: repo.has_tag(tag),
         tag: repo.may_be_a_tag(tag),
-        noted: noted.is_ok_and(|text| text.lines().any(|line| line.starts_with(heading))),
+        noted: noted.is_ok_and(|text| vyron_understand::changelog::has_release(&text, tag)),
     })
 }
 
@@ -162,7 +161,7 @@ impl Release {
         let repo = host.git_repo().filter(|_| host.is_whole());
         let reading = repo.map(|repo| {
             let (root, tag) = (root.clone(), tag.trim().to_owned());
-            let work = move |_: &_| read(&repo, &root, &tag, &format!("## [{tag}]"));
+            let work = move |_: &_| read(&repo, &root, &tag);
             Task::spawn("vyron-release", &host.repaint(), work)
         });
         let number = of_tag(&tag).unwrap_or_else(|| tag.clone());
@@ -264,7 +263,7 @@ impl Release {
             }
             page::Asked::Make => {
                 if let Some(page) = &mut self.page {
-                    page.make(host);
+                    page.make(host, &self.root);
                 }
             }
             page::Asked::Connect => host.connect_account(&server),
@@ -802,6 +801,7 @@ pub(super) mod tests {
             ("user.email", "nora@example.com"),
             ("commit.gpgsign", "false"),
             ("tag.gpgsign", "false"),
+            ("user.signingkey", ""),
             ("core.autocrlf", "false"),
         ] {
             git(root, DAY, &["config", key, value]);

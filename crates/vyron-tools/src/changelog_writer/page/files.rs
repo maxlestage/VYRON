@@ -1,11 +1,13 @@
 //! The files the person joins to the page of a release.
 
+use super::sums::{self, SUMS, Same};
 use egui::{RichText, Ui};
+use std::fmt::Display;
 use std::fs::File;
-use std::io::Read;
+use std::io::{self, Cursor, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -13,10 +15,12 @@ use vyron_core::paths::{name_of, real};
 use vyron_filesystem::is_private;
 use vyron_forge::releases::{self, name_there};
 use vyron_forge::{Fault, releases::Failed};
+use vyron_git::signing::SigningKey;
 use vyron_panel::chrome::icon_button;
 use vyron_panel::icons;
 use vyron_panel::look::Palette;
 use vyron_platform_core::permission::{Actor, Answer, Wish, decide};
+use vyron_understand::signing::{self, Unsigned};
 
 /// A file that goes with the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,25 +85,127 @@ pub(super) fn draw(files: &mut Vec<Joined>, ui: &mut Ui, t: &'static Strings, co
     }
 }
 
+/// What goes with the files, for whoever wants to check them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Proof {
+    /// Whether the list of their prints goes too.
+    pub(super) list: bool,
+    /// The key that signs this list.
+    pub(super) key: Option<SigningKey>,
+}
+
+/// What is being done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Doing {
+    Reading,
+    Signing,
+    Sending,
+}
+
+/// Why there is no page.
+pub(super) enum NoPage {
+    /// The server did not take it, or a file did not arrive: its name.
+    Failed(Failed, Option<String>),
+    /// Nothing was sent, for the list could not be signed.
+    Unsigned(Unsigned),
+}
+
 /// How far the sending is, seen from the window.
 #[derive(Default)]
 struct Far {
-    at: AtomicUsize,
+    /// What is done, of which file, and its size.
+    now: Mutex<Option<(Doing, String, u64)>>,
     bytes: AtomicU64,
     stop: AtomicBool,
 }
 
+impl Far {
+    fn now(&self) -> MutexGuard<'_, Option<(Doing, String, u64)>> {
+        self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Says how far it is; gives whether to go on.
+    fn say(&self, doing: Doing, name: &str, size: u64, bytes: u64) -> bool {
+        let mut now = self.now();
+        let same = |now: &(Doing, String, u64)| now.0 == doing && now.1 == name;
+        if !now.as_ref().is_some_and(same) {
+            *now = Some((doing, name.to_owned(), size));
+        }
+        self.bytes.store(bytes, Ordering::Relaxed);
+        !self.stop.load(Ordering::Relaxed)
+    }
+}
+
+/// What the server is sent: its name, its size, and how it is opened.
+type Piece<'a> = (String, u64, Box<dyn Fn() -> io::Result<Box<dyn Read>> + 'a>);
+
 /// The files on their way.
 #[derive(Clone)]
 pub(super) struct Sending {
-    pub(super) files: Vec<Joined>,
+    files: Vec<Joined>,
+    proof: Proof,
+    /// The project.
+    root: PathBuf,
     far: Arc<Far>,
 }
 
 impl Sending {
-    pub(super) fn new(files: Vec<Joined>) -> Sending {
-        let far = Arc::default();
-        Sending { files, far }
+    pub(super) fn new(files: Vec<Joined>, mut proof: Proof, root: &Path) -> Sending {
+        proof.list &= may_have_a_list(&files);
+        let far = Arc::<Far>::default();
+        // There is something to show before it begins.
+        if let Some(file) = files.first() {
+            let doing = match proof.list {
+                true => Doing::Reading,
+                false => Doing::Sending,
+            };
+            far.say(doing, &file.name, file.size, 0);
+        }
+        Sending {
+            files,
+            proof,
+            root: root.to_path_buf(),
+            far,
+        }
+    }
+
+    /// The prints of the files, in their order.
+    fn prints(&self) -> Result<Vec<String>, NoPage> {
+        let one = |(at, file): (usize, &Joined)| {
+            let failed = |fault| {
+                let file = Some(file.name.clone());
+                NoPage::Failed(
+                    Failed {
+                        fault,
+                        file: Some(at),
+                        left: false,
+                    },
+                    file,
+                )
+            };
+            let said = |bytes| self.far.say(Doing::Reading, &file.name, file.size, bytes);
+            let print = File::open(&file.path)
+                .and_then(|mut from| sums::print(&mut from, file.size, &said));
+            let print = print.map_err(|_| failed(Fault::NoFile))?;
+            print.ok_or_else(|| failed(Fault::Stopped))
+        };
+        self.files.iter().enumerate().map(one).collect()
+    }
+
+    /// The list of these prints, and its signature.
+    fn lists(&self, prints: &[String]) -> Result<Vec<(String, Vec<u8>)>, NoPage> {
+        let names = self.files.iter().map(|file| &*file.name);
+        let list = sums::list(names.zip(prints.iter().map(String::as_str)));
+        let mut all = vec![(SUMS.to_owned(), list.into_bytes())];
+        if let Some(key) = &self.proof.key {
+            self.far.say(Doing::Signing, SUMS, 0, 0);
+            let may = || !self.is_stopped();
+            let list = (SUMS, &*all[0].1);
+            let signature = signing::sign(key, list, &self.root, &may, &self.far.stop);
+            let signature = signature.map_err(NoPage::Unsigned)?;
+            all.push((format!("{SUMS}{}", signing::ending(key.kind)), signature));
+        }
+        Ok(all)
     }
 
     /// Makes the page with them.
@@ -107,45 +213,48 @@ impl Sending {
         &self,
         publisher: &dyn releases::Publisher,
         release: releases::Release,
-    ) -> Result<releases::Shown, Failed> {
-        let opens: Vec<_> = self.files.iter().map(open).collect();
-        let files = self.files.iter().zip(&opens);
-        let files: Vec<_> = files
-            .map(|(file, open)| releases::File {
-                name: &file.name,
-                size: file.size,
+    ) -> Result<releases::Shown, NoPage> {
+        let (mut prints, mut lists) = (Vec::new(), Vec::new());
+        if self.proof.list {
+            prints = self.prints()?;
+            lists = self.lists(&prints)?;
+        }
+        let open = |(at, file): (usize, &Joined)| -> Piece {
+            let (path, size) = (file.path.clone(), file.size);
+            let print = prints.get(at).cloned();
+            let open = move || {
+                let from = File::open(&path)?;
+                Ok(match &print {
+                    Some(print) => Box::new(Same::new(from, size, print)) as Box<dyn Read>,
+                    None => Box::new(from),
+                })
+            };
+            (file.name.clone(), size, Box::new(open))
+        };
+        let mut pieces: Vec<Piece> = self.files.iter().enumerate().map(open).collect();
+        for (name, content) in lists {
+            let size = content.len() as u64;
+            let open = move || Ok(Box::new(Cursor::new(content.clone())) as Box<dyn Read>);
+            pieces.push((name, size, Box::new(open)));
+        }
+        let files: Vec<_> = pieces
+            .iter()
+            .map(|(name, size, open)| releases::File {
+                name,
+                size: *size,
                 open,
             })
             .collect();
-        publisher.publish(release, &files, &|at, bytes| {
-            self.far.at.store(at, Ordering::Relaxed);
-            self.far.bytes.store(bytes, Ordering::Relaxed);
-            !self.far.stop.load(Ordering::Relaxed)
-        })
-    }
-
-    /// Why there is no page, in words: `why` is that of the fault.
-    pub(super) fn failed(&self, failed: &Failed, there: &str, why: &str, t: &Strings) -> String {
-        let mut text = match failed
-            .file
-            .filter(|_| !self.is_stopped())
-            .and_then(|at| self.files.get(at))
-        {
-            None => why.to_owned(),
-            Some(file) => {
-                let why = match failed.fault {
-                    Fault::NotNow => fill(t.nv_page_file_refused, &[&there]),
-                    Fault::Status(413) => fill(t.nv_page_file_big, &[&there]),
-                    _ => why.to_owned(),
-                };
-                fill(t.nv_page_not_arrived, &[&file.name, &why])
-            }
+        let said = |at: usize, bytes| {
+            let (name, size, _) = &pieces[at];
+            self.far.say(Doing::Sending, name, *size, bytes)
         };
-        if failed.left {
-            text.push(' ');
-            text.push_str(&fill(t.nv_page_left, &[&there]));
-        }
-        text
+        let made = publisher.publish(release, &files, &said);
+        made.map_err(|failed| {
+            let file = failed.file.and_then(|at| pieces.get(at));
+            let file = file.map(|(name, ..)| name.clone());
+            NoPage::Failed(failed, file)
+        })
     }
 
     /// Whether the person asked to stop.
@@ -154,18 +263,22 @@ impl Sending {
     }
 
     pub(super) fn draw(&self, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-        let at = self.far.at.load(Ordering::Relaxed);
-        let Some(file) = self.files.get(at) else {
+        let Some((doing, name, size)) = self.far.now().clone() else {
             return;
         };
-        let sent = self.far.bytes.load(Ordering::Relaxed).min(file.size);
-        let of = [
-            &file.name as &dyn std::fmt::Display,
-            &t.size(sent),
-            &t.size(file.size),
-        ];
-        ui.label(RichText::new(fill(t.nv_page_sending, &of)).color(colors.text));
-        let part = sent as f32 / file.size as f32;
+        let done = self.far.bytes.load(Ordering::Relaxed).min(size);
+        let of = [&name as &dyn Display, &t.size(done), &t.size(size)];
+        let text = match doing {
+            Doing::Reading => fill(t.nv_page_reading, &of),
+            Doing::Sending => fill(t.nv_page_sending, &of),
+            // The window of the key may be behind this one.
+            Doing::Signing => fill(t.nv_page_signing, &[&name]),
+        };
+        ui.label(RichText::new(text).color(colors.text));
+        let part = match size {
+            0 => 0.0,
+            size => done as f32 / size as f32,
+        };
         ui.add(egui::ProgressBar::new(part).desired_width(360.0));
         let going = !self.is_stopped();
         if ui
@@ -178,7 +291,57 @@ impl Sending {
     }
 }
 
-fn open(file: &Joined) -> impl Fn() -> std::io::Result<Box<dyn Read>> {
-    let path = file.path.clone();
-    move || Ok(Box::new(File::open(&path)?) as Box<dyn Read>)
+/// Whether a list of their prints can go with these files: there are some, and
+/// none is such a list already.
+pub(super) fn may_have_a_list(files: &[Joined]) -> bool {
+    !files.is_empty() && !files.iter().any(|file| sums::is_ours(&file.name))
+}
+
+/// Asks what goes with the files. `key` is that of the person, if they have
+/// one, and `signs` whether they want it used.
+pub(super) fn draw_proof(
+    (list, signs): (&mut bool, &mut bool),
+    key: Option<&SigningKey>,
+    ui: &mut Ui,
+    t: &'static Strings,
+) {
+    ui.checkbox(list, fill(t.nv_page_list, &[&SUMS]));
+    if let Some(key) = key.filter(|_| *list) {
+        let named = match key.itself() {
+            Some(itself) => itself.chars().take(40).collect(),
+            None => key.key.clone(),
+        };
+        ui.indent("vyron-release-key", |ui| {
+            ui.checkbox(signs, fill(t.nv_page_sign, &[&named]));
+        });
+    }
+}
+
+/// Why there is no page, in words: `why` says it of a fault.
+pub(super) fn told(no: &NoPage, there: &str, why: &str, t: &Strings) -> String {
+    let (failed, file) = match no {
+        NoPage::Unsigned(Unsigned::Missing(program)) => {
+            let why = fill(t.nv_page_no_program, &[program]);
+            return fill(t.nv_page_unsigned, &[&why]);
+        }
+        NoPage::Unsigned(Unsigned::Failed(why)) => return fill(t.nv_page_unsigned, &[why]),
+        NoPage::Unsigned(Unsigned::Stopped) => return t.nv_page_stopped.to_owned(),
+        NoPage::Failed(failed, file) => (failed, file),
+    };
+    let mut text = match file {
+        Some(name) if failed.fault != Fault::Stopped => {
+            let why = match failed.fault {
+                Fault::NotNow => fill(t.nv_page_file_refused, &[&there]),
+                Fault::Status(413) => fill(t.nv_page_file_big, &[&there]),
+                _ => why.to_owned(),
+            };
+            fill(t.nv_page_not_arrived, &[name, &why])
+        }
+        _ => why.to_owned(),
+    };
+    if failed.left {
+        text.push(' ');
+        text.push_str(&fill(t.nv_page_left, &[&there]));
+    }
+    text
 }

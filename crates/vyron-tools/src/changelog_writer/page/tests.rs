@@ -295,12 +295,18 @@ fn the_files_the_person_joins_are_on_the_page() {
     ends(&mut stage);
     stage.assert_shows(&["The page of v1.3.0 is on 127.0.0.1"]);
     let posts = hub.posts();
-    let [page, file] = &posts[..] else {
+    let [page, file, list] = &posts[..] else {
         panic!("{posts:?}")
     };
     assert!(page.path.ends_with("/releases"));
     assert_eq!(file.value("name").as_deref(), Some("My.shop.zip"));
     assert_eq!(file.body, "for Linux, again");
+    // What `sha256sum -c` reads, with the name it has there.
+    assert_eq!(list.value("name").as_deref(), Some("SHA256SUMS"));
+    assert_eq!(
+        list.body,
+        "9c8a3692d9ece4a1d5af2630d59c16426f0adf2d1467548f10083b21f1450755  My.shop.zip\n"
+    );
 }
 
 /// A release is read by everyone who sees the project.
@@ -362,12 +368,130 @@ fn the_sending_can_be_stopped() {
     looks(&mut stage);
     joins(&mut stage, &built, "slow.zip", "slow");
     stage.click(&button(icons::GLOBE, "Make the page"));
-    stage.draw();
+    stage.wait(|_| names(&hub).iter().any(|name| name == "slow.zip"));
     stage.assert_shows(&["Sending slow.zip: "]);
     stage.click("Stop");
     ends(&mut stage);
     stage.assert_shows(&["Sending stopped, as you asked. The page was not made."]);
     stage.assert_hides(&["did not arrive", "A draft or files stayed"]);
     assert_eq!(stage.host().said.last().unwrap().0, Level::Info);
+    assert!(!hub.page.load(Ordering::SeqCst));
+}
+
+/// The names of what was sent.
+fn names(hub: &Hub) -> Vec<String> {
+    let posts = hub.posts();
+    posts.iter().filter_map(|post| post.value("name")).collect()
+}
+
+#[test]
+fn the_list_of_the_prints_can_stay_here() {
+    let hub = hub();
+    let (_folder, _there, mut stage) = sent(&hub, Some("nora"));
+    let built = Folder::with(&[]);
+    looks(&mut stage);
+    // There is nothing to check without a file.
+    stage.assert_hides(&["SHA256SUMS"]);
+    joins(&mut stage, &built, "shop.zip", "for Linux");
+    stage.assert_shows(&["Join SHA256SUMS too"]);
+    // The person has no key.
+    stage.assert_hides(&["Sign this list"]);
+    // They made one already.
+    joins(&mut stage, &built, "sha256sums.txt", "theirs");
+    stage.assert_hides(&["Join SHA256SUMS too"]);
+    leaves_out(&mut stage, "sha256sums.txt");
+    stage.click("Join SHA256SUMS too");
+    stage.click(&button(icons::GLOBE, "Make the page"));
+    ends(&mut stage);
+    assert_eq!(names(&hub), ["shop.zip"]);
+}
+
+/// Gives the project a key of SSH to sign with.
+fn key(folder: &Folder, program: &str, key: &str) {
+    for (name, value) in [
+        ("gpg.format", "ssh"),
+        ("gpg.ssh.program", program),
+        ("user.signingkey", key),
+    ] {
+        git(&folder.0, DAY, &["config", name, value]);
+    }
+}
+
+#[test]
+fn the_list_is_signed_with_the_key_of_git_once_it_is_ticked() {
+    let hub = hub();
+    let (folder, _there, mut stage) = sent(&hub, Some("nora"));
+    let built = Folder::with(&[]);
+    let mut made = std::process::Command::new("ssh-keygen");
+    let made = vyron_core::process::no_window(&mut made).current_dir(&built.0);
+    let made = made.args(["-q", "-t", "ed25519", "-N", "", "-C", "nora", "-f", "nora"]);
+    if !made.output().is_ok_and(|made| made.status.success()) {
+        return;
+    }
+    let file = built.0.join("nora.pub").to_string_lossy().into_owned();
+    key(&folder, "ssh-keygen", &file.replace('\\', "/"));
+    looks(&mut stage);
+    joins(&mut stage, &built, "shop.zip", "for Linux");
+    stage.assert_shows(&["Sign this list with your Git key", "nora.pub"]);
+    stage.click("Sign this list");
+    // The project can name the program that signs: not before it is trusted.
+    let root = folder.0.clone();
+    stage.host().held.push(root);
+    stage.click(&button(icons::GLOBE, "Make the page"));
+    ends(&mut stage);
+    assert!(hub.posts().is_empty());
+    stage.host().held.clear();
+    stage.click(&button(icons::GLOBE, "Make the page"));
+    ends(&mut stage);
+    stage.assert_shows(&["The page of v1.3.0 is on 127.0.0.1"]);
+    assert_eq!(names(&hub), ["shop.zip", "SHA256SUMS", "SHA256SUMS.sig"]);
+    let signature = &hub.posts()[3].body;
+    let begins = "-----BEGIN SSH SIGNATURE-----";
+    assert!(signature.starts_with(begins), "{signature}");
+}
+
+#[test]
+fn nothing_is_sent_when_the_list_cannot_be_signed() {
+    let hub = hub();
+    let (folder, _there, mut stage) = sent(&hub, Some("nora"));
+    let built = Folder::with(&[]);
+    key(&folder, "vyron-no-such-program", "nora.pub");
+    looks(&mut stage);
+    joins(&mut stage, &built, "shop.zip", "for Linux");
+    // It is never signed without being asked to.
+    stage.click("Sign this list");
+    stage.click(&button(icons::GLOBE, "Make the page"));
+    ends(&mut stage);
+    stage.assert_shows(&[
+        "The list of the prints could not be signed, and nothing was sent.",
+        "The program vyron-no-such-program is not on this computer.",
+    ]);
+    assert!(hub.posts().is_empty());
+    // The choice is still there; without it, the page is made.
+    looks(&mut stage);
+    stage.click("Sign this list");
+    stage.click(&button(icons::GLOBE, "Make the page"));
+    ends(&mut stage);
+    assert_eq!(names(&hub), ["shop.zip", "SHA256SUMS"]);
+}
+
+/// The list says what was read before: a file that changes in between would
+/// not be the one of the list.
+#[test]
+fn a_file_that_changes_on_its_way_is_not_shown() {
+    let hub = hub();
+    let (_folder, _there, mut stage) = sent(&hub, Some("nora"));
+    let built = Folder::with(&[]);
+    looks(&mut stage);
+    joins(&mut stage, &built, "slow.zip", "one");
+    joins(&mut stage, &built, "shop.zip", "old");
+    stage.click(&button(icons::GLOBE, "Make the page"));
+    stage.wait(|_| names(&hub).iter().any(|name| name == "slow.zip"));
+    std::fs::write(built.0.join("shop.zip"), "new").unwrap();
+    ends(&mut stage);
+    stage.assert_shows(&[
+        "shop.zip did not arrive",
+        "or changed while it was being sent",
+    ]);
     assert!(!hub.page.load(Ordering::SeqCst));
 }

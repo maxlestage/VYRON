@@ -6543,6 +6543,20 @@ pub struct Strings {
     pub nv_page_private: &'static str,
     /// Changelog Writer, the release: nothing to join there.
     pub nv_page_empty: &'static str,
+    /// Changelog Writer, the release: whether the list of the prints of the
+    /// files goes with them: its name.
+    pub nv_page_list: &'static str,
+    /// Changelog Writer, the release: whether this list is signed: the key.
+    pub nv_page_sign: &'static str,
+    /// Changelog Writer, the release: the print of a file being made, how much
+    /// of it was read, and its size.
+    pub nv_page_reading: &'static str,
+    /// Changelog Writer, the release: this list is being signed.
+    pub nv_page_signing: &'static str,
+    /// Changelog Writer, the release: the list could not be signed: why.
+    pub nv_page_unsigned: &'static str,
+    /// Changelog Writer, the release: the program that signs is not here.
+    pub nv_page_no_program: &'static str,
     /// Changelog Writer, the release: the person stopped the sending.
     pub nv_page_stopped: &'static str,
     /// Changelog Writer, the release: a file, how much of it was sent, how much there is.

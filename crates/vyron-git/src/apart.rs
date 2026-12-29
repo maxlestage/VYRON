@@ -78,7 +78,7 @@ impl Repo {
         run_in_own(nothing_downloaded(there)).map(drop)
     }
 
-    fn setting(&self, name: &str) -> Option<String> {
+    pub(crate) fn setting(&self, name: &str) -> Option<String> {
         let mut c = self.command();
         c.args(["config", "--get", name]);
         let out = run(c).ok()?;

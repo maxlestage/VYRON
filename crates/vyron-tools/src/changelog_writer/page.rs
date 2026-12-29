@@ -2,8 +2,9 @@
 //! once the person said yes, the page made with the notes.
 
 mod files;
+mod sums;
 
-use self::files::{Joined, Sending};
+use self::files::{Joined, NoPage, Proof, Sending};
 use super::release::main;
 use crate::pipeline::follow::{Refused, refused, unreached};
 use egui::{Button, RichText, ScrollArea, TextEdit, Ui};
@@ -13,6 +14,7 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_forge::releases::{Found, Release, Shown};
 use vyron_forge::{Fault, Kind};
+use vyron_git::signing::SigningKey;
 use vyron_panel::host::Host;
 use vyron_panel::icons;
 use vyron_panel::look::Palette;
@@ -42,10 +44,15 @@ pub(super) struct Page {
     notes: String,
     early: bool,
     state: Option<Said>,
-    looking: Option<Task<Said>>,
+    looking: Option<Task<(Said, Option<SigningKey>)>>,
     making: Option<Task<Said>>,
     /// What goes with it.
     files: Vec<Joined>,
+    /// Whether the list of their prints goes too, and is signed.
+    list: bool,
+    signs: bool,
+    /// The key the person signs with.
+    key: Option<SigningKey>,
     /// The files on their way.
     sending: Option<Sending>,
     /// Why the last file was not joined.
@@ -85,8 +92,12 @@ fn make(server: &Server, release: Release, files: &Sending, t: &'static Strings)
     files
         .publish(&*publisher, release)
         .map(State::Made)
-        .map_err(|failed| {
-            let why = match &failed.fault {
+        .map_err(|no| {
+            let fault = match &no {
+                NoPage::Failed(failed, _) => &failed.fault,
+                NoPage::Unsigned(_) => &Fault::Stopped,
+            };
+            let why = match fault {
                 Fault::NotNow => Refused {
                     text: fill(t.nv_page_refused, &[&there]),
                     sign_in: false,
@@ -97,7 +108,7 @@ fn make(server: &Server, release: Release, files: &Sending, t: &'static Strings)
                 },
                 fault => refused(fault, server, t),
             };
-            let text = files.failed(&failed, &there, &why.text, t);
+            let text = files::told(&no, &there, &why.text, t);
             Refused { text, ..why }
         })
 }
@@ -117,7 +128,11 @@ impl Page {
         let notes = text.ok().and_then(|text| changelog::release(&text, tag));
         let t = host.strings();
         let (there, name) = (server.clone(), tag.to_owned());
-        let work = move |_: &_| look(&there, &name, t);
+        let repo = host.git_repo();
+        let work = move |_: &_| {
+            let key = repo.and_then(|repo| repo.signing_key());
+            (look(&there, &name, t), key)
+        };
         Page {
             server,
             tag: tag.to_owned(),
@@ -128,6 +143,9 @@ impl Page {
             looking: Some(Task::spawn("vyron-release", &host.repaint(), work)),
             making: None,
             files: Vec::new(),
+            list: true,
+            signs: false,
+            key: None,
             sending: None,
             left_out: None,
         }
@@ -135,7 +153,10 @@ impl Page {
 
     /// The same, with the files of the one before.
     pub(super) fn with_files_of(mut self, before: Option<Page>) -> Page {
-        self.files = before.map(|page| page.files).unwrap_or_default();
+        if let Some(before) = before {
+            self.files = before.files;
+            (self.list, self.signs) = (before.list, before.signs);
+        }
         self
     }
 
@@ -169,7 +190,8 @@ impl Page {
 
     /// Takes what is over.
     pub(super) fn poll(&mut self, host: &mut dyn Host, root: &Path) {
-        if let Some(said) = task::take(&mut self.looking, host, |t| t.cw_title) {
+        if let Some((said, key)) = task::take(&mut self.looking, host, |t| t.cw_title) {
+            self.key = key;
             self.state = Some(said);
         }
         if let Some(said) = task::take(&mut self.making, host, |t| t.cw_title) {
@@ -192,8 +214,14 @@ impl Page {
     }
 
     /// Makes the page: the person said yes.
-    pub(super) fn make(&mut self, host: &dyn Host) {
+    pub(super) fn make(&mut self, host: &mut dyn Host, root: &Path) {
         if self.is_waited() || !matches!(self.state, Some(Ok(State::ToMake))) {
+            return;
+        }
+        let list = self.list && files::may_have_a_list(&self.files);
+        let key = self.key.clone().filter(|_| list && self.signs);
+        // The project can name the program that signs.
+        if key.is_some() && !host.may_run(root) {
             return;
         }
         let t = host.strings();
@@ -203,7 +231,7 @@ impl Page {
             title => title.to_owned(),
         };
         let (notes, early) = (self.notes.clone(), self.early);
-        let sending = Sending::new(self.files.clone());
+        let sending = Sending::new(self.files.clone(), Proof { list, key }, root);
         self.sending = Some(sending.clone());
         let work = move |_: &_| {
             let release = Release {
@@ -288,10 +316,7 @@ impl Page {
             ScrollArea::vertical()
                 .id_salt("vyron-release-notes")
                 .auto_shrink([false, true])
-                .max_height(
-                    (ui.available_height() - 130.0 - 24.0 * self.files.len() as f32)
-                        .clamp(60.0, 320.0),
-                )
+                .max_height((ui.available_height() - self.below()).clamp(60.0, 320.0))
                 .show(ui, |ui| {
                     ui.label(RichText::new(&self.notes).monospace().size(12.0));
                 });
@@ -305,6 +330,10 @@ impl Page {
         }
         if let Some(why) = &self.left_out {
             ui.label(RichText::new(why).color(colors.warning));
+        }
+        if files::may_have_a_list(&self.files) {
+            let wanted = (&mut self.list, &mut self.signs);
+            files::draw_proof(wanted, self.key.as_ref(), ui, t);
         }
         ui.add_space(8.0);
         let question = fill(
@@ -322,6 +351,16 @@ impl Page {
             }
         });
         asked
+    }
+
+    /// The height of what is under the notes.
+    fn below(&self) -> f32 {
+        let files = self.files.len() as f32;
+        let proof = match files::may_have_a_list(&self.files) {
+            true => 1.0 + f32::from(self.list && self.key.is_some()),
+            false => 0.0,
+        };
+        130.0 + 24.0 * (files + proof)
     }
 
     /// Whether there is nothing more to look at.

@@ -407,6 +407,12 @@ const KNOWN: &[Known] = &[
         why: "a recording, in the folder of VYRON, gone once it is read",
     },
     Known {
+        file: "vyron-understand/src/signing.rs",
+        functions: &["new", "drop", "sign"],
+        settled: true,
+        why: "a list to sign, in a temporary folder, gone once it is signed",
+    },
+    Known {
         file: "vyron-understand/src/speeds.rs",
         functions: &["clear"],
         settled: true,

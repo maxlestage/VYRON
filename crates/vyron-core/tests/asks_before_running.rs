@@ -46,6 +46,8 @@ const STARTS: &[&str] = &[
     // The container a project describes, with what it runs.
     "docker.start(",
     "Kernel::start",
+    // The key of the person, on what a release gives.
+    "signing::sign(",
     "adapters::prepare",
     "adapters::prepare_there",
     "adapters::debugpy",
@@ -365,6 +367,18 @@ const KNOWN: &[Known] = &[
         functions: &["lines"],
         settled: false,
         why: "what recorded it, asked for the lines: the same tool asked",
+    },
+    Known {
+        file: "vyron-understand/src/signing.rs",
+        functions: &["sign"],
+        settled: false,
+        why: "the program of the person's key: the page of a release asks before",
+    },
+    Known {
+        file: "vyron-tools/src/changelog_writer/page/files.rs",
+        functions: &["lists"],
+        settled: true,
+        why: "in its thread: `Page::make` asked before it gave the key",
     },
     Known {
         file: "vyron-understand/src/observatory.rs",

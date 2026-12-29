@@ -658,11 +658,35 @@ pub fn section(changelog: &str, version: &str) -> Option<String> {
     said.then(|| format!("{}\n", changelog[all].trim_end()))
 }
 
-/// The notes of the release `tag`, as [`insert`] put them, without their
-/// heading. None when it is not there, or says nothing.
-pub fn release(changelog: &str, tag: &str) -> Option<String> {
+/// Where the release `tag` is, as [`insert`] put it, or else under its number
+/// as a person writes it: `## 1.2.0`, `## [1.2.0] - 2026-12-20`. A tag with a
+/// name, `shop-1.2.0`, is not found by its number: it may be that of another.
+fn of_release(changelog: &str, tag: &str) -> Option<(Range<usize>, usize)> {
     let heading = format!("## [{tag}]");
-    let (all, text) = part(changelog, |line| line.starts_with(&heading))?;
+    let number = |text: &str| {
+        let text = text.trim_start_matches('[');
+        let text = text.strip_prefix(['v', 'V']).unwrap_or(text);
+        let more = |c: char| !matches!(c, '0'..='9' | 'a'..='z' | 'A'..='Z' | '.' | '-' | '+');
+        let number = text.split(more).next().unwrap_or_default();
+        let is_one = number.starts_with(|c: char| c.is_ascii_digit()) && number.contains('.');
+        is_one.then(|| number.to_owned())
+    };
+    part(changelog, |line| line.starts_with(&heading)).or_else(|| {
+        let wanted = number(tag)?;
+        let is = |line: &str| line.strip_prefix("## ").and_then(number);
+        part(changelog, |line| is(line).as_ref() == Some(&wanted))
+    })
+}
+
+/// Whether the release `tag` has its heading, whatever is under it.
+pub fn has_release(changelog: &str, tag: &str) -> bool {
+    of_release(changelog, tag).is_some()
+}
+
+/// The notes of the release `tag`, without their heading. None when it is not
+/// there, or says nothing.
+pub fn release(changelog: &str, tag: &str) -> Option<String> {
+    let (all, text) = of_release(changelog, tag)?;
     let text = changelog[text..all.end].trim();
     (!text.is_empty()).then(|| text.to_owned())
 }
@@ -1068,6 +1092,37 @@ mod tests {
         // A heading alone says nothing of a version.
         let empty = "## VYRON 0.2.0 - 2026-12-20\n\n## VYRON 0.1.0 - 2026-12-01\n\n- Start\n";
         assert_eq!(section(empty, "0.2.0"), None);
+    }
+
+    /// Each project writes its headings its own way.
+    #[test]
+    fn a_release_is_found_as_people_write_it() {
+        for heading in [
+            "[v1.5.0] - 2026-12-29",
+            "[1.5.0] - 2026-12-29",
+            "1.5.0 (2026-12-29)",
+            "v1.5.0",
+            "[1.5.0](https://example.com/compare/v1.4.0...v1.5.0)",
+        ] {
+            let text = format!(
+                "# Changelog\n\n## 1.5.0-rc.1\n\nEarly.\n\n## {heading}\n\n- Cards\n\n## [1.4.0]\n\n- Start\n"
+            );
+            assert_eq!(
+                release(&text, "v1.5.0").as_deref(),
+                Some("- Cards"),
+                "{text}"
+            );
+            assert_eq!(release(&text, "v1.5.0-rc.1").as_deref(), Some("Early."));
+            for other in ["v1.5", "v11.5.0", "v5.0", "shop-1.5.0", "latest"] {
+                assert!(!has_release(&text, other), "{other}");
+            }
+        }
+        // The name of the tag comes first.
+        let two = "## 1.5.0\n\nBy hand.\n\n## [v1.5.0]\n\nHere.\n";
+        assert_eq!(release(two, "v1.5.0").as_deref(), Some("Here."));
+        // A heading alone is there, and says nothing.
+        assert!(has_release("## 1.5.0\n", "v1.5.0"));
+        assert_eq!(release("## 1.5.0\n", "v1.5.0"), None);
     }
 
     #[test]
