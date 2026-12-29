@@ -27,6 +27,7 @@ raw_quotes = ""
 strings_span_lines = false
 keywords = []
 soft = []
+promises = false
 types = []
 constants = ["true", "false", "null"]
 ignore_case = false
@@ -93,6 +94,7 @@ keywords = [
     "or", "return", "test", "then", "type", "use", "while",
 ]
 constants = ["true", "false"]
+promises = true
 
 [[language]]
 names = ["JavaScript", "TypeScript"]

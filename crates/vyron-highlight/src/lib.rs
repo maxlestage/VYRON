@@ -284,6 +284,36 @@ fn interp(language: Language) -> Interp {
     }
 }
 
+/// Whether the word of a line is one of Rythme there, and not a name: these six
+/// came after programs that use them as names (`break = 5`, `requires(x)`).
+fn is_at_its_place(word: &str, before: &[char], after: &[char]) -> bool {
+    let last = before.iter().rev().find(|c| !c.is_whitespace());
+    let spaced = after.first().is_some_and(|c| c.is_whitespace());
+    let next = after.iter().position(|c| !c.is_whitespace());
+    let rest = next.map_or(&[][..], |at| &after[at..]);
+    match word {
+        // `requires n > 0`, alone on its line.
+        "requires" | "ensures" | "invariant" => {
+            let begins = |c: &char| is_ident(*c) || "\"[(".contains(*c);
+            let value = match rest {
+                ['-', second, ..] => is_ident(*second) || *second == '(',
+                _ => rest.first().is_some_and(begins),
+            };
+            last.is_none() && spaced && value
+        }
+        // `type Age = Age(value: Int) where value >= 0`.
+        "where" => last == Some(&')') && spaced && !rest.is_empty(),
+        // `if n > 9 then break`: what they leave ends there.
+        "break" | "continue" => {
+            let word: String = rest.iter().take_while(|c| is_ident(**c)).collect();
+            let ends = matches!(rest.first(), None | Some('#' | ';'))
+                || matches!(word.as_str(), "end" | "else");
+            ends && !last.is_some_and(|c| ".=(,[{".contains(*c))
+        }
+        _ => false,
+    }
+}
+
 /// The rules of a language, given in `languages.toml`.
 struct Syntax {
     /// What starts a comment that goes to the end of the line.
@@ -305,6 +335,9 @@ struct Syntax {
     /// The keywords that are names too, unless another word or a block
     /// follows: `type` in TypeScript, `match` in Python.
     soft: &'static [&'static str],
+    /// `requires`, `ensures`, `invariant`, `where`, `break` and `continue` are
+    /// words at one place of a line, and names elsewhere (Rythme).
+    promises: bool,
     /// The types it comes with.
     types: &'static [&'static str],
     /// The values it comes with: `true`, `nil`.
@@ -954,7 +987,8 @@ impl Lexer {
                 });
         // In plain words, `on` is one when it is the whole value.
         let whole = !s.prose || (self.value_begins(i) && self.value_ends(end));
-        let keyword = is(s.keywords)
+        let placed = s.promises && is_at_its_place(&word, &c[..i], &c[end..]);
+        let keyword = (is(s.keywords) || placed)
             && !named
             && !(member && !s.css)
             && !(key_of_object && after_next != Some(':'));
@@ -2423,6 +2457,40 @@ mod tests {
                 !kinds.iter().any(|(t, k)| t == word
                     && matches!(k, Kind::Keyword | Kind::Control | Kind::Constant)),
                 "{word}: {kinds:?}"
+            );
+        }
+        // Rythme 4.1 and 5.0: words where they say something, names elsewhere.
+        for (line, word, kind) in [
+            ("  requires n > 0", "requires", Kind::Keyword),
+            ("  ensures -1 < result", "ensures", Kind::Keyword),
+            ("  invariant all(xs even?)", "invariant", Kind::Keyword),
+            (
+                "type Age = Age(v: Int) where v >= 0",
+                "where",
+                Kind::Keyword,
+            ),
+            ("  if n > 9 then break", "break", Kind::Control),
+            ("  if n > 9 then break else n += 1", "break", Kind::Control),
+            ("  continue # the next", "continue", Kind::Control),
+        ] {
+            has(line, Language::Rythme, word, kind);
+        }
+        for (line, word) in [
+            ("requires = 5", "requires"),
+            ("requires(x)", "requires"),
+            ("ensures", "ensures"),
+            ("x = invariant + 1", "invariant"),
+            ("where = f(2)", "where"),
+            ("break = 5", "break"),
+            ("x = break", "break"),
+            ("p.continue", "continue"),
+        ] {
+            let kinds = kinds(line, Language::Rythme);
+            assert!(
+                !kinds
+                    .iter()
+                    .any(|(t, k)| t == word && matches!(k, Kind::Keyword | Kind::Control)),
+                "{line}: {kinds:?}"
             );
         }
         has("<div class=\"a\">", Language::Html, "div", Kind::Tag);

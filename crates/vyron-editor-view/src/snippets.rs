@@ -154,6 +154,18 @@ pub const BUILTIN: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "rythme",
+        "requires",
+        "fn ${1:name}(${2:n})\n\trequires ${3:n > 0}\n\tensures ${4:result >= 0}\n\t$0\nend",
+        "function with promises",
+    ),
+    (
+        "rythme",
+        "break",
+        "if ${1:condition} then break$0",
+        "leave a loop",
+    ),
+    (
+        "rythme",
         "test",
         "test \"${1:it works}\"\n\tassert_eq(${2:1 + 1} ${0:2})\nend",
         "test",
@@ -722,7 +734,10 @@ mod tests {
     fn rust_and_rythme_have_their_snippets() {
         for (language, wanted) in [
             (Language::Rust, &["fn", "match", "test"][..]),
-            (Language::Rythme, &["fn", "for", "match", "type", "test"]),
+            (
+                Language::Rythme,
+                &["fn", "for", "match", "type", "test", "requires", "break"],
+            ),
             (Language::Go, &["func", "test"]),
             (Language::Python, &["def", "main", "test"]),
             (
