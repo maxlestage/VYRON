@@ -889,11 +889,9 @@ pub(super) mod tests {
         ] {
             git(root, DAY, &["config", key, value]);
         }
-        git(
-            root,
-            DAY,
-            &["remote", "set-url", "origin", there.0.to_str().unwrap()],
-        );
+        // As a person writes it: Git takes the mark of Windows for a server.
+        let address = vyron_core::paths::readable(&there.0);
+        git(root, DAY, &["remote", "set-url", "origin", &address]);
         git(root, DAY, &["checkout", "-q", "-B", "main"]);
         std::fs::create_dir_all(root.join("tests/kept")).unwrap();
         for (rel, text) in [
@@ -930,11 +928,11 @@ pub(super) mod tests {
             std::fs::write(root.join("work.txt"), "two\n").unwrap();
         });
         let root = &folder.0;
-        let kept = Path::new("tests").join("kept").join("Cargo.toml");
+        let kept = vyron_core::paths::shown(Path::new("tests/kept/Cargo.toml"), None);
         stage.assert_shows(&[
             "From 1.2.0 to 1.3.0",
             "Cargo.toml  ·  1.2.0 → 1.3.0",
-            &format!("{}  ·  1.2.0", kept.display()),
+            &format!("{kept}  ·  1.2.0"),
             "Cargo.lock",
             "1 other changed file stays apart.",
         ]);

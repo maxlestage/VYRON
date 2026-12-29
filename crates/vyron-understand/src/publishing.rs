@@ -203,17 +203,13 @@ impl Making<'_> {
         }
     }
 
-    fn text(path: &Path) -> String {
-        path.to_string_lossy().into_owned()
-    }
-
     fn cargo(&self) -> Result<Ready, NotReady> {
         let cargo = program("cargo")?;
         let place = self.package.place.as_deref().unwrap_or("crates-io");
         if !is_plain(&self.package.name) || !is_plain(place) {
             return Err(NotReady::Nowhere(place.to_owned()));
         }
-        let manifest = Self::text(&self.package.whole.join("Cargo.toml"));
+        let manifest = text(&self.package.whole.join("Cargo.toml"));
         let one = self.named();
         let mut args = vec!["package", "--list", "--quiet"];
         args.extend(["--manifest-path", &manifest, "-p", &one]);
@@ -228,6 +224,7 @@ impl Making<'_> {
             "Cargo.toml.orig",
         ];
         for name in self.ran(&cargo, &args, self.root)? {
+            let name = as_archived(name);
             let path = self.package.folder.join(&name);
             if WRITTEN.contains(&&*name) {
                 seen.file(&name, None, None);
@@ -297,8 +294,8 @@ impl Making<'_> {
         if self.package.prepares {
             self.ran(&packs, &["run", "prepublishOnly"], folder)?;
         }
-        let to = Self::text(&self.aside);
-        let file = Self::text(&self.aside.join("package.tgz"));
+        let to = text(&self.aside);
+        let file = text(&self.aside.join("package.tgz"));
         match manager {
             Manager::Npm | Manager::Pnpm => {
                 self.ran(&packs, &["pack", "--pack-destination", &to], folder)?
@@ -341,7 +338,7 @@ impl Making<'_> {
 
     fn python(&self) -> Result<Ready, NotReady> {
         let folder = &self.package.folder;
-        let to = Self::text(&self.aside);
+        let to = text(&self.aside);
         let uv = process::which("uv");
         let other = match &uv {
             Some(uv) => {
@@ -412,6 +409,21 @@ fn program(name: &str) -> Result<PathBuf, NotReady> {
 fn name_of(path: &Path) -> String {
     let name = path.file_name().unwrap_or_default();
     name.to_string_lossy().into_owned()
+}
+
+/// A path as a program takes it: some of those of Windows do not know the mark
+/// that the disk gives.
+fn text(path: &Path) -> String {
+    process::plain(path).to_string_lossy().into_owned()
+}
+
+/// A name of the list of Cargo as the archive writes it: on Windows, that
+/// list has the separator of the system.
+fn as_archived(name: String) -> String {
+    match cfg!(windows) {
+        true => name.replace('\\', "/"),
+        false => name,
+    }
 }
 
 /// Whether a line of a tool is a name alone, and not something it warns of.
@@ -551,8 +563,7 @@ pub fn commands(all: &[Ready]) -> Vec<String> {
     for one in all {
         let command: Vec<String> = match &one.how {
             How::Cargo(place) => {
-                let manifest = one.package.whole.join("Cargo.toml");
-                let manifest = manifest.to_string_lossy();
+                let manifest = text(&one.package.whole.join("Cargo.toml"));
                 let start: Vec<String> = words(&[
                     "cargo",
                     "publish",
@@ -575,8 +586,7 @@ pub fn commands(all: &[Ready]) -> Vec<String> {
                 start.into_iter().chain(package).collect()
             }
             How::Npm(archive, setting) => {
-                let mut command: Vec<String> =
-                    words(&[NPM, "publish", &archive.to_string_lossy(), setting]);
+                let mut command: Vec<String> = words(&[NPM, "publish", &text(archive), setting]);
                 // It asks for a word when it is a version to try: not the one
                 // that everybody takes.
                 if one.version.contains('-') && !one.package.tagged {
@@ -591,7 +601,7 @@ pub fn commands(all: &[Ready]) -> Vec<String> {
                         words(&[python, "-m", "twine", "upload", "--repository-url", PYPI])
                     }
                 };
-                command.extend(files.iter().map(|file| file.to_string_lossy().into_owned()));
+                command.extend(files.iter().map(|file| text(file)));
                 command
             }
         };

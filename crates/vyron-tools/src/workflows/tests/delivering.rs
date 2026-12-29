@@ -7,8 +7,8 @@ use vyron_workflow::Ended;
 /// `there.txt`, out of the project.
 fn shop() -> String {
     let told = match cfg!(windows) {
-        true => "%VYRON_TARGET% %VYRON_VERSION% %VYRON_COMMIT%",
-        false => "$VYRON_TARGET $VYRON_VERSION $VYRON_COMMIT",
+        true => r"%VYRON_TARGET% %VYRON_VERSION% %VYRON_COMMIT%>> ..\there.txt",
+        false => "$VYRON_TARGET $VYRON_VERSION $VYRON_COMMIT>> ../there.txt",
     };
     format!(
         "format = 1
@@ -21,13 +21,13 @@ back = \"undo\"
 [[workflow.step]]
 id = \"send\"
 name = \"Send the pages\"
-run = 'echo sent {told}>> ../there.txt'
+run = 'echo sent {told}'
 [[workflow]]
 id = \"undo\"
 name = \"Go back\"
 [[workflow.step]]
 id = \"put-back\"
-run = 'echo back {told}>> ../there.txt'
+run = 'echo back {told}'
 "
     )
 }
