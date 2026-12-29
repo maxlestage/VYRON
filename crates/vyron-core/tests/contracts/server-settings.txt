@@ -1,0 +1,8 @@
+version 1.0
+Settings.behind_a_server: bool
+Settings.certificate: Option<PathBuf>
+Settings.key: Option<PathBuf>
+Settings.listen: SocketAddr
+const FILE:&str="server.toml"
+const FIRST:&str="\#The settings of this VYRON server.It reads them when it starts.#Where it answers.127.0.0.1 is this computer alone.For a team,put a server#that has a certificate in front(Caddy,nginx),or give one below and answer#on 0.0.0.0.listen=\"127.0.0.1:7447\"#Your certificate and its key,in PEM.Without them,it answers in clear,and#only this computer may ask.#certificate=\"certificate.pem\"#key=\"key.pem\"#true when another server is in front,on this computer:it says who asks.behind_a_server=false"
+struct Settings #[serde(deny_unknown_fields,default)]

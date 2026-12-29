@@ -205,6 +205,24 @@ const CONTRACTS: &[Contract] = &[
         ],
     },
     Contract {
+        name: "server-api",
+        number: Number::Constant("vyron-collaboration/src/wire.rs", "VERSION"),
+        places: &[
+            ("vyron-collaboration/src/wire.rs", Look::Kept),
+            ("vyron-collaboration/src/proof.rs", Look::Words),
+        ],
+    },
+    Contract {
+        name: "server-base",
+        number: Number::Constant("vyron-server/src/store.rs", "VERSION"),
+        places: &[("vyron-server/src/store.rs", Look::Words)],
+    },
+    Contract {
+        name: "server-settings",
+        number: Number::Page,
+        places: &[("vyron-server/src/settings.rs", Look::Kept)],
+    },
+    Contract {
         name: "debug-arguments",
         number: Number::Page,
         places: &[("vyron-panels/src/debug_launch.rs", Look::Kept)],

@@ -1,0 +1,125 @@
+version 1.0
+Access::None 
+Access::Read 
+Access::Write 
+Device.device: DeviceId #[serde(with="text")]
+Device.name: String
+Device.seen: i64
+Device.since: i64
+Document.at: i64 #[serde(default)]
+Document.by: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
+Document.text: String
+Document.written: u64
+Draw.device: DeviceId #[serde(with="text")]
+Drawn.drawn: String
+Event.at: i64
+Event.by: String
+Event.number: u64
+Event.what: Happened #[serde(flatten)]
+Event.workspace: WorkspaceId #[serde(with="text")]
+Events.events: Vec<Event>
+Events.more: bool
+Happened::Came 
+Happened::Left {#[doc="Their name."]who:String,}
+Happened::Other  #[serde(other)]
+Happened::Wrote {#[doc="Its name."]document:String,#[doc="How many times it was written,with this one."]written:u64,}
+Hello.api: u32
+Hello.name: String
+Hello.server: ServerId #[serde(with="text")]
+Invitation.invitation: String
+Invitation.until: i64
+Invite.role: Role
+Join.device: String
+Join.invitation: String
+Join.key: String
+Join.name: String
+Join.signature: String
+Joined.device: DeviceId #[serde(with="text")]
+Joined.person: PersonId #[serde(with="text")]
+Made.id: String
+Make.name: String
+Make.remote: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
+Me.device: DeviceId #[serde(with="text")]
+Me.devices: Vec<Device>
+Me.name: String
+Me.person: PersonId #[serde(with="text")]
+Me.teams: Vec<Mine>
+Mine.name: String
+Mine.role: Role
+Mine.team: TeamId #[serde(with="text")]
+Mine.workspaces: Vec<Workspace>
+Open.device: DeviceId #[serde(with="text")]
+Open.drawn: String
+Open.signature: String
+Person.name: String
+Person.person: PersonId #[serde(with="text")]
+Person.role: Role
+Present.file: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
+Present.name: String
+Present.person: PersonId #[serde(with="text")]
+Refusal::Broken 
+Refusal::Busy 
+Refusal::Changed {#[doc="How many times it was written now."]written:u64,}
+Refusal::Forbidden 
+Refusal::Invitation 
+Refusal::Last 
+Refusal::Missing 
+Refusal::Other  #[serde(other)]
+Refusal::Session 
+Refusal::Unreadable 
+Role::Guest 
+Role::Member 
+Role::Owner 
+Say::Away {#[doc="Which."]#[serde(with="text")]workspace:WorkspaceId,}
+Say::Here {#[doc="Where."]#[serde(with="text")]workspace:WorkspaceId,#[doc="The file they look at,from the root of the project;none when they"]#[doc="do not say it."]#[serde(default,skip_serializing_if="Option::is_none")]file:Option<String>,}
+Say::Other  #[serde(other)]
+Say::Watch {#[doc="Which."]#[serde(with="text")]workspace:WorkspaceId,#[doc="The last number heard;0 to hear only what comes."]after:u64,}
+Session.token: String
+Session.until: i64
+SetAccess.access: Option<Access>
+SetRole.role: Role
+Team.name: String
+Team.people: Vec<Person>
+Team.team: TeamId #[serde(with="text")]
+Tell::Closed {#[doc="Which."]#[serde(with="text")]workspace:WorkspaceId,}
+Tell::Event (Event)
+Tell::Other  #[serde(other)]
+Tell::Present {#[doc="Where."]#[serde(with="text")]workspace:WorkspaceId,#[doc="Who."]people:Vec<Present>,}
+Workspace.access: Access
+Workspace.name: String
+Workspace.remote: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
+Workspace.workspace: WorkspaceId #[serde(with="text")]
+Write.over: u64
+Write.text: String
+Written.written: u64
+enum Access #[serde(rename_all="lowercase")]
+enum Happened #[serde(tag="what",rename_all="lowercase")]
+enum Refusal #[serde(tag="why",rename_all="lowercase")]
+enum Role #[serde(rename_all="lowercase")]
+enum Say #[serde(tag="say",rename_all="lowercase")]
+enum Tell #[serde(tag="tell",rename_all="lowercase")]
+struct Device
+struct Document
+struct Draw
+struct Drawn
+struct Event
+struct Events
+struct Hello
+struct Invitation
+struct Invite
+struct Join
+struct Joined
+struct Made
+struct Make
+struct Me
+struct Mine
+struct Open
+struct Person
+struct Present
+struct Session
+struct SetAccess
+struct SetRole
+struct Team
+struct Workspace
+struct Write
+struct Written

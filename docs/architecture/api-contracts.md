@@ -6,7 +6,7 @@
 
 | Contrat | Version | Ce que c'est | Qui compte dessus | Sa page |
 |---|---|---|---|---|
-| `platform-names` | 5.0 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
+| `platform-names` | 5.1 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `platform-events` | 1.2 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
 | `extension-api` | 1.9 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Écrire une extension](../guides/fr/write-an-extension.md) |
 | `extension-catalog` | 1.4 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
@@ -32,6 +32,9 @@
 | `remote-copy` | 1.0 | La copie d'un dossier d'une autre machine : d'où elle vient, ce qu'il y a là-bas, chaque fichier tel qu'il est arrivé, et ceux qui attendent d'être envoyés | VYRON | [Un projet sur une autre machine](remote-projects.md) |
 | `project-history` | 1.9 | Par projet : le journal, la courbe de santé, les tests passés avec leurs images, les lignes qu'ils essaient, les constructions, ce que les commandes ont pris, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `ai-journal` | 1.0 | `ai-journal/`, ce que l'IA a fait et ce que vous avez répondu : une base SQLite et le repère de sa fin | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
+| `server-api` | 1.0 | `/v1`, ce que VYRON et le serveur d'une équipe se disent, et ce qu'un ordinateur signe | un VYRON et un serveur d'un autre âge | [Le serveur](../platform/server.md#les-chemins) |
+| `server-base` | 1.0 | `server.db`, ce que le serveur garde : une base SQLite | le serveur | [Le serveur](../platform/server.md) |
+| `server-settings` | 1.0 | `server.toml`, les réglages du serveur | qui s'en occupe | [Le serveur](../platform/server.md#le-mettre-en-route) |
 | `workflow-history` | 1.6 | `workflows/`, chaque enchaînement lancé : ses étapes, comment elles ont fini et leurs dernières lignes | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `workflows-alone` | 1.0 | `workflows/`, les enchaînements que vous laissez démarrer tout seuls, tels que vous les avez vus | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `deliveries` | 1.0 | `workflows/`, les déploiements partis de cet ordinateur : vers quelle cible, quelle version, et comment ils ont fini | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
@@ -167,3 +170,7 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `platform-names` | 5.0 | 29/12/2026 | Le niveau `Autonomy::Alone`, et `enclosed` dans `Wish::Run` : derrière le mur, dans une copie, sans Internet. Chaque partie qui demande à lancer un programme dit ce qu'il en est |
 | `project-memory` | 1.1 | 29/12/2026 | Les réponses à une note, `replies`, et qui l'a réglée, `settled` (P5-05). Un VYRON d'avant les garde sans les montrer |
 | `state` | 1.4 | 29/12/2026 | Ce qui est déjà lu des notes de chaque projet, `notes_read` (P5-08) |
+| `platform-names` | 5.1 | 29/12/2026 | `PersonId`, `DeviceId`, `TeamId`, `WorkspaceId` et `ServerId`, pour le travail à plusieurs (P6-04) |
+| `server-api` | 1.0 | 29/12/2026 | Première version (P6-01) |
+| `server-base` | 1.0 | 29/12/2026 | Première version (P6-01) |
+| `server-settings` | 1.0 | 29/12/2026 | Première version (P6-01) |

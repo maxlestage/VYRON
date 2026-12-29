@@ -84,6 +84,10 @@ Pour chacune : son rôle, sa taille (code, et tests à part quand il y en a), ce
 
 **`vyron-acp`** · le protocole des agents externes (ACP, version 1) : un agent qui est un programme à part, démarré par VYRON, et les messages échangés avec lui · depuis le 23/12/2026 (D-01). Cible : ne dépend que de `vyron-core`, et ne décide de rien ; les garde-fous sont dans `vyron-agent`, qui répondra à ce que l'agent demande. Depuis P0-11 de la 4.0, il lit aussi les façons de se connecter à l'agent et ce que l'agent dit de ses modes.
 
+**`vyron-collaboration`** · ce que VYRON et le serveur d'une équipe se disent, et la clé de chaque ordinateur · depuis le 29/12/2026 (P6-02 et P6-04 de la 4.0). Les mêmes types des deux côtés, sans rien qui dessine ni qui garde. Elle signe par `vyron-update`, la seule cryptographie du programme.
+
+**`vyron-server`** · [le serveur d'une équipe](platform/server.md), un second programme · depuis le 29/12/2026 (P6-01). SQLite pour ce qu'il garde, axum pour répondre. Il est dans la couche d'assemblage, à côté de `vyron-app`, et ne connaît rien de l'interface.
+
 **`vyron-forge`** · les comptes et les listes de projets sur GitHub, GitLab, Gitea, Forgejo, Bitbucket et Azure DevOps, serveurs d'entreprise compris : à qui est un jeton, ce qu'il permet quand le serveur le dit, vos projets page par page (P0-17). Le jeton n'est lu qu'à un endroit (`http.rs`), ne part que vers son serveur, et aucun renvoi n'est suivi. Télécharge aussi un gros fichier Git LFS à la demande (`lfs.rs`, P0-19), que `vyron-git` met à sa place : la crate ne dépend que de ces deux-là, `vyron-net` et `vyron-git`. Une même série d'essais passe sur un faux serveur de chaque sorte. Bitbucket (le site et le serveur d'entreprise, qui n'ont que le nom en commun) et Azure DevOps sont derrière le même `Forge` depuis P0-20. Depuis P3-20, elle suit aussi la CI ([`runs`](platform/remote-pipelines.md)) : un même `Connector` pour GitHub, GitLab, Gitea et Forgejo. Aucun vrai compte n'a encore été essayé, sur aucun de ces sites.
 
 **`vyron-deps`** · dépendances, versions, vulnérabilités · 1 818 lignes, 10 tests. Passe par `vyron-net` depuis B-02 ; cible : inchangée.
@@ -132,6 +136,7 @@ Cinq couches. Une crate ne dépend que de crates de sa couche ou des couches en 
 
 ```
 4  assemblage   vyron-app ─▶ vyron-ui (plan de travail par domaines)
+                vyron-server (un second programme : la fenêtre ne le contient jamais)
                    │
 3  vues         vyron-tools · vyron-panels · vyron-database-studio
                 vyron-game-studio · vyron-model-studio · vyron-security-toolkit
@@ -141,7 +146,7 @@ Cinq couches. Une crate ne dépend que de crates de sa couche ou des couches en 
 1  services     vyron-understand · vyron-security · vyron-agent · vyron-lsp · vyron-dap
                 vyron-acp · vyron-extensions · vyron-deps · vyron-filesystem · vyron-settings · vyron-highlight
                 vyron-forge · vyron-journal · vyron-ssh · vyron-workflow · vyron-artifacts
-                vyron-container
+                vyron-container · vyron-collaboration
                    │
 0  socle        vyron-core · vyron-editor · vyron-git · vyron-db · vyron-ai · vyron-update
                 vyron-terminal · vyron-nvim · vyron-extension-sdk · vyron-net (B-02)

@@ -45,16 +45,16 @@ La CI joue ces tests sous Linux, Windows et macOS. Les vrais serveurs de langage
 
 ## Collaboration
 
-Le travail à plusieurs en direct est la phase 5 : il n'existe pas encore. Les lignes suivantes prouvent la même chose là où VYRON parle déjà à un autre ordinateur : les projets en ligne et par SSH.
+Le serveur d'une équipe a ses essais, contre un vrai serveur sur cet ordinateur ; la fenêtre ne s'en sert pas encore. Les autres lignes prouvent la même chose là où VYRON parle déjà à un autre ordinateur : les projets en ligne et par SSH.
 
 | Point | Ce qui doit être vrai | Tests | Ce qui manque |
 |---|---|---|---|
 | Q-15 | Un conflit se voit et se règle, sans rien perdre | `vyron-ui::a_conflict_is_opened_solved_with_the_bar_and_published` `vyron-git::a_taking_in_cut_at_any_step_can_be_taken_back` `vyron-understand::two_branches_that_wrote_apart_lose_nothing` `vyron-ui::a_merge_keeps_the_notes_of_both_branches` | À plusieurs en direct : phase 5 |
-| Q-16 | Sans réseau, on continue ; au retour, ce qui attendait part | `vyron-ui::what_is_saved_without_a_connection_leaves_once_it_is_back` `vyron-ui::a_copy_opens_without_a_connection` `vyron-ui::git_there_comes_back_with_the_connection` | |
-| Q-17 | Un accès retiré se dit, et n'est pas réessayé en silence | `vyron-ui::an_expired_token_is_given_again` `vyron-ui::a_token_that_is_refused_is_not_kept` | Retirer une personne d'une équipe : phase 5 |
+| Q-16 | Sans réseau, on continue ; au retour, ce qui attendait part | `vyron-ui::what_is_saved_without_a_connection_leaves_once_it_is_back` `vyron-ui::a_copy_opens_without_a_connection` `vyron-ui::git_there_comes_back_with_the_connection` `vyron-server::one_who_comes_back_hears_what_they_missed_once` | |
+| Q-17 | Un accès retiré se dit, et n'est pas réessayé en silence | `vyron-ui::an_expired_token_is_given_again` `vyron-ui::a_token_that_is_refused_is_not_kept` `vyron-server::a_right_taken_back_is_gone_at_once` | |
 | Q-18 | Deux fenêtres à la fois ne s'effacent rien | `vyron-settings::two_windows_do_not_erase_each_other` `vyron-journal::several_windows_write_in_one_chain` `vyron-artifacts::two_windows_that_keep_at_once_lose_nothing` | |
-| Q-19 | L'ordre des événements ne change pas le résultat | `vyron-ui::the_order_of_those_told_changes_nothing` `vyron-ui::files_told_amid_an_event_wait_for_its_end` | |
-| Q-20 | Une équipe ne voit rien d'une autre | | Rien : il n'y a pas d'équipes avant la phase 5 |
+| Q-19 | L'ordre des événements ne change pas le résultat | `vyron-server::those_who_write_at_once_lose_nothing` `vyron-ui::the_order_of_those_told_changes_nothing` `vyron-ui::files_told_amid_an_event_wait_for_its_end` | |
+| Q-20 | Une équipe ne voit rien d'une autre | `vyron-server::a_team_is_not_there_for_another` | |
 
 ## Extensions
 

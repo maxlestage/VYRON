@@ -9,14 +9,14 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 | Mesure | Valeur |
 |---|---|
 | Commits | 886 |
-| Crates | 42 |
-| Lignes de Rust | 576 993, dont 443 244 de code et 133 749 de tests à part |
-| `vyron-ui` | 94 564 lignes de code, 21 % du code |
-| Fonctions de test | 4 964, dont 144 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
+| Crates | 44 |
+| Lignes de Rust | 581 094, dont 446 284 de code et 134 810 de tests à part |
+| `vyron-ui` | 94 558 lignes de code, 21 % du code |
+| Fonctions de test | 4 987, dont 144 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
 | Commandes | 414 |
 | `Workbench` | 37 champs ; `Workbench::run` fait 33 lignes |
 | Fils lancés à la main dans le code du programme (B-01) | 49 (3 par `thread::spawn`) |
-| Canaux `mpsc` hors tests | 55 |
+| Canaux `mpsc` hors tests | 56 |
 | Fichiers qui configurent un client HTTP (B-02) | 1 |
 
 ## Crate par crate
@@ -30,8 +30,9 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-ai` | 2 460 | 0 | 27 | 6 | 0 | net |
 | `vyron-app` | 1 857 | 854 | 30 | 11 | 1 (1 par `thread::spawn`) | core, extensions, platform-core, sandbox, settings, ssh, ui, update |
 | `vyron-artifacts` | 1 440 | 399 | 21 | 6 | 0 | core, platform-core |
+| `vyron-collaboration` | 692 | 0 | 5 | 3 | 0 | net, platform-core, update |
 | `vyron-container` | 5 166 | 2 272 | 50 | 9 | 1 | core, net, platform-core |
-| `vyron-core` | 27 715 | 7 229 | 267 | 48 | 2 | platform-core |
+| `vyron-core` | 27 715 | 7 253 | 267 | 48 | 2 | platform-core |
 | `vyron-dap` | 8 574 | 3 462 | 133 | 17 | 6 | core, platform-core |
 | `vyron-database-studio` | 3 942 | 0 | 35 | 2 | 0 | core, db, filesystem, panel |
 | `vyron-db` | 4 201 | 440 | 32 | 4 | 0 | — |
@@ -55,15 +56,16 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-nvim` | 3 004 | 512 | 17 | 4 | 2 | — |
 | `vyron-panel` | 3 417 | 502 | 18 | 18 | 1 | container, core, filesystem, forge, git, highlight, settings |
 | `vyron-panels` | 28 662 | 873 | 228 | 44 | 5 | agent, ai, container, core, dap, editor, editor-view, extensions, filesystem, git, highlight, journal, markdown, net, panel, security, settings, terminal, understand |
-| `vyron-platform-core` | 1 041 | 571 | 19 | 7 | 0 | — |
+| `vyron-platform-core` | 1 177 | 571 | 20 | 8 | 0 | — |
 | `vyron-sandbox` | 1 690 | 673 | 13 | 5 | 0 | — |
 | `vyron-security-toolkit` | 6 912 | 1 423 | 73 | 13 | 0 | artifacts, core, git, net, panel, understand |
 | `vyron-security` | 8 978 | 0 | 67 | 10 | 0 | core, filesystem, git, net |
+| `vyron-server` | 2 218 | 1 037 | 17 | 7 | 0 | collaboration, platform-core |
 | `vyron-settings` | 6 754 | 0 | 91 | 7 | 0 | core |
 | `vyron-ssh` | 4 941 | 2 615 | 68 | 13 | 5 | core, filesystem, platform-core |
 | `vyron-terminal` | 2 204 | 0 | 25 | 4 | 4 | — |
 | `vyron-tools` | 52 201 | 5 862 | 422 | 74 | 2 | artifacts, container, core, deps, editor-view, filesystem, forge, git, journal, markdown, panel, platform-core, security, settings, understand, workflow |
-| `vyron-ui` | 94 564 | 55 067 | 1193 | 196 | 0 | agent, ai, container, core, dap, database-studio, db, deps, editor, editor-view, event-bus, extensions, filesystem, forge, game-studio, git, highlight, journal, lsp, markdown, model-studio, nvim, nvim-view, panel, panels, platform-core, security, security-toolkit, settings, ssh, terminal, tools, understand, update |
+| `vyron-ui` | 94 558 | 55 067 | 1193 | 196 | 0 | agent, ai, container, core, dap, database-studio, db, deps, editor, editor-view, event-bus, extensions, filesystem, forge, game-studio, git, highlight, journal, lsp, markdown, model-studio, nvim, nvim-view, panel, panels, platform-core, security, security-toolkit, settings, ssh, terminal, tools, understand, update |
 | `vyron-understand` | 33 391 | 3 443 | 337 | 64 | 0 | core, deps, filesystem, git, highlight, net, platform-core, security |
 | `vyron-update` | 2 147 | 1 406 | 31 | 6 | 2 (2 par `thread::spawn`) | net |
 | `vyron-workflow` | 6 582 | 4 433 | 123 | 16 | 1 | artifacts, core, filesystem, git, platform-core, sandbox, security |

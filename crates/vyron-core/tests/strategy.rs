@@ -24,7 +24,7 @@ const PAGE: &str = "docs/quality/test-strategy.md";
 const KNOWN: usize = 38;
 
 /// How many of them no test proves yet.
-const WITHOUT: usize = 2;
+const WITHOUT: usize = 1;
 
 /// What is wrong with the page.
 fn faults(

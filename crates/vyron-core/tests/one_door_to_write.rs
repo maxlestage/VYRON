@@ -150,6 +150,10 @@ const CRATES: &[(&str, &str)] = &[
         "vyron-sandbox",
         "the empty folders of a command behind the wall, and the wall itself",
     ),
+    (
+        "vyron-server",
+        "the folder of a server, on the computer that serves",
+    ),
     ("vyron-settings", "the settings and the state of the person"),
     ("vyron-update", "the update it downloads"),
 ];

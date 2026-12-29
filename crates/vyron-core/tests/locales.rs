@@ -233,6 +233,8 @@ fn told_in_english(source: &str) -> Vec<String> {
 #[test]
 fn the_output_panel_speaks_the_language_of_the_interface() {
     let english: Vec<String> = (reading::sources().iter())
+        // A server has no interface: its log is for the one who runs it.
+        .filter(|(file, _)| !file.starts_with("vyron-server/"))
         .flat_map(|(file, source)| {
             let told = told_in_english(source);
             told.into_iter().map(move |text| format!("{file}: {text}"))

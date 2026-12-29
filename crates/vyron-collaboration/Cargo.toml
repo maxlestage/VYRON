@@ -1,0 +1,25 @@
+[package]
+name = "vyron-collaboration"
+description = "Working together through a server of one's own: what VYRON and the server say to each other, who is who by the key of each computer, and asking the server."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+vyron-net.workspace = true
+vyron-platform-core.workspace = true
+# The signatures: one way to make them, and one engine.
+vyron-update.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+ureq.workspace = true
+
+[lints]
+workspace = true

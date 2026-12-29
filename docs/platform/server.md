@@ -1,0 +1,89 @@
+# VYRON : le serveur
+
+*Un second programme, pour une équipe qui veut le sien (P6-01 à P6-06, 29/12/2026). Le code : `crates/vyron-server` ; ce que les deux se disent : `crates/vyron-collaboration`.*
+
+VYRON n'a pas besoin de lui. Travailler seul, ou à plusieurs par Git, ne demande aucun serveur. Il sert à ce que Git ne porte pas : qui est là maintenant, et ce que l'équipe écrit au moment où elle l'écrit.
+
+**En Rust**, comme le reste : il partage avec VYRON les mêmes types, mot pour mot. La fenêtre ne le contient jamais, un test y veille (`the_desktop_never_holds_a_server`).
+
+## Le mettre en route
+
+```sh
+vyron-server init mon-serveur "La boutique"
+vyron-server serve mon-serveur
+```
+
+`init` fait un dossier que vous seul lisez, avec `server.db` (tout ce qu'il garde) et `server.toml` (ses réglages), puis donne une invitation, pour vous. Il répond à cet ordinateur seul, sur `127.0.0.1:7447`.
+
+**Pour une équipe**, il faut un certificat. Deux façons :
+
+- un serveur qui en a déjà un devant lui, sur le même ordinateur (Caddy, nginx) : laissez `listen` tel quel, et écrivez `behind_a_server = true` ;
+- le vôtre : `certificate`, `key`, et `listen = "0.0.0.0:7447"`.
+
+Il refuse de démarrer s'il devait répondre à d'autres ordinateurs en clair : une session se volerait en chemin.
+
+| Commande | Ce qu'elle fait |
+|---|---|
+| `vyron-server invite DOSSIER` | une invitation pour quelqu'un qui s'en occupe aussi |
+| `vyron-server people DOSSIER` | qui le serveur connaît |
+| `vyron-server remove DOSSIER ID` | retire une personne et ses ordinateurs ; ce qu'elle a écrit reste |
+| `vyron-server copy DOSSIER FICHIER` | copie tout ce qu'il garde, pendant qu'il tourne : votre sauvegarde |
+
+## Qui est qui
+
+Une personne n'a pas de mot de passe. Chacun de ses ordinateurs a une clé, faite pour ce serveur et gardée dans son trousseau ; le serveur n'en connaît que la moitié publique.
+
+1. **Une invitation** fait entrer quelqu'un, une seule fois, pendant une semaine. Une autre, faite par la personne, ajoute un de ses ordinateurs.
+2. **Une session** s'ouvre en signant ce que le serveur vient de tirer au hasard : une minute pour le faire, une seule fois. Ce qui est signé nomme le serveur et ne vaut rien ailleurs. Elle dure douze heures.
+3. **Un ordinateur perdu** se retire : sa session et sa liaison s'arrêtent aussitôt.
+
+Le serveur ne garde aucun secret, seulement leurs empreintes : qui copie `server.db` n'ouvre pas de session avec.
+
+## Les droits
+
+| Dans l'équipe | Lire | Écrire | Décider qui est là |
+|---|---|---|---|
+| Invité | oui | non | non |
+| Membre | oui | oui | non |
+| Propriétaire | oui | oui | oui |
+
+Un espace peut être fermé, ou laissé en lecture, à une personne de l'équipe. Une équipe a toujours un propriétaire.
+
+- Chaque droit est vérifié **dans la même transaction** que ce qu'il permet.
+- Ce qu'une personne n'atteint pas **n'existe pas** pour elle : la réponse est la même que pour ce qui n'a jamais été.
+- Un droit retiré l'est **aussitôt**, pour les liaisons déjà ouvertes aussi.
+- Celui qui s'occupe du serveur ne voit pas les équipes des autres dans VYRON. Il a pourtant le fichier : le contenu n'y est pas chiffré.
+
+## Ce qui se partage
+
+Un **document** est un texte de deux mégaoctets au plus, et le serveur compte ses écritures : les notes, par exemple. On n'écrit que par-dessus ce que l'on a lu. Si quelqu'un a écrit entre-temps, le serveur refuse, la fenêtre relit, réunit les deux par [la règle de ce document](collaboration.md), et recommence. Le serveur ne fusionne rien lui-même.
+
+Un **événement** dit ce qui s'est passé, avec un numéro qui grandit. Ils sont gardés quatre-vingt-dix jours.
+
+## En direct
+
+`/v1/live` est une liaison WebSocket. La fenêtre dit quels espaces elle suit et le dernier numéro entendu : ce qu'elle a manqué vient d'abord, puis ce qui arrive. Le serveur relit toujours ce qui est gardé : une coupure, une mise en veille ou un redémarrage ne perdent rien et ne répètent rien.
+
+La **présence** n'est pas gardée. Elle dit qui est là et, si la personne le veut, quel fichier elle regarde ; sans nouvelle, elle s'efface en une minute.
+
+## Les chemins
+
+Tout est en JSON, sous `/v1` ; les types sont dans `crates/vyron-collaboration/src/wire.rs`. Un champ inconnu est ignoré, un mot inconnu mis de côté : un plus récent peut en dire plus. Un refus a toujours la même forme, `{"why": "missing"}`.
+
+| Chemin | Ce qu'il fait |
+|---|---|
+| `GET /v1/hello` | qui est le serveur |
+| `POST /v1/join`, `/v1/draw`, `/v1/session` ; `DELETE /v1/session` | entrer, puis ouvrir et fermer une session |
+| `GET /v1/me`, `POST /v1/me/invitations`, `DELETE /v1/devices/{id}` | la personne et ses ordinateurs |
+| `POST /v1/teams`, `GET /v1/teams/{id}` | les équipes |
+| `POST /v1/teams/{id}/invitations`, `PUT` et `DELETE /v1/teams/{id}/people/{id}` | qui en est |
+| `POST /v1/teams/{id}/workspaces`, `PUT /v1/workspaces/{id}/people/{id}` | les espaces, et qui y va |
+| `GET` et `PUT /v1/workspaces/{id}/documents/{nom}` | les documents |
+| `GET /v1/workspaces/{id}/events?after=12` | ce qui s'est passé depuis |
+| `GET /v1/live` | en direct |
+
+Une même adresse peut frapper trente fois par minute pour entrer, et poser douze cents questions : au-delà, elle attend.
+
+## Ce qui n'y est pas encore
+
+Des exécuteurs pour les enchaînements (P6-07), les artefacts (P6-08) et une page pour l'administrer (P6-09, P7-01).

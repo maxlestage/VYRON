@@ -1,0 +1,556 @@
+//! What VYRON and the server say to each other: JSON, under `/v1`.
+//!
+//! A field that one of the two does not know is left out without a word: a
+//! newer one can say more. What changes the meaning of something said takes
+//! another version, and another path.
+
+use serde::{Deserialize, Serialize};
+use vyron_platform_core::{DeviceId, PersonId, ServerId, TeamId, WorkspaceId};
+
+/// The version of what is said here: that of the paths.
+pub const VERSION: u32 = 1;
+
+/// The largest document a server keeps, in bytes.
+pub const MOST_DOCUMENT: usize = 2 * 1024 * 1024;
+
+/// The longest name of a person, a computer, a team or a workspace.
+pub const MOST_NAME: usize = 80;
+
+/// How long a presence is believed without a word, in seconds.
+pub const PRESENT_FOR: i64 = 60;
+
+/// An identity as it is written.
+mod text {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+    use std::fmt::Display;
+    use std::str::FromStr;
+
+    pub fn serialize<T: Display, S: Serializer>(id: &T, to: S) -> Result<S::Ok, S::Error> {
+        to.collect_str(id)
+    }
+
+    pub fn deserialize<'a, T: FromStr, D: Deserializer<'a>>(from: D) -> Result<T, D::Error> {
+        let text = String::deserialize(from)?;
+        text.parse()
+            .map_err(|_| D::Error::custom("not an identity"))
+    }
+}
+
+/// `GET /v1/hello`: who the server is, for anyone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hello {
+    /// Its identity, that every signature names.
+    #[serde(with = "text")]
+    pub server: ServerId,
+    /// The name its owner gave it.
+    pub name: String,
+    /// [`VERSION`].
+    pub api: u32,
+}
+
+/// `POST /v1/join`: a person comes, or brings another computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Join {
+    /// What they were given.
+    pub invitation: String,
+    /// Their name; that of the invitation stays when it is for a computer.
+    pub name: String,
+    /// The name of the computer.
+    pub device: String,
+    /// The public half of its key.
+    pub key: String,
+    /// [`crate::proof::to_join`], signed.
+    pub signature: String,
+}
+
+/// Who came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Joined {
+    /// The person.
+    #[serde(with = "text")]
+    pub person: PersonId,
+    /// Their computer.
+    #[serde(with = "text")]
+    pub device: DeviceId,
+}
+
+/// `POST /v1/draw`: a computer is about to open a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Draw {
+    /// Which.
+    #[serde(with = "text")]
+    pub device: DeviceId,
+}
+
+/// What the server drew, to be signed within a minute.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Drawn {
+    /// It.
+    pub drawn: String,
+}
+
+/// `POST /v1/session`: it is signed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Open {
+    /// The computer.
+    #[serde(with = "text")]
+    pub device: DeviceId,
+    /// What was drawn.
+    pub drawn: String,
+    /// [`crate::proof::to_open`], signed.
+    pub signature: String,
+}
+
+/// A session: what goes in `Authorization: Bearer` from then on.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Session {
+    /// The secret of the session.
+    pub token: String,
+    /// Until when, in seconds since 1970.
+    pub until: i64,
+}
+
+impl std::fmt::Debug for Session {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Session(until {})", self.until)
+    }
+}
+
+/// What someone is in a team.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    /// They read.
+    Guest,
+    /// They read and write.
+    Member,
+    /// They also decide who is there.
+    Owner,
+}
+
+/// What someone may do with a workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Access {
+    /// Nothing: it is as if it were not there.
+    None,
+    /// They read it, and say they are there.
+    Read,
+    /// They write in it.
+    Write,
+}
+
+/// `GET /v1/me`: the person, and what they reach.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Me {
+    /// Who they are.
+    #[serde(with = "text")]
+    pub person: PersonId,
+    /// Their name.
+    pub name: String,
+    /// The computer that asks.
+    #[serde(with = "text")]
+    pub device: DeviceId,
+    /// All of theirs.
+    pub devices: Vec<Device>,
+    /// Their teams.
+    pub teams: Vec<Mine>,
+}
+
+/// One of the computers of a person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Device {
+    /// Which.
+    #[serde(with = "text")]
+    pub device: DeviceId,
+    /// Its name.
+    pub name: String,
+    /// When it came, in seconds since 1970.
+    pub since: i64,
+    /// When it last opened a session.
+    pub seen: i64,
+}
+
+/// A team of the person, and what they reach in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mine {
+    /// Which.
+    #[serde(with = "text")]
+    pub team: TeamId,
+    /// Its name.
+    pub name: String,
+    /// What they are in it.
+    pub role: Role,
+    /// The workspaces they reach.
+    pub workspaces: Vec<Workspace>,
+}
+
+/// What a team works on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Workspace {
+    /// Which.
+    #[serde(with = "text")]
+    pub workspace: WorkspaceId,
+    /// Its name.
+    pub name: String,
+    /// The address Git has of it, when it was said: how a window finds the
+    /// workspace of the project it has open. Without a name nor a password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
+    /// What the person may do.
+    pub access: Access,
+}
+
+/// `POST /v1/teams` and `POST /v1/teams/{team}/workspaces`: something is made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Make {
+    /// Its name.
+    pub name: String,
+    /// The address Git has of a workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
+}
+
+/// The identity of what was made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Made {
+    /// It.
+    pub id: String,
+}
+
+/// `GET /v1/teams/{team}`: who is in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Team {
+    /// Which.
+    #[serde(with = "text")]
+    pub team: TeamId,
+    /// Its name.
+    pub name: String,
+    /// Its people.
+    pub people: Vec<Person>,
+}
+
+/// Someone in a team.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Person {
+    /// Who.
+    #[serde(with = "text")]
+    pub person: PersonId,
+    /// Their name.
+    pub name: String,
+    /// What they are in it.
+    pub role: Role,
+}
+
+/// `POST /v1/teams/{team}/invitations`: someone is invited as this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Invite {
+    /// What they will be.
+    pub role: Role,
+}
+
+/// An invitation: whoever has it comes in, once.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Invitation {
+    /// What is given to them.
+    pub invitation: String,
+    /// Until when it is good, in seconds since 1970.
+    pub until: i64,
+}
+
+impl std::fmt::Debug for Invitation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Invitation(until {})", self.until)
+    }
+}
+
+/// `PUT /v1/teams/{team}/people/{person}`: what someone is from now on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetRole {
+    /// It.
+    pub role: Role,
+}
+
+/// `PUT /v1/workspaces/{workspace}/people/{person}`: what someone may do with
+/// this one, whatever they are in the team; none: what their role says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetAccess {
+    /// It.
+    pub access: Option<Access>,
+}
+
+/// `GET /v1/workspaces/{workspace}/documents/{name}`: something the team keeps
+/// together, that each window puts together by its own rule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Document {
+    /// How many times it was written: 0 when it never was.
+    pub written: u64,
+    /// What it holds; nothing when it never was written.
+    pub text: String,
+    /// Who wrote it last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// When, in seconds since 1970.
+    #[serde(default)]
+    pub at: i64,
+}
+
+/// `PUT` on the same path: written over what was read, and nothing
+/// else. When someone wrote meanwhile, the server refuses with
+/// [`Refusal::Changed`]: the window reads again, puts both together, and
+/// writes that.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Write {
+    /// How many times it had been written when it was read.
+    pub over: u64,
+    /// What it holds now.
+    pub text: String,
+}
+
+/// It was written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Written {
+    /// How many times, with this one.
+    pub written: u64,
+}
+
+/// Something that happened in a workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Event {
+    /// Its number: they grow, on one server.
+    pub number: u64,
+    /// Where.
+    #[serde(with = "text")]
+    pub workspace: WorkspaceId,
+    /// Who did it: their name then.
+    pub by: String,
+    /// When, in seconds since 1970.
+    pub at: i64,
+    /// What.
+    #[serde(flatten)]
+    pub what: Happened,
+}
+
+/// What can happen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "what", rename_all = "lowercase")]
+pub enum Happened {
+    /// A document was written.
+    Wrote {
+        /// Its name.
+        document: String,
+        /// How many times it was written, with this one.
+        written: u64,
+    },
+    /// Someone came in the team.
+    Came,
+    /// Someone left it, or was taken out.
+    Left {
+        /// Their name.
+        who: String,
+    },
+    /// Something a newer server tells, not known here.
+    #[serde(other)]
+    Other,
+}
+
+/// `GET /v1/workspaces/{workspace}/events?after=12`: what happened since.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Events {
+    /// The oldest first.
+    pub events: Vec<Event>,
+    /// Whether there are more.
+    pub more: bool,
+}
+
+/// What a window says on `GET /v1/live`, a WebSocket.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "say", rename_all = "lowercase")]
+pub enum Say {
+    /// What happens in this workspace is to be told, from after this number
+    /// on: what was missed comes first.
+    Watch {
+        /// Which.
+        #[serde(with = "text")]
+        workspace: WorkspaceId,
+        /// The last number heard; 0 to hear only what comes.
+        after: u64,
+    },
+    /// The person is there. Said again before [`PRESENT_FOR`] is over.
+    Here {
+        /// Where.
+        #[serde(with = "text")]
+        workspace: WorkspaceId,
+        /// The file they look at, from the root of the project; none when they
+        /// do not say it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<String>,
+    },
+    /// They closed the project.
+    Away {
+        /// Which.
+        #[serde(with = "text")]
+        workspace: WorkspaceId,
+    },
+    /// Something a newer window says, not known here.
+    #[serde(other)]
+    Other,
+}
+
+/// What the server tells there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tell", rename_all = "lowercase")]
+pub enum Tell {
+    /// Something happened.
+    Event(Event),
+    /// Who is there now, all of them.
+    Present {
+        /// Where.
+        #[serde(with = "text")]
+        workspace: WorkspaceId,
+        /// Who.
+        people: Vec<Present>,
+    },
+    /// This workspace is not one the person reaches, or not any more.
+    Closed {
+        /// Which.
+        #[serde(with = "text")]
+        workspace: WorkspaceId,
+    },
+    /// Something a newer server tells, not known here.
+    #[serde(other)]
+    Other,
+}
+
+/// Someone who is there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Present {
+    /// Who.
+    #[serde(with = "text")]
+    pub person: PersonId,
+    /// Their name.
+    pub name: String,
+    /// The file they look at, when they say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+}
+
+/// Why the server does not do it: the body of an error, `{"why": "changed"}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "why", rename_all = "lowercase")]
+pub enum Refusal {
+    /// There is no session, or it is over: the computer opens another one.
+    Session,
+    /// It is not there, or the person does not reach it: the server does not
+    /// say which.
+    Missing,
+    /// The person sees it, and may not do this.
+    Forbidden,
+    /// Someone wrote meanwhile.
+    Changed {
+        /// How many times it was written now.
+        written: u64,
+    },
+    /// It cannot be read, or is too long.
+    Unreadable,
+    /// The invitation was used, is over, or never was.
+    Invitation,
+    /// It would leave a team without an owner.
+    Last,
+    /// Too many questions: to be asked again later.
+    Busy,
+    /// Something is wrong in the server; its log says what.
+    Broken,
+    /// Something a newer server says, not known here.
+    #[serde(other)]
+    Other,
+}
+
+impl Refusal {
+    /// The status it goes with.
+    pub fn status(self) -> u16 {
+        match self {
+            Refusal::Session => 401,
+            Refusal::Forbidden => 403,
+            Refusal::Missing => 404,
+            Refusal::Changed { .. } | Refusal::Last => 409,
+            Refusal::Invitation => 410,
+            Refusal::Unreadable => 422,
+            Refusal::Busy => 429,
+            Refusal::Broken | Refusal::Other => 500,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a newer one says is heard, or set aside: never an error.
+    #[test]
+    fn a_newer_word_does_not_break_the_talk() {
+        let text = r#"{"tell":"dance","steps":3}"#;
+        assert_eq!(serde_json::from_str::<Tell>(text).unwrap(), Tell::Other);
+        let text = r#"{"say":"sing","song":"a"}"#;
+        assert_eq!(serde_json::from_str::<Say>(text).unwrap(), Say::Other);
+        let text = r#"{"why":"moon","phase":1}"#;
+        assert_eq!(
+            serde_json::from_str::<Refusal>(text).unwrap(),
+            Refusal::Other
+        );
+        let workspace = WorkspaceId::random().unwrap();
+        let text = format!(
+            r#"{{"number":3,"workspace":"{workspace}","by":"Nora","at":1,"what":"flew","over":"x"}}"#
+        );
+        let event: Event = serde_json::from_str(&text).unwrap();
+        assert_eq!((event.number, event.what), (3, Happened::Other));
+    }
+
+    #[test]
+    fn it_reads_what_it_writes() {
+        let workspace = WorkspaceId::random().unwrap();
+        let event = Event {
+            number: 7,
+            workspace,
+            by: "Nora".into(),
+            at: 5,
+            what: Happened::Wrote {
+                document: "notes".into(),
+                written: 2,
+            },
+        };
+        let text = serde_json::to_string(&Tell::Event(event.clone())).unwrap();
+        assert!(text.contains(r#""tell":"event""#), "{text}");
+        assert_eq!(
+            serde_json::from_str::<Tell>(&text).unwrap(),
+            Tell::Event(event)
+        );
+        let say = Say::Watch {
+            workspace,
+            after: 4,
+        };
+        let text = serde_json::to_string(&say).unwrap();
+        assert_eq!(serde_json::from_str::<Say>(&text).unwrap(), say);
+        // An identity of another kind is not read as one.
+        let wrong = text.replace("\"w-", "\"t-");
+        assert!(serde_json::from_str::<Say>(&wrong).is_err());
+        let refused = Refusal::Changed { written: 9 };
+        let text = serde_json::to_string(&refused).unwrap();
+        assert_eq!(text, r#"{"why":"changed","written":9}"#);
+        assert_eq!(serde_json::from_str::<Refusal>(&text).unwrap(), refused);
+    }
+
+    /// Nothing that is a secret is shown by mistake, in a log for example.
+    #[test]
+    fn a_secret_is_not_shown() {
+        let session = Session {
+            token: "very-secret".into(),
+            until: 5,
+        };
+        let invitation = Invitation {
+            invitation: "very-secret".into(),
+            until: 5,
+        };
+        assert!(!format!("{session:?}{invitation:?}").contains("secret"));
+    }
+}
