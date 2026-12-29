@@ -25,7 +25,7 @@ langages = [
 ## The other languages with a language server, that VYRON installs when it is missing.
 langages_serveur = ["TOML" "JSON" "YAML" "Markdown" "Shell" "Lua" "Zig" "Haskell" "Elixir" "Erlang" "Scala" "R" "Julia" "Perl" "Objective-C" "OCaml" "F#" "Clojure" "Nim" "Crystal" "Fortran" "Ada" "Assembly" "GLSL" "WGSL" "Solidity" "Dockerfile" "CMake" "Nix" "Terraform" "Protocol Buffers" "GraphQL" "LaTeX" "Elm" "Gleam" "Odin" "VHDL" "Verilog" "Prisma" "Vim script" "Mojo" "XML" "Vue" "Svelte" "Astro"]
 
-crates = ["acp" "agent" "ai" "app" "artifacts" "container" "core" "dap" "database-studio" "db" "deps" "editor" "editor-view" "event-bus" "extension-sdk" "extensions" "filesystem" "forge" "game-studio" "git" "highlight" "journal" "lsp" "markdown" "model-studio" "net" "nvim" "nvim-view" "panel" "panels" "platform-core" "sandbox" "security" "security-toolkit" "settings" "ssh" "terminal" "tools" "ui" "understand" "update" "workflow"]
+crates = ["acp" "agent" "ai" "app" "artifacts" "collaboration" "container" "core" "dap" "database-studio" "db" "deps" "editor" "editor-view" "event-bus" "extension-sdk" "extensions" "filesystem" "forge" "game-studio" "git" "highlight" "journal" "lsp" "markdown" "model-studio" "net" "nvim" "nvim-view" "panel" "panels" "platform-core" "sandbox" "security" "security-toolkit" "server" "settings" "ssh" "terminal" "tools" "ui" "understand" "update" "workflow"]
 
 dossiers = ["assets/" "docs/" "extensions/" "packaging/" "scripts/" "site/" "themes/" "vendor/"]
 

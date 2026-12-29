@@ -327,6 +327,11 @@ impl Client {
         self.send("POST", "/v1/me/invitations", &())
     }
 
+    /// Asks for a code to come in the console in a browser.
+    pub fn console_code(&self) -> Result<Code, Trouble> {
+        self.send("POST", "/v1/me/console", &())
+    }
+
     /// Takes one of their computers out.
     pub fn forget_device(&self, device: DeviceId) -> Result<(), Trouble> {
         self.ask("DELETE", &format!("/v1/devices/{device}"), None)

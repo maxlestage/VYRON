@@ -43,6 +43,10 @@ Open it, then *Share it withâ€¦* in the same window. For the others, *Open withâ
 
 Everything goes on. VYRON tries again by itself: what you wrote leaves then, and what you missed comes once.
 
+## From a phone
+
+*Open the console*, at the bottom of the *Team* window, gives an address and a code. In any browser you see the projects, who is there, and the notes; you answer them, and an owner invites or takes someone out. The code is good once, for five minutes.
+
 ## A computer lost, someone who leaves
 
 *Your computers on this server* takes one out: it is cut at once. An owner takes someone out of the team in the same way. What they wrote stays.

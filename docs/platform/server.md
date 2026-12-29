@@ -22,6 +22,8 @@ vyron-server serve mon-serveur
 
 Il refuse de démarrer s'il devait répondre à d'autres ordinateurs en clair : une session se volerait en chemin.
 
+**Pour qu'il tourne tout seul** sous Linux, un fichier pour systemd est à côté du programme (`packaging/server/vyron-server.service`), avec les cinq commandes à lancer. Il n'y a droit qu'à son dossier.
+
 | Commande | Ce qu'elle fait |
 |---|---|
 | `vyron-server invite DOSSIER` | une invitation pour quelqu'un qui s'en occupe aussi |
@@ -66,6 +68,18 @@ Un **événement** dit ce qui s'est passé, avec un numéro qui grandit. Ils son
 
 La **présence** n'est pas gardée. Elle dit qui est là et, si la personne le veut, quel fichier elle regarde ; sans nouvelle, elle s'efface en une minute.
 
+## La console, dans un navigateur
+
+`/console` montre à une équipe ce qu'elle partage, sur n'importe quel écran, celui d'un téléphone compris : les projets et qui y est, les notes et leurs réponses, qui est dans l'équipe. On y répond, on règle une note, on invite, on change un rôle, on retire quelqu'un.
+
+**Pour y entrer**, VYRON donne un code dans la fenêtre *Équipe* : dix lettres, bonnes une seule fois, pendant cinq minutes. La page vit alors avec l'ordinateur qui a donné le code : retiré, elle s'arrête aussi. Elle dure douze heures.
+
+**Elle ne donne aucun droit** : ce sont ceux de la personne, vérifiés au même endroit que pour VYRON.
+
+**Rien ne s'y exécute.** Le serveur fait des pages entières, sans un seul script, et le navigateur a l'ordre de n'en lancer aucun : une note qui contiendrait du code s'affiche comme du texte. Un autre site ne peut ni envoyer un formulaire à la place de la personne, ni enfermer la page dans la sienne.
+
+La page ne se rafraîchit pas seule : une réponse que l'on écrit ne doit pas disparaître.
+
 ## Les chemins
 
 Tout est en JSON, sous `/v1` ; les types sont dans `crates/vyron-collaboration/src/wire.rs`. Un champ inconnu est ignoré, un mot inconnu mis de côté : un plus récent peut en dire plus. Un refus a toujours la même forme, `{"why": "missing"}`.
@@ -75,6 +89,7 @@ Tout est en JSON, sous `/v1` ; les types sont dans `crates/vyron-collaboration/s
 | `GET /v1/hello` | qui est le serveur |
 | `POST /v1/join`, `/v1/draw`, `/v1/session` ; `DELETE /v1/session` | entrer, puis ouvrir et fermer une session |
 | `GET /v1/me`, `POST /v1/me/invitations`, `DELETE /v1/devices/{id}` | la personne et ses ordinateurs |
+| `POST /v1/me/console` | un code pour entrer dans la console |
 | `POST /v1/teams`, `GET /v1/teams/{id}` | les équipes |
 | `POST /v1/teams/{id}/invitations`, `PUT` et `DELETE /v1/teams/{id}/people/{id}` | qui en est |
 | `POST /v1/teams/{id}/workspaces`, `PUT /v1/workspaces/{id}/people/{id}` | les espaces, et qui y va |
@@ -86,4 +101,4 @@ Une même adresse peut frapper trente fois par minute pour entrer, et poser douz
 
 ## Ce qui n'y est pas encore
 
-Des exécuteurs pour les enchaînements (P6-07), les artefacts (P6-08) et une page pour l'administrer (P6-09, P7-01).
+Des exécuteurs pour les enchaînements (P6-07) et les artefacts (P6-08). La console ne montre encore ni les enchaînements ni les demandes de fusion.

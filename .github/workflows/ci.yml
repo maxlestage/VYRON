@@ -481,6 +481,34 @@ jobs:
           name: vyron-${{ steps.packages.outputs.version }}-${{ matrix.package2 }}
           path: dist/vyron-${{ matrix.package2 }}
           retention-days: 30
+      # The server of a team, a program of its own: for the systems servers
+      # run. It is made, asked who it is, and given with what keeps it running.
+      - name: The server
+        if: startsWith(matrix.name, 'linux')
+        shell: bash
+        run: |
+          cargo build --release --locked -p vyron-server --target "${{ matrix.target }}"
+          mkdir -p dist/team-server
+          cp "target/${{ matrix.target }}/release/vyron-server" packaging/server/vyron-server.service docs/platform/server.md LICENSE dist/team-server/
+          server="$PWD/dist/team-server/vyron-server"
+          "$server" --version
+          "$server" init "$RUNNER_TEMP/team" "The trial"
+          "$server" serve "$RUNNER_TEMP/team" &
+          running=$!
+          for try in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS http://127.0.0.1:7447/v1/hello; then break; fi
+            [ $try != 10 ] || exit 1
+            sleep 1
+          done
+          # It ends by itself when it is asked to.
+          kill -TERM $running
+          wait $running
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(matrix.name, 'linux')
+        with:
+          name: team-server-${{ steps.packages.outputs.version }}-${{ matrix.name }}
+          path: dist/team-server
+          retention-days: 30
       # The installers, each one its own artifact, not zipped: .deb, .rpm and
       # AppImage for Linux, VYRON.app in a .dmg for macOS (the .msi is made by
       # the msi job). The name of each artifact is the name of its file.

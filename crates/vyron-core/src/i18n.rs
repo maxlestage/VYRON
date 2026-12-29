@@ -3911,6 +3911,12 @@ pub struct Strings {
     pub eq_forget_sure: &'static str,
     /// Team: the button that invites another computer of the person.
     pub eq_add_computer: &'static str,
+    /// Team: the button that gives the way to the console.
+    pub eq_console: &'static str,
+    /// Team: said above the address of the console and its code.
+    pub eq_console_how: &'static str,
+    /// Team: how long the code and the page last.
+    pub eq_console_more: &'static str,
     /// Team: the button that leaves the server.
     pub eq_leave: &'static str,
     /// Team: the same, once more.

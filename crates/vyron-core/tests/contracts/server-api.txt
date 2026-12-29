@@ -2,6 +2,8 @@ version 1.0
 Access::None 
 Access::Read 
 Access::Write 
+Code.code: String
+Code.until: i64
 Device.device: DeviceId #[serde(with="text")]
 Device.name: String
 Device.seen: i64
@@ -98,6 +100,7 @@ enum Refusal #[serde(tag="why",rename_all="lowercase")]
 enum Role #[serde(rename_all="lowercase")]
 enum Say #[serde(tag="say",rename_all="lowercase")]
 enum Tell #[serde(tag="tell",rename_all="lowercase")]
+struct Code
 struct Device
 struct Document
 struct Draw

@@ -24,6 +24,10 @@ const VERSION: i64 = 1;
 const INVITED_FOR: i64 = 7 * 24 * 3600;
 /// How long what was drawn can be signed.
 const DRAWN_FOR: i64 = 60;
+/// How long a code opens the console: five minutes.
+const CODE_FOR: i64 = 5 * 60;
+/// The letters of a code: none that looks like another.
+const CODE: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 /// How long a session lasts: a day of work.
 const SESSION_FOR: i64 = 12 * 3600;
 /// How long what happened is kept: ninety days.
@@ -45,6 +49,10 @@ CREATE TABLE sessions (
     until INTEGER NOT NULL
 ) STRICT;
 CREATE TABLE drawn (
+    print TEXT PRIMARY KEY, device TEXT NOT NULL REFERENCES devices ON DELETE CASCADE,
+    until INTEGER NOT NULL
+) STRICT;
+CREATE TABLE codes (
     print TEXT PRIMARY KEY, device TEXT NOT NULL REFERENCES devices ON DELETE CASCADE,
     until INTEGER NOT NULL
 ) STRICT;
@@ -420,6 +428,53 @@ impl Store {
             Ok(Some(until))
         })?;
         let until = until.ok_or(Refusal::Session)?;
+        Ok(Session { token, until })
+    }
+
+    /// Gives a code to come in the console, in a browser. It is short, to be
+    /// typed on a phone: good once, for five minutes, and one at a time.
+    pub fn console_code(&self, caller: &Caller) -> Answer<Code> {
+        let mut drawn = [0; 10];
+        getrandom::fill(&mut drawn).map_err(broken)?;
+        // 32 letters: each has the same chance.
+        let letter = |byte: &u8| char::from(CODE[usize::from(byte % 32)]);
+        let code: String = drawn.iter().map(letter).collect();
+        let until = self.whole(|tx, now| {
+            let device = caller.device.to_string();
+            tx.execute("DELETE FROM codes WHERE device = ?1", [&device])
+                .map_err(broken)?;
+            let sql = "INSERT INTO codes VALUES (?1, ?2, ?3)";
+            tx.execute(sql, params![print(&code), device, now + CODE_FOR])
+                .map_err(broken)?;
+            Ok(now + CODE_FOR)
+        })?;
+        let (first, last) = code.split_at(5);
+        Ok(Code {
+            code: format!("{first}-{last}"),
+            until,
+        })
+    }
+
+    /// Opens a session of the console with a code. It is that of the computer
+    /// that asked for it, and ends with it.
+    pub fn enter(&self, code: &str) -> Answer<Session> {
+        // As a person types it.
+        let typed = code.chars().filter(|c| !c.is_whitespace() && *c != '-');
+        let code: String = typed.map(|c| c.to_ascii_uppercase()).collect();
+        let token = proof::secret().map_err(broken)?;
+        let until = self.whole(|tx, now| {
+            let sql = "DELETE FROM codes WHERE print = ?1 AND until > ?2 RETURNING device";
+            let device = tx.query_row(sql, params![print(&code), now], |row| row.get(0));
+            let device: Option<String> = device.optional().map_err(broken)?;
+            let device = device.ok_or(Refusal::Invitation)?;
+            let until = now + SESSION_FOR;
+            tx.execute(
+                "INSERT INTO sessions VALUES (?1, ?2, ?3)",
+                params![print(&token), device, until],
+            )
+            .map_err(broken)?;
+            Ok(until)
+        })?;
         Ok(Session { token, until })
     }
 
@@ -874,6 +929,7 @@ impl Store {
                 ("DELETE FROM invitations WHERE until <= ?1", now),
                 ("DELETE FROM sessions WHERE until <= ?1", now),
                 ("DELETE FROM drawn WHERE until <= ?1", now),
+                ("DELETE FROM codes WHERE until <= ?1", now),
             ] {
                 tx.execute(sql, [before]).map_err(broken)?;
             }

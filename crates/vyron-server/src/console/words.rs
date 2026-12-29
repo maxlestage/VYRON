@@ -1,0 +1,262 @@
+//! The words of the console, in the three languages of VYRON. The browser says
+//! which one the person reads.
+
+/// One language.
+pub(super) struct Words {
+    pub(super) tag: &'static str,
+    pub(super) enter: &'static str,
+    pub(super) enter_how: &'static str,
+    pub(super) code: &'static str,
+    pub(super) come_in: &'static str,
+    pub(super) bad_code: &'static str,
+    pub(super) wait: &'static str,
+    pub(super) leave: &'static str,
+    pub(super) no_team: &'static str,
+    pub(super) owner: &'static str,
+    pub(super) member: &'static str,
+    pub(super) guest: &'static str,
+    pub(super) people: &'static str,
+    pub(super) no_project: &'static str,
+    pub(super) here_now: &'static str,
+    pub(super) nobody: &'static str,
+    pub(super) notes: &'static str,
+    pub(super) no_note: &'static str,
+    pub(super) unreadable: &'static str,
+    pub(super) settled: &'static str,
+    pub(super) reply: &'static str,
+    pub(super) your_reply: &'static str,
+    pub(super) settle: &'static str,
+    pub(super) reopen: &'static str,
+    pub(super) new_note: &'static str,
+    pub(super) in_a_line: &'static str,
+    pub(super) why: &'static str,
+    pub(super) add: &'static str,
+    pub(super) lately: &'static str,
+    pub(super) wrote: &'static str,
+    pub(super) came: &'static str,
+    pub(super) left: &'static str,
+    pub(super) invite: &'static str,
+    pub(super) invite_as: &'static str,
+    pub(super) given: &'static str,
+    pub(super) change: &'static str,
+    pub(super) take_out: &'static str,
+    pub(super) sure: &'static str,
+    pub(super) yes: &'static str,
+    pub(super) no: &'static str,
+    pub(super) computers: &'static str,
+    pub(super) back: &'static str,
+    pub(super) missing: &'static str,
+    pub(super) forbidden: &'static str,
+    pub(super) last: &'static str,
+    pub(super) broken: &'static str,
+    pub(super) too_long: &'static str,
+    pub(super) again: &'static str,
+    pub(super) decision: &'static str,
+    pub(super) warning: &'static str,
+    pub(super) other_branch: &'static str,
+}
+
+const EN: Words = Words {
+    tag: "en",
+    enter: "Come in",
+    enter_how: "In VYRON, open Tools › Team, then “Open the console”: it gives a code, good once, for five minutes.",
+    code: "Code",
+    come_in: "Come in",
+    bad_code: "This code was used, is over, or was not typed as it is. Ask VYRON for another one.",
+    wait: "Too many tries from here. Wait a minute.",
+    leave: "Leave",
+    no_team: "You are in no team yet: whoever invites you gives you an invitation, to type in VYRON.",
+    owner: "Owner",
+    member: "Member",
+    guest: "Guest",
+    people: "People",
+    no_project: "No project is shared yet: that is done in VYRON, with the project open.",
+    here_now: "Here now",
+    nobody: "Nobody now.",
+    notes: "Notes",
+    no_note: "No note yet.",
+    unreadable: "These notes were written by a newer VYRON: this server cannot show them.",
+    settled: "Settled",
+    reply: "Reply",
+    your_reply: "Your reply",
+    settle: "Settle",
+    reopen: "Open again",
+    new_note: "New note",
+    in_a_line: "In a line",
+    why: "Why, how (optional)",
+    add: "Add",
+    lately: "Lately",
+    wrote: "wrote in the notes",
+    came: "joined the team",
+    left: "is not in the team any more",
+    invite: "Invite",
+    invite_as: "Invite as",
+    given: "Give this invitation to the person, by a way you trust. It is good once, for a week, and is not shown again.",
+    change: "Change",
+    take_out: "Take out",
+    sure: "Really take this person out of the team? What they wrote stays.",
+    yes: "Yes, take out",
+    no: "No, go back",
+    computers: "Your computers",
+    back: "Back",
+    missing: "It is not there any more, or you do not reach it.",
+    forbidden: "You may not do this here: ask an owner.",
+    last: "A team needs an owner: give this role to someone else first.",
+    broken: "Something is wrong in the server: its log says what.",
+    too_long: "This text is empty, or too long.",
+    again: "Someone wrote at the same moment: look, and do it again.",
+    decision: "Decision",
+    warning: "Warning",
+    other_branch: "On the other branch",
+};
+
+const FR: Words = Words {
+    tag: "fr",
+    enter: "Entrer",
+    enter_how: "Dans VYRON, ouvrez Outils › Équipe, puis « Ouvrir la console » : il donne un code, bon une seule fois, pendant cinq minutes.",
+    code: "Code",
+    come_in: "Entrer",
+    bad_code: "Ce code a servi, est passé, ou n'a pas été tapé tel quel. Demandez-en un autre à VYRON.",
+    wait: "Trop d'essais depuis ici. Attendez une minute.",
+    leave: "Sortir",
+    no_team: "Vous n'êtes encore dans aucune équipe : la personne qui vous invite vous donne une invitation, à taper dans VYRON.",
+    owner: "Propriétaire",
+    member: "Membre",
+    guest: "Invité",
+    people: "Personnes",
+    no_project: "Aucun projet n'est encore partagé : cela se fait dans VYRON, le projet ouvert.",
+    here_now: "Là maintenant",
+    nobody: "Personne en ce moment.",
+    notes: "Notes",
+    no_note: "Pas encore de note.",
+    unreadable: "Ces notes ont été écrites par un VYRON plus récent : ce serveur ne sait pas les montrer.",
+    settled: "Réglées",
+    reply: "Répondre",
+    your_reply: "Votre réponse",
+    settle: "Régler",
+    reopen: "Rouvrir",
+    new_note: "Nouvelle note",
+    in_a_line: "En une ligne",
+    why: "Pourquoi, comment (facultatif)",
+    add: "Ajouter",
+    lately: "Dernièrement",
+    wrote: "a écrit dans les notes",
+    came: "a rejoint l'équipe",
+    left: "n'est plus dans l'équipe",
+    invite: "Inviter",
+    invite_as: "Inviter comme",
+    given: "Donnez cette invitation à la personne, par un moyen sûr. Elle sert une fois, pendant une semaine, et ne sera plus montrée.",
+    change: "Changer",
+    take_out: "Retirer",
+    sure: "Retirer vraiment cette personne de l'équipe ? Ce qu'elle a écrit reste.",
+    yes: "Oui, retirer",
+    no: "Non, revenir",
+    computers: "Vos ordinateurs",
+    back: "Retour",
+    missing: "Ce n'est plus là, ou vous n'y avez pas accès.",
+    forbidden: "Vous n'avez pas ce droit ici : demandez à un propriétaire.",
+    last: "Une équipe a besoin d'un propriétaire : donnez d'abord ce rôle à quelqu'un d'autre.",
+    broken: "Quelque chose ne va pas dans le serveur : son journal dit quoi.",
+    too_long: "Ce texte est vide, ou trop long.",
+    again: "Quelqu'un a écrit au même moment : regardez, et recommencez.",
+    decision: "Décision",
+    warning: "Attention",
+    other_branch: "Sur l'autre branche",
+};
+
+const ES: Words = Words {
+    tag: "es",
+    enter: "Entrar",
+    enter_how: "En VYRON, abre Herramientas › Equipo, y luego «Abrir la consola»: da un código, que sirve una sola vez, durante cinco minutos.",
+    code: "Código",
+    come_in: "Entrar",
+    bad_code: "Este código ya se usó, caducó, o no se escribió tal cual. Pide otro a VYRON.",
+    wait: "Demasiados intentos desde aquí. Espera un minuto.",
+    leave: "Salir",
+    no_team: "Aún no estás en ningún equipo: quien te invita te da una invitación, para escribirla en VYRON.",
+    owner: "Propietario",
+    member: "Miembro",
+    guest: "Invitado",
+    people: "Personas",
+    no_project: "Aún no hay ningún proyecto compartido: eso se hace en VYRON, con el proyecto abierto.",
+    here_now: "Aquí ahora",
+    nobody: "Nadie en este momento.",
+    notes: "Notas",
+    no_note: "Aún no hay notas.",
+    unreadable: "Estas notas las escribió un VYRON más reciente: este servidor no sabe mostrarlas.",
+    settled: "Resueltas",
+    reply: "Responder",
+    your_reply: "Tu respuesta",
+    settle: "Resolver",
+    reopen: "Reabrir",
+    new_note: "Nueva nota",
+    in_a_line: "En una línea",
+    why: "Por qué, cómo (opcional)",
+    add: "Añadir",
+    lately: "Últimamente",
+    wrote: "escribió en las notas",
+    came: "se unió al equipo",
+    left: "ya no está en el equipo",
+    invite: "Invitar",
+    invite_as: "Invitar como",
+    given: "Da esta invitación a la persona, por un medio seguro. Sirve una vez, durante una semana, y no se volverá a mostrar.",
+    change: "Cambiar",
+    take_out: "Quitar",
+    sure: "¿Quitar de verdad a esta persona del equipo? Lo que escribió se queda.",
+    yes: "Sí, quitar",
+    no: "No, volver",
+    computers: "Tus ordenadores",
+    back: "Volver",
+    missing: "Ya no está, o no tienes acceso.",
+    forbidden: "No tienes este derecho aquí: pregunta a un propietario.",
+    last: "Un equipo necesita un propietario: da antes ese papel a otra persona.",
+    broken: "Algo va mal en el servidor: su registro dice qué.",
+    too_long: "Este texto está vacío, o es demasiado largo.",
+    again: "Alguien escribió en el mismo momento: mira, y vuelve a hacerlo.",
+    decision: "Decisión",
+    warning: "Atención",
+    other_branch: "En la otra rama",
+};
+
+/// The language a browser asks for first, among the three; English when it
+/// asks for none of them.
+pub(super) fn of(accepts: &str) -> &'static Words {
+    let mut asked: Vec<(f32, usize, &str)> = accepts
+        .split(',')
+        .enumerate()
+        .map(|(place, one)| {
+            let (tag, weight) = one.split_once(";q=").unwrap_or((one, "1"));
+            (weight.trim().parse().unwrap_or(0.0), place, tag.trim())
+        })
+        .collect();
+    asked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let known = |tag: &str| {
+        let tag = tag.split('-').next().unwrap_or("").to_ascii_lowercase();
+        [&EN, &FR, &ES].into_iter().find(|words| words.tag == tag)
+    };
+    let wanted = asked.iter().filter(|(weight, ..)| *weight > 0.0);
+    wanted
+        .into_iter()
+        .find_map(|(.., tag)| known(tag))
+        .unwrap_or(&EN)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_browser_is_answered_in_its_language() {
+        for (accepts, tag) in [
+            ("fr-FR,fr;q=0.9,en;q=0.8", "fr"),
+            ("de,es-MX;q=0.7,en;q=0.5", "es"),
+            ("en;q=0.2,fr;q=0.8", "fr"),
+            ("fr;q=0", "en"),
+            ("de", "en"),
+            ("", "en"),
+            ("*;;q=x,,", "en"),
+        ] {
+            assert_eq!(of(accepts).tag, tag, "{accepts}");
+        }
+    }
+}

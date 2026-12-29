@@ -1,9 +1,10 @@
-//! What the server answers: the paths of `/v1`, and nothing else.
+//! What the server answers to VYRON: the paths of `/v1`.
 //!
 //! Each question is looked at by [`Store`], that knows the rights; here are
 //! only its form, its size, its time, and how many come from one place.
 
 use crate::live::Live;
+use crate::settings::Settings;
 use crate::store::{Caller, Store};
 use axum::Router;
 use axum::body::Bytes;
@@ -46,17 +47,26 @@ pub struct Server {
     counts: Arc<Counts>,
     /// Whether another server is in front, that says who asks.
     behind: bool,
+    /// Whether the people come in HTTPS.
+    secure: bool,
 }
 
 impl Server {
     /// The server of what is kept.
-    pub fn new(store: Arc<Store>, behind: bool) -> Server {
+    pub fn new(store: Arc<Store>, settings: &Settings) -> Server {
+        let behind = settings.behind_a_server;
         Server {
             store,
             live: Arc::new(Live::new()),
             counts: Arc::new(Counts::default()),
             behind,
+            secure: behind || settings.certificate.is_some(),
         }
+    }
+
+    /// Whether the people come in HTTPS.
+    pub(crate) fn secure(&self) -> bool {
+        self.secure
     }
 
     /// Asks what is kept, on a thread where waiting for the disk is fine.
@@ -81,6 +91,7 @@ impl Server {
             .route("/v1/session", delete(close_session))
             .route("/v1/me", get(me))
             .route("/v1/me/invitations", post(invite_device))
+            .route("/v1/me/console", post(console_code))
             .route("/v1/devices/{device}", delete(forget_device))
             .route("/v1/teams", post(make_team))
             .route("/v1/teams/{team}", get(team))
@@ -100,6 +111,7 @@ impl Server {
             )
             .route("/v1/workspaces/{workspace}/events", get(events))
             .merge(open)
+            .merge(crate::console::router(&self))
             .layer(middleware::from_fn(in_time))
             // Not within the time of an answer: it lasts.
             .route("/v1/live", get(crate::live::open))
@@ -134,7 +146,7 @@ fn read<T: DeserializeOwned>(body: &Bytes) -> Result<T, No> {
 }
 
 /// An identity in a path: anything else is not there.
-fn id<T: FromStr>(text: &str) -> Result<T, No> {
+pub(crate) fn id<T: FromStr>(text: &str) -> Result<T, No> {
     text.parse().map_err(|_| No(Refusal::Missing))
 }
 
@@ -195,6 +207,11 @@ async fn invite_device(State(server): State<Server>, headers: HeaderMap) -> Said
             .ask(move |store| store.invite_device(&caller))
             .await?,
     )
+}
+
+async fn console_code(State(server): State<Server>, headers: HeaderMap) -> Said<Code> {
+    let caller = caller(&server, &headers).await?;
+    json(server.ask(move |store| store.console_code(&caller)).await?)
 }
 
 async fn forget_device(
@@ -388,7 +405,7 @@ fn from(server: &Server, request: &Request) -> IpAddr {
         .unwrap_or(near)
 }
 
-async fn knocks(State(server): State<Server>, request: Request, next: Next) -> Response {
+pub(crate) async fn knocks(State(server): State<Server>, request: Request, next: Next) -> Response {
     match server.counts.lets(from(&server, &request), true, KNOCKS) {
         true => next.run(request).await,
         false => No(Refusal::Busy).into_response(),

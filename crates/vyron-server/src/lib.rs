@@ -2,12 +2,14 @@
 //!
 //! It is a second program: the window never holds it, and works without it. It
 //! keeps who is there ([`store`]), answers under `/v1` ([`http`]), and tells
-//! what happens as it does ([`live`]). What both say to each other is in
+//! what happens as it does ([`live`]), and shows it in a browser under
+//! `/console`. What both say to each other is in
 //! `vyron-collaboration`.
 //!
 //! It answers this computer alone unless its owner writes otherwise in
 //! `server.toml` ([`settings`]).
 
+mod console;
 pub mod http;
 pub mod live;
 pub mod settings;
@@ -55,7 +57,7 @@ pub async fn serve(
             let _ = tokio::task::spawn_blocking(move || store.clean()).await;
         }
     });
-    let app = Server::new(store, settings.behind_a_server)
+    let app = Server::new(store, settings)
         .router()
         .into_make_service_with_connect_info::<http::From>();
     told(address);

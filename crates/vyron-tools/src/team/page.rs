@@ -58,6 +58,7 @@ pub(super) fn window(
                 return;
             }
             talk(ui, state, t, colors);
+            console(ui, state, t, colors);
             ScrollArea::vertical()
                 .id_salt("vyron-team-all")
                 .auto_shrink([false, false])
@@ -76,6 +77,7 @@ pub(super) fn window(
     if header.close {
         me.open = false;
         me.invitation = None;
+        me.code = None;
         me.question = None;
     }
     match ask {
@@ -196,6 +198,28 @@ fn talk(ui: &mut Ui, state: &TeamState, t: &'static Strings, colors: &Palette) {
             muted(ui, t.eq_given_more, colors);
         });
     }
+}
+
+/// The way to the console, in a browser: its address, and the code.
+fn console(ui: &mut Ui, state: &TeamState, t: &'static Strings, colors: &Palette) {
+    let (Some(code), Some(place)) = (&state.code, &state.place) else {
+        return;
+    };
+    let address = format!("{}/console", place.web);
+    card(ui, colors, |ui| {
+        ui.label(RichText::new(t.eq_console_how).color(colors.text));
+        ui.horizontal_wrapped(|ui| {
+            if ui.link(RichText::new(&address).size(13.0)).clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(&address));
+            }
+            let text = RichText::new(&code.code).monospace().strong().size(16.0);
+            ui.add(egui::Label::new(text).selectable(true));
+            if ui.button(t.ex_copy).clicked() {
+                ui.ctx().copy_text(code.code.clone());
+            }
+        });
+        muted(ui, t.eq_console_more, colors);
+    });
 }
 
 /// The project that is open: shared or not, and who is on it.
@@ -449,6 +473,10 @@ fn computers(
             let there = matches!(state.talk, Talk::Open);
             if ui.add_enabled(free && there, add).clicked() {
                 *ask = Some(Ask::Do(Doing::InviteDevice));
+            }
+            let page = egui::Button::new(t.eq_console);
+            if ui.add_enabled(free && there, page).clicked() {
+                *ask = Some(Ask::Do(Doing::Console));
             }
             sure(ui, Doing::Leave, (t.eq_leave, t.eq_leave_sure), ask);
         });

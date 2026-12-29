@@ -178,6 +178,16 @@ fn two_people_share_a_project_its_notes_and_where_they_are() {
         titles(&p.host.notes.as_ref().unwrap().1).contains(&"Cents, always".to_owned())
     });
 
+    // The way to the console, for a browser.
+    ada.draw();
+    ada.click("Open the console");
+    ada.wait(|p| p.view.code.is_some());
+    ada.draw();
+    let code = ada.view().code.clone().unwrap().code;
+    ada.assert_shows(&["/console", &code, "for five minutes"]);
+    let session = up.store().enter(&code).unwrap();
+    assert_eq!(up.store().caller(&session.token).unwrap().name, "Ada King");
+
     // She stops: she is not there, and what she writes stays here.
     ada.draw();
     ada.click("Stop sharing here");

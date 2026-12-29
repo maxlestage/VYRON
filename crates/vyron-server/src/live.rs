@@ -91,7 +91,7 @@ impl Live {
 
     /// Who is there, each once: the last window they said something in tells
     /// the file.
-    fn present(&self, workspace: WorkspaceId) -> Vec<Present> {
+    pub(crate) fn present(&self, workspace: WorkspaceId) -> Vec<Present> {
         let there = self.there.lock().unwrap_or_else(PoisonError::into_inner);
         let now = Instant::now();
         let mut all: BTreeMap<PersonId, &There> = BTreeMap::new();

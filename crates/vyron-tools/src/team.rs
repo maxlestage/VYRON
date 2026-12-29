@@ -17,7 +17,8 @@ use vyron_collaboration::client::{Account, Client, Place, Trouble};
 use vyron_collaboration::live::{Heard, Live};
 use vyron_collaboration::proof::DeviceKey;
 use vyron_collaboration::wire::{
-    self, Access, Event, Happened, Invitation, Me, Mine, Present, Refusal, Role, Tell, Workspace,
+    self, Access, Code, Event, Happened, Invitation, Me, Mine, Present, Refusal, Role, Tell,
+    Workspace,
 };
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -67,6 +68,7 @@ enum Doing {
     Share { team: TeamId, name: String },
     Invite(TeamId, Role),
     InviteDevice,
+    Console,
     SetRole(TeamId, PersonId, Role),
     TakeOut(TeamId, PersonId),
     ForgetDevice(DeviceId),
@@ -78,6 +80,7 @@ enum Done {
     Joined(Box<Account>),
     Shared(WorkspaceId),
     Invited(Invitation),
+    Code(Code),
     Nothing,
 }
 
@@ -108,6 +111,8 @@ pub struct TeamState {
     pub present: Vec<Present>,
     /// The invitation just made.
     pub invitation: Option<Invitation>,
+    /// The code of the console just asked for.
+    pub code: Option<Code>,
     /// Why the last thing asked was not done.
     pub trouble: Option<String>,
     /// What is asked once more before it is done.
@@ -519,6 +524,7 @@ impl TeamState {
         self.trouble = None;
         self.question = None;
         self.invitation = None;
+        self.code = None;
         let (client, drawer) = (self.client.clone(), host.team_keys());
         let remote = host.git_repo().and_then(|repo| repo.remote_url("origin"));
         let what = doing.clone();
@@ -537,6 +543,7 @@ impl TeamState {
                 }
                 Doing::Invite(team, role) => client.invite(team, role).map(Done::Invited),
                 Doing::InviteDevice => client.invite_device().map(Done::Invited),
+                Doing::Console => client.console_code().map(Done::Code),
                 Doing::SetRole(team, person, role) => {
                     client.set_role(team, person, role).map(|()| Done::Nothing)
                 }
@@ -597,6 +604,7 @@ impl TeamState {
                 self.read(host);
             }
             (_, Done::Invited(invitation)) => self.invitation = Some(invitation),
+            (_, Done::Code(code)) => self.code = Some(code),
             (doing, _) => {
                 if matches!(doing, Doing::MakeTeam(_)) {
                     self.team_name.clear();

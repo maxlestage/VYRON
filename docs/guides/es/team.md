@@ -43,6 +43,10 @@ Crea después un equipo, e invita a los demás. Una invitación sirve una vez, d
 
 Todo sigue. VYRON lo vuelve a intentar solo: lo que escribiste sale entonces, y lo que te perdiste llega una vez.
 
+## Desde un teléfono
+
+*Abrir la consola*, abajo en la ventana *Equipo*, da una dirección y un código. En cualquier navegador ves los proyectos, quién está, y las notas; las respondes, y un propietario invita o quita a alguien. El código sirve una vez, durante cinco minutos.
+
 ## Un ordenador perdido, alguien que se va
 
 *Tus ordenadores en este servidor* quita uno: se corta enseguida. Un propietario quita a alguien del equipo del mismo modo. Lo que esa persona escribió se queda.

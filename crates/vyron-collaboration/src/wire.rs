@@ -264,6 +264,22 @@ impl std::fmt::Debug for Invitation {
     }
 }
 
+/// `POST /v1/me/console`: a code to come in the console of the server, at
+/// `/console`, in any browser.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Code {
+    /// What is typed there, once.
+    pub code: String,
+    /// Until when it is good, in seconds since 1970.
+    pub until: i64,
+}
+
+impl std::fmt::Debug for Code {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Code(until {})", self.until)
+    }
+}
+
 /// `PUT /v1/teams/{team}/people/{person}`: what someone is from now on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetRole {

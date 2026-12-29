@@ -1,0 +1,789 @@
+//! The console: what a team shares, in a browser, a phone's included. The
+//! server makes whole pages; nothing runs in them, so that nothing of someone
+//! else can run in them either.
+//!
+//! A person comes in with a code that VYRON gives them on one of their
+//! computers: the page lives with that computer, and ends when it is taken
+//! out. The rights are those of [`Store`](crate::store::Store), and no others.
+
+mod notes;
+mod words;
+
+use crate::http::{No, Server, id, knocks};
+use crate::store::{Caller, Store};
+use axum::Router;
+use axum::extract::{Form, Path, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::middleware;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use notes::Doing;
+use std::collections::HashMap;
+use std::fmt::Write;
+use vyron_collaboration::proof::print;
+use vyron_collaboration::wire::*;
+use vyron_platform_core::{PersonId, TeamId, WorkspaceId};
+use words::Words;
+
+/// The name of the cookie that holds the session.
+const COOKIE: &str = "vyron_console";
+const STYLE: &str = include_str!("console/style.css");
+/// Nothing runs, nothing is loaded from elsewhere, and no other page holds
+/// this one.
+const POLICY: &str = "default-src 'none'; style-src 'self'; form-action 'self'; \
+                      base-uri 'none'; frame-ancestors 'none'";
+
+/// Its paths.
+pub(crate) fn router(server: &Server) -> Router<Server> {
+    let door = Router::new()
+        .route("/console/enter", post(enter))
+        .layer(middleware::from_fn_with_state(server.clone(), knocks));
+    Router::new()
+        .route("/console", get(home))
+        .route("/console/style.css", get(style))
+        .route("/console/leave", post(leave))
+        .route("/console/teams/{team}", get(team).post(invite))
+        .route(
+            "/console/teams/{team}/people/{person}",
+            get(ask_out).post(change),
+        )
+        .route("/console/projects/{workspace}", get(project).post(write))
+        .merge(door)
+        .layer(middleware::map_response(closed))
+}
+
+/// What keeps a page to itself.
+async fn closed(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    let policy = HeaderValue::from_static(POLICY);
+    headers.insert(header::CONTENT_SECURITY_POLICY, policy);
+    let nowhere = HeaderValue::from_static("no-referrer");
+    headers.insert(header::REFERRER_POLICY, nowhere);
+    response
+}
+
+async fn style() -> Response {
+    let css = HeaderValue::from_static("text/css; charset=utf-8");
+    ([(header::CONTENT_TYPE, css)], STYLE).into_response()
+}
+
+/// A text of someone, in a page.
+fn safe(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            // Those that change the order of the letters around them.
+            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// How long ago, short.
+fn ago(time: i64, words: &Words) -> String {
+    let day = if words.tag == "fr" { "j" } else { "d" };
+    match (now() / 1000) as i64 - time {
+        _ if time <= 0 => String::new(),
+        s if s < 60 => "0 min".into(),
+        s if s < 3600 => format!("{} min", s / 60),
+        s if s < 86400 => format!("{} h", s / 3600),
+        s => format!("{} {day}", s / 86400),
+    }
+}
+
+/// Now, in milliseconds since 1970.
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+fn role(role: Role, w: &Words) -> &'static str {
+    match role {
+        Role::Owner => w.owner,
+        Role::Member => w.member,
+        Role::Guest => w.guest,
+    }
+}
+
+/// Who looks, in which language, and the mark that a form of theirs has.
+struct Reader {
+    who: Caller,
+    words: &'static Words,
+    mark: String,
+}
+
+fn language(headers: &HeaderMap) -> &'static Words {
+    let accepts = headers.get(header::ACCEPT_LANGUAGE);
+    words::of(accepts.and_then(|a| a.to_str().ok()).unwrap_or(""))
+}
+
+/// The session of the cookie.
+fn session(headers: &HeaderMap) -> Option<String> {
+    let all = headers.get_all(header::COOKIE);
+    let mut pairs = all.iter().filter_map(|one| one.to_str().ok());
+    pairs.find_map(|one| {
+        one.split(';').find_map(|pair| {
+            let (name, value) = pair.trim().split_once('=')?;
+            (name == COOKIE && value.len() <= 200).then(|| value.to_owned())
+        })
+    })
+}
+
+/// The mark of the forms made for a session: another site cannot know it.
+fn mark(token: &str) -> String {
+    print(&format!("form\n{token}"))
+}
+
+async fn reader(server: &Server, headers: &HeaderMap) -> Result<Reader, Response> {
+    let words = language(headers);
+    let outside = |status| page(status, words, None, words.enter, &door(words, None));
+    let Some(token) = session(headers) else {
+        return Err(outside(StatusCode::UNAUTHORIZED));
+    };
+    let mark = mark(&token);
+    match server.ask(move |store| store.caller(&token)).await {
+        Ok(who) => Ok(Reader { who, words, mark }),
+        Err(_) => Err(outside(StatusCode::UNAUTHORIZED)),
+    }
+}
+
+/// What a form sent.
+type Sent = HashMap<String, String>;
+
+/// Who sent a form, when it is one of ours.
+async fn sender(server: &Server, headers: &HeaderMap, sent: &Sent) -> Result<Reader, Response> {
+    let reader = reader(server, headers).await?;
+    match sent.get("mark") == Some(&reader.mark) {
+        true => Ok(reader),
+        false => Err(reader.refuses(Refusal::Forbidden)),
+    }
+}
+
+/// A whole page.
+fn page(
+    status: StatusCode,
+    w: &Words,
+    reader: Option<&Reader>,
+    title: &str,
+    body: &str,
+) -> Response {
+    let mut top = String::from("<a href=\"/console\">VYRON</a>");
+    if let Some(reader) = reader {
+        let _ = write!(
+            top,
+            "<form method=\"post\" action=\"/console/leave\" class=\"row\">{}\
+             <span class=\"soft\">{}</span><button>{}</button></form>",
+            reader.hidden(),
+            safe(&reader.who.name),
+            w.leave
+        );
+    }
+    let title = safe(title);
+    let html = format!(
+        "<!doctype html>\n<html lang=\"{}\"><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+         <title>{title} · VYRON</title><link rel=\"stylesheet\" href=\"/console/style.css\"></head>\
+         <body><a class=\"skip\" href=\"#main\">{title}</a><header>{top}</header>\
+         <main id=\"main\"><h1>{title}</h1>{body}</main></body></html>\n",
+        w.tag
+    );
+    let kind = HeaderValue::from_static("text/html; charset=utf-8");
+    (status, [(header::CONTENT_TYPE, kind)], html).into_response()
+}
+
+/// The page one comes in by.
+fn door(w: &Words, said: Option<&str>) -> String {
+    let said = said.map_or_else(String::new, |said| {
+        format!("<p class=\"bad\" role=\"alert\">{said}</p>")
+    });
+    format!(
+        "<div class=\"card\"><p>{}</p>{said}<form method=\"post\" action=\"/console/enter\">\
+         <label for=\"code\">{}</label><input id=\"code\" name=\"code\" autocomplete=\"one-time-code\" \
+         autocapitalize=\"characters\" spellcheck=\"false\" maxlength=\"20\" required>\
+         <button class=\"main\">{}</button></form></div>",
+        w.enter_how, w.code, w.come_in
+    )
+}
+
+/// Goes to a page once a form was done: reading it again does not do it twice.
+fn go(to: &str) -> Response {
+    let to = HeaderValue::from_str(to).unwrap_or(HeaderValue::from_static("/console"));
+    (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response()
+}
+
+impl Reader {
+    fn hidden(&self) -> String {
+        format!(
+            "<input type=\"hidden\" name=\"mark\" value=\"{}\">",
+            self.mark
+        )
+    }
+
+    fn page(&self, title: &str, body: &str) -> Response {
+        page(StatusCode::OK, self.words, Some(self), title, body)
+    }
+
+    /// Says why something is not done.
+    fn refuses(&self, why: Refusal) -> Response {
+        let w = self.words;
+        let said = match why {
+            Refusal::Missing => w.missing,
+            Refusal::Forbidden => w.forbidden,
+            Refusal::Last => w.last,
+            Refusal::Changed { .. } => w.again,
+            Refusal::Busy => w.wait,
+            Refusal::Unreadable => w.too_long,
+            Refusal::Session | Refusal::Invitation | Refusal::Broken | Refusal::Other => w.broken,
+        };
+        let status = StatusCode::from_u16(why.status());
+        let status = status.unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        let body = format!(
+            "<p class=\"bad\" role=\"alert\">{said}</p><p><a href=\"/console\">{}</a></p>",
+            w.back
+        );
+        page(status, w, Some(self), "VYRON", &body)
+    }
+}
+
+async fn enter(
+    State(server): State<Server>,
+    headers: HeaderMap,
+    Form(sent): Form<Sent>,
+) -> Response {
+    let w = language(&headers);
+    let code = sent.get("code").cloned().unwrap_or_default();
+    match server.ask(move |store| store.enter(&code)).await {
+        Ok(session) => {
+            let secure = if server.secure() { "; Secure" } else { "" };
+            let cookie = format!(
+                "{COOKIE}={}; Path=/console; HttpOnly; SameSite=Strict; Max-Age=43200{secure}",
+                session.token
+            );
+            let mut response = go("/console");
+            if let Ok(cookie) = HeaderValue::from_str(&cookie) {
+                response.headers_mut().insert(header::SET_COOKIE, cookie);
+            }
+            response
+        }
+        Err(No(why)) => {
+            let status = StatusCode::from_u16(why.status()).unwrap_or(StatusCode::GONE);
+            page(status, w, None, w.enter, &door(w, Some(w.bad_code)))
+        }
+    }
+}
+
+async fn leave(
+    State(server): State<Server>,
+    headers: HeaderMap,
+    Form(sent): Form<Sent>,
+) -> Response {
+    if let Err(no) = sender(&server, &headers, &sent).await {
+        return no;
+    }
+    if let Some(token) = session(&headers) {
+        let _ = server.ask(move |store| store.close_session(&token)).await;
+        server.live.changed();
+    }
+    let mut response = go("/console");
+    let gone = "vyron_console=; Path=/console; HttpOnly; SameSite=Strict; Max-Age=0";
+    let gone = HeaderValue::from_static(gone);
+    response.headers_mut().insert(header::SET_COOKIE, gone);
+    response
+}
+
+async fn home(State(server): State<Server>, headers: HeaderMap) -> Response {
+    let reader = match reader(&server, &headers).await {
+        Ok(reader) => reader,
+        Err(no) => return no,
+    };
+    let w = reader.words;
+    let who = reader.who.clone();
+    let me = match server.ask(move |store| store.me(&who)).await {
+        Ok(me) => me,
+        Err(No(why)) => return reader.refuses(why),
+    };
+    let mut body = String::new();
+    if me.teams.is_empty() {
+        let _ = write!(body, "<p class=\"soft\">{}</p>", w.no_team);
+    }
+    for team in &me.teams {
+        let _ = write!(
+            body,
+            "<h2><a href=\"/console/teams/{}\">{}</a> <span class=\"tag soft\">{}</span></h2>",
+            team.team,
+            safe(&team.name),
+            role(team.role, w)
+        );
+        if team.workspaces.is_empty() {
+            let _ = write!(body, "<p class=\"soft\">{}</p>", w.no_project);
+        }
+        body.push_str("<ul>");
+        for one in &team.workspaces {
+            let there = server.live.present(one.workspace).len();
+            let there = match there {
+                0 => String::new(),
+                n => format!(" <span class=\"tag good\">{} · {n}</span>", w.here_now),
+            };
+            let _ = write!(
+                body,
+                "<li class=\"card\"><a href=\"/console/projects/{}\">{}</a>{there}</li>",
+                one.workspace,
+                safe(&one.name)
+            );
+        }
+        body.push_str("</ul>");
+    }
+    let _ = write!(body, "<h2>{}</h2><ul class=\"card\">", w.computers);
+    for device in &me.devices {
+        let seen = ago(device.seen, w);
+        let name = safe(&device.name);
+        let _ = write!(body, "<li>{name} <span class=\"soft\">{seen}</span></li>");
+    }
+    body.push_str("</ul>");
+    let title = server.store.hello().name;
+    reader.page(&title, &body)
+}
+
+async fn team(
+    State(server): State<Server>,
+    Path(team): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let reader = match reader(&server, &headers).await {
+        Ok(reader) => reader,
+        Err(no) => return no,
+    };
+    let Ok(team) = id::<TeamId>(&team) else {
+        return reader.refuses(Refusal::Missing);
+    };
+    show_team(&server, &reader, team, None).await
+}
+
+async fn show_team(
+    server: &Server,
+    reader: &Reader,
+    team: TeamId,
+    given: Option<Invitation>,
+) -> Response {
+    let w = reader.words;
+    let who = reader.who.clone();
+    let there = match server.ask(move |store| store.team(&who, team)).await {
+        Ok(there) => there,
+        Err(No(why)) => return reader.refuses(why),
+    };
+    let me = there.people.iter().find(|p| p.person == reader.who.person);
+    let owner = me.is_some_and(|me| me.role == Role::Owner);
+    let mut body = String::new();
+    if let Some(given) = given {
+        let _ = write!(
+            body,
+            "<div class=\"card\" role=\"status\"><p>{}</p><p class=\"code\">{}</p></div>",
+            w.given,
+            safe(&given.invitation)
+        );
+    }
+    let _ = write!(body, "<h2>{}</h2><ul>", w.people);
+    let options = |now: Role| -> String {
+        let one = |(value, each): (&str, Role)| {
+            let chosen = if each == now { " selected" } else { "" };
+            format!(
+                "<option value=\"{value}\"{chosen}>{}</option>",
+                role(each, w)
+            )
+        };
+        ROLES.into_iter().map(one).collect()
+    };
+    for one in &there.people {
+        let name = safe(&one.name);
+        let place = format!("/console/teams/{team}/people/{}", one.person);
+        let _ = write!(body, "<li class=\"card row\"><strong>{name}</strong>");
+        if owner && one.person != reader.who.person {
+            let _ = write!(
+                body,
+                "<form method=\"post\" action=\"{place}\" class=\"row\">{}\
+                 <select name=\"role\" aria-label=\"{name}\">{}</select>\
+                 <button>{}</button></form><a href=\"{place}\">{}</a>",
+                reader.hidden(),
+                options(one.role),
+                w.change,
+                w.take_out
+            );
+        } else {
+            let _ = write!(body, "<span class=\"soft\">{}</span>", role(one.role, w));
+        }
+        body.push_str("</li>");
+    }
+    body.push_str("</ul>");
+    if owner {
+        let _ = write!(
+            body,
+            "<h2>{}</h2><form method=\"post\" action=\"/console/teams/{team}\" class=\"card row\">{}\
+             <label for=\"role\">{}</label><select id=\"role\" name=\"role\">{}</select>\
+             <button class=\"main\">{}</button></form>",
+            w.invite,
+            reader.hidden(),
+            w.invite_as,
+            options(Role::Member),
+            w.invite
+        );
+    }
+    reader.page(&there.name, &body)
+}
+
+/// The roles, as a form has them.
+const ROLES: [(&str, Role); 3] = [
+    ("guest", Role::Guest),
+    ("member", Role::Member),
+    ("owner", Role::Owner),
+];
+
+fn asked_role(sent: &Sent) -> Option<Role> {
+    let asked = sent.get("role")?;
+    let found = ROLES.into_iter().find(|(value, _)| value == asked)?;
+    Some(found.1)
+}
+
+async fn invite(
+    State(server): State<Server>,
+    Path(team): Path<String>,
+    headers: HeaderMap,
+    Form(sent): Form<Sent>,
+) -> Response {
+    let reader = match sender(&server, &headers, &sent).await {
+        Ok(reader) => reader,
+        Err(no) => return no,
+    };
+    let (Ok(team), Some(role)) = (id::<TeamId>(&team), asked_role(&sent)) else {
+        return reader.refuses(Refusal::Missing);
+    };
+    let who = reader.who.clone();
+    let work = move |store: &Store| store.invite(&who, team, Invite { role });
+    match server.ask(work).await {
+        // It is shown once, on this answer: nothing of it is in an address.
+        Ok(given) => show_team(&server, &reader, team, Some(given)).await,
+        Err(No(why)) => reader.refuses(why),
+    }
+}
+
+/// Asks once more before someone is taken out.
+async fn ask_out(
+    State(server): State<Server>,
+    Path((team, person)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let reader = match reader(&server, &headers).await {
+        Ok(reader) => reader,
+        Err(no) => return no,
+    };
+    let (Ok(team), Ok(person)) = (id::<TeamId>(&team), id::<PersonId>(&person)) else {
+        return reader.refuses(Refusal::Missing);
+    };
+    let (who, w) = (reader.who.clone(), reader.words);
+    let there = match server.ask(move |store| store.team(&who, team)).await {
+        Ok(there) => there,
+        Err(No(why)) => return reader.refuses(why),
+    };
+    let Some(one) = there.people.iter().find(|one| one.person == person) else {
+        return reader.refuses(Refusal::Missing);
+    };
+    let body = format!(
+        "<div class=\"card\"><p>{}</p><div class=\"row\"><form method=\"post\">{}\
+         <input type=\"hidden\" name=\"out\" value=\"yes\"><button class=\"main\">{}</button></form>\
+         <a href=\"/console/teams/{team}\">{}</a></div></div>",
+        w.sure,
+        reader.hidden(),
+        w.yes,
+        w.no
+    );
+    reader.page(&one.name, &body)
+}
+
+async fn change(
+    State(server): State<Server>,
+    Path((team, person)): Path<(String, String)>,
+    headers: HeaderMap,
+    Form(sent): Form<Sent>,
+) -> Response {
+    let reader = match sender(&server, &headers, &sent).await {
+        Ok(reader) => reader,
+        Err(no) => return no,
+    };
+    let (Ok(team), Ok(person)) = (id::<TeamId>(&team), id::<PersonId>(&person)) else {
+        return reader.refuses(Refusal::Missing);
+    };
+    let who = reader.who.clone();
+    let out = sent.get("out").is_some_and(|out| out == "yes");
+    let role = asked_role(&sent);
+    let work = move |store: &Store| match (out, role) {
+        (true, _) => store.take_out(&who, team, person),
+        (false, Some(role)) => store.set_role(&who, team, person, role),
+        (false, None) => Err(Refusal::Missing),
+    };
+    match server.ask(work).await {
+        Ok(()) => {
+            server.live.changed();
+            go(&format!("/console/teams/{team}"))
+        }
+        Err(No(why)) => reader.refuses(why),
+    }
+}
+
+async fn project(
+    State(server): State<Server>,
+    Path(workspace): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let reader = match reader(&server, &headers).await {
+        Ok(reader) => reader,
+        Err(no) => return no,
+    };
+    let Ok(workspace) = id::<WorkspaceId>(&workspace) else {
+        return reader.refuses(Refusal::Missing);
+    };
+    let who = reader.who.clone();
+    let work = move |store: &Store| {
+        let me = store.me(&who)?;
+        let teams = me.teams.into_iter();
+        let mut all = teams.flat_map(|team| team.workspaces);
+        let there = all.find(|one| one.workspace == workspace);
+        let there = there.ok_or(Refusal::Missing)?;
+        let notes = store.document(&who, workspace, "notes")?;
+        let last = store.last_number(who.person, workspace)?;
+        let events = store.events(who.person, workspace, last.saturating_sub(40))?;
+        Ok((there, notes, events))
+    };
+    match server.ask(work).await {
+        Ok((there, notes, events)) => {
+            let present = server.live.present(workspace);
+            let body = project_page(&reader, &there, &present, &notes.text, &events);
+            reader.page(&there.name, &body)
+        }
+        Err(No(why)) => reader.refuses(why),
+    }
+}
+
+/// What a project shows: who is there, its notes, and what happened.
+fn project_page(
+    reader: &Reader,
+    there: &Workspace,
+    present: &[Present],
+    document: &str,
+    events: &Events,
+) -> String {
+    let w = reader.words;
+    let place = format!("/console/projects/{}", there.workspace);
+    let writes = there.access == Access::Write;
+    let mut body = format!("<h2>{}</h2>", w.here_now);
+    if present.is_empty() {
+        let _ = write!(body, "<p class=\"soft\">{}</p>", w.nobody);
+    } else {
+        body.push_str("<ul class=\"card\">");
+        for one in present {
+            let file = one.file.as_deref().map(safe).unwrap_or_default();
+            let name = safe(&one.name);
+            let _ = write!(
+                body,
+                "<li><span class=\"good\" aria-hidden=\"true\">●</span> {name} \
+                 <span class=\"soft code\">{file}</span></li>"
+            );
+        }
+        body.push_str("</ul>");
+    }
+    let _ = write!(body, "<h2>{}</h2>", w.notes);
+    let Some(all) = notes::read(document) else {
+        let _ = write!(body, "<p class=\"bad\">{}</p>", w.unreadable);
+        return body;
+    };
+    if writes {
+        let _ = write!(
+            body,
+            "<details class=\"card\"><summary>{}</summary><form method=\"post\" action=\"{place}\">{}\
+             <input type=\"hidden\" name=\"do\" value=\"add\">\
+             <label for=\"title\">{}</label><input id=\"title\" name=\"title\" maxlength=\"200\" required>\
+             <label for=\"body\">{}</label><textarea id=\"body\" name=\"body\"></textarea>\
+             <button class=\"main\">{}</button></form></details>",
+            w.new_note,
+            reader.hidden(),
+            w.in_a_line,
+            w.why,
+            w.add
+        );
+    }
+    let (settled, open): (Vec<_>, Vec<_>) = all.iter().partition(|note| note.settled);
+    if open.is_empty() {
+        let _ = write!(body, "<p class=\"soft\">{}</p>", w.no_note);
+    }
+    for note in open {
+        body.push_str(&note_card(reader, note, writes.then_some(&place)));
+    }
+    if !settled.is_empty() {
+        let _ = write!(
+            body,
+            "<details><summary>{} · {}</summary>",
+            w.settled,
+            settled.len()
+        );
+        for note in settled {
+            body.push_str(&note_card(reader, note, writes.then_some(&place)));
+        }
+        body.push_str("</details>");
+    }
+    let lines: Vec<String> = events
+        .events
+        .iter()
+        .rev()
+        .filter_map(|event| {
+            let when = ago(event.at, w);
+            let (who, what) = match &event.what {
+                Happened::Wrote { document, .. } if document == "notes" => (&event.by, w.wrote),
+                Happened::Came => (&event.by, w.came),
+                Happened::Left { who } => (who, w.left),
+                Happened::Wrote { .. } | Happened::Other => return None,
+            };
+            let who = safe(who);
+            Some(format!(
+                "<li>{who} {what} <span class=\"soft\">{when}</span></li>"
+            ))
+        })
+        .take(10)
+        .collect();
+    if !lines.is_empty() {
+        let lines = lines.concat();
+        let _ = write!(body, "<h2>{}</h2><ul class=\"card\">{lines}</ul>", w.lately);
+    }
+    body
+}
+
+/// A note, its answers, and what can be done with it at `place`.
+fn note_card(reader: &Reader, note: &notes::Note, place: Option<&String>) -> String {
+    let w = reader.words;
+    let kind = match note.kind.as_str() {
+        "decision" => format!("<span class=\"tag good\">{}</span> ", w.decision),
+        "warning" => format!("<span class=\"tag bad\">{}</span> ", w.warning),
+        _ => String::new(),
+    };
+    let mut card = format!(
+        "<article class=\"card\" id=\"n{}\"><h3>{kind}{}</h3>",
+        note.id,
+        safe(&note.title)
+    );
+    if !note.body.is_empty() {
+        let _ = write!(card, "<p class=\"said\">{}</p>", safe(&note.body));
+    }
+    let at = note.place.as_deref().map(safe).unwrap_or_default();
+    let who = safe(&note.author);
+    let when = ago(note.time, w);
+    let _ = write!(
+        card,
+        "<p class=\"soft\">{who} · {when} <span class=\"code\">{at}</span></p>"
+    );
+    for reply in &note.replies {
+        let who = match reply.author.is_empty() {
+            true => w.other_branch.to_owned(),
+            false => safe(&reply.author),
+        };
+        let _ = write!(
+            card,
+            "<div class=\"reply\"><p class=\"soft\">{who} · {}</p><p class=\"said\">{}</p></div>",
+            ago(reply.time, w),
+            safe(&reply.text)
+        );
+    }
+    if let Some(place) = place {
+        let (doing, word) = match note.settled {
+            true => ("reopen", w.reopen),
+            false => ("settle", w.settle),
+        };
+        let _ = write!(
+            card,
+            "<details><summary>{}</summary><form method=\"post\" action=\"{place}\">{}\
+             <input type=\"hidden\" name=\"do\" value=\"reply\">\
+             <input type=\"hidden\" name=\"note\" value=\"{}\">\
+             <label for=\"r{}\">{}</label><textarea id=\"r{}\" name=\"text\" required></textarea>\
+             <button class=\"main\">{}</button></form></details>\
+             <form method=\"post\" action=\"{place}\">{}\
+             <input type=\"hidden\" name=\"do\" value=\"{doing}\">\
+             <input type=\"hidden\" name=\"note\" value=\"{}\"><button>{word}</button></form>",
+            w.reply,
+            reader.hidden(),
+            note.id,
+            note.id,
+            w.your_reply,
+            note.id,
+            w.add,
+            reader.hidden(),
+            note.id
+        );
+    }
+    card.push_str("</article>");
+    card
+}
+
+async fn write(
+    State(server): State<Server>,
+    Path(workspace): Path<String>,
+    headers: HeaderMap,
+    Form(sent): Form<Sent>,
+) -> Response {
+    let reader = match sender(&server, &headers, &sent).await {
+        Ok(reader) => reader,
+        Err(no) => return no,
+    };
+    let Ok(workspace) = id::<WorkspaceId>(&workspace) else {
+        return reader.refuses(Refusal::Missing);
+    };
+    let text = |name: &str| {
+        // A browser ends its lines in two letters.
+        let text = sent.get(name).cloned().unwrap_or_default();
+        text.replace("\r\n", "\n")
+    };
+    let note = text("note").parse::<u64>().ok();
+    let doing = match (text("do").as_str(), note) {
+        ("add", _) => Doing::Add {
+            title: text("title"),
+            body: text("body"),
+        },
+        ("reply", Some(to)) => Doing::Reply {
+            to,
+            text: text("text"),
+        },
+        ("settle", Some(note)) => Doing::Settle(note),
+        ("reopen", Some(note)) => Doing::Reopen(note),
+        _ => return reader.refuses(Refusal::Missing),
+    };
+    if !doing.is_said() {
+        return reader.refuses(Refusal::Unreadable);
+    }
+    let who = reader.who.clone();
+    let work = move |store: &Store| {
+        // Someone may write between the reading and the writing.
+        for _ in 0..10 {
+            let there = store.document(&who, workspace, "notes")?;
+            let done = doing.done(&there.text, &who.name, now());
+            let write = vyron_collaboration::wire::Write {
+                over: there.written,
+                text: done.ok_or(Refusal::Missing)?,
+            };
+            match store.write(&who, workspace, "notes", &write) {
+                Err(Refusal::Changed { .. }) => {}
+                done => return done.map(|_| ()),
+            }
+        }
+        Err(Refusal::Busy)
+    };
+    match server.ask(work).await {
+        Ok(()) => {
+            server.live.changed();
+            let at = note.map_or_else(String::new, |note| format!("#n{note}"));
+            go(&format!("/console/projects/{workspace}{at}"))
+        }
+        Err(No(why)) => reader.refuses(why),
+    }
+}

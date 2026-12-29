@@ -1,0 +1,40 @@
+# The server of a team, kept running by systemd.
+#
+#   sudo useradd --system --home-dir /var/lib/vyron-server --create-home vyron-server
+#   sudo install vyron-server /usr/local/bin/
+#   sudo -u vyron-server vyron-server init /var/lib/vyron-server/ours "Our team"
+#   sudo install -m 644 vyron-server.service /etc/systemd/system/
+#   sudo systemctl enable --now vyron-server
+#
+# It answers this computer alone until server.toml says otherwise.
+
+[Unit]
+Description=VYRON server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=vyron-server
+ExecStart=/usr/local/bin/vyron-server serve /var/lib/vyron-server/ours
+Restart=on-failure
+RestartSec=2
+
+# It reads and writes its folder, and nothing else.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/vyron-server
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+MemoryDenyWriteExecute=true
+SystemCallFilter=@system-service
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

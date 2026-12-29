@@ -1,0 +1,51 @@
+:root {
+  color-scheme: light dark;
+  --back: #f6f5f3; --card: #ffffff; --line: #dcd9d3; --text: #1d1c1a; --soft: #63605a;
+  --accent: #a4550c; --on: #ffffff; --good: #22733f; --bad: #a92d2d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --back: #0f1117; --card: #171a23; --line: #2b2f3d; --text: #e9e8e6; --soft: #a3a2ab;
+    --accent: #ffb454; --on: #1a1206; --good: #6fd08c; --bad: #ff8a80;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--back); color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 1rem; top: 1rem; }
+header, main { max-width: 46rem; margin: 0 auto; padding: 1rem; }
+header { display: flex; align-items: center; gap: 1rem; justify-content: space-between; }
+header a { color: var(--text); text-decoration: none; font-weight: 700; }
+h1 { font-size: 1.5rem; margin: .25rem 0 1rem; }
+h2 { font-size: 1.1rem; margin: 1.75rem 0 .5rem; }
+h3 { font-size: 1rem; margin: 0; }
+p { margin: .4rem 0; }
+a { color: var(--accent); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: .9rem 1rem; margin: .6rem 0; }
+.soft { color: var(--soft); font-size: .9rem; }
+.said { white-space: pre-wrap; overflow-wrap: anywhere; }
+.reply { border-left: 2px solid var(--line); margin: .7rem 0 0 .3rem; padding-left: .8rem; }
+.tag { display: inline-block; border: 1px solid currentcolor; border-radius: 6px; padding: 0 .4rem; font-size: .8rem; }
+.good { color: var(--good); } .bad { color: var(--bad); }
+.code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; user-select: all; }
+.row { display: flex; flex-wrap: wrap; gap: .5rem .8rem; align-items: center; }
+form { margin: .5rem 0 0; }
+label { display: block; font-size: .9rem; color: var(--soft); margin-top: .5rem; }
+input, textarea, select {
+  width: 100%; font: inherit; color: inherit; background: var(--back);
+  border: 1px solid var(--line); border-radius: 8px; padding: .55rem .7rem;
+}
+select { width: auto; }
+textarea { min-height: 4.5rem; resize: vertical; }
+button {
+  font: inherit; font-weight: 600; min-height: 44px; padding: .4rem 1rem; margin-top: .6rem;
+  border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer;
+}
+button.main { background: var(--accent); border-color: var(--accent); color: var(--on); }
+.row form { margin: 0; } .row button { margin: 0; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+summary { cursor: pointer; color: var(--accent); min-height: 32px; }
+ul { list-style: none; margin: 0; padding: 0; }

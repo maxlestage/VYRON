@@ -43,6 +43,10 @@ Ouvrez-le, puis *Le partager avec…* dans la même fenêtre. Chez les autres, *
 
 Tout continue. VYRON réessaie tout seul : ce que vous avez écrit part à ce moment-là, et ce que vous avez manqué arrive une fois.
 
+## Depuis un téléphone
+
+*Ouvrir la console*, en bas de la fenêtre *Équipe*, donne une adresse et un code. Dans n'importe quel navigateur, on voit les projets, qui y est, et les notes ; on y répond, et un propriétaire y invite ou retire quelqu'un. Le code sert une fois, pendant cinq minutes.
+
 ## Un ordinateur perdu, quelqu'un qui part
 
 *Vos ordinateurs sur ce serveur* en retire un : il est coupé aussitôt. Un propriétaire retire quelqu'un de l'équipe de la même façon. Ce que la personne a écrit reste.

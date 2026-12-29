@@ -16,7 +16,8 @@ path = "src/main.rs"
 [dependencies]
 vyron-collaboration.workspace = true
 vyron-platform-core.workspace = true
-axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "json", "query", "tokio", "ws"] }
+getrandom.workspace = true
 rusqlite.workspace = true
 rustls.workspace = true
 serde.workspace = true
