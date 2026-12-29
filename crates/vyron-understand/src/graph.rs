@@ -85,7 +85,7 @@ impl Graph {
 }
 
 /// The strongly connected components (Tarjan), without recursion.
-fn tarjan(n: usize, edges: &[(usize, usize)]) -> Vec<Vec<usize>> {
+pub(crate) fn tarjan(n: usize, edges: &[(usize, usize)]) -> Vec<Vec<usize>> {
     let mut next: Vec<Vec<usize>> = vec![Vec::new(); n];
     for &(a, b) in edges {
         next[a].push(b);

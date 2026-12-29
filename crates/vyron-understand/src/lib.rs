@@ -11,6 +11,8 @@
 //!   person knows, those nobody still around knows, and its bus factor
 //!   (Knowledge Map).
 //! - [`graph`]: which file uses which (Project Graph).
+//! - [`architecture`]: its parts, what would make them simpler, and what a
+//!   change would give.
 //! - [`symbols`]: where each function, type and constant is defined.
 //! - [`code`]: which function uses which, and which test tries it.
 //! - [`radar`]: the `TODO`, `FIXME`, `HACK` left in the code, with their
@@ -43,6 +45,7 @@
 //! - [`release`]: the notes of a release, written from the commits since
 //!   the version before it.
 
+pub mod architecture;
 pub mod aside;
 pub mod bats;
 pub mod brief;

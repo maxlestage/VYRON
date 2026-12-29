@@ -1,0 +1,173 @@
+use super::super::GraphState;
+use super::*;
+use crate::stage::{Folder, Stage};
+use std::process::Command;
+use vyron_panel::fake::Fake;
+
+fn git(folder: &Folder, args: &[&str]) {
+    let mut command = Command::new("git");
+    vyron_core::process::no_window(&mut command);
+    let command = command.current_dir(&folder.0);
+    let command = command.args(["-c", "user.name=Nora Petit"]);
+    let command = command.args(["-c", "user.email=nora@example.com"]);
+    let command = command.args(["-c", "commit.gpgsign=false"]);
+    let out = command.args(args).output().expect("git runs");
+    assert!(out.status.success(), "{out:?}");
+}
+
+/// The cart and the clients use each other in a circle.
+const SHOP: [(&str, &str); 4] = [
+    (
+        "cart/total.py",
+        "import clients.discount\nimport clients.address\n",
+    ),
+    ("cart/lines.py", "import clients.discount\n"),
+    ("clients/discount.py", ""),
+    ("clients/address.py", "import cart.lines\n"),
+];
+
+fn open(host: Fake) -> Stage<GraphState> {
+    let mut stage = Stage::<GraphState>::open(host);
+    stage.wait(|p| p.view.layout.is_some() && !p.view.is_busy());
+    stage.click("Architecture");
+    calms(&mut stage);
+    stage
+}
+
+fn calms(stage: &mut Stage<GraphState>) {
+    stage.draw();
+    stage.wait(|p| p.view.parts.now.is_some() && !p.view.is_busy());
+}
+
+/// The numbers of a row, from left to right.
+fn row(stage: &Stage<GraphState>, name: &str) -> Vec<String> {
+    let placed = stage.placed();
+    let line = placed.iter().find(|(text, _)| text == name).unwrap().1;
+    let beside = placed.iter().filter(|(_, place)| {
+        place.left() > line.right() && (place.center().y - line.center().y).abs() < 4.0
+    });
+    let mut all: Vec<_> = beside.collect();
+    all.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+    all.into_iter().map(|(text, _)| text.clone()).collect()
+}
+
+#[test]
+fn a_change_says_what_it_would_give_before_it_is_made() {
+    let folder = Folder::with(&SHOP);
+    let mut stage = open(Fake::on(&folder.0));
+    let native = |path: &str| path.replace('/', std::path::MAIN_SEPARATOR_STR);
+    let link = format!(
+        "{} needs {}",
+        native("clients/address.py"),
+        native("cart/lines.py")
+    );
+    stage.assert_shows(&[
+        "What would make this project simpler (1)",
+        "clients no longer needs cart",
+        "circle: cart, clients.",
+        &link,
+    ]);
+    assert_eq!(row(&stage, "Parts"), ["2", "–"]);
+    assert_eq!(row(&stage, "Circles between parts"), ["1", "–"]);
+    stage.click("clients no longer needs cart");
+    calms(&mut stage);
+    assert_eq!(row(&stage, "Links between parts"), ["2", "1"]);
+    assert_eq!(row(&stage, "Circles between parts"), ["1", "0"]);
+    let reach = "Files a change may touch, on average";
+    assert_eq!(row(&stage, reach), ["50.0%", "25.0%"]);
+    // Not ticked any more: nothing is told of it.
+    stage.click("clients no longer needs cart");
+    calms(&mut stage);
+    assert_eq!(row(&stage, "Circles between parts"), ["1", "–"]);
+    // The link leads to the file to change, and nothing was changed.
+    stage.click(&link);
+    let address = folder.0.join("clients").join("address.py");
+    assert_eq!(stage.host().opened, std::slice::from_ref(&address));
+    assert_eq!(std::fs::read_to_string(address).unwrap(), SHOP[3].1);
+}
+
+#[test]
+fn a_project_without_circles_has_nothing_suggested() {
+    let folder = Folder::with(&[SHOP[1], SHOP[2]]);
+    let mut stage = open(Fake::on(&folder.0));
+    stage.assert_shows(&["simpler (0)", "VYRON has nothing to suggest"]);
+    // Without Git, there is no other version.
+    stage.assert_hides(&["Compare with…"]);
+    // The drawing is one click away.
+    stage.click("Files");
+    stage.assert_hides(&["VYRON has nothing to suggest"]);
+    stage.assert_shows(&["Cycles (0)"]);
+}
+
+#[test]
+fn the_project_is_compared_with_what_git_keeps() {
+    let folder = Folder::with(&SHOP);
+    git(&folder, &["init", "-q"]);
+    git(&folder, &["add", "-A"]);
+    git(&folder, &["commit", "-qm", "Open the shop"]);
+    git(&folder, &["tag", "v1.0"]);
+    // Since then: the circle is open, and mails came.
+    std::fs::write(folder.0.join("clients").join("address.py"), "").unwrap();
+    std::fs::create_dir(folder.0.join("mails")).unwrap();
+    let send = "import clients.address\n";
+    std::fs::write(folder.0.join("mails").join("send.py"), send).unwrap();
+    let mut host = Fake::on(&folder.0);
+    host.git = true;
+    let mut stage = open(host);
+    let versions = |stage: &mut Stage<GraphState>| {
+        let now = stage.view().parts.now.as_ref().unwrap();
+        now.versions.clone()
+    };
+    let tag = Version::Tag("v1.0".to_owned());
+    assert_eq!(versions(&mut stage), [Version::LastCommit, tag.clone()]);
+    stage.click("Compare with…");
+    stage.click("v1.0");
+    stage.draw();
+    calms(&mut stage);
+    stage.assert_shows(&[
+        "Today, compared with: v1.0",
+        "New links (1)",
+        "mails needs clients",
+        "Links gone (1)",
+        "clients needs cart",
+        "New parts (1)",
+    ]);
+    stage.assert_hides(&["Parts gone"]);
+    assert_eq!(row(&stage, "Parts"), ["3", "–", "2"]);
+    assert_eq!(row(&stage, "Circles between parts"), ["0", "–", "1"]);
+    // Everything is in a commit: the last one says the same.
+    git(&folder, &["add", "-A"]);
+    git(&folder, &["commit", "-qm", "Open the circle"]);
+    stage.click("v1.0");
+    stage.click("Last commit");
+    stage.draw();
+    calms(&mut stage);
+    stage.assert_shows(&["The same parts and the same links."]);
+    // A tag that went since: Git says it, and the page goes on.
+    git(&folder, &["tag", "-d", "v1.0"]);
+    stage.click("Last commit");
+    stage.click("v1.0");
+    stage.draw();
+    calms(&mut stage);
+    stage.assert_shows(&["Git could not give v1.0"]);
+}
+
+#[test]
+fn a_folder_trusted_later_may_then_be_compared() {
+    let folder = Folder::with(&SHOP);
+    git(&folder, &["init", "-q"]);
+    git(&folder, &["add", "-A"]);
+    git(&folder, &["commit", "-qm", "Open the shop"]);
+    let mut host = Fake::on(&folder.0);
+    host.held.push(folder.0.clone());
+    let mut stage = open(host);
+    let why = vyron_core::i18n::Locale::En.strings().git_waits_help;
+    stage.assert_shows(&[why]);
+    stage.assert_hides(&["Compare with…"]);
+    stage.host().held.clear();
+    stage.host().git = true;
+    stage.draw();
+    calms(&mut stage);
+    stage.assert_hides(&[why]);
+    stage.assert_shows(&["Compare with…"]);
+}

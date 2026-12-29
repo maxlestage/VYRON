@@ -3636,6 +3636,56 @@ pub struct Strings {
     pub pg_gives: &'static str,
     /// What the model is told before a question about the graph.
     pub pg_ask_system: &'static str,
+    /// The page of Project Graph on the parts of the project.
+    pub ar_title: &'static str,
+    /// What that page is, under its title.
+    pub ar_why: &'static str,
+    /// The column of the project as it is.
+    pub ar_today: &'static str,
+    /// The column of the project once the ticked changes are made.
+    pub ar_ticked: &'static str,
+    /// The list of the versions to compare with, when none is chosen.
+    pub ar_compare: &'static str,
+    /// The last commit, among these versions.
+    pub ar_last_commit: &'static str,
+    /// A measure: how many parts there are.
+    pub ar_parts: &'static str,
+    /// A measure: how many pairs of parts are linked.
+    pub ar_links: &'static str,
+    /// A measure: how many groups of parts use each other in a circle.
+    pub ar_circles: &'static str,
+    /// A measure: the share of the files that a change may touch.
+    pub ar_reach: &'static str,
+    /// This share: a number.
+    pub ar_share: &'static str,
+    /// The changes that would make the project simpler: how many.
+    pub ar_changes: &'static str,
+    /// When there are none.
+    pub ar_none: &'static str,
+    /// A change: a part stops using another.
+    pub ar_cut: &'static str,
+    /// Why: the parts of the circle.
+    pub ar_cut_why: &'static str,
+    /// A change: how many files, the part they leave, the one they go to.
+    pub ar_move: &'static str,
+    /// Why: the part they go to, the one they leave.
+    pub ar_move_why: &'static str,
+    /// A link: a file, and the one it uses.
+    pub ar_uses: &'static str,
+    /// What differs, with the version compared.
+    pub ar_since: &'static str,
+    /// How many parts came.
+    pub ar_parts_new: &'static str,
+    /// How many parts went.
+    pub ar_parts_gone: &'static str,
+    /// How many links between parts came.
+    pub ar_links_new: &'static str,
+    /// How many links between parts went.
+    pub ar_links_gone: &'static str,
+    /// When nothing differs.
+    pub ar_same: &'static str,
+    /// A version that Git could not give: its name, what Git says.
+    pub ar_unread: &'static str,
     /// The guide: Project Graph.
     pub gi_graph: &'static str,
     /// Project Memory: its title.

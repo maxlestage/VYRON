@@ -39,6 +39,25 @@ Une étape est reliée aux fichiers par sa commande : `cargo test -p shop` essai
 
 Ce que fait un script n'est pas lu. S'il en sort des fichiers, l'étape est montrée pour le projet entier ; sinon elle ne l'est pas. Un nom de fichier que la CI calcule n'est montré que par sa partie lisible.
 
+## Les parties du projet, et ce qui les rendrait plus simples
+*P9-02, première séance, 29/12/2026. Le code : `architecture.rs`, et la page `project_graph/parts.rs`. Dans un terminal : `cargo run -p vyron-understand --example architecture -- <dossier>`.*
+
+Une partie est un dossier ; en Rust, une crate, ou un module quand il n'y a qu'une crate. Les essais, les exemples et les mesures n'en sont pas : ils utilisent tout. Quatre nombres : les parties, les paires de parties liées, les cercles, et la part moyenne des fichiers qu'un changement peut toucher, de près ou de loin. Un dossier et un dossier qu'il contient ne font pas un cercle : le second est un détail du premier.
+
+Deux propositions, calculées sans IA. Chacune fait baisser un nombre, et aucune n'ajoute de cercle :
+- **déplacer** les fichiers qu'une seule autre partie utilise et qui n'ont plus rien à faire chez eux, quand ils sont tout ce que cette partie y prend. Pas en Rust, ni en Go, ni en C : là, un fichier seul ne dit pas pourquoi il est rangé ainsi ;
+- **couper** le lien le plus mince de chaque cercle qui reste.
+
+| Projet | Fichiers liés en parties | Cercles | Propositions | Temps |
+| --- | --- | --- | --- | --- |
+| VYRON | 61 parties, 171 liens | 0 | 0 | 0,31 s |
+| Un éditeur en TypeScript, 3 000 fichiers lus | 327 parties, 2 446 liens | 11 | 40 liens, 5 déplacements | 0,58 s |
+| npm | 7 parties, 11 liens | 0 | 1 déplacement | 0,01 s |
+
+*Comparer avec…* copie la version choisie dans un dossier temporaire, avec Git seul et sans rien télécharger, la lit, puis efface la copie.
+
+Ce qu'il ne dit pas encore : quel fichier fait plusieurs choses à la fois, et par où passent les données. Au-delà de 3 000 fichiers, le reste du projet n'est pas lu.
+
 ## Comment un lien est décidé
 Chaque nom écrit dans une fonction est rapproché d'une définition, comme son langage le ferait :
 

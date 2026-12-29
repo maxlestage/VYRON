@@ -8,6 +8,7 @@ mod ask;
 mod element;
 mod functions;
 mod making;
+mod parts;
 
 use crate::test_radar::known_tests;
 use egui::{Color32, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, Ui, Vec2, vec2};
@@ -214,6 +215,8 @@ pub struct GraphState {
     pub around: Around,
     /// The question about what is looked at.
     pub question: ask::Question,
+    /// The page on the parts of the project.
+    pub parts: parts::Parts,
     /// What the last reading of the project left out.
     unread: Unread,
 }
@@ -240,6 +243,7 @@ impl Default for GraphState {
             shown: Shown::default(),
             around: Around::default(),
             question: ask::Question::default(),
+            parts: parts::Parts::default(),
             unread: Unread::default(),
         }
     }
@@ -255,7 +259,8 @@ impl GraphState {
     /// functions, their security, or the code of what is chosen.
     pub fn is_busy(&self) -> bool {
         let around = self.around.reading() || self.around.reading_making();
-        self.reading() || self.code_job.is_some() || self.shown.reading() || around
+        let parts = self.parts.reading();
+        self.reading() || self.code_job.is_some() || self.shown.reading() || around || parts
     }
 
     /// Lays out the graph of the files, or of their folders.
@@ -306,6 +311,7 @@ impl GraphState {
         self.code_job = None;
         // What is shown may have changed too.
         self.shown = Shown::default();
+        self.parts.read_again();
         let Some(root) = root else {
             return;
         };
@@ -334,6 +340,7 @@ impl GraphState {
             self.files = Some(graph);
             self.lay_out();
         }
+        self.parts.poll(self.files.as_ref(), host);
         self.around.poll(host);
         if let Some(asked) = &mut self.question.last {
             asked.job.poll();
@@ -397,6 +404,7 @@ impl GraphState {
         self.shown = Shown::default();
         self.around.forget();
         self.question = ask::Question::default();
+        self.parts = parts::Parts::default();
         self.root = None;
         self.files = None;
         self.layout = None;
@@ -508,13 +516,20 @@ fn window(
                 return;
             }
             ui.horizontal(|ui| {
-                if ui.selectable_label(!g.by_folder, t.pg_files).clicked() && g.by_folder {
-                    g.by_folder = false;
-                    relayout = true;
+                let drawn = !g.parts.open;
+                for (by_folder, name) in [(false, t.pg_files), (true, t.pg_folders)] {
+                    let here = drawn && g.by_folder == by_folder;
+                    if ui.selectable_label(here, name).clicked() {
+                        relayout = g.by_folder != by_folder;
+                        g.by_folder = by_folder;
+                        g.parts.open = false;
+                    }
                 }
-                if ui.selectable_label(g.by_folder, t.pg_folders).clicked() && !g.by_folder {
-                    g.by_folder = true;
-                    relayout = true;
+                if ui.selectable_label(g.parts.open, t.ar_title).clicked() {
+                    g.parts.open = true;
+                }
+                if g.parts.open {
+                    return;
                 }
                 if ui.button(t.pg_fit).clicked() {
                     g.fit = true;
@@ -522,6 +537,12 @@ fn window(
                 ui.label(RichText::new(t.pg_help).size(11.5).color(colors.text_muted));
             });
             ui.add_space(4.0);
+            if g.parts.open {
+                if let Some(file) = parts::page(ui, &mut g.parts, t, colors) {
+                    open = Some((file, None));
+                }
+                return;
+            }
             let avail = ui.available_size();
             let side = 300.0_f32.min(avail.x * 0.3);
             ui.horizontal_top(|ui| {
@@ -570,6 +591,7 @@ fn window(
         me.job = None;
         me.code_job = None;
         me.around.stop();
+        me.parts.stop();
         me.wanted = None;
         me.shown = Shown::default();
         closed = true;
