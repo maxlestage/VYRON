@@ -31,6 +31,10 @@ pub enum Wait {
     /// a second more for each 50 KB. The server may
     /// say nothing for a minute at most.
     DownloadOf(u64),
+    /// Sending a file of this many bytes: 20 s to connect, as long as the
+    /// sending needs, as in [`Wait::DownloadOf`], then two minutes for the
+    /// server to say what it made of it.
+    UploadOf(u64),
     /// An answer written as it comes (a model): 10 s to connect, `first`
     /// for it to begin, `whole` for all of it (none: it takes the time it
     /// takes).
@@ -150,6 +154,11 @@ impl Client {
                 .timeout_recv_response(Some(Duration::from_secs(60)))
                 .timeout_per_read(Some(Duration::from_secs(60)))
                 .timeout_recv_body(Some(reading(bytes))),
+            Wait::UploadOf(bytes) => config
+                .timeout_connect(Some(Duration::from_secs(20)))
+                .timeout_send_body(Some(reading(bytes)))
+                .timeout_recv_response(Some(Duration::from_secs(120)))
+                .timeout_recv_body(Some(Duration::from_secs(60))),
             Wait::Stream { first, whole } => config
                 .timeout_connect(Some(Duration::from_secs(10)))
                 .timeout_recv_response(Some(first))

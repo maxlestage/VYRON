@@ -6535,6 +6535,28 @@ pub struct Strings {
     pub nv_page_made: &'static str,
     /// Changelog Writer, the release: the server refused the page.
     pub nv_page_refused: &'static str,
+    /// Changelog Writer, the release: joins a file to the page.
+    pub nv_page_join: &'static str,
+    /// Changelog Writer, the release: leaves this file out of the page.
+    pub nv_page_leave_out: &'static str,
+    /// Changelog Writer, the release: a file that holds keys is not published.
+    pub nv_page_private: &'static str,
+    /// Changelog Writer, the release: nothing to join there.
+    pub nv_page_empty: &'static str,
+    /// Changelog Writer, the release: the person stopped the sending.
+    pub nv_page_stopped: &'static str,
+    /// Changelog Writer, the release: a file, how much of it was sent, how much there is.
+    pub nv_page_sending: &'static str,
+    /// Changelog Writer, the release: a file did not arrive, then why.
+    pub nv_page_not_arrived: &'static str,
+    /// Changelog Writer, the release: the server refuses a file.
+    pub nv_page_file_refused: &'static str,
+    /// Changelog Writer, the release: the server says that a file is too large.
+    pub nv_page_file_big: &'static str,
+    /// Changelog Writer, the release: what stays on the server after a failure.
+    pub nv_page_left: &'static str,
+    /// Changelog Writer, the release: a file cannot be read any more.
+    pub nv_page_no_file: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
     /// The guide on Regex Lab.

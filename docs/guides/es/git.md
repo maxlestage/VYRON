@@ -43,6 +43,7 @@ Un clic en la rama de la barra de estado lista las ramas; escribe un nombre nuev
 - **Confirmar y etiquetar**: el número, las notas en `CHANGELOG.md`, un commit de esos archivos solamente y luego la etiqueta. Tus otros cambios quedan aparte. *Solo cambiar los archivos* se detiene antes de Git.
 - **Enviar**: nada sale sin tu sí. VYRON dice la rama, la etiqueta y adónde van; las dos salen juntas, o ninguna.
 - **La página de la versión**: una vez enviada la etiqueta, *Página de la versión en…* mira lo que hay en GitHub, GitLab, Gitea o Forgejo. Si aún no hay página, VYRON muestra el título, las notas leídas en `CHANGELOG.md`, el proyecto y tu cuenta, y la crea después de tu sí. *Página de v1.2.0…*, junto a la etiqueta elegida, también lleva ahí para una versión ya hecha. Si la etiqueta no está en el servidor, VYRON propone enviarla antes: sin ella, el sitio pondría otra, en el lugar equivocado.
+- **Los archivos de la versión**: *Adjuntar un archivo…*, en el mismo lugar, añade lo que la gente descarga (un paquete, un programa). Un archivo de claves o contraseñas se rechaza. Los archivos salen antes que la página: se muestra con todos, o no se muestra. En GitLab se guardan entre los paquetes del proyecto y la página lleva a ellos. Un espacio o un acento en un nombre se convierte en un punto, como en GitHub.
 
 VYRON se detiene si la etiqueta ya existe, o si uno de esos archivos tiene cambios que aún no has confirmado.
 

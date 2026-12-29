@@ -140,6 +140,7 @@ pub fn forge_text(
         F::Unreachable(W::NotSecure) => fill(t.ac_f_not_https, &[&host]),
         F::Unreachable(W::Proxy) => t.ac_f_proxy.to_owned(),
         F::Unreachable(W::Other) => t.ol_f_network.to_owned(),
+        F::NoFile => t.nv_page_no_file.to_owned(),
         F::NoLog => t.vp_f_no_log.to_owned(),
         F::NotNow => fill(t.vp_f_not_now, &[&host]),
         F::Stopped => t.ol_f_cancelled.to_owned(),

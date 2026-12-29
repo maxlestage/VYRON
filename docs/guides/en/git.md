@@ -43,6 +43,7 @@ A click on the branch in the status bar lists the branches; type a new name to m
 - **Commit and tag**: the number, the notes in `CHANGELOG.md`, a commit of these files alone, then the tag. Your other changes stay apart. *Only change the files* stops before Git.
 - **Send**: nothing leaves without your yes. VYRON says the branch, the tag and where they go; both leave together, or neither.
 - **The page of the release**: once the tag is sent, *Page of the release on…* looks at what there is on GitHub, GitLab, Gitea or Forgejo. If there is no page yet, VYRON shows the title, the notes read in `CHANGELOG.md`, the project and your account, then makes it after your yes. *Page of v1.2.0…*, next to the tag chosen, leads there too for a release made before. If the tag is not on the server, VYRON offers to send it first: without it, the site would put another one, in the wrong place.
+- **The files of the release**: *Join a file…*, at the same place, adds what people download (a package, a program). A file of keys or passwords is refused. The files go before the page: it is shown with all of them, or not at all. On GitLab, they are kept among the packages of the project and the page leads to them. A space or an accent in a name becomes a dot, as on GitHub.
 
 VYRON stops if the tag exists already, or if one of these files has changes you have not committed yet.
 

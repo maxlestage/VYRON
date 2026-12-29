@@ -11,6 +11,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use vyron_forge::releases::{Found, Publisher, Release, Shown, publisher, shown};
 use vyron_forge::{Address, Fault, Kind, Token};
 
+#[path = "releases/files.rs"]
+mod files;
+
+/// Nobody stops it.
+fn on(_: usize, _: u64) -> bool {
+    true
+}
+
 const ALL: [Kind; 3] = [Kind::GitHub, Kind::GitLab, Kind::Gitea];
 
 const RELEASE: Release = Release {
@@ -99,14 +107,22 @@ fn a_page_is_made_once_for_a_tag_that_is_there() {
         assert_eq!(shop.look("v1.3.0"), Ok(nothing), "{kind:?}");
         let page = Some(format!("{}/nora/shop/releases/v1.3.0", server.origin));
         let made = Shown { page };
-        assert_eq!(shop.publish(RELEASE), Ok(made.clone()), "{kind:?}");
+        assert_eq!(
+            shop.publish(RELEASE, &[], &on),
+            Ok(made.clone()),
+            "{kind:?}"
+        );
         let found = Found {
             tag: true,
             release: Some(made),
         };
         assert_eq!(shop.look("v1.3.0"), Ok(found), "{kind:?}");
         // There is one now: nothing more is sent.
-        assert_eq!(shop.publish(RELEASE), Err(Fault::NotNow), "{kind:?}");
+        assert_eq!(
+            shop.publish(RELEASE, &[], &on),
+            Err(Fault::NotNow.into()),
+            "{kind:?}"
+        );
         let seen = server.seen();
         let posts: Vec<&Asked> = seen.iter().filter(|asked| is_a_post(asked)).collect();
         let [post] = posts[..] else {
@@ -146,7 +162,11 @@ fn a_tag_that_the_server_has_not_is_never_asked_for() {
             tag: "v9.0.0",
             ..RELEASE
         };
-        assert_eq!(shop.publish(release), Err(Fault::NotFound), "{kind:?}");
+        assert_eq!(
+            shop.publish(release, &[], &on),
+            Err(Fault::NotFound.into()),
+            "{kind:?}"
+        );
         assert!(!server.seen().iter().any(is_a_post), "{kind:?}");
     }
 }
@@ -177,8 +197,8 @@ fn a_refusal_names_the_right_that_is_missing() {
         };
         let missing = Fault::MissingRight { needs: Some(right) };
         assert_eq!(
-            shop(kind, &server).publish(RELEASE),
-            Err(missing),
+            shop(kind, &server).publish(RELEASE, &[], &on),
+            Err(missing.into()),
             "{kind:?}"
         );
     }
@@ -193,7 +213,7 @@ fn an_early_release_is_said_to_be_one() {
             early: true,
             ..RELEASE
         };
-        shop(kind, &server).publish(early).unwrap();
+        shop(kind, &server).publish(early, &[], &on).unwrap();
         let seen = server.seen();
         let post = seen.iter().find(|asked| is_a_post(asked)).unwrap();
         let body: Value = serde_json::from_str(&post.body).unwrap();
@@ -211,7 +231,7 @@ fn a_page_of_another_server_is_not_given() {
             _ if is_a_post(asked) => Reply::new(201, answer(kind, "https://other.example.com/x")),
             false => Reply::new(404, "{}"),
         });
-        let made = shop(kind, &server).publish(RELEASE);
+        let made = shop(kind, &server).publish(RELEASE, &[], &on);
         assert_eq!(made, Ok(Shown { page: None }), "{kind:?}");
     }
 }

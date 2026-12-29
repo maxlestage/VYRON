@@ -2,14 +2,18 @@
 //!
 //! Read on 2026-12-29: docs.gitlab.com/api/releases (`POST /projects/:id/
 //! releases`, `GET …/releases/:tag_name`) and docs.gitlab.com/api/tags (`GET
-//! /projects/:id/repository/tags/:tag_name`).
+//! /projects/:id/repository/tags/:tag_name`). A page there has links and no
+//! files: they are put first among the packages of the project, as in
+//! docs.gitlab.com/user/packages/generic_packages.
 
-use super::{Found, Publisher, Release, Shown, there, to_be_made};
-use crate::http::{Api, encode};
+use super::files::sent;
+use super::{Failed, File, Found, Publisher, Release, Said, Shown, name_there, there, to_be_made};
+use crate::http::{Api, Way, encode};
 use crate::runs::page;
 use crate::{Address, Fault};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
+use std::io::Read;
 
 const READ: &str = "read_api";
 const WRITE: &str = "api";
@@ -19,6 +23,8 @@ pub(super) struct GitLab {
     address: Address,
     /// `/projects/nora%2Fshop`.
     under: String,
+    /// The name its files are kept under: `shop`.
+    package: String,
 }
 
 #[derive(Deserialize)]
@@ -39,7 +45,32 @@ impl GitLab {
             api,
             address: address.clone(),
             under: format!("/projects/{}", encode(path)),
+            package: name_there(path.rsplit('/').next().unwrap_or(path)),
         }
+    }
+
+    /// Puts a file among the packages of the project, under the version of
+    /// this tag; gives the link that leads to it from the page.
+    fn join(&self, tag: &str, at: usize, file: &File, said: Said) -> Result<Value, Failed> {
+        let name = name_there(file.name);
+        let place = format!(
+            "{}/packages/generic/{}/{}/{}",
+            self.under,
+            encode(&self.package),
+            encode(&name_there(tag)),
+            encode(&name)
+        );
+        let url = self.api.whole(&place);
+        sent(at, file, said, |body| {
+            let body = ("application/octet-stream", body as &mut dyn Read, file.size);
+            self.api.send_file(Way::Put, &url, body, Some(WRITE))
+        })?;
+        Ok(json!({
+            "name": name,
+            "url": url,
+            "direct_asset_path": format!("/{name}"),
+            "link_type": "package",
+        }))
     }
 
     fn read(&self, one: One) -> Shown {
@@ -68,15 +99,29 @@ impl Publisher for GitLab {
         Ok(Found { tag: true, release })
     }
 
-    fn publish(&self, release: Release) -> Result<Shown, Fault> {
+    fn publish(&self, release: Release, files: &[File], said: Said) -> Result<Shown, Failed> {
         to_be_made(self.look(release.tag)?)?;
+        let mut links = Vec::new();
+        for (at, file) in files.iter().enumerate() {
+            let link = self.join(release.tag, at, file, said);
+            links.push(link.map_err(|failed| Failed {
+                left: failed.left || at > 0,
+                ..failed
+            })?);
+        }
         let path = format!("{}/releases", self.under);
         let body = json!({
             "tag_name": release.tag,
             "name": release.name,
             "description": release.notes,
+            "assets": {"links": links},
         });
-        let answer = self.api.make(&path, &body, Some(WRITE))?;
-        Ok(self.read(answer.read()?))
+        let left = !files.is_empty();
+        let failed = |fault: Fault| Failed {
+            left,
+            ..fault.into()
+        };
+        let answer = self.api.make(&path, &body, Some(WRITE)).map_err(failed)?;
+        Ok(self.read(answer.read().map_err(failed)?))
     }
 }

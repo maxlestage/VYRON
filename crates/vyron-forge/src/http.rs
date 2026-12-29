@@ -10,7 +10,7 @@ use std::fmt;
 use std::io::{ErrorKind, Read};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ureq::http::{HeaderMap, HeaderValue, Response};
-use ureq::{Body, RequestBuilder};
+use ureq::{Body, RequestBuilder, SendBody};
 use vyron_net::{Client, Wait};
 
 /// The largest answer read. A page of a hundred projects takes under 1 MB.
@@ -86,6 +86,13 @@ pub(crate) struct Api {
     address: Address,
     account: Option<Signed>,
     headers: &'static [(&'static str, &'static str)],
+}
+
+/// How a file is sent.
+#[derive(Clone, Copy)]
+pub(crate) enum Way {
+    Post,
+    Put,
 }
 
 /// How the requests are signed.
@@ -224,6 +231,79 @@ impl Api {
         let request = self.signed(request, "application/json");
         let request = request.header("Content-Type", "application/json");
         let answer = self.answer(request.send(what.to_string().as_bytes()))?;
+        match answer.status {
+            200 | 201 => Ok(answer),
+            400 | 409 | 422 => Err(Fault::NotNow),
+            _ => self.good(answer, needs).and(Err(Fault::Unreadable)),
+        }
+    }
+
+    /// Asks for what is at `path` to be changed as `what` says.
+    pub(crate) fn change(
+        &self,
+        path: &str,
+        what: &serde_json::Value,
+        needs: Option<&'static str>,
+    ) -> Result<Answer, Fault> {
+        let request = self.agent.patch(format!("{}{path}", self.base));
+        let request = self.signed(request, "application/json");
+        let request = request.header("Content-Type", "application/json");
+        let answer = self.answer(request.send(what.to_string().as_bytes()))?;
+        match answer.status {
+            400 | 409 | 422 => Err(Fault::NotNow),
+            _ => self.good(answer, needs),
+        }
+    }
+
+    /// Asks for what is at `path` to be taken away.
+    pub(crate) fn remove(&self, path: &str, needs: Option<&'static str>) -> Result<(), Fault> {
+        let request = self.agent.delete(format!("{}{path}", self.base));
+        let answer = self.answer(self.signed(request, "application/json").call())?;
+        match answer.status {
+            200..=204 => Ok(()),
+            _ => self.good(answer, needs).map(|_| ()),
+        }
+    }
+
+    /// The address of something under this API.
+    pub(crate) fn whole(&self, path: &str) -> String {
+        format!("{}{path}", self.base)
+    }
+
+    /// Where the server says to send files, when it is a place of its own:
+    /// the same server, or `uploads.` before its name, as GitHub has it. The
+    /// token goes there, and nowhere else.
+    pub(crate) fn takes_files_at(&self, url: &str) -> Option<String> {
+        let url = url.split('{').next().unwrap_or_default();
+        let (origin, host) = (self.address.origin(), self.address.host());
+        let own = [format!("{origin}/"), format!("https://uploads.{host}/")];
+        let is_there = own.iter().any(|place| url.starts_with(place.as_str()));
+        (is_there && !url.contains("..")).then(|| url.to_owned())
+    }
+
+    /// Sends the `size` bytes of `file`, that are `what`, to `url`, that is the address of
+    /// [`Api::whole`] or of [`Api::takes_files_at`]: once, and nothing is
+    /// followed nor tried again.
+    pub(crate) fn send_file(
+        &self,
+        way: Way,
+        url: &str,
+        (what, file, size): (&str, &mut dyn Read, u64),
+        needs: Option<&'static str>,
+    ) -> Result<Answer, Fault> {
+        let agent = Client::new(Wait::UploadOf(size))
+            .no_redirects()
+            .direct(self.address.loopback())
+            .agent();
+        let request = match way {
+            Way::Post => agent.post(url),
+            Way::Put => agent.put(url),
+        };
+        let request = self
+            .signed(request, "application/json")
+            .header("Content-Type", what)
+            .header("Content-Length", size);
+        let answer = self.answer(request.send(SendBody::from_reader(file)))?;
         match answer.status {
             200 | 201 => Ok(answer),
             400 | 409 | 422 => Err(Fault::NotNow),

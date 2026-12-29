@@ -1,6 +1,9 @@
 //! The page of a release on the server of the project: what is there, then,
 //! once the person said yes, the page made with the notes.
 
+mod files;
+
+use self::files::{Joined, Sending};
 use super::release::main;
 use crate::pipeline::follow::{Refused, refused, unreached};
 use egui::{Button, RichText, ScrollArea, TextEdit, Ui};
@@ -41,6 +44,12 @@ pub(super) struct Page {
     state: Option<Said>,
     looking: Option<Task<Said>>,
     making: Option<Task<Said>>,
+    /// What goes with it.
+    files: Vec<Joined>,
+    /// The files on their way.
+    sending: Option<Sending>,
+    /// Why the last file was not joined.
+    left_out: Option<String>,
 }
 
 /// What the person asked for.
@@ -48,6 +57,8 @@ pub(super) enum Asked {
     Look,
     Make,
     Connect,
+    /// Join a file.
+    Join,
 }
 
 /// The server as its address names it: `git.example.com:8443`.
@@ -67,17 +78,28 @@ fn look(server: &Server, tag: &str, t: &'static Strings) -> Said {
     }
 }
 
-fn make(server: &Server, release: Release, t: &'static Strings) -> Said {
+fn make(server: &Server, release: Release, files: &Sending, t: &'static Strings) -> Said {
     let publisher = server.publisher();
     let publisher = publisher.map_err(|why| unreached(why, server, t))?;
-    match publisher.publish(release) {
-        Ok(shown) => Ok(State::Made(shown)),
-        Err(Fault::NotNow) => Err(Refused {
-            text: fill(t.nv_page_refused, &[&place(server)]),
-            sign_in: false,
-        }),
-        Err(fault) => Err(refused(&fault, server, t)),
-    }
+    let there = place(server);
+    files
+        .publish(&*publisher, release)
+        .map(State::Made)
+        .map_err(|failed| {
+            let why = match &failed.fault {
+                Fault::NotNow => Refused {
+                    text: fill(t.nv_page_refused, &[&there]),
+                    sign_in: false,
+                },
+                Fault::Stopped => Refused {
+                    text: t.nv_page_stopped.to_owned(),
+                    sign_in: false,
+                },
+                fault => refused(fault, server, t),
+            };
+            let text = files.failed(&failed, &there, &why.text, t);
+            Refused { text, ..why }
+        })
 }
 
 impl Page {
@@ -105,6 +127,24 @@ impl Page {
             state: None,
             looking: Some(Task::spawn("vyron-release", &host.repaint(), work)),
             making: None,
+            files: Vec::new(),
+            sending: None,
+            left_out: None,
+        }
+    }
+
+    /// The same, with the files of the one before.
+    pub(super) fn with_files_of(mut self, before: Option<Page>) -> Page {
+        self.files = before.map(|page| page.files).unwrap_or_default();
+        self
+    }
+
+    /// Joins the file at `path`, that the person picked.
+    pub(super) fn join(&mut self, path: &Path, t: &Strings) {
+        self.left_out = None;
+        match Joined::new(path, t) {
+            Ok(file) => files::add(&mut self.files, file),
+            Err(why) => self.left_out = Some(why),
         }
     }
 
@@ -139,9 +179,14 @@ impl Page {
                     let there = place(&self.server);
                     (Level::Info, fill(t.nv_page_made, &[&self.tag, &there]))
                 }
-                Err(why) => (Level::Error, why.text.clone()),
+                Err(why) => {
+                    let asked = self.sending.as_ref().is_some_and(Sending::is_stopped);
+                    let level = if asked { Level::Info } else { Level::Error };
+                    (level, why.text.clone())
+                }
             };
             host.run_over(root, Some(told));
+            self.sending = None;
             self.state = Some(said);
         }
     }
@@ -158,6 +203,8 @@ impl Page {
             title => title.to_owned(),
         };
         let (notes, early) = (self.notes.clone(), self.early);
+        let sending = Sending::new(self.files.clone());
+        self.sending = Some(sending.clone());
         let work = move |_: &_| {
             let release = Release {
                 tag: &tag,
@@ -165,7 +212,7 @@ impl Page {
                 notes: &notes,
                 early,
             };
-            make(&server, release, t)
+            make(&server, release, &sending, t)
         };
         self.state = None;
         self.making = Some(Task::spawn("vyron-release", &host.repaint(), work));
@@ -178,6 +225,10 @@ impl Page {
         t: &'static Strings,
         colors: &Palette,
     ) -> Option<Asked> {
+        if let Some(sending) = &self.sending {
+            sending.draw(ui, t, colors);
+            return None;
+        }
         let there = place(&self.server);
         let known = match self.state.as_ref()? {
             Err(why) if why.sign_in => return connect(ui, &why.text, t, colors),
@@ -237,10 +288,23 @@ impl Page {
             ScrollArea::vertical()
                 .id_salt("vyron-release-notes")
                 .auto_shrink([false, true])
-                .max_height((ui.available_height() - 90.0).clamp(60.0, 320.0))
+                .max_height(
+                    (ui.available_height() - 130.0 - 24.0 * self.files.len() as f32)
+                        .clamp(60.0, 320.0),
+                )
                 .show(ui, |ui| {
                     ui.label(RichText::new(&self.notes).monospace().size(12.0));
                 });
+        }
+        ui.add_space(4.0);
+        files::draw(&mut self.files, ui, t, colors);
+        let mut asked = None;
+        let join = format!("{}  {}", icons::ADD, t.nv_page_join);
+        if ui.button(join).clicked() {
+            asked = Some(Asked::Join);
+        }
+        if let Some(why) = &self.left_out {
+            ui.label(RichText::new(why).color(colors.warning));
         }
         ui.add_space(8.0);
         let question = fill(
@@ -249,7 +313,6 @@ impl Page {
         );
         ui.label(RichText::new(question).color(colors.warning));
         ui.add_space(4.0);
-        let mut asked = None;
         ui.horizontal(|ui| {
             if ui.add(main(icons::GLOBE, t.nv_page_yes, colors)).clicked() {
                 asked = Some(Asked::Make);
@@ -293,7 +356,8 @@ pub(super) fn draw(
         return connect(ui, &text, t, colors);
     }
     let mut asked = page.as_mut().and_then(|page| page.draw(ui, t, colors));
-    if page.as_ref().is_some_and(Page::is_shown) {
+    let full = |page: &Page| page.is_shown() || page.sending.is_some();
+    if page.as_ref().is_some_and(full) {
         return asked;
     }
     let free = !page.as_ref().is_some_and(Page::is_waited);

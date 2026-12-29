@@ -253,7 +253,14 @@ impl Release {
                     &[number.as_ref().unwrap_or(&self.tag)],
                 );
                 let page = Page::look(host, server, &self.root, &self.tag, title, early);
-                self.page = Some(page);
+                self.page = Some(page.with_files_of(self.page.take()));
+            }
+            page::Asked::Join => {
+                if let Some(path) = host.pick_file()
+                    && let Some(page) = &mut self.page
+                {
+                    page.join(&path, host.strings());
+                }
             }
             page::Asked::Make => {
                 if let Some(page) = &mut self.page {

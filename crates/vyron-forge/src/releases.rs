@@ -7,12 +7,16 @@
 //! GitHub and Gitea would make the tag themselves, on the last commit of
 //! their branch.
 
+mod files;
 mod github;
 mod gitlab;
 
 use crate::http::{Answer, Api};
 use crate::{Address, Fault, Kind, Token};
+use std::io::{self, Read};
 use std::sync::Arc;
+
+pub use files::name_there;
 
 /// A release to be shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +30,42 @@ pub struct Release<'a> {
     /// Whether it is an early one (`2.0.0-beta.1`): the server does not show
     /// it as the last version. GitLab makes no difference.
     pub early: bool,
+}
+
+/// A file to be joined to the page of a release.
+pub struct File<'a> {
+    /// Its name there: see [`name_there`].
+    pub name: &'a str,
+    /// How many bytes it has.
+    pub size: u64,
+    /// Opens it.
+    pub open: &'a dyn Fn() -> io::Result<Box<dyn Read>>,
+}
+
+/// Told which file is being sent and how many bytes of it left; `false` to
+/// stop.
+pub type Said<'a> = &'a dyn Fn(usize, u64) -> bool;
+
+/// Why there is no page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failed {
+    /// What happened.
+    pub fault: Fault,
+    /// The number of the file being sent then.
+    pub file: Option<usize>,
+    /// Whether something stays on the server, that nobody sees as a release:
+    /// a draft, or files among the packages of the project.
+    pub left: bool,
+}
+
+impl From<Fault> for Failed {
+    fn from(fault: Fault) -> Failed {
+        Failed {
+            fault,
+            file: None,
+            left: false,
+        }
+    }
 }
 
 /// The page of a release.
@@ -55,7 +95,9 @@ pub trait Publisher: Send + Sync {
     /// by itself. It looks first: [`Fault::NotFound`] when the server has not
     /// the tag. [`Fault::NotNow`] when this page cannot be made: there is one
     /// already, most often.
-    fn publish(&self, release: Release) -> Result<Shown, Fault>;
+    ///
+    /// The files go first: the page is seen with all of them, or not at all.
+    fn publish(&self, release: Release, files: &[File], said: Said) -> Result<Shown, Failed>;
 }
 
 /// Whether the releases of a service of this kind have a page.

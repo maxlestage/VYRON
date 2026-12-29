@@ -32,15 +32,34 @@ fn hub() -> Hub {
         let is = |one: &AtomicBool| one.load(Ordering::SeqCst);
         let host = asked.header("host").unwrap();
         let shown = json!({"html_url": format!("http://{host}/nora/shop/releases/v1.3.0")});
-        let end = asked.path.split("/repos/nora/shop").nth(1).unwrap();
+        let mut shown = shown;
+        shown["id"] = json!(7);
+        shown["upload_url"] = json!(format!("http://{host}/up/7/assets{{?name,label}}"));
+        let end = asked.path.split("/repos/nora/shop").nth(1);
+        let end = end.unwrap_or(&asked.path);
         match end {
             "/releases" if asked.head.starts_with("POST ") => {
                 if !is(&all.2) {
                     return Reply::new(403, r#"{"message": "no"}"#);
                 }
-                all.1.store(true, Ordering::SeqCst);
+                let draft = asked.body.contains("\"draft\":true");
+                all.1.store(!draft, Ordering::SeqCst);
                 Reply::new(201, shown.to_string())
             }
+            "/up/7/assets" if asked.value("name").as_deref() == Some("big.zip") => {
+                Reply::new(413, r#"{"message": "too large"}"#)
+            }
+            "/up/7/assets" => {
+                if asked.value("name").as_deref() == Some("slow.zip") {
+                    std::thread::sleep(std::time::Duration::from_millis(800));
+                }
+                Reply::new(201, "{}")
+            }
+            "/releases/7" if asked.head.starts_with("PATCH ") => {
+                all.1.store(true, Ordering::SeqCst);
+                Reply::new(200, shown.to_string())
+            }
+            "/releases/7" => Reply::new(204, ""),
             "" => Reply::new(200, "{}"),
             "/git/ref/tags/v1.3.0" if is(&all.0) => Reply::new(200, "{}"),
             "/releases/tags/v1.3.0" if is(&all.1) => Reply::new(200, shown.to_string()),
@@ -236,4 +255,119 @@ fn a_service_without_such_pages_is_offered_none() {
     stage.draw();
     ends(&mut stage);
     stage.assert_shows(&["with the account nora?"]);
+}
+
+/// Presses the button before the name of a file joined.
+fn leaves_out(stage: &mut Stage<ChangelogState>, name: &str) {
+    let placed = stage.placed();
+    let at = placed.iter().position(|(text, _)| text.starts_with(name));
+    let (icon, place) = &placed[at.unwrap() - 1];
+    assert_eq!(icon, icons::CLOSE);
+    stage.click_at(place.center());
+}
+
+/// Joins this file, picked by the person.
+fn joins(stage: &mut Stage<ChangelogState>, folder: &Folder, name: &str, text: &str) {
+    let path = folder.0.join(name);
+    std::fs::write(&path, text).unwrap();
+    stage.host().picked = Some(path);
+    stage.click("Join a file…");
+    stage.draw();
+}
+
+#[test]
+fn the_files_the_person_joins_are_on_the_page() {
+    let hub = hub();
+    let (_folder, _there, mut stage) = sent(&hub, Some("nora"));
+    let built = Folder::with(&[]);
+    looks(&mut stage);
+    joins(&mut stage, &built, "My shop.zip", "for Linux");
+    joins(&mut stage, &built, "other.zip", "for others");
+    stage.assert_shows(&["My.shop.zip · 9 B", "other.zip · 10 B"]);
+    leaves_out(&mut stage, "other.zip");
+    stage.draw();
+    stage.assert_hides(&["other.zip"]);
+    // Picked once more, it takes its own place.
+    joins(&mut stage, &built, "My shop.zip", "for Linux, again");
+    stage.assert_hides(&["9 B"]);
+    assert!(hub.posts().is_empty());
+    stage.click(&button(icons::GLOBE, "Make the page"));
+    ends(&mut stage);
+    stage.assert_shows(&["The page of v1.3.0 is on 127.0.0.1"]);
+    let posts = hub.posts();
+    let [page, file] = &posts[..] else {
+        panic!("{posts:?}")
+    };
+    assert!(page.path.ends_with("/releases"));
+    assert_eq!(file.value("name").as_deref(), Some("My.shop.zip"));
+    assert_eq!(file.body, "for Linux, again");
+}
+
+/// A release is read by everyone who sees the project.
+#[test]
+fn a_file_of_keys_is_never_joined() {
+    let hub = hub();
+    let (_folder, _there, mut stage) = sent(&hub, Some("nora"));
+    let built = Folder::with(&[]);
+    looks(&mut stage);
+    for name in ["server.key", ".env"] {
+        joins(&mut stage, &built, name, "made up");
+        stage.assert_shows(&[&format!("{name} may hold keys or passwords")]);
+        stage.assert_hides(&["7 B"]);
+    }
+    joins(&mut stage, &built, "none.zip", "");
+    stage.assert_shows(&["none.zip is empty"]);
+    stage.assert_hides(&["may hold keys"]);
+    stage.click(&button(icons::GLOBE, "Make the page"));
+    ends(&mut stage);
+    let posts = hub.posts();
+    let [page] = &posts[..] else {
+        panic!("{posts:?}")
+    };
+    assert!(page.body.contains("\"draft\":false"), "{}", page.body);
+}
+
+#[test]
+fn a_file_that_does_not_arrive_is_named_and_can_be_left_out() {
+    let hub = hub();
+    let (_folder, _there, mut stage) = sent(&hub, Some("nora"));
+    let built = Folder::with(&[]);
+    looks(&mut stage);
+    joins(&mut stage, &built, "small.zip", "small");
+    joins(&mut stage, &built, "big.zip", "big");
+    stage.click(&button(icons::GLOBE, "Make the page"));
+    ends(&mut stage);
+    stage.assert_shows(&[
+        "big.zip did not arrive, and the page was not made.",
+        "too large",
+    ]);
+    // The draft was taken away.
+    stage.assert_hides(&["A draft or files stayed"]);
+    assert!(!hub.page.load(Ordering::SeqCst));
+    looks(&mut stage);
+    // The choice is still there.
+    stage.assert_shows(&["small.zip · 5 B"]);
+    leaves_out(&mut stage, "big.zip");
+    stage.click(&button(icons::GLOBE, "Make the page"));
+    ends(&mut stage);
+    stage.assert_shows(&["The page of v1.3.0 is on 127.0.0.1"]);
+}
+
+/// Stopping is no fault, and shows nothing to anyone.
+#[test]
+fn the_sending_can_be_stopped() {
+    let hub = hub();
+    let (_folder, _there, mut stage) = sent(&hub, Some("nora"));
+    let built = Folder::with(&[]);
+    looks(&mut stage);
+    joins(&mut stage, &built, "slow.zip", "slow");
+    stage.click(&button(icons::GLOBE, "Make the page"));
+    stage.draw();
+    stage.assert_shows(&["Sending slow.zip: "]);
+    stage.click("Stop");
+    ends(&mut stage);
+    stage.assert_shows(&["Sending stopped, as you asked. The page was not made."]);
+    stage.assert_hides(&["did not arrive", "A draft or files stayed"]);
+    assert_eq!(stage.host().said.last().unwrap().0, Level::Info);
+    assert!(!hub.page.load(Ordering::SeqCst));
 }

@@ -42,6 +42,8 @@ pub enum Fault {
     /// The server does not run this once more: it is not over, is being run
     /// again, or is too old.
     NotNow,
+    /// A file to send cannot be read, or changed while it was being sent.
+    NoFile,
     /// The person stopped waiting.
     Stopped,
     /// The server sends to another address. It was not followed.
@@ -100,6 +102,7 @@ impl fmt::Display for Fault {
             Fault::NotFound => f.write_str("the server does not find this"),
             Fault::NoLog => f.write_str("the server has no such log"),
             Fault::NotNow => f.write_str("the server does not run this again"),
+            Fault::NoFile => f.write_str("the file to send cannot be read"),
             Fault::Stopped => f.write_str("it was stopped"),
             Fault::Moved { to: Some(to) } => write!(f, "the server sends to {to}"),
             Fault::Moved { to: None } => f.write_str("the server sends to another address"),

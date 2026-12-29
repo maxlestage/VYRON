@@ -43,6 +43,7 @@ Un clic sur la branche dans la barre d'état liste les branches ; tapez un nouve
 - **Enregistrer et étiqueter** : le numéro, le journal dans `CHANGELOG.md`, un commit de ces seuls fichiers, puis l'étiquette. Vos autres changements restent à part. *Changer seulement les fichiers* s'arrête avant Git.
 - **Envoyer** : rien ne part sans votre oui. VYRON dit la branche, l'étiquette et où elles vont ; les deux partent ensemble, ou aucune.
 - **La page de la version** : une fois l'étiquette envoyée, *Page de la version sur…* regarde ce qu'il y a sur GitHub, GitLab, Gitea ou Forgejo. S'il n'y a pas encore de page, VYRON montre le titre, les notes lues dans `CHANGELOG.md`, le projet et votre compte, puis la crée après votre oui. *Page de v1.2.0…*, à côté de l'étiquette choisie, y mène aussi pour une version déjà faite. Si l'étiquette n'est pas sur le serveur, VYRON propose de l'envoyer d'abord : sans elle, le site en poserait une autre, au mauvais endroit.
+- **Les fichiers de la version** : *Joindre un fichier…*, au même endroit, ajoute ce que les gens téléchargent (un paquet, un programme). Un fichier de clés ou de mots de passe est refusé. Les fichiers partent avant la page : elle est montrée avec tous, ou pas du tout. Sur GitLab, ils sont rangés parmi les paquets du projet et la page y mène. Un espace ou un accent dans un nom devient un point, comme sur GitHub.
 
 VYRON s'arrête si l'étiquette existe déjà, ou si un de ces fichiers a des changements que vous n'avez pas encore enregistrés.
 

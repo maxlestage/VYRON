@@ -22,7 +22,7 @@ use std::path::Path;
 const PAGE: &str = "docs/security/threat-model.md";
 
 /// How many threats the page has. It only goes up.
-const KNOWN: usize = 74;
+const KNOWN: usize = 75;
 
 /// A threat of the page: its number, and the tests that stop it, each with
 /// its crate.
