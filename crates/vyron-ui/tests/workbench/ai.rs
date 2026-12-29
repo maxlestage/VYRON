@@ -1475,6 +1475,77 @@ fn the_agent_that_writes_tests_brings_only_tests_back() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Three agents on one mission, chosen by one click: each starts from what
+/// the one before gave back, and the project changes only once the person
+/// accepts, though the settings say no copy.
+#[test]
+fn several_agents_do_a_mission_one_after_the_other() {
+    let dir = temp("agent-relay");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("shop.py"), "total = 1\n").unwrap();
+    let (endpoint, asked) = script_server_asked(vec![
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Change `shop.py:1` to three.\"}\n```",
+        "```json\n{\"tool\":\"write_file\",\"path\":\"shop.py\",\"content\":\"total = 2\\n\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"The total is changed.\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"again\":true,\"summary\":\"`shop.py:1` says two, not three.\"}\n```",
+        "```json\n{\"tool\":\"write_file\",\"path\":\"shop.py\",\"content\":\"total = 3\\n\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"It is three now.\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"As the plan says.\"}\n```",
+    ]);
+    let mut h = harness(with_a_place(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::AskAgent);
+    settle(&mut h);
+    h.get_by_label("Add an agent after").click();
+    settle(&mut h);
+    h.get_by_label("Advised team").click();
+    settle(&mut h);
+    h.get_by_label_contains("one after the other");
+    h.get_by_label("Take Review away");
+    h.event(Event::Text("Make the total three".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    wait_for(&mut h, "Nothing is written before you accept");
+    settle(&mut h);
+    let file = || std::fs::read_to_string(dir.join("shop.py")).unwrap();
+    assert_eq!(file(), "total = 1\n");
+    for told in [
+        "Change `shop.py:1` to three.",
+        "`shop.py:1` says two, not three.",
+        "Asks for something to be corrected",
+        "It is three now.",
+        "Changes proposed: 1",
+    ] {
+        h.get_by_label_contains(told);
+    }
+    let asked: Vec<String> = asked.lock().unwrap().clone();
+    let asked: Vec<_> = asked.iter().filter(|r| r.starts_with("POST")).collect();
+    let of = |i: usize| asked[i];
+    assert!(of(1).contains("Change `shop.py:1` to three."));
+    assert!(of(4).contains("says two, not three"));
+    h.get_by_label(&format!(
+        "{}  Write what is accepted",
+        vyron_ui::icons::CHECK
+    ))
+    .click_accesskit();
+    until(&mut h, "the total written", |_| file() == "total = 3\n");
+    // The next mission is offered the same agents, and one is taken away.
+    settle(&mut h);
+    let one_line = h.get_by_label("Take Review away").rect().height();
+    assert!(one_line < 30.0, "{one_line}");
+    h.get_by_label("Take Review away").click();
+    settle(&mut h);
+    assert!(h.query_by_label("Take Review away").is_none());
+    h.get_by_label("Take Development away");
+    drop(h);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A mission in a copy: packages installed and tests run beside the project,
 /// that does not change by a byte before the person accepts.
 #[test]

@@ -7461,6 +7461,8 @@ pub struct Strings {
     /// A change refused: nothing written.
     pub agent_refused: &'static str,
     pub agent_not_done: &'static str,
+    /// One agent of several wants the work of another corrected.
+    pub agent_again: &'static str,
     /// Compare models: its title.
     pub mc_title: &'static str,
     /// Compare models: the place of a model.
@@ -7828,6 +7830,8 @@ pub struct Strings {
     pub vd_not_read: &'static str,
     /// The verdict: the files a mission may have forgotten.
     pub vd_usual: &'static str,
+    /// The last agent still asks for something to be corrected.
+    pub vd_to_correct: &'static str,
     /// A review that saw all the changes and names only what is there.
     pub vd_review_whole: &'static str,
     /// A review that did not see all the changes, or names what is not there.
@@ -7995,6 +7999,16 @@ pub struct Strings {
     pub mission_line: &'static str,
     /// What the agent is there for.
     pub mission_agent: &'static str,
+    /// What several agents of one mission do, one after the other.
+    pub mission_relay_hint: &'static str,
+    /// The button that adds an agent after the others.
+    pub mission_add_agent: &'static str,
+    /// Takes an agent away: {} is its name.
+    pub mission_take_away: &'static str,
+    /// The agents advised together.
+    pub mission_team: &'static str,
+    /// What the agents advised together do.
+    pub mission_team_hint: &'static str,
     /// The agent that does whatever is asked.
     pub mission_general: &'static str,
     /// The agent that reviews the changes.

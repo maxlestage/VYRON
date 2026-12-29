@@ -80,6 +80,7 @@ fn main() -> ExitCode {
         lookup: None,
         semantic: None,
         sources: Default::default(),
+        then: Vec::new(),
         reach: Reach {
             level,
             ..Reach::of(specialty)

@@ -110,6 +110,7 @@ impl Bench {
             lookup: None,
             semantic: None,
             sources: Default::default(),
+            then: Vec::new(),
             reach: Reach::at(Autonomy::Act),
             commands: Permit::new(true),
             memory: None,

@@ -1,4 +1,4 @@
-version 2.3
+version 2.4
 Did.text: String
 Did.well: bool
 End::Done 
@@ -16,6 +16,7 @@ Mission.in_copy: bool
 Mission.proved: Option<bool> #[serde(skip_serializing_if="Option::is_none")]
 Mission.specialty: String #[serde(skip_serializing_if="String::is_empty")]
 Mission.spent: Kept
+Mission.then: Vec<String> #[serde(skip_serializing_if="Vec::is_empty")]
 Said.agent: String
 Said.mission: Option<Mission>
 Said.model: String

@@ -1440,6 +1440,8 @@ mod tests {
             copy: None,
             elsewhere: false,
             specialty: Default::default(),
+            then: Vec::new(),
+            now: Default::default(),
             scribe: Default::default(),
             acts: false,
             queued: None,

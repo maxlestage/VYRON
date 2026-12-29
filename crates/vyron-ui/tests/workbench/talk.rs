@@ -180,6 +180,51 @@ fn a_mission_is_resumed_by_the_same_agent() {
     let _ = (std::fs::remove_dir_all(dir), std::fs::remove_dir_all(data));
 }
 
+/// Several agents were at work: they all start again, from the first one,
+/// for what they did went away with their copy.
+#[test]
+fn a_mission_of_several_agents_is_resumed_by_all() {
+    let (data, dir) = (temp("talk-data"), project("talk-relay"));
+    let plan = "```json\n{\"tool\":\"finish\",\"summary\":\"Say one, then two.\"}\n```";
+    let endpoint = script_server(vec![
+        plan,
+        "```json\n{\"tool\":\"run\",\"command\":\"echo one\"}\n```",
+    ]);
+    let mut h = launch(&data, &dir, &endpoint);
+    h.state_mut().run(CommandId::AskAgent);
+    settle(&mut h);
+    h.get_by_label("Add an agent after").click();
+    settle(&mut h);
+    h.get_by_label("Advised team").click();
+    settle(&mut h);
+    h.event(egui::Event::Text("Say one".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    wait_for(&mut h, "The agent wants to run this command");
+    wait_for_disk(&mut h, &data, |kept| {
+        let told = |text: &str| text.contains("interrupted") && text.contains("\"then\"");
+        kept.iter().any(|(_, text)| told(text))
+    });
+    drop(h);
+    let done = "```json\n{\"tool\":\"finish\",\"summary\":\"All said.\"}\n```";
+    let (endpoint, seen) = script_server_asked(vec![plan, done, done]);
+    let mut h = launch(&data, &dir, &endpoint);
+    wait_for(&mut h, "This mission was interrupted");
+    settle(&mut h);
+    h.get_by_label("Resume").click();
+    until(&mut h, "all of them", |_| {
+        let seen = seen.lock().unwrap();
+        seen.iter().filter(|text| text.starts_with("POST")).count() == 3
+    });
+    let seen = seen.lock().unwrap();
+    let asked: Vec<_> = seen.iter().filter(|r| r.starts_with("POST")).collect();
+    assert!(asked[0].contains("You are number 1 of 3"));
+    assert!(asked[0].contains("Do the task again from its start"));
+    assert!(asked[1].contains("Say one, then two."));
+    drop(h);
+    let _ = (std::fs::remove_dir_all(dir), std::fs::remove_dir_all(data));
+}
+
 /// Given up, a mission is not offered again.
 #[test]
 fn a_mission_given_up_is_not_offered_again() {

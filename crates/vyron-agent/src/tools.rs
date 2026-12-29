@@ -26,7 +26,7 @@ use crate::behind::{Behind, Start};
 use crate::claims::{Claim, Queue, Taken};
 use crate::door::Part;
 use crate::lookup::{self, Ask, Lookup, Place};
-use crate::rule::{Backup, InMission, Kind, Reach, Wish};
+use crate::rule::{Backup, InMission, Kind, Reach, Specialty, Wish};
 use crate::semantic::{self, Semantic};
 use crate::speed::{self, Moved, Times};
 use crate::verdict::{Given, Unchecked, Verdict, Where, Witness};
@@ -270,6 +270,12 @@ pub struct Workspace {
     alerts: work::Alerted,
     /// The files whose place in the project was looked at.
     placed: std::collections::BTreeSet<String>,
+    /// The agents that do the mission one after the other, when there are
+    /// several.
+    legs: Vec<Reach>,
+    /// The one the mission is judged by, when it is not the last, and whether
+    /// the last asks for something to be corrected.
+    judged: Option<(Specialty, bool)>,
 }
 
 /// What a tool says when it may not start anything.
@@ -315,6 +321,8 @@ impl Workspace {
             reviewed: Default::default(),
             alerts: Default::default(),
             placed: Default::default(),
+            legs: Vec::new(),
+            judged: None,
         }
     }
 
@@ -703,7 +711,11 @@ impl Workspace {
             Where::Project
         };
         let mut verdict = crate::verdict::of(&self.root, at, changes, &self.seen);
-        verdict.given = self.given_back(changes, said, cancel);
+        let (judged, again) = self.judged.unwrap_or((self.reach.specialty, false));
+        verdict.given = self.given_back(judged, changes, said, cancel);
+        if again {
+            verdict.unchecked.push(Unchecked::ToCorrect);
+        }
         if let Some(Given::Tests(_)) = verdict.given {
             verdict.expects_new_tests();
         }
@@ -735,6 +747,52 @@ impl Workspace {
                 .collect()
         });
         self.reach = reach;
+    }
+
+    /// The agents that do the mission one after the other.
+    pub(crate) fn set_legs(&mut self, legs: Vec<Reach>) {
+        self.legs = legs;
+    }
+
+    /// Another agent of the mission starts. It finds what those before it
+    /// wrote: in the copy, or among what is proposed.
+    pub(crate) fn hand_to(&mut self, reach: Reach) {
+        let proposed = self.staged.take();
+        self.set_reach(reach);
+        self.staged = match self.is_copy() {
+            true => None,
+            false => proposed.or(self.staged.take()),
+        };
+        self.reviewed = Default::default();
+        self.alerts = Default::default();
+    }
+
+    /// What the agents of the mission changed so far. Blocks: in a copy, all
+    /// its files are looked at.
+    pub(crate) fn so_far(&self) -> Vec<Change> {
+        let Some(keeper) = &self.keeper else {
+            return self.changes();
+        };
+        let keeper = keeper.lock().unwrap_or_else(|e| e.into_inner());
+        let mut changes = keeper.bring_back().0;
+        changes.retain(|change| self.comes_back(&change.path));
+        changes
+    }
+
+    /// What the tests prove so far of these changes.
+    pub(crate) fn proof(&self, changes: &[Change]) -> crate::verdict::Proof {
+        self.seen.proof(!changes.is_empty())
+    }
+
+    /// What VYRON saw of the work of the agent that just ended.
+    pub(crate) fn handed(&self, said: &str, cancel: &AtomicBool) -> Option<Given> {
+        self.given_back(self.reach.specialty, &self.so_far(), Some(said), cancel)
+    }
+
+    /// The mission is judged by the work of this agent; `again` when the last
+    /// one asks for something to be corrected.
+    pub(crate) fn judge(&mut self, specialty: Specialty, again: bool) {
+        self.judged = Some((specialty, again));
     }
 
     /// Whether the person gave the mission the folder of a file: where it is,
@@ -783,7 +841,11 @@ impl Workspace {
             kind: self.kind(rel),
         };
         let wish = Wish::Write(crate::rule::here(), Backup::Reviewed);
-        crate::rule::kept_from(&self.reach, file, &wish).is_ok()
+        let may = |reach: &Reach| crate::rule::kept_from(reach, file, &wish).is_ok();
+        match &self.legs[..] {
+            [] => may(&self.reach),
+            legs => legs.iter().any(may),
+        }
     }
 
     /// Whether the mission lets a file be changed, or deleted. Else, what the

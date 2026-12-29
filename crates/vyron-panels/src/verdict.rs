@@ -118,6 +118,7 @@ fn unchecked(what: &Unchecked, t: &Strings) -> String {
         Unchecked::CommandsAfter(n) => fill(t.vd_commands_after, &[n]),
         Unchecked::ByCommands(n) => fill(t.vd_by_commands, &[n]),
         Unchecked::NotRead(files) => fill(t.vd_not_read, &[&names(files)]),
+        Unchecked::ToCorrect => t.vd_to_correct.to_owned(),
         Unchecked::Usual(files) => fill(t.vd_usual, &[&names(files)]),
     }
 }
@@ -163,7 +164,7 @@ fn of_release(release: &Release, t: &Strings) -> Vec<Option<String>> {
 }
 
 /// What came of an agent that has one work, a sentence each.
-fn of_its_work(given: &Given, t: &Strings) -> Vec<String> {
+pub(crate) fn of_its_work(given: &Given, t: &Strings) -> Vec<String> {
     let count = |text: &str, all: &[String]| {
         (!all.is_empty()).then(|| fill(text, &[&all.len(), &names(all)]))
     };

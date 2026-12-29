@@ -180,9 +180,10 @@ impl Workbench {
         });
         let sources = self.fact_sources(&task_root);
         let specialty = self.ai.assistant.specialty;
+        let then = self.ai.assistant.then.clone();
         let chosen = vyron_panels::mission::autonomy(&self.config.settings.ai);
         let reach = Reach {
-            level: chosen.min(specialty.most()),
+            level: chosen.min(vyron_agent::relay::most(specialty, &then)),
             folders: self.state.agent_folders(&root).to_vec(),
             specialty,
         };
@@ -205,8 +206,9 @@ impl Workbench {
             Keeper::new(p.copies.clone(), &root, &shown)
         });
         let kept = copies.clone();
-        // Two solutions are compared before anything is written.
-        let compared = self.ai.assistant.other.is_some();
+        // Two solutions are compared before anything is written, and what
+        // several agents do one after the other is accepted at the end.
+        let compared = self.ai.assistant.other.is_some() || !then.is_empty();
         // What one that writes tests changes beside them stays in its copy.
         let compared = compared || specialty == Specialty::Tests;
         // Beside others, it does not write under them.
@@ -233,6 +235,7 @@ impl Workbench {
         let scribe = self.ai_scribe(Some(&root), Who::Agent);
         ai_journal::given(&scribe, &request, &self.ai_journal_model(&provider));
         noted::sent_to(&scribe, &sent, &model);
+        let next = then.clone();
         let updates = Work::spawn("vyron-agent", &self.repaint, move |w| {
             let project = task_root.clone();
             let send = |u: Update| w.send(News::of(u, &project, in_copy));
@@ -256,6 +259,7 @@ impl Workbench {
                 semantic: semantic.map(|made| made()),
                 sources: sources(),
                 reach,
+                then: next,
                 commands,
                 memory,
                 copies: kept,
@@ -298,6 +302,8 @@ impl Workbench {
             copy: aside.then(InCopy::default),
             elsewhere: there,
             specialty,
+            then,
+            now: specialty,
             scribe,
             acts,
             queued: None,
@@ -502,6 +508,7 @@ fn agent_updates(
                 run.copies.rest();
                 if let Outcome::Done(summary) = &outcome {
                     turn.text = summary.clone();
+                    Step::answered(&mut run.steps, summary);
                 }
                 noted::ended(&run.scribe, &outcome, run.verdict.as_ref());
                 run.files = files;
@@ -521,6 +528,12 @@ fn agent_updates(
             }
             Update::Thinking(piece) => run.thinking.push_str(&piece),
             Update::Said(text) => run.steps.push(Step::Said(text)),
+            Update::Turn(who) => {
+                run.now = who;
+                run.thinking.clear();
+                run.steps.push(Step::Turn(who));
+            }
+            Update::Handed(handed) => run.steps.push(Step::Handed(handed)),
             Update::Act(act) => {
                 if let vyron_agent::Act::Read(path, _) = &act {
                     read_private(&mut turn.private, run.root.join(path));
@@ -659,6 +672,8 @@ mod tests {
             copy: None,
             elsewhere: false,
             specialty: Default::default(),
+            then: Vec::new(),
+            now: Default::default(),
             scribe: Default::default(),
             acts: false,
             queued: None,

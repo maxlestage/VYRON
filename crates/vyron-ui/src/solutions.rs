@@ -67,6 +67,7 @@ impl Workbench {
         let id = *turns[place].solution.get_or_insert(next);
         if let Some(run) = &self.ai.assistant.turns[place].run {
             self.ai.assistant.specialty = run.specialty;
+            self.ai.assistant.then = run.then.clone();
         }
         self.ai.assistant.other = Some(id);
         self.ai.assistant.to_end = true;

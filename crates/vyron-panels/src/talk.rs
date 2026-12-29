@@ -88,6 +88,9 @@ pub struct Mission {
     /// does whatever is asked.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub specialty: String,
+    /// What those after it were there for, in their order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub then: Vec<String>,
 }
 
 /// An action, as the person read it.
@@ -215,6 +218,7 @@ impl Mission {
                 Specialty::General => String::new(),
                 specialty => specialty.id().to_owned(),
             },
+            then: run.then.iter().map(|each| each.id().to_owned()).collect(),
         }
     }
 
@@ -507,6 +511,7 @@ mod tests {
             in_copy: false,
             proved: Some(false),
             specialty: String::new(),
+            then: Vec::new(),
         }
     }
 
@@ -557,6 +562,7 @@ mod tests {
         let old: Mission = serde_json::from_str(&old).unwrap();
         assert_eq!(old.proved, None);
         assert!(!kept.contains("specialty"), "as an older VYRON writes it");
+        assert!(!kept.contains("then"));
         let shown = |mission: Mission| {
             let past = Past {
                 mission: Some(mission),

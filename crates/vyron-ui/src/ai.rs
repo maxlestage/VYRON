@@ -20,12 +20,12 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
-use vyron_agent::Autonomy;
 use vyron_agent::cited;
 use vyron_agent::context::{self, Piece, Sent, Why};
 use vyron_agent::door::{self, Back, Part, Question};
 use vyron_agent::index::Index;
 use vyron_agent::verdict::Given;
+use vyron_agent::{Autonomy, Specialty};
 use vyron_ai::{CATALOG, Event, Level, Message, Price, Provider, Role};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -1534,7 +1534,8 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                             agent = true;
                         }
                         // The one that only reads has no level to choose.
-                        let goes = wb.ai.assistant.specialty.most();
+                        let assistant = &wb.ai.assistant;
+                        let goes = vyron_agent::relay::most(assistant.specialty, &assistant.then);
                         if on && external.is_none() && goes == Autonomy::Act {
                             let now = mission::autonomy(&wb.config.settings.ai);
                             let first = now != Autonomy::Act;
@@ -1574,6 +1575,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                     let about = Mission {
                         objective: &wb.ai.assistant.input,
                         specialty: wb.ai.assistant.specialty,
+                        then: &wb.ai.assistant.then,
                         autonomy: mission::autonomy(ai),
                         in_copy: ai.agent_copy,
                         walled: wb.app.wall.is_some(),
@@ -1596,7 +1598,23 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             let assistant = &mut wb.ai.assistant;
             assistant.specialty = specialty;
             assistant.focus = true;
-            mission::suggest(&mut assistant.input, specialty, t);
+            if assistant.then.is_empty() {
+                mission::suggest(&mut assistant.input, specialty, t);
+            }
+            caret_to_end(ui, id, &assistant.input);
+        }
+        Some(mission::Change::Team(team)) => {
+            let assistant = &mut wb.ai.assistant;
+            if let Some((first, then)) = team.split_first() {
+                (assistant.specialty, assistant.then) = (*first, then.to_vec());
+            }
+            assistant.focus = true;
+            // The request of one agent is not that of several.
+            let whose = match assistant.then.is_empty() {
+                true => assistant.specialty,
+                false => Specialty::General,
+            };
+            mission::suggest(&mut assistant.input, whose, t);
             caret_to_end(ui, id, &assistant.input);
         }
         Some(mission::Change::Level(level)) => {

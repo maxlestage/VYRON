@@ -12,7 +12,7 @@
 | 2. Elle propose | la même chose, et préparer des changements | écrire sur le disque, lancer un programme |
 | 3. Elle agit | changer les fichiers des dossiers que vous lui donnez | changer un fichier ailleurs |
 | 4. Elle travaille seule | — | pas encore ouvert : il lui faut un vrai mur autour de sa copie. Il est là sous Linux et macOS ([le mur](../security/sandboxing.md)) ; Windows : P2-12 |
-| 5. Plusieurs agents | — | pas encore ouvert : VYRON ne partage pas une mission seul. Vous pouvez déjà en confier plusieurs à la fois, chacune à son niveau : [plusieurs agents en même temps](multi-agent-system.md) |
+| 5. Plusieurs agents | — | pas encore ouvert : VYRON ne partage pas une mission seul. Vous pouvez déjà en confier plusieurs à la fois, chacune à son niveau, ou en faire passer une d'un agent au suivant, dans l'ordre que vous choisissez : [plusieurs agents](multi-agent-system.md) |
 
 Au niveau 3, une commande, un fichier privé et un fichier qui exécute du code demandent encore votre accord, un par un.
 

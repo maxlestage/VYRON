@@ -76,12 +76,13 @@ impl Workspace {
     /// answer.
     pub(super) fn given_back(
         &self,
+        specialty: Specialty,
         changes: &[Change],
         said: Option<&str>,
         cancel: &AtomicBool,
     ) -> Option<Given> {
         let said = said.unwrap_or_default();
-        Some(match self.reach.specialty {
+        Some(match specialty {
             Specialty::General => return None,
             Specialty::Developer | Specialty::Tests => Given::Tests(self.seen.new_tests()),
             Specialty::Debug => Given::Repair(self.seen.repair()),

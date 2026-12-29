@@ -24,7 +24,7 @@
 | `api-keys` | 1.0 | Les clés des fournisseurs, quand le trousseau du système manque | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `refused-folders` | 1.0 | `refused.json`, les dossiers à qui vous avez dit non : une liste de chemins | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `unsaved-texts` | 1.0 | Vos textes non enregistrés, retrouvés après une fermeture | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
-| `conversations` | 2.3 | `conversations/`, la conversation de chaque projet avec l'assistant | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
+| `conversations` | 2.4 | `conversations/`, la conversation de chaque projet avec l'assistant | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `debug-arguments` | 1.0 | Les arguments de vos programmes à déboguer | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `known-projects` | 1.0 | `projects.json`, l'identité de chaque projet | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `kept-copies` | 1.0 | Les copies d'avant de ce que l'agent change | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
@@ -157,3 +157,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `project-workflows` | 1.8 | 29/12/2026 | `target`, `address` et `back` d'un enchaînement (P8-06, P8-07). `FORMAT` reste à 1, pour la même raison |
 | `deliveries` | 1.0 | 29/12/2026 | Première version : un fichier par projet, cinq cents déploiements au plus (P8-06) |
 | `settings` | 1.11 | 29/12/2026 | Vos commandes, `commands`, facultatif : leur nom, leur raccourci, et leurs étapes l'une après l'autre (P9-05). Seulement dans vos réglages : un projet n'en apporte pas |
+| `conversations` | 2.4 | 29/12/2026 | `then` : les rôles des agents qui continuaient une mission, dans leur ordre (P9-01) ; un VYRON plus ancien l'ignore |

@@ -5,8 +5,8 @@
 use super::{READ_CHARS, Workspace, show};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use vyron_git::Repo;
 use vyron_git::change::{ChangeSet, Side};
+use vyron_git::{DiffLine, Hunk, Repo, diff_lines, unified};
 
 /// The longest line shown: past it, the line of a file nobody writes by hand.
 const LONGEST: usize = 2_000;
@@ -20,6 +20,16 @@ pub(crate) enum Which {
     Uncommitted,
     /// The commits of the branch, since it left the main one.
     Branch,
+    /// What the agents before this one did in the same mission.
+    Mission,
+}
+
+/// Where the lines of the changes come from.
+enum Lines {
+    /// From Git, between two commits.
+    Git(Repo, ChangeSet),
+    /// Those of each file, that no commit has.
+    Mission(BTreeMap<String, Vec<String>>),
 }
 
 /// A file that changed.
@@ -126,11 +136,14 @@ impl Workspace {
 
     /// The files of these changes that are in the project, and the two
     /// commits they are between.
-    fn changed(&self, which: Which) -> Result<(Repo, ChangeSet, Vec<Changed>), String> {
+    fn changed(&self, which: Which) -> Result<(Lines, Vec<Changed>), String> {
+        if which == Which::Mission {
+            return Ok(self.of_the_mission());
+        }
         let root = self.reviewed_root();
         let repo = Repo::discover(root).ok_or("The project has no history in Git: nothing says what changed. Read the files the request is about.")?;
         let set = match which {
-            Which::Uncommitted => repo.next_commit(false),
+            Which::Uncommitted | Which::Mission => repo.next_commit(false),
             Which::Branch => match repo.fork() {
                 Some(fork) => repo.since_fork(&fork),
                 None => return Err("This branch has no commit of its own.".into()),
@@ -157,14 +170,67 @@ impl Workspace {
             })
         });
         let files = files.collect();
-        Ok((repo, set, files))
+        Ok((Lines::Git(repo, set), files))
+    }
+
+    /// What the agents before this one changed, against the project as the
+    /// person has it.
+    fn of_the_mission(&self) -> (Lines, Vec<Changed>) {
+        let mut lines = BTreeMap::new();
+        let mut files = Vec::new();
+        for change in self.so_far() {
+            let (before, after) = crate::review::texts(&change);
+            let (before, after): (Vec<_>, Vec<_>) =
+                (before.lines().collect(), after.lines().collect());
+            let hunks = diff_lines(&before, &after);
+            let sum = |side: fn(&Hunk) -> usize| hunks.iter().map(side).sum();
+            let each = unified(&hunks, before.len(), after.len(), 5);
+            let each = each.into_iter().map(|line| match line {
+                DiffLine::Same(_, i) => format!(" {}", after[i]),
+                DiffLine::Removed(i) => format!("-{}", before[i]),
+                DiffLine::Added(i) => format!("+{}", after[i]),
+                DiffLine::Skipped(n) => format!("@@ {n} lines alike @@"),
+            });
+            let told: Vec<String> = match each.collect::<Vec<_>>() {
+                // An image, or only the ends of the lines.
+                none if none.is_empty() => vec!["(no line of text to show)".into()],
+                told => told,
+            };
+            lines.insert(change.path.clone(), told);
+            files.push(Changed {
+                added: sum(|h| h.new.len()),
+                removed: sum(|h| h.old.len()),
+                new: change.made(),
+                names: vec![change.path.clone()],
+                path: change.path,
+            });
+        }
+        (Lines::Mission(lines), files)
+    }
+
+    /// The changes a review is about, unless it asks for others: those of the
+    /// mission, when an agent before it made some.
+    pub(crate) fn reviewed_first(&self) -> Which {
+        match self.legs.is_empty() || self.so_far().is_empty() {
+            true => Which::Uncommitted,
+            false => Which::Mission,
+        }
     }
 
     /// The lines that changed in a file, as the model may read them.
-    fn lines_changed(&self, repo: &Repo, set: &ChangeSet, file: &Changed) -> Vec<String> {
+    fn lines_changed(&self, lines: &Lines, file: &Changed) -> Vec<String> {
         if !crate::rule::may_read(self.is_private(&file.path)) {
             return vec!["(a private file: its lines are left out)".into()];
         }
+        let (repo, set) = match lines {
+            Lines::Git(repo, set) => (repo, set),
+            Lines::Mission(each) => {
+                let text = each
+                    .get(&file.path)
+                    .map_or_else(String::new, |l| l.join("\n"));
+                return self.hidden_lines(&text, 0, usize::MAX);
+            }
+        };
         if file.new {
             let read = self.resolve(&file.path);
             // What a link leads to did not change with it.
@@ -203,9 +269,13 @@ impl Workspace {
     /// else those of the branch.
     pub(crate) fn under_review(&mut self) -> String {
         let mut last = String::new();
-        for which in [Which::Uncommitted, Which::Branch] {
+        let all = match self.reviewed_first() {
+            Which::Mission => &[Which::Mission][..],
+            _ => &[Which::Uncommitted, Which::Branch],
+        };
+        for which in all.iter().copied() {
             match self.changed(which) {
-                Ok((.., files)) if !files.is_empty() => {
+                Ok((_, files)) if !files.is_empty() => {
                     self.reviewed.of(which, &files);
                     return self.changes_told(which, &files);
                 }
@@ -221,6 +291,7 @@ impl Workspace {
         let since = match which {
             Which::Uncommitted => "Changed since the last commit",
             Which::Branch => "Changed by the commits of this branch",
+            Which::Mission => "Changed by the agents before you, against the project",
         };
         let mut text = format!("{since}, files: {}\n", files.len());
         for file in files.iter().take(NAMED) {
@@ -241,7 +312,7 @@ impl Workspace {
         which: Which,
         start: Option<usize>,
     ) -> Result<String, String> {
-        let (repo, set, files) = self.changed(which)?;
+        let (from, files) = self.changed(which)?;
         self.reviewed.of(which, &files);
         if files.is_empty() {
             return Ok("Nothing changed there.".into());
@@ -251,7 +322,7 @@ impl Workspace {
             let Some(file) = files.iter().find(|file| file.path == rel) else {
                 return Err(format!("{} did not change", show(&rel)));
             };
-            let lines = self.lines_changed(&repo, &set, file);
+            let lines = self.lines_changed(&from, file);
             let start = start.unwrap_or(1).clamp(1, lines.len().max(1)) - 1;
             let page = page(&lines, start, READ_CHARS);
             if page.whole {
@@ -279,7 +350,7 @@ impl Workspace {
                 left.push(show(&file.path));
                 continue;
             }
-            let lines = self.lines_changed(&repo, &set, file);
+            let lines = self.lines_changed(&from, file);
             let page = page(&lines, 0, room);
             if page.end < lines.len() || page.text.len() > room {
                 left.push(show(&file.path));

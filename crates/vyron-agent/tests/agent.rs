@@ -17,6 +17,8 @@ mod keys;
 mod levels;
 #[path = "agent/mission.rs"]
 mod mission;
+#[path = "agent/relay.rs"]
+mod relay;
 #[path = "agent/specialists.rs"]
 mod specialists;
 #[path = "agent/table.rs"]
@@ -159,6 +161,7 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         lookup: None,
         semantic: None,
         sources: Default::default(),
+        then: Vec::new(),
         reach: Reach::at(Autonomy::Act),
         commands: Permit::new(true),
         memory: None,
@@ -855,6 +858,7 @@ fn a_protected_file_is_left_as_it_is() {
             "```json\n{\"tool\":\"finish\",\"summary\":\"src/lib.rs is read-only.\"}\n```",
         ]);
         let task = Task {
+            then: Vec::new(),
             reach: Reach::at(if review {
                 Autonomy::Propose
             } else {

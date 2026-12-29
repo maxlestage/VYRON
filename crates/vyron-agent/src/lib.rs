@@ -25,6 +25,7 @@ pub mod permit;
 mod private_run;
 pub mod proof;
 pub mod protocol;
+pub mod relay;
 pub mod review;
 mod rule;
 pub mod semantic;
@@ -39,6 +40,7 @@ pub use before_run::Copying;
 pub use mission::{Budget, Limit, Spent};
 pub use permit::Permit;
 pub use protocol::{Call, parse, words};
+pub use relay::Handed;
 pub use rule::{Autonomy, Reach, Specialty};
 pub use tools::{Change, NotReverted, OnDisk, Planned, Proposed, Workspace, counts, revert};
 pub use vyron_filesystem::is_private;
@@ -48,6 +50,7 @@ use before_run::{Accepted, Asked, allowed};
 use behind::Behind;
 use claims::{Claim, Queue};
 use mission::{Meter, Person};
+use relay::{Next, Relay};
 use rule::{Backup, Target, Wish};
 use servers::{Server, Servers};
 use std::collections::BTreeSet;
@@ -115,6 +118,10 @@ pub struct Task {
     pub sources: vyron_understand::brief::Sources,
     /// How far it goes by itself, and in which folders.
     pub reach: Reach,
+    /// The agents that go on after the one of [`Task::reach`], in this order,
+    /// [`relay::MOST`] in all: each starts from what those before gave back.
+    /// With [`Task::copy`], or they only propose.
+    pub then: Vec<Specialty>,
     /// Whether commands may run, once the person allows each. Not in a folder
     /// they do not trust yet: even its tests are its code.
     pub commands: Permit,
@@ -268,6 +275,10 @@ pub enum Update {
     Back(Box<aside::Back>),
     /// What went with the request, of [`Task::beside`].
     Sent(Vec<context::Sent>),
+    /// An agent of a mission that has several starts: which one.
+    Turn(Specialty),
+    /// It gave its work back.
+    Handed(Box<Handed>),
     /// A new step starts.
     Step(usize),
     /// What it spent so far, and what it may.
@@ -350,7 +361,7 @@ pub enum Update {
 }
 
 /// What the model is told of its work.
-fn system(task: &Task, semantic: bool, ws: &Workspace, servers: &str) -> String {
+fn system(task: &Task, others: bool, semantic: bool, ws: &Workspace, servers: &str) -> String {
     let specialty = task.reach.specialty;
     let level = task.reach.level;
     let acts = level == Autonomy::Act;
@@ -361,7 +372,7 @@ fn system(task: &Task, semantic: bool, ws: &Workspace, servers: &str) -> String 
         false => (std::env::consts::OS, "sh"),
     };
     format!(
-        r#"You are the agent of VYRON, a code editor. You work alone in the project of the person to do what they ask, one action at a time, with the tools below.{work}
+        r#"You are the agent of VYRON, a code editor. You work {alone}in the project of the person to do what they ask, one action at a time, with the tools below.{work}
 
 Each reply: one short sentence on what you do next, then exactly ONE action, as a JSON object in a ```json block. You then receive its result, and reply with the next action.
 
@@ -391,6 +402,7 @@ Rules:
         } else {
             ""
         },
+        alone = if others { "" } else { "alone " },
         work = match specialty {
             Specialty::General => "",
             Specialty::Architect => ARCHITECT,
@@ -425,6 +437,8 @@ Rules:
         },
         after = if level == Autonomy::Advise {
             "- This mission only reads and advises: nothing here changes a file or runs a command. When you know enough, answer with finish: what you found, and what you would change, file by file. Never say that you changed something.\n"
+        } else if level == Autonomy::Propose && ws.is_copy() {
+            "- No command runs here: finish once your changes are made.\n"
         } else if level == Autonomy::Propose {
             "- The person reviews your changes before they are written: they are proposed, not on the disk yet. read_file shows them; search, symbols and the tools of the project see the files as they are on the disk. No command runs: finish once the changes are proposed.\n"
         } else if !task.commands.may_run() {
@@ -527,7 +541,7 @@ const WALLED: &str = "- Commands and tests run behind a wall. They write only in
 
 /// What the model is told to do: the project, what its agent starts from, the
 /// request.
-fn brief(task: &Task, ws: &Workspace, start: &str, beside: &str) -> String {
+fn brief(task: &Task, ws: &Workspace, start: &str, beside: &str, others: &str) -> String {
     let name = task
         .root
         .file_name()
@@ -555,6 +569,7 @@ fn brief(task: &Task, ws: &Workspace, start: &str, beside: &str) -> String {
         ));
     }
     text.push_str(beside);
+    text.push_str(others);
     text.push_str("Request:\n");
     text.push_str(&task.request);
     text
@@ -638,8 +653,14 @@ pub fn run(
     answers: &Receiver<Approval>,
     mut send: impl FnMut(Update),
 ) {
-    task.reach = task.reach.kept_to_its_work(task.copy.is_some());
-    let acts = task.reach.level == Autonomy::Act;
+    let legs = relay::legs(
+        &task.reach,
+        &std::mem::take(&mut task.then),
+        task.copy.is_some(),
+    );
+    let relay = Relay::new(legs);
+    let acts = relay.acts();
+    task.reach = relay.now().clone();
     let claim = task.among.take().map(|(claim, most)| (claim, most.max(1)));
     if let Some((claim, most)) = &claim {
         // What it does shows at once in the project, its commands too: the
@@ -671,7 +692,7 @@ pub fn run(
         ws.set_copies(task.copies.clone());
         ws.set_history(task.history.clone());
         ws.set_claim(claim.clone(), None);
-        let outcome = work(task, &mut ws, cancel, answers, &mut send);
+        let outcome = work(task, relay, &mut ws, cancel, answers, &mut send);
         let changes = ws.changes();
         let verdict = ws.verdict(&changes, outcome.said(), &AtomicBool::new(false));
         send(Update::Verdict(Box::new(verdict)));
@@ -709,7 +730,7 @@ pub fn run(
     ws.set_claim(claim.clone(), Some(copy.clone()));
     // The servers of the editor know the project, not what changes here.
     task.lookup = None;
-    let outcome = work(task, &mut ws, cancel, answers, &mut send);
+    let outcome = work(task, relay, &mut ws, cancel, answers, &mut send);
     ws.no_more_commands();
     let copy = copy.lock().unwrap_or_else(PoisonError::into_inner);
     let (mut changes, mut back) = copy.bring_back();
@@ -741,6 +762,7 @@ pub fn run(
 /// Does the task in `ws`: how it ended.
 fn work(
     task: Task,
+    mut relay: Relay,
     ws: &mut Workspace,
     cancel: &AtomicBool,
     answers: &Receiver<Approval>,
@@ -751,6 +773,9 @@ fn work(
         ws.set_elsewhere(task.elsewhere.clone());
     }
     ws.set_reach(task.reach.clone());
+    if relay.has_others() {
+        ws.set_legs(relay.all().to_vec());
+    }
     if let Some(m) = task.memory.clone() {
         ws.set_memory(m);
     }
@@ -765,28 +790,11 @@ fn work(
         ws.set_semantic(s);
     }
     // Only for a mission that runs programs, in a folder that is trusted.
-    let programs = task.reach.level == Autonomy::Act && task.commands.may_run();
-    let mut servers = match programs && ws.may_run().is_ok() {
+    let programs = relay.acts() && task.commands.may_run();
+    let mut servers = match programs {
         true => open_servers(&task, ws, cancel, send),
         false => Servers::default(),
     };
-    let system = system(&task, searches, ws, &servers.told(task.room / 6));
-    let start = ws.starts_from(cancel);
-    // At most half of what the model takes: the rest is for its work.
-    let others = (system.len() + brief(&task, ws, &start, "").len()).min(task.room / 2);
-    let room = context::room(task.room / 2, others, context::BESIDE);
-    let beside = context::beside(std::mem::take(&mut task.beside), room);
-    let brief = brief(&task, ws, &start, &ws.hide_parts(&beside.parts));
-    if !beside.sent.is_empty() {
-        send(Update::Sent(beside.sent));
-    }
-    let mut history = vec![
-        Message::new(Role::System, system),
-        Message::new(Role::User, brief),
-    ];
-    // The door hides the secrets of the request everywhere: the tools must
-    // know them too, not to write dots over one.
-    ws.hide(&history[1].content);
     let trusted = task.commands.may_run();
     let mut always = Allowed {
         permit: task.commands.clone(),
@@ -805,120 +813,206 @@ fn work(
     let person = Person::new(answers);
     // Said at once: the model is not offered the commands, and may never try
     // one. Below this level none runs anyway, and the person asked for that.
-    if !trusted && task.reach.level == Autonomy::Act {
+    if !trusted && relay.acts() {
         always.hold(send);
     }
-    let mut idle = 0;
-    let mut last: Option<Call> = None;
-    let outcome = 'work: {
-        loop {
-            if cancel.load(Ordering::Relaxed) {
-                break 'work Outcome::Stopped;
-            }
-            // Another folder is open, or this one is not trusted any more:
-            // nothing of the mission goes on running.
-            if !always.permit.may_run() {
-                servers.close();
-            }
-            let meter = &mut always.meter;
-            meter.tell(&person, send);
-            for limit in [Limit::Steps, Limit::Tokens, Limit::Time] {
-                if !meter.has_room(limit, &person, cancel, send) {
-                    break;
-                }
-            }
-            if cancel.load(Ordering::Relaxed) {
-                break 'work Outcome::Stopped;
-            }
-            if let Some(limit) = meter.ended() {
-                break 'work Outcome::Reached(limit);
-            }
-            send(Update::Step(meter.step()));
-            let question = fit(&history, task.room);
-            let reply = match ask(&task.provider, &question, ws.known(), cancel, send) {
-                Ok((reply, tokens)) => {
-                    meter.tokens(tokens);
-                    reply
-                }
-                Err(_) if cancel.load(Ordering::Relaxed) => break 'work Outcome::Stopped,
-                Err(e) => break 'work Outcome::Failed(e),
-            };
-            if cancel.load(Ordering::Relaxed) {
-                break 'work Outcome::Stopped;
-            }
-            // The words before the action; what follows it is a guess.
-            let found = protocol::locate(&reply);
-            let (said, kept) = match &found {
-                Some((_, at)) => (words(&reply[..at.start]), reply[..at.end].to_owned()),
-                None => (words(&reply), reply.clone()),
-            };
-            let call = found.map(|(c, _)| c);
-            if !said.is_empty() && call.as_ref().is_none_or(|c| c.tool != "finish") {
-                send(Update::Said(said.clone()));
-            }
-            ws.hide(&kept);
-            history.push(Message::new(Role::Assistant, kept));
-            let Some(call) = call else {
-                // A reply without an action: once, it is asked again; twice,
-                // it is the answer.
-                idle += 1;
-                if idle >= 3 && !said.is_empty() {
-                    break 'work Outcome::Done(said);
-                }
-                history.push(Message::new(Role::User, NUDGE));
-                continue;
-            };
-            idle = 0;
-            if call.tool == "finish" {
-                let summary = call
-                    .text("summary")
-                    .map(str::to_owned)
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or(said);
-                break 'work Outcome::Done(summary);
-            }
-            let again = last.as_ref() == Some(&call);
-            let (ok, result) =
-                match act(&call, ws, &mut servers, cancel, &person, &mut always, send) {
-                    Ok(r) => (true, r),
-                    Err(e) => (false, e),
-                };
-            if cancel.load(Ordering::Relaxed) {
-                break 'work Outcome::Stopped;
-            }
-            if let Some(limit) = always.meter.ended() {
-                send(Update::Result(ok, result));
-                break 'work Outcome::Reached(limit);
-            }
-            // Whatever the tool, the secrets it shows are not for the model.
-            let result = ws.hide(&result);
-            send(Update::Result(ok, result.clone()));
-            let mut told = format!(
-                "Result of {} ({}):\n{result}",
-                call.tool,
-                if ok { "done" } else { "failed" }
-            );
-            if let Some(news) = always.news.take() {
-                told.push_str(&format!("\n\n{news}"));
-            }
-            if again {
-                told.push_str(
-                    "\n\nYou did exactly this just before: do something else, or finish.",
-                );
-            }
-            let left = always.meter.steps_left();
-            if left < 3 {
-                told.push_str(&format!(
-                    "\n\n{left} steps left: finish soon, saying what is left to do."
-                ));
-            }
-            history.push(Message::new(Role::User, told));
-            last = Some(call);
+    let mut first = true;
+    // Whether the last one asks for something to be corrected.
+    let mut asked = false;
+    let outcome = loop {
+        if relay.has_others() {
+            task.reach = relay.now().clone();
+            ws.hand_to(task.reach.clone());
+            send(Update::Turn(task.reach.specialty));
+        }
+        let changes = match relay.has_others() {
+            true => ws.so_far(),
+            false => Vec::new(),
+        };
+        let others = relay.told(&changes, ws.proof(&changes), task.room / 4);
+        // What one that only answers may not use is not told to it.
+        let served = match ws.may_run() {
+            Ok(()) => servers.told(task.room / 6),
+            Err(_) => String::new(),
+        };
+        let system = system(&task, relay.has_others(), searches, ws, &served);
+        let start = ws.starts_from(cancel);
+        // At most half of what the model takes: the rest is for its work.
+        let taken = system.len() + brief(&task, ws, &start, "", &others).len();
+        let room = context::room(task.room / 2, taken.min(task.room / 2), context::BESIDE);
+        let beside = context::beside(task.beside.clone(), room);
+        let brief = brief(&task, ws, &start, &ws.hide_parts(&beside.parts), &others);
+        if !beside.sent.is_empty() && first {
+            send(Update::Sent(beside.sent));
+        }
+        first = false;
+        // The door hides the secrets of the request everywhere: the tools must
+        // know them too, not to write dots over one.
+        ws.hide(&brief);
+        let history = vec![
+            Message::new(Role::System, system),
+            Message::new(Role::User, brief),
+        ];
+        let desk = Desk {
+            ws,
+            servers: &mut servers,
+            person: &person,
+            always: &mut always,
+            cancel,
+        };
+        let (ended, again) = one(&task, history, desk, send);
+        let Outcome::Done(said) = ended else {
+            break ended;
+        };
+        if !relay.has_others() {
+            break Outcome::Done(said);
+        }
+        let handed = Handed {
+            specialty: task.reach.specialty,
+            given: ws.handed(&said, cancel),
+            said: said.clone(),
+            again,
+        };
+        send(Update::Handed(Box::new(handed.clone())));
+        if let Next::Over { again } = relay.hand(handed) {
+            asked = again;
+            break Outcome::Done(said);
         }
     };
+    if relay.has_others() {
+        ws.judge(relay.judged_by(), asked);
+    }
     always.meter.tell(&person, send);
     ws.copies().rest();
     outcome
+}
+/// What the agents of a mission work with, one after the other.
+struct Desk<'a> {
+    ws: &'a mut Workspace,
+    servers: &'a mut Servers,
+    person: &'a Person<'a>,
+    always: &'a mut Allowed,
+    cancel: &'a AtomicBool,
+}
+
+/// The work of one agent, from what it is told to its answer: how it ended,
+/// and whether it asks for something to be corrected.
+fn one(
+    task: &Task,
+    mut history: Vec<Message>,
+    desk: Desk,
+    send: &mut impl FnMut(Update),
+) -> (Outcome, bool) {
+    let Desk {
+        ws,
+        servers,
+        person,
+        always,
+        cancel,
+    } = desk;
+    let mut idle = 0;
+    let mut last: Option<Call> = None;
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return (Outcome::Stopped, false);
+        }
+        // Another folder is open, or this one is not trusted any more:
+        // nothing of the mission goes on running.
+        if !always.permit.may_run() {
+            servers.close();
+        }
+        let meter = &mut always.meter;
+        meter.tell(person, send);
+        for limit in [Limit::Steps, Limit::Tokens, Limit::Time] {
+            if !meter.has_room(limit, person, cancel, send) {
+                break;
+            }
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return (Outcome::Stopped, false);
+        }
+        if let Some(limit) = meter.ended() {
+            return (Outcome::Reached(limit), false);
+        }
+        send(Update::Step(meter.step()));
+        let question = fit(&history, task.room);
+        let reply = match ask(&task.provider, &question, ws.known(), cancel, send) {
+            Ok((reply, tokens)) => {
+                meter.tokens(tokens);
+                reply
+            }
+            Err(_) if cancel.load(Ordering::Relaxed) => return (Outcome::Stopped, false),
+            Err(e) => return (Outcome::Failed(e), false),
+        };
+        if cancel.load(Ordering::Relaxed) {
+            return (Outcome::Stopped, false);
+        }
+        // The words before the action; what follows it is a guess.
+        let found = protocol::locate(&reply);
+        let (said, kept) = match &found {
+            Some((_, at)) => (words(&reply[..at.start]), reply[..at.end].to_owned()),
+            None => (words(&reply), reply.clone()),
+        };
+        let call = found.map(|(c, _)| c);
+        if !said.is_empty() && call.as_ref().is_none_or(|c| c.tool != "finish") {
+            send(Update::Said(said.clone()));
+        }
+        ws.hide(&kept);
+        history.push(Message::new(Role::Assistant, kept));
+        let Some(call) = call else {
+            // A reply without an action: once, it is asked again; twice,
+            // it is the answer.
+            idle += 1;
+            if idle >= 3 && !said.is_empty() {
+                return (Outcome::Done(said), false);
+            }
+            history.push(Message::new(Role::User, NUDGE));
+            continue;
+        };
+        idle = 0;
+        if call.tool == "finish" {
+            let summary = call
+                .text("summary")
+                .map(str::to_owned)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(said);
+            return (Outcome::Done(summary), call.flag("again"));
+        }
+        let again = last.as_ref() == Some(&call);
+        let (ok, result) = match act(&call, ws, servers, cancel, person, always, send) {
+            Ok(r) => (true, r),
+            Err(e) => (false, e),
+        };
+        if cancel.load(Ordering::Relaxed) {
+            return (Outcome::Stopped, false);
+        }
+        if let Some(limit) = always.meter.ended() {
+            send(Update::Result(ok, result));
+            return (Outcome::Reached(limit), false);
+        }
+        // Whatever the tool, the secrets it shows are not for the model.
+        let result = ws.hide(&result);
+        send(Update::Result(ok, result.clone()));
+        let mut told = format!(
+            "Result of {} ({}):\n{result}",
+            call.tool,
+            if ok { "done" } else { "failed" }
+        );
+        if let Some(news) = always.news.take() {
+            told.push_str(&format!("\n\n{news}"));
+        }
+        if again {
+            told.push_str("\n\nYou did exactly this just before: do something else, or finish.");
+        }
+        let left = always.meter.steps_left();
+        if left < 3 {
+            told.push_str(&format!(
+                "\n\n{left} steps left: finish soon, saying what is left to do."
+            ));
+        }
+        history.push(Message::new(Role::User, told));
+        last = Some(call);
+    }
 }
 
 /// Starts the servers of the person, and tells them what came of each.
@@ -1105,7 +1199,7 @@ fn act(
             send(Update::Act(Act::Project(call.tool.clone(), path.clone())));
             let which = match call.flag("branch") {
                 true => tools::Which::Branch,
-                false => tools::Which::Uncommitted,
+                false => ws.reviewed_first(),
             };
             ws.changes_of(&path, which, call.number("start"))
         }

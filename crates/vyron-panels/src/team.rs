@@ -252,7 +252,7 @@ impl Row {
             id,
             shown,
             role: run
-                .map(|run| run.specialty)
+                .map(|run| run.now)
                 .filter(|role| *role != Specialty::General),
             about: about(turns),
             state: State::of(turns),

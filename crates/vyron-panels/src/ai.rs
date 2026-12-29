@@ -285,6 +285,8 @@ pub struct Assistant {
     pub other: Option<u64>,
     /// What the agent of the next mission is there for.
     pub specialty: vyron_agent::Specialty,
+    /// Those that go on after it, in their order.
+    pub then: Vec<vyron_agent::Specialty>,
     /// The two solutions on screen.
     pub comparison: Option<crate::solutions::Comparison>,
     /// The solution being written, and the one refused after it, by their
@@ -344,6 +346,7 @@ impl Default for Assistant {
             to_end: false,
             other: None,
             specialty: Default::default(),
+            then: Vec::new(),
             comparison: None,
             keeping: None,
             shown: 0,

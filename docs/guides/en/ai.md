@@ -50,6 +50,8 @@ The role says who you give the mission to. *General* does what you ask. *Review*
 
 *Performance* makes something faster: VYRON measures the same command five times before and five times after, and says *faster* only when the difference is clear. *Documentation* writes documents and nothing else; VYRON checks that the files it names and its links exist. *Release* prepares the next version, its number and what is new, and never publishes it. These last two run nothing, and you review before anything is written.
 
+A mission can go from one agent to the next. *→ +*, beside the role, adds the one that goes on; *Advised team* puts *Architecture*, *Development* and *Review* one after the other. Each starts from what those before gave back and keeps to its own work. The one that reviews can send the work back once; if it still asks for a correction at the end, VYRON says so. All of it happens in a copy, within one budget, and nothing is written in your project before you agree.
+
 *In the project* or *In a copy*, at level 3: in a copy, the agent changes the files and runs the tests on the side, and your project changes only with what you accept at the end. The copy has no private files, and nothing that Git ignores: if the tests need packages, the agent asks you to install them there. What is not taken is named. VYRON keeps this choice.
 
 *Give it to another agent, at the same time*, beside the stop button, gives what you have just typed to a second agent. The “+” button lets the agent go on beside too. A list at the top of the assistant then says who works, who waits and what is ready to review. Two agents never change the same file at the same time: the second one waits until you accept or refuse the changes of the first, then starts from there.

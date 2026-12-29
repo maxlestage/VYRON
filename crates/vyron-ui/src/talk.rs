@@ -489,6 +489,9 @@ impl Workbench {
             "" => Specialty::General,
             id => Specialty::from_id(id).unwrap_or(Specialty::Review),
         };
+        // One of them it does not know is left out: nobody does its work.
+        let then = mission.then.iter().filter_map(|id| Specialty::from_id(id));
+        self.ai.assistant.then = then.collect();
         self.start_mission(request, None, Vec::new(), Some(before));
         // It did not start, its model having no key for one: it still waits.
         if self.ai.assistant.agent_running()

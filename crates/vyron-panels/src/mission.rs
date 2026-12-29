@@ -5,12 +5,19 @@
 use crate::agent::fold;
 use egui::{DragValue, Label, RichText, ScrollArea, Ui};
 use std::time::Duration;
-use vyron_agent::{Autonomy, Budget, Limit, Specialty, Spent, steps_for};
+use vyron_agent::{Autonomy, Budget, Limit, Specialty, Spent, relay, steps_for};
 use vyron_ai::Level;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::look::Palette;
 use vyron_settings::{AiSettings, MissionSettings};
+
+/// The agents advised together: one says how, one does it, one reviews it.
+const ADVISED: [Specialty; 3] = [
+    Specialty::Architect,
+    Specialty::Developer,
+    Specialty::Review,
+];
 
 /// The limits, in the order they are shown.
 const LIMITS: [Limit; 5] = [
@@ -192,6 +199,8 @@ pub struct Mission<'a> {
     pub objective: &'a str,
     /// What its agent is there for.
     pub specialty: Specialty,
+    /// The agents that go on after it, in their order.
+    pub then: &'a [Specialty],
     /// How far it goes by itself.
     pub autonomy: Autonomy,
     /// It works in a copy of the project, when it acts.
@@ -215,13 +224,31 @@ pub struct Mission<'a> {
 impl Mission<'_> {
     /// Whether a copy is made: only what acts needs one.
     fn is_copied(&self) -> bool {
-        let copied = self.in_copy || self.specialty == Specialty::Tests;
+        let copied = self.in_copy || self.has_no_choice();
         copied && self.goes() == Autonomy::Act
     }
 
-    /// How far it goes: as chosen, and no further than its agent.
+    /// Whether it acts in a copy whatever the person chose: several agents
+    /// work on the same changes before the person accepts them, and one that
+    /// writes tests leaves the rest there.
+    fn has_no_choice(&self) -> bool {
+        !self.then.is_empty() || self.specialty == Specialty::Tests
+    }
+
+    /// How far it goes: as chosen, and no further than its agents.
     fn goes(&self) -> Autonomy {
-        self.autonomy.min(self.specialty.most())
+        self.autonomy.min(self.most())
+    }
+
+    fn most(&self) -> Autonomy {
+        relay::most(self.specialty, self.then)
+    }
+
+    /// Its agents, in their order.
+    fn team(&self) -> Vec<Specialty> {
+        let mut team = vec![self.specialty];
+        team.extend(self.then);
+        team
     }
 }
 
@@ -230,6 +257,8 @@ impl Mission<'_> {
 pub enum Change {
     /// What its agent is there for.
     Agent(Specialty),
+    /// Its agents, one after the other.
+    Team(Vec<Specialty>),
     /// How far it goes by itself.
     Level(Autonomy),
     /// Whether it works in a copy.
@@ -254,27 +283,26 @@ pub fn card(
     let mut chosen = None;
     ui.horizontal_wrapped(|ui| {
         ui.label(small(t.mission_agent.to_owned()));
-        let name = |each| RichText::new(agent(each, t).0).size(11.5);
         let now = agent(mission.specialty, t).0;
         let shown =
             RichText::new(format!("{now}  {}", vyron_panel::icons::CHEVRON_DOWN)).size(11.5);
         let list = ui.menu_button(shown, |ui| {
             ui.set_min_width(150.0);
-            for each in Specialty::ALL {
-                let on = mission.specialty == each;
-                let r = ui.selectable_label(on, name(each));
-                if r.on_hover_text(agent(each, t).1).clicked() {
-                    chosen = (!on).then_some(Change::Agent(each));
-                    ui.close();
-                }
+            if let Some(each) = agents(ui, Some(mission.specialty), t) {
+                chosen = (each != mission.specialty).then_some(Change::Agent(each));
             }
         });
         list.response.widget_info(|| {
             let text = fill(t.mission_line, &[&t.mission_agent, &now]);
             egui::WidgetInfo::labeled(egui::Role::ComboBox, true, text)
         });
+        if let Some(team) = after(ui, mission, t) {
+            chosen = Some(Change::Team(team));
+        }
     });
-    if mission.specialty != Specialty::General {
+    if !mission.then.is_empty() {
+        ui.add(Label::new(small(t.mission_relay_hint.to_owned())).wrap());
+    } else if mission.specialty != Specialty::General {
         let (_, hint) = agent(mission.specialty, t);
         ui.add(Label::new(small(hint.to_owned())).wrap());
     }
@@ -302,6 +330,66 @@ pub fn card(
         .or(chosen)
 }
 
+/// The agents to choose from, each with what it is there for: the one
+/// clicked.
+fn agents(ui: &mut Ui, now: Option<Specialty>, t: &Strings) -> Option<Specialty> {
+    let mut chosen = None;
+    for each in Specialty::ALL {
+        let (name, hint) = agent(each, t);
+        let r = ui.selectable_label(now == Some(each), RichText::new(name).size(11.5));
+        if r.on_hover_text(hint).clicked() {
+            chosen = Some(each);
+            ui.close();
+        }
+    }
+    chosen
+}
+
+/// The agents after the first one, each taken away by a click, and the
+/// button that adds one: the agents once changed.
+fn after(ui: &mut Ui, mission: &Mission, t: &Strings) -> Option<Vec<Specialty>> {
+    let mut changed = None;
+    let team = mission.team();
+    for (i, each) in mission.then.iter().enumerate() {
+        let name = agent(*each, t).0;
+        let text = format!("→ {name}  {}", vyron_panel::icons::CLOSE);
+        // On the next line rather than cut letter by letter at the end of one.
+        let button = egui::Button::new(RichText::new(text).size(11.5));
+        let r = ui.add(button.wrap_mode(egui::TextWrapMode::Extend));
+        let label = fill(t.mission_take_away, &[&name]);
+        let r = r.on_hover_text(&label);
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+        if r.clicked() {
+            let mut team = team.clone();
+            team.remove(i + 1);
+            changed = Some(team);
+        }
+    }
+    if team.len() == relay::MOST {
+        return changed;
+    }
+    let add = RichText::new(format!("→ {}", vyron_panel::icons::ADD)).size(11.5);
+    let list = ui.menu_button(add, |ui| {
+        ui.set_min_width(150.0);
+        if mission.then.is_empty() {
+            let r = ui.button(RichText::new(t.mission_team).size(11.5));
+            if r.on_hover_text(t.mission_team_hint).clicked() {
+                changed = Some(ADVISED.to_vec());
+                ui.close();
+            }
+            ui.separator();
+        }
+        if let Some(each) = agents(ui, None, t) {
+            let mut team = team.clone();
+            team.push(each);
+            changed = Some(team);
+        }
+    });
+    let list = list.response.on_hover_text(t.mission_add_agent);
+    list.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, t.mission_add_agent));
+    changed
+}
+
 /// The mission unfolded: what it has to do, how far it goes, what it may use
 /// and its limits.
 fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Option<Change> {
@@ -323,7 +411,7 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
     );
     title(ui, t.mission_level);
     ui.horizontal_wrapped(|ui| {
-        let most = mission.specialty.most();
+        let most = mission.most();
         for each in Autonomy::ALL.into_iter().filter(|each| *each <= most) {
             let text = RichText::new(level(each, t).0).size(11.5);
             let button = egui::Button::selectable(mission.goes() == each, text);
@@ -332,8 +420,8 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
             }
         }
     });
-    // The one that writes tests has no choice: it is told it works in a copy.
-    if mission.goes() == Autonomy::Act && mission.specialty != Specialty::Tests {
+    // Without a choice, it is told that it works in a copy.
+    if mission.goes() == Autonomy::Act && !mission.has_no_choice() {
         ui.horizontal_wrapped(|ui| {
             for (copy, text) in [(false, t.mission_in_project), (true, t.mission_in_copy)] {
                 let text = RichText::new(text).size(11.5);
@@ -381,6 +469,8 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
     };
     let writes = match mission.goes() {
         Autonomy::Advise => t.mission_writes_not,
+        Autonomy::Act if !mission.then.is_empty() => t.mission_writes_copy,
+        Autonomy::Propose if !mission.then.is_empty() => t.mission_proposes,
         _ if mission.specialty == Specialty::Tests => t.mission_writes_tests,
         _ if mission.specialty == Specialty::Documentation => t.mission_writes_documents,
         _ if mission.specialty == Specialty::Release => t.mission_writes_release,
@@ -527,6 +617,7 @@ mod tests {
     struct About {
         objective: String,
         specialty: Specialty,
+        then: Vec<Specialty>,
         autonomy: Autonomy,
         in_copy: bool,
         walled: bool,
@@ -543,6 +634,7 @@ mod tests {
             About {
                 objective: String::new(),
                 specialty: Specialty::General,
+                then: Vec::new(),
                 autonomy: Autonomy::Act,
                 in_copy: false,
                 walled: false,
@@ -562,6 +654,7 @@ mod tests {
             let mission = Mission {
                 objective: &about.objective,
                 specialty: about.specialty,
+                then: &about.then,
                 autonomy: about.autonomy,
                 in_copy: about.in_copy,
                 walled: about.walled,
@@ -775,6 +868,62 @@ mod tests {
         stage.draw();
         stage.assert_shows(&["Mission: level 2, it proposes", "Write files of tests"]);
         stage.assert_hides(&["In a copy"]);
+    }
+
+    /// Several agents, chosen one after the other: the person sees who does
+    /// what, that they work in a copy, and takes one away by a click.
+    #[test]
+    fn the_person_says_who_goes_on_after() {
+        let mut stage = on_stage(About {
+            open: true,
+            ..About::default()
+        });
+        stage.tall(4000.0);
+        stage.assert_hides(&["Advised team", "one after the other"]);
+        stage.click("→");
+        stage.click("Advised team");
+        assert_eq!(stage.view().changed, [Change::Team(ADVISED.to_vec())]);
+        stage.view().changed.clear();
+        stage.view().specialty = ADVISED[0];
+        stage.view().then = ADVISED[1..].to_vec();
+        stage.draw();
+        // The first only reads: the mission goes as far as the others.
+        stage.assert_shows(&[
+            "Architecture",
+            "→ Development",
+            "→ Review",
+            "one after the other",
+            "Mission: level 3, it acts",
+            "In a copy\u{a0}· Steps: 40",
+            "Run commands and tests",
+        ]);
+        stage.assert_hides(&["In the project"]);
+        for (text, place) in stage.placed() {
+            assert!(!text.starts_with('→') || place.height() < 20.0, "{text}");
+        }
+        stage.click("→ Development");
+        let left = vec![Specialty::Architect, Specialty::Review];
+        assert_eq!(stage.view().changed, [Change::Team(left)]);
+        stage.view().changed.clear();
+        // Only agents that read: nothing is written, whatever the level.
+        stage.view().then = vec![Specialty::Review];
+        stage.draw();
+        stage.assert_shows(&["Mission: level 1, it advises"]);
+        stage.view().then = vec![Specialty::Documentation];
+        stage.draw();
+        stage.assert_shows(&["Mission: level 2, it proposes", "Propose changes"]);
+        stage.assert_hides(&["In a copy"]);
+        // No more than so many.
+        stage.view().then = vec![Specialty::Tests; relay::MOST - 1];
+        stage.draw();
+        let place = |stage: &Stage<About>| {
+            let adds = format!("→ {}", vyron_panel::icons::ADD);
+            stage.texts().iter().any(|text| text.contains(&adds))
+        };
+        assert!(!place(&stage));
+        stage.view().then.pop();
+        stage.draw();
+        assert!(place(&stage));
     }
 
     /// A request is offered with the agent; what the person wrote stays.

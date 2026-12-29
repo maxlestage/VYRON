@@ -84,6 +84,9 @@ pub enum Unchecked {
     /// These files usually change with those of the mission, and did not:
     /// what the last commits say, not a rule.
     Usual(Vec<String>),
+    /// The last agent of the mission asks for something to be corrected, and
+    /// nobody did it after.
+    ToCorrect,
 }
 
 /// What an agent that has one work gives back, as VYRON saw it.
@@ -229,6 +232,17 @@ impl Given {
         }
     }
 
+    /// How many places it names that are not there.
+    pub(crate) fn absent(&self) -> usize {
+        match self {
+            Given::Review(review) => review.absent.len(),
+            Given::Plan(plan) => plan.absent.len(),
+            Given::Alerts(alerts) => alerts.absent.len(),
+            Given::Documents(written) => written.absent.len(),
+            Given::Tests(_) | Given::Repair(_) | Given::Speed(_) | Given::Release(_) => 0,
+        }
+    }
+
     /// Whether it changes no code: an answer, documents, a version. The tests
     /// prove nothing of it.
     pub fn is_no_code(&self) -> bool {
@@ -264,14 +278,16 @@ impl Verdict {
     /// Whether the mission may say that it succeeded: `None` when there is
     /// nothing to prove. One that was to write tests has to have written some,
     /// one that was to repair, to have repaired something, and one that was to
-    /// make something faster, to have made it so.
+    /// make something faster, to have made it so. Nor when another agent of
+    /// the mission asks for something to be corrected.
     pub fn holds(&self) -> Option<bool> {
         let given = match &self.given {
             // No test says anything of it, whatever it wrote.
             Some(given) if given.is_no_code() => return None,
             given => given.as_ref().is_none_or(Given::holds),
         };
-        self.proof.holds().map(|proved| proved && given)
+        let asked = self.unchecked.contains(&Unchecked::ToCorrect);
+        self.proof.holds().map(|proved| proved && given && !asked)
     }
 
     /// The files of tests it made are its work, and nothing to warn of; those
@@ -487,7 +503,7 @@ impl Witness {
     }
 
     /// What the tests prove, `changed` saying whether a file did.
-    fn proof(&self, changed: bool) -> Proof {
+    pub(crate) fn proof(&self, changed: bool) -> Proof {
         let last = |ran: Ran| self.tests.values().any(|s| !s.older && s.last == ran);
         let told = |ran: Ran| !matches!(ran, Ran::Nothing | Ran::OnlyRead);
         // What failed and was not tried again is not proved by another test.

@@ -135,6 +135,8 @@ pub fn mission(scribe: &Scribe, update: &Update, steps: &[Step]) {
         | Update::Spent(..)
         | Update::Thinking(_)
         | Update::Said(_)
+        | Update::Turn(_)
+        | Update::Handed(_)
         | Update::Waits(_)
         | Update::Tested(_)
         | Update::Usage(..)

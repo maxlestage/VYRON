@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use vyron_agent::claims::{Claim, Queue};
 use vyron_agent::servers::Problem;
 use vyron_agent::verdict::Verdict;
-use vyron_agent::{Act, Approval, Budget, Copying, Held, Limit, Outcome};
+use vyron_agent::{Act, Approval, Budget, Copying, Handed, Held, Limit, Outcome};
 use vyron_agent::{Permit, Specialty, Spent, Update, Why};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -44,6 +44,10 @@ pub enum Step {
     NotCopied(Copying),
     /// A server of tools starts: how many it gives, or why it gives none.
     Server(String, Option<Result<usize, Problem>>),
+    /// An agent of a mission that has several starts.
+    Turn(Specialty),
+    /// It gave its work back: what it says, and what VYRON saw of it.
+    Handed(Box<Handed>),
 }
 
 impl Step {
@@ -56,6 +60,16 @@ impl Step {
         });
         if let Some(result @ None) = last {
             *result = Some((ok, text));
+        }
+    }
+
+    /// The mission is over, and what the last agent said is its answer: it is
+    /// not said twice.
+    pub fn answered(steps: &mut [Step], answer: &str) {
+        if let Some(Step::Handed(handed)) = steps.last_mut()
+            && handed.said == answer
+        {
+            handed.said.clear();
         }
     }
 
@@ -157,8 +171,12 @@ pub struct Run {
     /// Its commands run in the development container of the project, or in
     /// the one made for its copy.
     pub elsewhere: bool,
-    /// What the agent is there for.
+    /// What the agent is there for: the first one, when there are several.
     pub specialty: Specialty,
+    /// Those that go on after it, in their order.
+    pub then: Vec<Specialty>,
+    /// The one at work now.
+    pub now: Specialty,
     /// What writes the journal of this task.
     pub scribe: Scribe,
     /// It may write and run by itself.
@@ -344,6 +362,28 @@ pub fn fold(ui: &mut Ui, open: &mut bool, text: &str, color: egui::Color32, stri
     }
 }
 
+/// What an agent gave back to the next one.
+fn gave(ui: &mut Ui, handed: &Handed, t: &Strings, colors: &Palette) {
+    let line = |ui: &mut Ui, text: String, color, size| {
+        ui.add(egui::Label::new(RichText::new(text).size(size).color(color)).wrap());
+    };
+    let said = handed.said.trim();
+    if !said.is_empty() {
+        line(ui, said.to_owned(), colors.text, 13.0);
+    }
+    for seen in handed
+        .given
+        .iter()
+        .flat_map(|g| crate::verdict::of_its_work(g, t))
+    {
+        line(ui, format!("• {seen}"), colors.text_muted, 12.0);
+    }
+    if handed.again {
+        let text = format!("{}  {}", icons::WARNING, t.agent_again);
+        line(ui, text, colors.warning, 12.0);
+    }
+}
+
 /// The steps of a task, and the command that waits.
 pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Palette) {
     // Its last action, cut short, has no result: nothing turns any more.
@@ -379,6 +419,13 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
                 copying::not_copied(ui, copies, colors.text_muted, t);
             }
             Step::Server(name, came) => server(ui, name, came.as_ref(), over, t, colors),
+            Step::Turn(who) => {
+                ui.add_space(4.0);
+                let name = mission::agent(*who, t).0;
+                let text = format!("{}  {name}", icons::ROCKET);
+                ui.label(RichText::new(text).size(12.5).strong().color(colors.accent));
+            }
+            Step::Handed(handed) => gave(ui, handed, t, colors),
             Step::Act(act, result, open) => {
                 let (icon, text) = act_text(act, t);
                 let mut text = format!("{icon}  {text}");
@@ -907,6 +954,8 @@ pub(crate) mod tests {
             copy: None,
             elsewhere: false,
             specialty: Default::default(),
+            then: Vec::new(),
+            now: Default::default(),
             scribe: Default::default(),
             acts: false,
             queued: None,
@@ -970,6 +1019,50 @@ pub(crate) mod tests {
         let store = folder.0.with_extension("data").join(copies::FOLDER);
         let _ = std::fs::remove_dir_all(&store);
         Keeper::new(store, &folder.0, "")
+    }
+
+    /// Several agents: who starts, what each gave back and what VYRON saw of
+    /// it. What the last one says is the answer, and is not said twice.
+    #[test]
+    fn what_each_agent_gave_back_is_shown() {
+        use vyron_agent::verdict::{Given, Review};
+        let handed = |specialty, said: &str, again| {
+            let given = (specialty == Specialty::Review).then(|| {
+                Given::Review(Review {
+                    files: 2,
+                    unread: vec!["shop.py".into()],
+                    ..Review::default()
+                })
+            });
+            Step::Handed(Box::new(Handed {
+                specialty,
+                said: said.into(),
+                given,
+                again,
+            }))
+        };
+        let (mut run, _) = task(&std::env::temp_dir());
+        run.steps = vec![
+            Step::Turn(Specialty::Developer),
+            handed(Specialty::Developer, "The total is right.", false),
+            Step::Turn(Specialty::Review),
+            handed(Specialty::Review, "The tax is missing.", true),
+        ];
+        Step::answered(&mut run.steps, "Something else.");
+        let mut stage = on_stage(run);
+        let all = [
+            "Development",
+            "The total is right.",
+            "Review",
+            "The tax is missing.",
+            "• Changed files read whole: 1 of 2",
+            "Asks for something to be corrected",
+        ];
+        stage.assert_shows(&all);
+        Step::answered(&mut stage.view().steps, "The tax is missing.");
+        stage.draw();
+        stage.assert_hides(&["The tax is missing."]);
+        stage.assert_shows(&["The total is right.", "Asks for something"]);
     }
 
     /// What is refused before it is shown (a command in a folder that is not
