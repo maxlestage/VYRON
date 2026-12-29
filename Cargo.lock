@@ -6109,8 +6109,10 @@ dependencies = [
  "sha1 0.11.0",
  "sha2 0.11.3",
  "vyron-core",
+ "vyron-git",
  "vyron-net",
  "vyron-panel",
+ "vyron-understand",
  "x509-parser",
 ]
 

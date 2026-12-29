@@ -4168,10 +4168,8 @@ fn security_toolkit_scans_measures_and_recognises() {
     h.run();
     h.get_by_label("MD5");
     h.get_by_label_contains("never for passwords");
-    h.state_mut().security.toolkit.sums = Some((
-        String::new(),
-        vyron_ui::security_toolkit::toolkit::hashes::sums(b"abc"),
-    ));
+    h.state_mut().security.toolkit.sums =
+        Some(vyron_ui::security_toolkit::toolkit::hashes::sums(b"abc"));
     h.state_mut().security.toolkit.expected =
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into();
     h.run();

@@ -16,6 +16,7 @@
 //! that one may test; the interface asks before any that is not this
 //! computer.
 
+pub mod beside;
 pub mod dns;
 pub mod hashes;
 pub mod keys;

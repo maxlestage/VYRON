@@ -2299,6 +2299,36 @@ pub struct Strings {
     pub tk_match: &'static str,
     /// No match.
     pub tk_no_match: &'static str,
+    /// {} is the file, then how much of it was read, and its size.
+    pub tk_dl_reading: &'static str,
+    /// {} is who the file is of.
+    pub tk_dl_proved: &'static str,
+    /// {} is a list of prints.
+    pub tk_dl_same: &'static str,
+    /// {} is a list of prints, then the name of the file there.
+    pub tk_dl_under: &'static str,
+    /// {} is a list of prints.
+    pub tk_dl_other: &'static str,
+    /// {} is what was signed, then by whom, then the key.
+    pub tk_dl_known: &'static str,
+    /// {} is what was signed, then the key.
+    pub tk_dl_stranger: &'static str,
+    /// {} is the name a key gives itself.
+    pub tk_dl_claims: &'static str,
+    /// {} is what was signed, then the key.
+    pub tk_dl_refused: &'static str,
+    /// {} is what was signed, then the key.
+    pub tk_dl_no_key: &'static str,
+    /// {} is what was signed.
+    pub tk_dl_broken: &'static str,
+    /// {} is what was signed, then why its signature was not read.
+    pub tk_dl_failed: &'static str,
+    /// {} is what was signed, then the program that is missing.
+    pub tk_dl_no_program: &'static str,
+    /// The list is not signed.
+    pub tk_dl_unsigned: &'static str,
+    /// Nothing was found beside the file.
+    pub tk_dl_none: &'static str,
     /// Guide.
     pub gi_security_toolkit: &'static str,
     /// Setting description.

@@ -1,7 +1,8 @@
 //! The key the person signs their commits and tags with: read from the
 //! settings of Git, for what else they sign.
 
-use crate::{Repo, run};
+use crate::{Repo, run, run_in_own};
+use std::path::{Path, PathBuf};
 
 /// What a key is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,10 +73,62 @@ impl Repo {
     }
 }
 
+/// The people whose SSH keys the person accepted, as Git reads them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Signers {
+    /// The list of these people and of their keys.
+    pub allowed: Option<PathBuf>,
+    /// The list of the keys taken back.
+    pub revoked: Option<PathBuf>,
+}
+
+impl Signers {
+    /// From the settings of the person, never from those of a project: a
+    /// project would say that its own author is known.
+    pub fn of_the_person() -> Signers {
+        Signers::read(&["--global"])
+    }
+
+    fn read(from: &[&str]) -> Signers {
+        let path = |name: &str| {
+            let mut c = crate::git(&std::env::temp_dir());
+            c.arg("config")
+                .args(from)
+                .args(["--type=path", "--get", name]);
+            let out = run_in_own(c).ok()?;
+            let path = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+            (!path.is_empty()).then(|| PathBuf::from(path))
+        };
+        Signers {
+            allowed: path("gpg.ssh.allowedSignersFile"),
+            revoked: path("gpg.ssh.revocationFile"),
+        }
+    }
+}
+
+/// A program Git for Windows brings and keeps for itself: `gpg` and
+/// `ssh-keygen` are often there and nowhere else.
+pub fn brought_by_git(program: &str) -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let mut c = crate::git(&std::env::temp_dir());
+    c.arg("--exec-path");
+    let out = run_in_own(c).ok()?;
+    let inside = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    let found = beside(Path::new(&inside))?.join(format!("{program}.exe"));
+    found.is_file().then_some(found)
+}
+
+/// Where Git for Windows keeps the programs it brings, from the folder of its
+/// own ones: `Git/mingw64/libexec/git-core`.
+fn beside(inside: &Path) -> Option<PathBuf> {
+    Some(inside.ancestors().nth(3)?.join("usr").join("bin"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     struct Shop(PathBuf);
 
@@ -137,6 +190,34 @@ mod tests {
         }
         shop.git(&["config", "gpg.format", "x509"]);
         assert_eq!(shop.key(), None);
+    }
+
+    #[test]
+    fn the_people_accepted_are_read_from_the_settings() {
+        let shop = Shop::new("signers");
+        let settings = shop.0.join("settings");
+        let from = ["--file", settings.to_str().unwrap()];
+        assert_eq!(Signers::read(&from), Signers::default());
+        std::fs::write(
+            &settings,
+            "[gpg \"ssh\"]\n\tallowedSignersFile = /keys/signers\n",
+        )
+        .unwrap();
+        let read = Signers::read(&from);
+        assert_eq!(read.allowed.as_deref(), Some(Path::new("/keys/signers")));
+        assert_eq!(read.revoked, None);
+    }
+
+    #[test]
+    fn the_programs_git_brings_are_looked_for_in_its_folder() {
+        let git = Path::new("Git");
+        let inside = git.join("mingw64").join("libexec").join("git-core");
+        assert_eq!(beside(&inside), Some(git.join("usr").join("bin")));
+        // On the runner of Windows, where nothing else has it.
+        if cfg!(windows) {
+            assert!(brought_by_git("ssh-keygen").is_some());
+        }
+        assert_eq!(brought_by_git("vyron-no-such-program"), None);
     }
 
     #[test]

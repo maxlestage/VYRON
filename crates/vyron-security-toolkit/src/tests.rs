@@ -763,7 +763,9 @@ fn the_hashes_tab_names_a_hash_and_compares_the_checksums_of_a_file() {
     stage.assert_hides(&["NTLM", "never for passwords"]);
     // The checksums of "abc", as the standards give them.
     stage.click("Choose a file…");
+    stage.wait(|p| !p.view.busy());
     stage.assert_shows(&[
+        "Nothing beside this file says whose it is.",
         "setup.bin",
         "900150983cd24fb0d6963f7d28e17f72",
         "a9993e364706816aba3e25717850c26c9cd0d89d",

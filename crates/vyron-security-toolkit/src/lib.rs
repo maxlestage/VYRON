@@ -10,12 +10,14 @@
 //! Ports of a machine other than this computer are tried only once the
 //! user says it is theirs, or that they may test it.
 
+pub mod download;
 pub mod toolkit;
 
 #[cfg(test)]
 #[path = "../../vyron-panel/tests/stage/mod.rs"]
 mod stage;
 
+use download::{Looked, Reading};
 use egui::{Color32, Frame, Id, Margin, RichText, ScrollArea, Ui};
 use std::net::IpAddr;
 use std::time::Duration;
@@ -96,8 +98,10 @@ pub struct ToolkitState {
     pub symbols: bool,
     /// A hash to recognise.
     pub hash: String,
-    /// A text or file whose checksums are computed.
-    pub sums: Option<(String, hashes::Sums)>,
+    /// The checksums of the text typed.
+    pub sums: Option<hashes::Sums>,
+    /// What is known of the file chosen.
+    pub file: Option<Looked>,
     /// The checksum expected.
     pub expected: String,
     /// The text whose checksums are computed.
@@ -118,6 +122,7 @@ pub struct ToolkitState {
     /// What the model answers.
     pub ai: Option<AiJob>,
     focus: bool,
+    file_job: Option<Reading>,
     traces_job: Option<(String, Task<Result<traces::Report, String>>)>,
     scan: Option<Task<(), Tried>>,
     tls_job: Option<Task<Result<tls::Report, String>>>,
@@ -148,6 +153,7 @@ impl Default for ToolkitState {
             symbols: true,
             hash: String::new(),
             sums: None,
+            file: None,
             expected: String::new(),
             sum_text: String::new(),
             mail: String::new(),
@@ -157,6 +163,7 @@ impl Default for ToolkitState {
             traces: String::new(),
             traces_report: None,
             traces_job: None,
+            file_job: None,
             ai: None,
             focus: false,
             scan: None,
@@ -187,6 +194,7 @@ impl ToolkitState {
             || self.names_job.is_some()
             || self.pwned_job.is_some()
             || self.traces_job.is_some()
+            || self.file_job.is_some()
     }
 
     /// Whether the ports may be tried: a host, and this computer or a
@@ -841,19 +849,18 @@ impl ToolkitState {
         let Some(path) = app.pick_file() else {
             return;
         };
-        match std::fs::read(&path) {
-            Ok(bytes) => {
-                let name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                self.sums = Some((name, hashes::sums(&bytes)));
-            }
-            Err(e) => app.say(
-                vyron_core::log::Level::Error,
-                format!("{}: {e}", path.display()),
-            ),
+        // One already read is of no use any more.
+        if let Some(reading) = self.file_job.take() {
+            reading.stop();
         }
+        self.clear_sums();
+        self.sum_text.clear();
+        self.file_job = Some(Reading::start(path, &app.repaint()));
+    }
+
+    fn clear_sums(&mut self) {
+        self.sums = None;
+        self.file = None;
     }
 
     fn open_keys_file(&mut self, app: &mut dyn Host) {
@@ -936,6 +943,13 @@ impl ToolkitState {
         {
             s.pwned = Some((key.clone(), given(ended, app, t.tk_tab_passwords)));
             s.pwned_job = None;
+        }
+        if let Some(ended) = s.file_job.as_mut().and_then(Reading::poll) {
+            s.file_job = None;
+            match given(ended, app, t.tk_tab_hashes) {
+                Ok(looked) => s.file = looked,
+                Err(e) => app.say(vyron_core::log::Level::Error, e),
+            }
         }
         if let Some((name, job)) = &mut s.traces_job
             && let Some(ended) = job.poll()
@@ -1773,8 +1787,11 @@ fn hashes_tab(
                 .desired_width(320.0),
         );
         if r.changed() {
-            s.sums = (!s.sum_text.is_empty())
-                .then(|| (String::new(), hashes::sums(s.sum_text.as_bytes())));
+            if let Some(reading) = s.file_job.take() {
+                reading.stop();
+            }
+            s.clear_sums();
+            s.sums = (!s.sum_text.is_empty()).then(|| hashes::sums(s.sum_text.as_bytes()));
         }
     });
     ui.add(
@@ -1783,9 +1800,13 @@ fn hashes_tab(
             .font(egui::TextStyle::Monospace)
             .desired_width(f32::INFINITY),
     );
-    if let Some((name, sums)) = &s.sums {
-        if !name.is_empty() {
-            ui.label(RichText::new(name).strong());
+    if let Some(reading) = &s.file_job {
+        reading.draw(ui, t);
+    }
+    let of_file = s.file.as_ref();
+    if let Some(sums) = of_file.map(|file| &file.sums).or(s.sums.as_ref()) {
+        if let Some(file) = of_file {
+            ui.label(RichText::new(&file.name).strong());
         }
         egui::Grid::new("vyron-toolkit-sums")
             .num_columns(3)
@@ -1797,7 +1818,6 @@ fn hashes_tab(
                     ("SHA-512", &sums.sha512),
                 ] {
                     ui.label(RichText::new(k).strong());
-                    ui.add(egui::Label::new(RichText::new(v).monospace().size(11.0)).truncate());
                     if ui
                         .small_button(vyron_panel::icons::COPY)
                         .on_hover_text(t.tk_copy)
@@ -1805,6 +1825,8 @@ fn hashes_tab(
                     {
                         asked.copy = Some(v.clone());
                     }
+                    // Last: only the last column has the width left.
+                    ui.add(egui::Label::new(RichText::new(v).monospace().size(11.0)).truncate());
                     ui.end_row();
                 }
             });
@@ -1821,6 +1843,9 @@ fn hashes_tab(
                     ui.label(RichText::new(t.tk_no_match).strong().color(colors.error));
                 }
             }
+        }
+        if let Some(file) = of_file {
+            download::draw(ui, file, t, colors);
         }
     }
 }

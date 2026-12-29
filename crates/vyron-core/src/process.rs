@@ -20,7 +20,7 @@ pub use closing::{Tie, descendants, finish, let_go, let_go_then, start};
 pub use folder::{is_reserved, plain, unmarked, unmarked_text};
 pub use output::Output;
 pub use room::{Entered, Room, moved, text_here};
-pub use run::{Done, Ended, Order, Outputs, Step, run};
+pub use run::{Done, Ended, Order, Outputs, Step, run, run_on};
 pub use runs::{Place, Runs, Turn, Who};
 pub use shell::{shell, shell_starts_in};
 pub use sides::{Here, Sides};

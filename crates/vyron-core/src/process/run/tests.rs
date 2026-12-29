@@ -441,6 +441,26 @@ fn a_program_runs_without_a_shell() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+#[cfg(unix)]
+fn a_program_reads_the_file_it_is_given() {
+    let dir = folder("input").canonicalize().unwrap();
+    let file = dir.join("said.txt");
+    std::fs::write(&file, "one\ntwo\n").unwrap();
+    let mut order = order("", &dir);
+    order.through = ["/bin/cat"].map(Into::into).into();
+    let mut lines = Vec::new();
+    let input = File::open(&file).unwrap();
+    let done = run_on(input, order, &AtomicBool::new(false), &mut |step| {
+        if let Step::Line(line) = step {
+            lines.push(String::from_utf8_lossy(line).trim().to_owned());
+        }
+    });
+    assert_eq!(done.ended(), &Ended::Succeeded);
+    assert_eq!(lines, ["one", "two"]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A program that starts the shell of a run in its turn gets it whole: its
 /// folder, its words, its code.
 #[test]

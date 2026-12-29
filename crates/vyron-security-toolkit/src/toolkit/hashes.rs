@@ -5,6 +5,7 @@
 use md5::Md5;
 use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha512};
+use std::io::{self, Read};
 
 /// What a hash may be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,6 +144,37 @@ pub fn sums(bytes: &[u8]) -> Sums {
         sha256: hex(&Sha256::digest(bytes)),
         sha512: hex(&Sha512::digest(bytes)),
     }
+}
+
+/// The checksums of what `from` gives, as they are read: a file may be larger
+/// than the memory. `said` is told how much was read, and says whether to go
+/// on; none when it does not.
+pub fn sums_of(from: &mut dyn Read, said: &mut dyn FnMut(u64) -> bool) -> io::Result<Option<Sums>> {
+    let (mut md5, mut sha1) = (Md5::new(), Sha1::new());
+    let (mut sha256, mut sha512) = (Sha256::new(), Sha512::new());
+    let mut room = vec![0; 1024 * 1024];
+    let mut read = 0;
+    while said(read) {
+        let got = match from.read(&mut room) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            got => got?,
+        };
+        if got == 0 {
+            return Ok(Some(Sums {
+                md5: hex(&md5.finalize()),
+                sha1: hex(&sha1.finalize()),
+                sha256: hex(&sha256.finalize()),
+                sha512: hex(&sha512.finalize()),
+            }));
+        }
+        let part = &room[..got];
+        md5.update(part);
+        sha1.update(part);
+        sha256.update(part);
+        sha512.update(part);
+        read += got as u64;
+    }
+    Ok(None)
 }
 
 /// Which checksum is the one expected, if one is.

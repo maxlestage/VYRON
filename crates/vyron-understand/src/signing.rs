@@ -1,7 +1,11 @@
 //! Signing a file with the key the person signs their commits with: VYRON has
-//! no key of theirs, and starts the program that has it, as Git does.
+//! no key of theirs, and starts the program that has it, as Git does. And
+//! checking what someone else signed ([`check`]).
+
+pub mod check;
 
 use std::ffi::OsString;
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -16,6 +20,9 @@ const LIMIT: Duration = Duration::from_secs(180);
 
 /// The lines kept to tell why it was not signed.
 const LAST: usize = 6;
+
+/// The lines read: these programs say a few.
+const MOST: usize = 400;
 
 /// Why there is no signature.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +96,51 @@ fn arguments(key: &SigningKey, name: &str, root: &Path) -> Vec<OsString> {
     }
 }
 
+/// Where this program is.
+fn program(name: &str) -> Result<PathBuf, Unsigned> {
+    let found = process::which(name).or_else(|| vyron_git::signing::brought_by_git(name));
+    found.ok_or_else(|| Unsigned::Missing(name.to_owned()))
+}
+
+/// Runs a program to its end in this folder, and reads what it says. `input`
+/// is what it reads.
+fn ran(
+    through: Vec<OsString>,
+    (folder, input): (&Path, Option<File>),
+    may: &dyn Fn() -> bool,
+    stop: &AtomicBool,
+) -> Result<(Ended, Vec<String>), Unsigned> {
+    let order = Order {
+        id: TaskId::random().map_err(io::Error::other)?,
+        command: String::new(),
+        through,
+        folder: folder.to_path_buf(),
+        room: None,
+        limit: Some(LIMIT),
+        env: Vec::new(),
+        outputs: Outputs::Together,
+        may,
+    };
+    let mut lines: Vec<String> = Vec::new();
+    let mut say = |step: Step| {
+        if let Step::Line(line) = step {
+            let line = crate::observatory::shown(&String::from_utf8_lossy(line));
+            if !line.trim().is_empty() && lines.len() < MOST {
+                lines.push(line.trim().to_owned());
+            }
+        }
+    };
+    let done = match input {
+        Some(input) => process::run_on(input, order, stop, &mut say),
+        None => process::run(order, stop, &mut say),
+    };
+    match done.ended() {
+        Ended::Stopped => Err(Unsigned::Stopped),
+        Ended::NotStarted(why) => Err(Unsigned::Failed(why.clone())),
+        ended => Ok((ended.clone(), lines)),
+    }
+}
+
 /// Signs `content`, the file `name` of a release of the project at `root`:
 /// the content of its signature. The word of the key is asked by its own
 /// program, never by VYRON.
@@ -103,8 +155,7 @@ pub fn sign(
     may: &dyn Fn() -> bool,
     stop: &AtomicBool,
 ) -> Result<Vec<u8>, Unsigned> {
-    let missing = || Unsigned::Missing(key.program.clone());
-    let program = process::which(&key.program).ok_or_else(missing)?;
+    let program = program(&key.program)?;
     let aside = Aside::new()?;
     std::fs::write(aside.0.join(name), content)?;
     if let Some(itself) = key.itself() {
@@ -112,40 +163,13 @@ pub fn sign(
     }
     let mut through = vec![program.into_os_string()];
     through.extend(arguments(key, name, root));
-    let order = Order {
-        id: TaskId::random().map_err(io::Error::other)?,
-        command: String::new(),
-        through,
-        folder: aside.0.clone(),
-        room: None,
-        limit: Some(LIMIT),
-        env: Vec::new(),
-        outputs: Outputs::Together,
-        may,
-    };
-    let mut last: Vec<String> = Vec::new();
-    let done = process::run(order, stop, &mut |step| {
-        if let Step::Line(line) = step {
-            let line = crate::observatory::shown(&String::from_utf8_lossy(line));
-            if line.trim().is_empty() {
-                return;
-            }
-            if last.len() == LAST {
-                last.remove(0);
-            }
-            last.push(line.trim().to_owned());
-        }
-    });
-    match done.ended() {
-        Ended::Succeeded => {}
-        Ended::Stopped => return Err(Unsigned::Stopped),
-        Ended::NotStarted(why) => return Err(Unsigned::Failed(why.clone())),
-        Ended::Failed(_) | Ended::TimedOut | Ended::Lost if last.is_empty() => {
-            return Err(Unsigned::Failed(key.program.clone()));
-        }
-        Ended::Failed(_) | Ended::TimedOut | Ended::Lost => {
-            return Err(Unsigned::Failed(last.join(" ")));
-        }
+    let (ended, lines) = ran(through, (&aside.0, None), may, stop)?;
+    if ended != Ended::Succeeded {
+        let last = &lines[lines.len().saturating_sub(LAST)..];
+        return Err(Unsigned::Failed(match last {
+            [] => key.program.clone(),
+            last => last.join(" "),
+        }));
     }
     let signature = aside.0.join(format!("{name}{}", ending(key.kind)));
     let signature = std::fs::read(signature)?;
@@ -162,7 +186,7 @@ mod tests {
 
     const SUMS: &[u8] = b"0123  shop.zip\n";
 
-    fn ran(program: &str, args: &[&str], folder: &Path) -> bool {
+    pub(in crate::signing) fn ran(program: &str, args: &[&str], folder: &Path) -> bool {
         let mut command = Command::new(program);
         let command = process::no_window(&mut command);
         let command = command.args(args).current_dir(folder);
@@ -175,7 +199,7 @@ mod tests {
     }
 
     /// A key made for the test; none where there is no OpenSSH of this age.
-    fn made(folder: &Path, word: &str) -> Option<SigningKey> {
+    pub(in crate::signing) fn made(folder: &Path, word: &str) -> Option<SigningKey> {
         let args = ["-q", "-t", "ed25519", "-N", word, "-C", "nora@example.com"];
         let made = ran("ssh-keygen", &[&args[..], &["-f", "nora"]].concat(), folder);
         made.then(|| SigningKey {

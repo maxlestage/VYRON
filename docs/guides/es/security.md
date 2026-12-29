@@ -21,6 +21,18 @@ Estas herramientas están del lado de la defensa: miran tu propio código y tus 
 
 *Herramientas › Security Toolkit* reúne puertos, certificados TLS, registros DNS y de correo (SPF, DMARC, DKIM), subdominios, solidez y filtración de contraseñas, hashes, cabeceras de correo, claves y certificados, y rastros de ataque en los registros de un servidor, con las reglas de cortafuegos que los bloquean. *Herramientas › Decoder* quita las capas de un texto codificado y lee los JSON Web Tokens.
 
+## Un archivo que has descargado
+
+*Security Toolkit › Hashes › Elegir un archivo…* calcula sus sumas de comprobación y luego lee lo que su autor da con él, puesto en la misma carpeta:
+
+- la lista de huellas (`SHA256SUMS`, `checksums.txt`, `archivo.zip.sha256`): dice si el archivo llegó entero;
+- la firma (`.sig`, `.asc`) del archivo o de la lista: dice de quién es, si aceptaste su clave.
+
+VYRON no busca ninguna clave en Internet ni acepta ninguna por ti. Compara la que muestra con la que publica el autor, y después:
+
+- **OpenPGP**: `gpg --import clave.asc`, luego `gpg --lsign-key` y el nombre de la clave;
+- **SSH**: una línea `nora@example.com ssh-ed25519 AAAA…` en el archivo que nombra `gpg.ssh.allowedSignersFile`, en los ajustes de Git de tu cuenta.
+
 ## ¿No es para ti?
 
 Desactiva `layout.security_tools`: estas herramientas salen de los menús y de la paleta.

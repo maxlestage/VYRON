@@ -48,6 +48,9 @@ const STARTS: &[&str] = &[
     "Kernel::start",
     // The key of the person, on what a release gives.
     "signing::sign(",
+    // The programs that know the keys the person accepted.
+    "of_whom(",
+    "process::run_on(",
     "adapters::prepare",
     "adapters::prepare_there",
     "adapters::debugpy",
@@ -370,9 +373,15 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-understand/src/signing.rs",
-        functions: &["sign"],
+        functions: &["ran"],
         settled: false,
-        why: "the program of the person's key: the page of a release asks before",
+        why: "the programs of the person's keys: `sign` is given the answer, `of_whom` runs nothing of a project",
+    },
+    Known {
+        file: "vyron-security-toolkit/src/download.rs",
+        functions: &["signed"],
+        settled: true,
+        why: "the gpg and the ssh-keygen of the computer, on the file the person chose: no project is asked anything",
     },
     Known {
         file: "vyron-tools/src/changelog_writer/page/files.rs",

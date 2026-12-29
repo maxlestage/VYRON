@@ -8,6 +8,7 @@
 use super::{Entered, Output, Room, Tie, closing};
 use crate::process;
 use std::ffi::OsString;
+use std::fs::File;
 use std::io::{PipeReader, pipe};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -166,13 +167,23 @@ pub enum Step<'a> {
 /// a command that ended by itself leaves behind goes on, a server for
 /// example, and is not waited for.
 pub fn run(order: Order, stop: &AtomicBool, say: &mut dyn FnMut(Step)) -> Done {
+    follow(order, Stdio::null(), stop, say)
+}
+
+/// The same, for a program that reads this file as its input. Not for one
+/// that runs elsewhere.
+pub fn run_on(input: File, order: Order, stop: &AtomicBool, say: &mut dyn FnMut(Step)) -> Done {
+    follow(order, input.into(), stop, say)
+}
+
+fn follow(order: Order, input: Stdio, stop: &AtomicBool, say: &mut dyn FnMut(Step)) -> Done {
     let at = SystemTime::now();
     let room = order.room.clone();
     let mut say = |step: Step| match (&room, step) {
         (Some(room), Step::Line(line)) => say(Step::Line(&room.text_here(line))),
         (_, step) => say(step),
     };
-    let (ended, took, behind) = match begin(&order, stop) {
+    let (ended, took, behind) = match begin(&order, input, stop) {
         Ok(program) => {
             let over = program.follow(order.limit, stop, &mut say);
             if let (Some(room), Ended::Stopped | Ended::TimedOut) = (&room, &over.0) {
@@ -223,7 +234,7 @@ fn enter(order: &Order, room: &dyn Room) -> Result<Entered, String> {
 }
 
 /// Starts the program, or says why nothing started.
-fn begin(order: &Order, stop: &AtomicBool) -> Result<Program, Ended> {
+fn begin(order: &Order, input: Stdio, stop: &AtomicBool) -> Result<Program, Ended> {
     let why = |e: std::io::Error| Ended::NotStarted(e.to_string());
     let entered = order.room.as_deref().map(|room| enter(order, room));
     let entered = entered.transpose().map_err(Ended::NotStarted)?;
@@ -240,7 +251,7 @@ fn begin(order: &Order, stop: &AtomicBool) -> Result<Program, Ended> {
             }
         }
     };
-    shell.stdin(Stdio::null());
+    shell.stdin(input);
     // Opened from the desktop, VYRON may not know the folders of Cargo or of
     // Rythme.
     if let Some(path) = process::wide_path() {

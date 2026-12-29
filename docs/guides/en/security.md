@@ -21,6 +21,18 @@ These tools are on the side of defence: they look at your own code and sites, an
 
 *Tools › Security Toolkit* gathers ports, TLS certificates, DNS and e-mail records (SPF, DMARC, DKIM), subdomains, password strength and leaks, hashes, e-mail headers, keys and certificates, and attack traces in server logs, with the firewall rules that block them. *Tools › Decoder* takes the layers off an encoded text and reads JSON Web Tokens.
 
+## A file you downloaded
+
+*Security Toolkit › Hashes › Choose a file…* computes its checksums, then reads what its author gives with it, put in the same folder:
+
+- the list of prints (`SHA256SUMS`, `checksums.txt`, `file.zip.sha256`): it says whether the file arrived whole;
+- the signature (`.sig`, `.asc`) of the file or of the list: it says whose it is, if you accepted their key.
+
+VYRON looks for no key on the Internet and accepts none for you. Compare the one it shows with the one the author publishes, then:
+
+- **OpenPGP**: `gpg --import key.asc`, then `gpg --lsign-key` and the name of the key;
+- **SSH**: a line `nora@example.com ssh-ed25519 AAAA…` in the file named by `gpg.ssh.allowedSignersFile`, in the Git settings of your account.
+
 ## Not for you?
 
 Turn off `layout.security_tools`: these tools leave the menus and the palette.
