@@ -339,8 +339,13 @@ fn what_is_looked_for_is_found_without_its_accents() {
     // A setting: « … un bloc sur le caractère suivant ».
     h.state_mut().run(CommandId::OpenSettings);
     settle(&mut h);
-    h.get_by_role(Role::TextInput).focus();
-    h.run();
+    assert!(h.query_all_by_label(t.d_theme).next().is_some());
+    // The keyboard is in the search already; empty, Escape closes at once.
+    h.key_press(Key::Escape);
+    settle(&mut h);
+    assert!(h.query_all_by_label(t.d_theme).next().is_none());
+    h.state_mut().run(CommandId::OpenSettings);
+    settle(&mut h);
     h.event(Event::Text("caractere".into()));
     h.run();
     assert!(h.query_all_by_label(t.l_cursor_style).next().is_some());

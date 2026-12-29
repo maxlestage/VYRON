@@ -826,3 +826,31 @@ fn a_control_of_the_settings_never_covers_its_title() {
         }
     }
 }
+
+/// Without the mouse, the fields of several lines were left by no key, and
+/// Tab wrote in them what no file is named by.
+#[test]
+fn tab_leaves_the_fields_of_several_lines_of_the_settings() {
+    let mut h = with_a_file();
+    let before = h.state().settings().clone();
+    for looked_for in ["files.exclude", "files.read_only"] {
+        open(&mut h, CommandId::OpenSettings);
+        h.event(egui::Event::Text(looked_for.into()));
+        h.run_steps(4);
+        let window = egui::Id::unique("vyron-preferences");
+        let window = h.ctx.memory(|m| m.area_rect(window)).unwrap();
+        let field = (h.query_all_by_role(Role::MultilineTextInput))
+            .find(|n| window.contains(n.rect().center()))
+            .unwrap();
+        let at = field.rect().center();
+        field.focus();
+        h.run_steps(2);
+        assert!(focused(&h).is_some_and(|w| w.rect.contains(at)));
+        h.key_press(Key::Tab);
+        h.run_steps(2);
+        assert!(!focused(&h).is_some_and(|w| w.rect.contains(at)));
+        assert_eq!(*h.state().settings(), before, "{looked_for}");
+        h.key_press(Key::Escape);
+        h.run_steps(2);
+    }
+}

@@ -529,6 +529,7 @@ fn window(
                             .id_salt("vyron-playground-input")
                             .hint_text(t.cp_input_hint)
                             .code_editor()
+                            .lock_focus(false)
                             .desired_rows(3)
                             .desired_width(f32::INFINITY),
                     );

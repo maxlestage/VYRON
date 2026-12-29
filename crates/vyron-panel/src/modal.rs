@@ -218,6 +218,12 @@ pub fn note_typing(ctx: &Context, window: Id) {
     ctx.data_mut(|d| d.insert_temp(window.with("typing"), typing));
 }
 
+/// The same when the field that has the keyboard is an empty search, where
+/// Escape has nothing to leave: it closes the window.
+pub fn note_no_typing(ctx: &Context, window: Id) {
+    ctx.data_mut(|d| d.insert_temp(window.with("typing"), false));
+}
+
 /// Draws the ring of the cross that egui puts in the title of its own
 /// windows, when the keyboard is on it: egui only thickens its lines. To call
 /// once the window is drawn.

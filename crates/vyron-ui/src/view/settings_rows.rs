@@ -315,7 +315,9 @@ fn files_rows(ui: &mut Ui, rows: &mut Rows, prefs: &mut Preferences, t: &'static
                         .desired_rows(3)
                         .desired_width(f32::INFINITY)
                         .hint_text("*.lock\ngenerated/**")
-                        .code_editor(),
+                        .code_editor()
+                        // Tab goes to the next setting, and writes nothing.
+                        .lock_focus(false),
                 )
                 .changed()
             {
@@ -341,7 +343,9 @@ fn files_rows(ui: &mut Ui, rows: &mut Rows, prefs: &mut Preferences, t: &'static
                     TextEdit::multiline(exclude)
                         .desired_rows(4)
                         .desired_width(f32::INFINITY)
-                        .code_editor(),
+                        .code_editor()
+                        // Tab goes to the next setting, and writes nothing.
+                        .lock_focus(false),
                 )
                 .changed()
             {

@@ -311,7 +311,7 @@ fn lines_are_sorted_joined_and_cleaned() {
     h.run();
     assert_eq!(text(&h), "Apple\nbanana\npear");
     let said = h.state().message().unwrap().text.clone();
-    assert!(said.contains("2 line(s)"), "{said}");
+    assert!(said.contains("2 lines"), "{said}");
 
     h.state_mut().run(CommandId::SelectAll);
     h.state_mut().run(CommandId::JoinLines);

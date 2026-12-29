@@ -125,6 +125,8 @@ pub struct Preferences {
     pub(super) shortcuts: Vec<String>,
     /// What is searched.
     pub(super) search: String,
+    /// Whether it was just opened: the keyboard goes to the search.
+    pub(super) just_opened: bool,
     /// The part shown when nothing is searched.
     pub(super) category: Category,
 }
@@ -161,6 +163,7 @@ impl Preferences {
                 .collect(),
             shortcuts,
             search: String::new(),
+            just_opened: true,
             category: Category::Common,
         }
     }
@@ -314,6 +317,7 @@ pub(super) fn preferences(
         prefs = Preferences::new(&wb.config.user);
         prefs.category = category;
         prefs.search = search;
+        prefs.just_opened = false;
     }
     let mut open = true;
     let mut open_file = false;
@@ -328,6 +332,7 @@ pub(super) fn preferences(
         (screen.height() - 150.0).clamp(260.0, 640.0),
     );
     let window = Id::unique("vyron-preferences");
+    let mut nothing_typed = false;
     let escape = modal::escape_after_typing(ctx, window);
     modal::veil(ctx, window);
     egui::Window::new(t.settings_title)
@@ -358,11 +363,16 @@ pub(super) fn preferences(
                         ui.vertical(|ui| {
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(icons::SEARCH).color(colors.text_muted));
-                                ui.add(
+                                let field = ui.add(
                                     TextEdit::singleline(&mut prefs.search)
                                         .hint_text(t.settings_search)
                                         .desired_width(f32::INFINITY),
                                 );
+                                if std::mem::take(&mut prefs.just_opened) {
+                                    field.request_focus();
+                                }
+                                // Nothing typed there: Escape closes at once.
+                                nothing_typed = field.has_focus() && prefs.search.is_empty();
                             });
                             ui.add_space(10.0);
                             // In a low window the parts scroll: all of them
@@ -506,7 +516,11 @@ pub(super) fn preferences(
                 });
             });
         });
-    modal::note_typing(ctx, window);
+    if nothing_typed {
+        modal::note_no_typing(ctx, window);
+    } else {
+        modal::note_typing(ctx, window);
+    }
     modal::ring_on_cross(ctx, window, colors);
     wb.key_entry_after(&prefs.draft.ai);
     if prefs.draft != prefs.base {

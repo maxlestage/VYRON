@@ -573,6 +573,7 @@ fn shell_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
                             ui.add(
                                 egui::TextEdit::multiline(&mut s.command)
                                     .code_editor()
+                                    .lock_focus(false)
                                     .desired_rows(1)
                                     .desired_width(f32::INFINITY),
                             );
