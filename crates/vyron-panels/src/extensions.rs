@@ -3,6 +3,7 @@
 //! running them on the document.
 
 pub mod alone;
+pub mod catalogs;
 pub mod service;
 pub mod shown;
 
@@ -56,6 +57,8 @@ pub struct Extensions {
     /// The catalog online, once asked for: its index, or why it could not
     /// be read.
     pub online: Option<Result<Index, String>>,
+    /// The catalogs the person added.
+    pub added: catalogs::Catalogs,
     /// When to look there by itself next, for what is installed.
     pub next_look: Option<std::time::Instant>,
     /// Whether it is read so: a failure is not shown.
@@ -213,7 +216,7 @@ impl Extensions {
         let here = self.library.iter().flat_map(|l| &l.list);
         let offered = self.catalog.iter().flatten().map(|p| &p.manifest);
         let mut known = here.map(|e| &e.manifest).chain(offered);
-        let online = self.online.iter().flatten().flat_map(|i| &i.extensions);
+        let online = self.indexes().flat_map(|i| &i.extensions);
         match known.find(|m| m.id == id) {
             Some(m) => m.name_in(locale).to_owned(),
             None => online
@@ -236,10 +239,9 @@ impl Extensions {
             m.id == there.manifest.id
                 && &m.version > version
                 && there.may_become(p)
-                && self.withdrawn(m).is_none()
+                && self.withdrawn(m, None).is_none()
         });
-        let index = self.online.iter().flatten();
-        let mut online = index.flat_map(Index::offered).filter(|e| {
+        let mut online = self.indexes().flat_map(Index::offered).filter(|e| {
             e.id == there.manifest.id
                 && e.semver().is_some_and(|v| &v > version)
                 && e.may_replace(there)
@@ -251,11 +253,18 @@ impl Extensions {
         better.or_else(|| online.next().map(Newer::Online))
     }
 
-    /// Why this version of an extension was taken back from the catalog
-    /// online, if it was read and says so.
-    pub fn withdrawn(&self, m: &Manifest) -> Option<&Withdrawn> {
-        let index = self.online.as_ref()?.as_ref().ok()?;
-        index.withdrawn(&m.id, &m.version)
+    /// The catalogs online that were read: that of VYRON first.
+    pub fn indexes(&self) -> impl Iterator<Item = &Index> + Clone {
+        self.online.iter().flatten().chain(self.added.indexes())
+    }
+
+    /// Why this version of an extension was taken back, if a catalog that was
+    /// read says so: that of VYRON for any, one that was added for what came
+    /// `from` it only.
+    pub fn withdrawn(&self, m: &Manifest, from: Option<&str>) -> Option<&Withdrawn> {
+        let own = from.and_then(|url| self.added.at(url));
+        let mut told = self.online.iter().flatten().chain(own);
+        told.find_map(|index| index.withdrawn(&m.id, &m.version))
     }
 
     /// The extensions turned on that were taken back from it, and what it says.
@@ -263,7 +272,7 @@ impl Extensions {
         let list = self.library.iter().flat_map(|l| &l.list);
         list.filter(|e| e.enabled).filter_map(|e| {
             let m = &e.manifest;
-            Some((m, self.withdrawn(m)?))
+            Some((m, self.withdrawn(m, e.from.as_deref())?))
         })
     }
 
@@ -316,9 +325,13 @@ impl Extensions {
         if let Some(package) = here {
             return Some(Act::Install(Box::new(package.clone())));
         }
-        let mut online = self.online.iter().flatten().flat_map(|i| &i.extensions);
+        let mut online = self.indexes().flat_map(|i| &i.extensions);
+        let there = self.library.as_ref().and_then(|library| library.get(id));
         let does = |e: &&Entry| {
-            &e.id == id && e.runs_here() && e.semver().is_some_and(|v| wants.matches(&v))
+            &e.id == id
+                && e.runs_here()
+                && e.semver().is_some_and(|v| wants.matches(&v))
+                && there.is_none_or(|there| e.may_replace(there))
         };
         let entry = online.find(does)?;
         Some(Act::Download(Box::new(entry.clone())))
@@ -342,6 +355,7 @@ impl Extensions {
         self.catalog_job.is_some()
             || self.checking.is_some()
             || self.online_job.is_some()
+            || self.added.reading()
             || self.downloading.is_some()
     }
 
@@ -517,6 +531,10 @@ pub enum Act {
     LookOnline,
     /// Download this extension of the catalog online, and offer it.
     Download(Box<Entry>),
+    /// Add the catalog whose address was typed.
+    AddCatalog,
+    /// Take away the catalog at this address.
+    RemoveCatalog(String),
 }
 
 /// What an extension logged, folded under its count, the last line last;
@@ -662,6 +680,12 @@ pub fn header(ui: &mut Ui, m: &Manifest, locale: &str, colors: &Palette, t: &Str
 pub fn host(url: &str) -> &str {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     rest.split(['/', '?', '#']).next().unwrap_or(rest)
+}
+
+/// Where a catalog is, as it is shown: without what every one has.
+pub fn place(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    rest.strip_suffix("/index.json").unwrap_or(rest)
 }
 
 /// An extension of the catalog online, before it is downloaded: its name,

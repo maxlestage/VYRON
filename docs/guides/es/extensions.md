@@ -6,9 +6,21 @@
 
 La pieza de puzle (o *Herramientas › Extensiones*) lista las extensiones instaladas, con sus permisos, un interruptor y un botón para quitarlas, y luego el catálogo que trae VYRON, instalado con un clic. *Instalar desde una carpeta…* toma un `extension.toml` y su `.wasm`, o su `main.ry`.
 
-En *En línea*, *Buscar en línea* lee el catálogo publicado con la web de VYRON: no se envía nada más que las peticiones de sus archivos. Ofrece lo que aún no está aquí; el catálogo está firmado por VYRON, y cada archivo se compara con el SHA-256 que da antes de instalar nada, y una extensión hecha para otra API dice que actualices VYRON o la extensión. Un catálogo propio: abre VYRON con `VYRON_CATALOG=https://…/index.json` (su firma se comprueba si la tiene).
+En *En línea*, *Buscar en línea* lee el catálogo publicado con la web de VYRON: no se envía nada más que las peticiones de sus archivos. Ofrece lo que aún no está aquí; el catálogo está firmado por VYRON, y cada archivo se compara con el SHA-256 que da antes de instalar nada, y una extensión hecha para otra API dice que actualices VYRON o la extensión.
 
 Sus comandos están en la paleta; actúan sobre la selección o la palabra del cursor.
+
+## El catálogo de otra persona
+
+Al final de *En línea*, pega la dirección de un catálogo y pulsa *Añadir este catálogo*. Basta con la de la carpeta, en `https://`. Se lee junto al de VYRON, con las mismas peticiones y nada más.
+
+- VYRON comprueba que cada archivo es el que anuncia el catálogo, no lo que vale. Añade solo los de personas en quienes confías.
+- La pregunta de instalación y la tarjeta dicen de qué catálogo viene la extensión.
+- Sus actualizaciones vienen del mismo catálogo. Otro solo las ofrece si las firmó el mismo autor.
+- No puede tomar el nombre de una extensión de VYRON, ni retirar lo que viene de otra parte.
+- *Quitar* lo saca de la lista; lo que viene de él sigue instalado, sin actualizaciones.
+
+A partir de ocho extensiones, un campo las busca por sus palabras. Un proyecto nunca añade un catálogo: la dirección está en tus ajustes, `extensions.catalogs`. Para leer otro catálogo en lugar del de VYRON, en una empresa por ejemplo: `VYRON_CATALOG=https://…/index.json` (su firma se comprueba si la tiene).
 
 ## Mantenerlas al día
 

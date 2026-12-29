@@ -89,7 +89,7 @@ pub fn publish(folder: &Path, catalog: &Path) -> Result<String, String> {
     let (m, shown) = (&package.manifest, catalog.display());
     Ok(format!(
         "{} {} is in {shown}: put this folder on a website\n\
-         VYRON reads it at the address of its index.json, in VYRON_CATALOG",
+         whoever wants it adds the address of this folder in VYRON, in Extensions",
         m.name, m.version
     ))
 }

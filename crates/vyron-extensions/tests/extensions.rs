@@ -560,7 +560,7 @@ fn what_a_newer_vyron_keeps_of_the_extensions_stays() {
     newer["installed"]["vyron.case"]
         .as_table_mut()
         .unwrap()
-        .insert("from".into(), "catalog".into());
+        .insert("reread".into(), "by Nora".into());
     let text = toml::to_string(&newer).unwrap();
     for file in [state.clone(), dir.join("state.toml.previous")] {
         std::fs::write(file, &text).unwrap();
@@ -578,7 +578,7 @@ fn what_a_newer_vyron_keeps_of_the_extensions_stays() {
     let mut other = package("vyron.case");
     other.manifest_text.push('\n');
     library.install(&other).unwrap();
-    assert!(table()["installed"]["vyron.case"].get("from").is_none());
+    assert!(table()["installed"]["vyron.case"].get("reread").is_none());
     assert_eq!(table()["seen"], newer["seen"]);
     std::fs::remove_dir_all(dir).unwrap();
 }

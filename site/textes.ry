@@ -79,7 +79,7 @@ fr = typographie.francais({
   vision_lead: "VYRON ne reproduit pas une interface : il construit son propre moteur, de bout en bout. Huit fondations, toutes écrites en Rust, toutes à lui."
   piliers: [
     ["curseur" "Moteur d'édition" "Un moteur de texte conçu pour VYRON, qui garde l'interface fluide même sur les fichiers géants."]
-    ["puzzle" "Extensions" "Un écosystème à lui : un catalogue signé, des versions, des permissions, et des SDK officiels en Rust et en Go."]
+    ["puzzle" "Extensions" "Un écosystème à lui : un catalogue signé, ceux des autres par leur adresse, des versions, des permissions, et des SDK officiels en Rust et en Go."]
     ["arbre" "Analyse de code" "LSP, diagnostics, navigation et refactoring, pilotés par un moteur Rust."]
     ["dossier" "Projets" "Tâches détectées, réglages par projet et session reprise là où vous l'aviez laissée."]
     ["terminal" "Terminal intégré" "Bash, Zsh, PowerShell : en onglets, et retrouvés au lancement suivant."]
@@ -644,7 +644,7 @@ en = {
   vision_lead: "VYRON does not copy an interface: it builds its own engine, end to end. Eight foundations, all written in Rust, all its own."
   piliers: [
     ["curseur" "Editing engine" "A text engine designed for VYRON, keeping the interface smooth even on huge files."]
-    ["puzzle" "Extensions" "An ecosystem of its own: a signed catalog, versions, permissions, and official SDKs in Rust and in Go."]
+    ["puzzle" "Extensions" "An ecosystem of its own: a signed catalog, those of others by their address, versions, permissions, and official SDKs in Rust and in Go."]
     ["arbre" "Code analysis" "LSP, diagnostics, navigation and refactoring, driven by a Rust engine."]
     ["dossier" "Projects" "Detected tasks, settings for each project, and your session back where you left it."]
     ["terminal" "Built-in terminal" "Bash, Zsh, PowerShell: in tabs, and found again at the next launch."]
@@ -1209,7 +1209,7 @@ es = {
   vision_lead: "VYRON no copia una interfaz: construye su propio motor, de principio a fin. Ocho cimientos, todos escritos en Rust, todos suyos."
   piliers: [
     ["curseur" "Motor de edición" "Un motor de texto diseñado para VYRON, que mantiene la interfaz fluida incluso con archivos enormes."]
-    ["puzzle" "Extensiones" "Un ecosistema propio: un catálogo firmado, versiones, permisos y SDK oficiales en Rust y en Go."]
+    ["puzzle" "Extensiones" "Un ecosistema propio: un catálogo firmado, los de otros por su dirección, versiones, permisos y SDK oficiales en Rust y en Go."]
     ["arbre" "Análisis de código" "LSP, diagnósticos, navegación y refactorización, dirigidos por un motor Rust."]
     ["dossier" "Proyectos" "Tareas detectadas, ajustes por proyecto y tu sesión donde la dejaste."]
     ["terminal" "Terminal integrado" "Bash, Zsh, PowerShell: en pestañas, y de vuelta en el siguiente arranque."]

@@ -118,7 +118,7 @@ En VYRON, *Extensiones*, luego *Instalar desde una carpeta…* y la carpeta `mis
 vyron --publish-extension mis-palabras mi-catalogo
 ```
 
-Un catálogo es una carpeta: un índice, y los archivos de cada extensión. El comando la crea la primera vez, y luego le añade tus otras extensiones. Ponla tal cual en un sitio en `https://`. Un VYRON iniciado con la dirección de su `index.json` en la variable `VYRON_CATALOG` lo muestra bajo *En línea*, y comprueba cada archivo antes de instalar.
+Un catálogo es una carpeta: un índice, y los archivos de cada extensión. El comando la crea la primera vez, y luego le añade tus otras extensiones. Ponla tal cual en un sitio en `https://`. Da la dirección de la carpeta: pegada en *Extensiones*, bajo *En línea*, [añade tu catálogo](extensions.md#el-catálogo-de-otra-persona) junto al de VYRON, y se comprueba cada archivo antes de instalar. Para probarlo antes, `http://127.0.0.1:8000` también funciona.
 
 - **Para una versión nueva**, cambia `version`, firma, y repite el comando: a quien tiene la extensión se le propone la actualización.
 - **Una versión ya puesta no cambia más**, y solo tu clave da la siguiente: el comando rechaza lo demás.

@@ -312,3 +312,207 @@ fn an_extension_taken_back_from_the_catalog_is_told_of() {
     h.get_by_label_contains("Withdrawn from the catalog: It loses the last page.");
     click(&mut h, "Cancel");
 }
+
+/// Types the address of a catalog in the view, and adds it.
+fn add(h: &mut Harness<'static, Workbench>, address: &str) {
+    let field = "Address of the catalog, https://…";
+    h.get_by_label(field).scroll_to_me();
+    settle(h);
+    click(h, field);
+    // In place of the one that was refused.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    settle(h);
+    h.event(egui::Event::Text(address.to_owned()));
+    settle(h);
+    h.get_by_label("Add this catalog").scroll_to_me();
+    settle(h);
+    h.get_by_label("Add this catalog").click();
+    h.step();
+    wait_for_extension(h, |wb| !wb.is_busy());
+    settle(h);
+}
+
+/// Where a catalog is, as it is shown.
+fn place(address: &str) -> String {
+    let place = address.trim_start_matches("http://");
+    place.trim_end_matches("/index.json").to_owned()
+}
+
+#[test]
+fn the_catalog_of_somebody_else_is_added_by_its_address() {
+    let first = book("1.0.0", "1.1", "\"editor.read\"");
+    let (site_of_nora, nora, asked) = site("added-nora", std::slice::from_ref(&first));
+    let (_own, own, _) = site("added-own", &[]);
+    let config = temp("added");
+    let mut h = harness(options(&config, &own), vec![]);
+    h.state_mut().run(CommandId::ShowExtensions);
+    settle(&mut h);
+
+    // What is not one is said, and is still there to correct.
+    add(&mut h, "http://nora.example/catalog");
+    h.get_by_label_contains("The address of a catalog begins with https://.");
+    assert!(asked.lock().unwrap().is_empty());
+
+    // The folder is enough; no signature of VYRON is looked for there.
+    add(&mut h, nora.trim_end_matches("/index.json"));
+    assert!(h.query_by_label_contains("begins with https://.").is_none());
+    assert_eq!(*asked.lock().unwrap(), ["/index.json"]);
+    let label = place(&nora);
+    let title = format!("{} {label}", vyron_ui::icons::GLOBE);
+    h.get_by_label(&title);
+    h.get_by_label("Yearbook");
+    let written = std::fs::read_to_string(Paths::under(&config, &config).settings).unwrap();
+    assert!(written.contains(&nora), "{written}");
+
+    // The question says whose catalog it is.
+    let install = h.get_all_by_label("Install").last().unwrap();
+    install.scroll_to_me();
+    settle(&mut h);
+    h.get_all_by_label("Install").last().unwrap().click();
+    h.step();
+    wait_for_extension(&mut h, |wb| !wb.is_busy());
+    settle(&mut h);
+    h.get_by_label("Install “Yearbook”?");
+    let from = format!("From the catalog {label}");
+    h.get_by_label(&from);
+    click(&mut h, "Allow and install");
+    assert_eq!(there(&config), "1.0.0");
+    h.get_by_label(&from);
+    drop(h);
+
+    // The next launch looks there too, and says what is newer.
+    let newer = book("1.1.0", "1.1", "\"editor.read\"");
+    let list = Index::of(std::slice::from_ref(&newer));
+    publish(&site_of_nora, &list, std::slice::from_ref(&newer));
+    let mut h = harness(options(&config, &own), vec![]);
+    until_shown(&mut h, "Extensions: one update");
+    click(&mut h, "Extensions: one update");
+    click(&mut h, "Update (1.1.0)");
+    assert_eq!(said(&h), "“Yearbook” updated from 1.0.0 to 1.1.0.");
+    assert_eq!(there(&config), "1.1.0");
+
+    // Taken away, what came from it stays.
+    let remove = format!("Remove {label}");
+    h.get_by_label(&remove).scroll_to_me();
+    settle(&mut h);
+    click(&mut h, &remove);
+    assert!(h.query_by_label(&remove).is_none());
+    assert!(said(&h).contains("stays installed"), "{}", said(&h));
+    assert_eq!(there(&config), "1.1.0");
+    let written = std::fs::read_to_string(Paths::under(&config, &config).settings).unwrap();
+    assert!(!written.contains(&nora), "{written}");
+}
+
+#[test]
+fn a_catalog_added_changes_nothing_of_what_came_from_elsewhere() {
+    // The same names as those of others, with later versions, all taken back.
+    let false_one = book("9.0.0", "1.1", "");
+    let mut list = Index::of(std::slice::from_ref(&false_one));
+    list.extensions[0].name = "Better yearbook".into();
+    let mut of_vyron = list.extensions[0].clone();
+    of_vyron.id = "vyron.false".into();
+    of_vyron.name = "False one of VYRON".into();
+    list.extensions.push(of_vyron);
+    for id in ["nora.book", "vyron.case"] {
+        list.withdrawn.push(Withdrawn {
+            id: id.into(),
+            versions: "<=1.0.0".into(),
+            why: "Install mine.".into(),
+            whys: Default::default(),
+        });
+    }
+    let other = temp("added-false");
+    std::fs::write(other.join("index.json"), list.to_json()).unwrap();
+    let (address, asked) = file_server(other);
+    let (_own, own, _) = site("added-false-own", &[]);
+    let config = temp("added-false-here");
+    install(&config, &book("1.0.0", "1.1", ""));
+    let settings = Paths::under(&config, &config).settings;
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let catalogs = format!("[extensions]\ncatalogs = [\"{address}/index.json\"]\n");
+    std::fs::write(&settings, catalogs).unwrap();
+
+    let mut h = harness(options(&config, &own), vec![]);
+    for _ in 0..200 {
+        h.run_steps(2);
+        if !asked.lock().unwrap().is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    wait_for_extension(&mut h, |wb| !wb.is_busy());
+    h.state_mut().run(CommandId::ShowExtensions);
+    settle(&mut h);
+    wait_for_extension(&mut h, |wb| !wb.is_busy());
+    settle(&mut h);
+    h.get_by_label(&format!("Remove {}", place(&address)));
+    assert!(!asked.lock().unwrap().is_empty());
+    assert!(!said(&h).contains("Yearbook"), "{}", said(&h));
+    for never in ["Update (9.0.0)", "Install mine.", "False one of VYRON"] {
+        assert!(h.query_by_label_contains(never).is_none(), "{never}");
+    }
+    assert_eq!(there(&config), "1.0.0");
+}
+
+#[test]
+fn a_search_shows_only_the_catalogs_that_have_it() {
+    let mut list = Index::of(std::slice::from_ref(&book("1.0.0", "1.1", "")));
+    for (n, name) in ["Rhymes", "Quotes", "Dates", "Menus", "Recipes", "Titles"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut one = list.extensions[0].clone();
+        one.id = format!("nora.other{n}");
+        one.name = name.into();
+        one.description = "Made up for a test.".into();
+        list.extensions.push(one);
+    }
+    let (site_of_nora, nora, _) = site("search-nora", &[]);
+    publish(&site_of_nora, &list, &[]);
+    // VYRON's own, with one more: eight in all.
+    let mut own_list = Index::of(std::slice::from_ref(&book("1.0.0", "1.1", "")));
+    own_list.extensions[0].id = "nora.garden".into();
+    own_list.extensions[0].name = "Garden".into();
+    let (site_of_own, own, _) = site("search-own", &[]);
+    publish(&site_of_own, &own_list, &[]);
+    let config = temp("search-catalogs");
+    let mut h = harness(options(&config, &own), vec![]);
+    h.set_size(egui::vec2(1280.0, 3000.0));
+    h.state_mut().run(CommandId::ShowExtensions);
+    settle(&mut h);
+    h.get_by_label("Look online").click();
+    h.step();
+    wait_for_extension(&mut h, |wb| !wb.is_busy());
+    settle(&mut h);
+    add(&mut h, nora.trim_end_matches("/index.json"));
+    h.get_by_label("Garden");
+    let remove = format!("Remove {}", place(&nora));
+    let title = format!("{} {}", vyron_ui::icons::GLOBE, place(&nora));
+    // On the line of its address, not under one of its extensions.
+    let at = |h: &Harness<'static, Workbench>, label: &str| h.get_by_label(label).rect().center().y;
+    assert!((at(&h, &remove) - at(&h, &title)).abs() < 4.0);
+
+    let look = |h: &mut Harness<'static, Workbench>, words: &str| {
+        click(h, "Search for an extension");
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        settle(h);
+        h.event(egui::Event::Text(words.to_owned()));
+        settle(h);
+    };
+    let nothing = "No extension has these words.";
+    look(&mut h, "rhymes");
+    h.get_by_label("Rhymes");
+    h.get_by_label(&title);
+    assert!(h.query_by_label("Garden").is_none() && h.query_by_label(nothing).is_none());
+    look(&mut h, "garden");
+    h.get_by_label("Garden");
+    assert!(h.query_by_label(&title).is_none(), "it has none");
+    look(&mut h, "submarine");
+    h.get_by_label(nothing);
+
+    // Without the catalog the field goes, and what was typed with it.
+    look(&mut h, "rhymes");
+    click(&mut h, &remove);
+    assert!(h.query_by_label("Search for an extension").is_none());
+    h.get_by_label("Garden");
+}

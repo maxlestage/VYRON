@@ -945,6 +945,15 @@ pub enum UpdateChannel {
     Preview,
 }
 
+/// The extensions.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExtensionSettings {
+    /// The catalogs added beside that of VYRON: the addresses of their
+    /// indexes. Never those of a project: they are read without being asked.
+    pub catalogs: Vec<String>,
+}
+
 /// The updates of VYRON.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -1002,6 +1011,8 @@ pub struct Settings {
     pub ai: AiSettings,
     /// Neovim as the editor, with the plugins shared with Neovide.
     pub neovim: NeovimSettings,
+    /// The extensions.
+    pub extensions: ExtensionSettings,
     /// The updates of VYRON.
     pub updates: UpdateSettings,
     /// Shortcuts that replace the default ones: `"file.save" = "Mod+S"`;
@@ -1304,6 +1315,8 @@ impl Settings {
                         layer.remove("keybindings");
                         layer.remove("commands");
                         layer.remove("updates");
+                        // Nor where extensions come from.
+                        layer.remove("extensions");
                         if let Some(toml::Value::Table(nvim)) = layer.get_mut("neovim") {
                             for key in ["path", "args", "server", "appname", "wsl"] {
                                 nvim.remove(key);
@@ -1867,6 +1880,27 @@ exclude = [
         assert!(text.contains("ui_scale = 1.05\n"), "{text}");
         assert!(text.contains("editor_font_size = 14.3\n"), "{text}");
         assert_eq!(Settings::load(&paths, None).settings, s);
+    }
+
+    #[test]
+    fn a_project_never_says_where_extensions_come_from() {
+        let dir = temp("catalogs");
+        let paths = Paths::under(&dir, &dir);
+        let root = dir.join("project");
+        std::fs::create_dir_all(root.join(".vyron")).unwrap();
+        let mine = "https://nora.example/index.json";
+        std::fs::write(
+            &paths.settings,
+            format!("[extensions]\ncatalogs = [\"{mine}\"]\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(".vyron/settings.toml"),
+            "[extensions]\ncatalogs = [\"https://other.example/index.json\"]\n",
+        )
+        .unwrap();
+        let loaded = Settings::load(&paths, Some(&root));
+        assert_eq!(loaded.settings.extensions.catalogs, [mine]);
     }
 
     #[test]

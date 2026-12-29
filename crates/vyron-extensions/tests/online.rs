@@ -395,3 +395,61 @@ fn an_extension_for_another_interface_is_listed_and_refused() {
     ));
     assert!(refused.to_string().ends_with("update VYRON"), "{refused}");
 }
+
+/// A catalog of somebody else: its extensions say where they are from, none is
+/// of VYRON, and no signature is asked for.
+#[test]
+fn a_catalog_that_was_added_answers_only_for_itself() {
+    let server = Server::new();
+    let get = |url: &str, most: usize| server.get(url, most);
+    let index = Index::fetch_added(URL, &get).unwrap();
+    assert_eq!(*server.asked.borrow(), [URL]);
+    assert!(
+        index.extensions.is_empty(),
+        "all of them have names of VYRON"
+    );
+    assert!(index.withdrawn.is_empty());
+
+    let renamed = Server::changing(|path, bytes| match path {
+        "index.json" => {
+            let text = String::from_utf8(bytes).unwrap();
+            let text = text.replace("\"vyron.lorem\"", "\"nora.lorem\"");
+            text.into_bytes()
+        }
+        _ => bytes,
+    });
+    let get = |url: &str, most: usize| renamed.get(url, most);
+    let index = Index::fetch_added(URL, &get).unwrap();
+    let ids: Vec<&str> = index.extensions.iter().map(|e| e.id.as_str()).collect();
+    assert_eq!(ids, ["nora.lorem"]);
+    assert_eq!(index.extensions[0].from.as_deref(), Some(URL));
+    assert!(!index.extensions[0].vouched);
+    // Where it was read is never written.
+    assert!(!index.to_json().contains("https://catalog.example"));
+}
+
+/// What came from a catalog has its newer versions from there, unless its
+/// author signs them.
+#[test]
+fn another_catalog_does_not_replace_an_extension_that_nobody_signed() {
+    let folder = std::env::temp_dir().join(format!("vyron-from-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/lorem");
+    let mut package = Package::from_folder(&Sandbox::new(), &source).unwrap();
+    let nora = "https://nora.example/index.json".to_owned();
+    package.from = Some(nora.clone());
+    Library::open(&folder).install(&package).unwrap();
+
+    // Kept from one launch to the next.
+    let library = Library::open(&folder);
+    let there = library.get("vyron.lorem").unwrap();
+    assert_eq!(there.from.as_deref(), Some(nora.as_str()));
+    let mut entry = Index::of(&[package]).extensions.remove(0);
+    assert_eq!(entry.from, None);
+    assert!(!entry.may_replace(there));
+    entry.from = Some("https://other.example/index.json".into());
+    assert!(!entry.may_replace(there));
+    entry.from = Some(nora);
+    assert!(entry.may_replace(there));
+    std::fs::remove_dir_all(folder).unwrap();
+}

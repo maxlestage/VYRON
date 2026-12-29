@@ -507,6 +507,7 @@ fn package(manifest: &str) -> Package {
         signature: None,
         signer: Signer::Nobody,
         vouched: false,
+        from: None,
     }
 }
 

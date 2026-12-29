@@ -31,7 +31,7 @@ VYRON reads the extension as if to install it, and writes `extension.sig` beside
 vyron --publish-extension my-extension my-catalog
 ```
 
-The folder `my-catalog` goes on a website as it is: VYRON reads it by the address of its `index.json`. A version once published does not change, and the next one asks for the same key. From an empty folder to the catalog: [Your first extension](first-extension.md).
+The folder `my-catalog` goes on a website as it is: it is added in VYRON [by its address](extensions.md#the-catalog-of-somebody-else). A version once published does not change, and the next one asks for the same key. From an empty folder to the catalog: [Your first extension](first-extension.md).
 
 You found a fault in it, and the next one is not ready? Take it back, with the reason:
 

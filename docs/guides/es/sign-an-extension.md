@@ -31,7 +31,7 @@ VYRON lee la extensión como si la instalara, y escribe `extension.sig` junto a 
 vyron --publish-extension mi-extension mi-catalogo
 ```
 
-La carpeta `mi-catalogo` se pone tal cual en un sitio web: VYRON la lee por la dirección de su `index.json`. Una versión publicada ya no cambia, y la siguiente pide la misma clave. De la carpeta vacía al catálogo: [Tu primera extensión](first-extension.md).
+La carpeta `mi-catalogo` se pone tal cual en un sitio web: se añade en VYRON [por su dirección](extensions.md#el-catálogo-de-otra-persona). Una versión publicada ya no cambia, y la siguiente pide la misma clave. De la carpeta vacía al catálogo: [Tu primera extensión](first-extension.md).
 
 ¿Has encontrado un defecto y la siguiente no está lista? Retírala, con el motivo:
 

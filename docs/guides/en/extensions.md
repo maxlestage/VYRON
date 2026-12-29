@@ -6,9 +6,21 @@
 
 The puzzle piece (or *Tools › Extensions*) lists the extensions installed, with their permissions, a switch and a button to remove them, then the catalog that comes with VYRON, installed in one click. *Install from a folder* takes an `extension.toml` and its `.wasm`, or its `main.ry`.
 
-Under *Online*, *Look online* reads the catalog published with the website of VYRON: nothing is sent but the requests for its files. It offers what is not here yet; the catalog is signed by VYRON, and each file is checked against the SHA-256 it gives before anything is installed, and an extension made for another API says to update VYRON or the extension. A catalog of your own: start VYRON with `VYRON_CATALOG=https://…/index.json` (its signature is checked if it has one).
+Under *Online*, *Look online* reads the catalog published with the website of VYRON: nothing is sent but the requests for its files. It offers what is not here yet; the catalog is signed by VYRON, and each file is checked against the SHA-256 it gives before anything is installed, and an extension made for another API says to update VYRON or the extension.
 
 Their commands are in the palette; they work on the selection or the word at the caret.
+
+## The catalog of somebody else
+
+At the bottom of *Online*, paste the address of a catalog and click *Add this catalog*. That of the folder is enough, in `https://`. It is read beside the one of VYRON, with the same requests and nothing else.
+
+- VYRON checks that each file is the one the catalog announces, not what it is worth. Add only those of people you trust.
+- The question before installing, and the card, say which catalog the extension is from.
+- Its updates come from the same catalog. Another one offers some only if the same author signed them.
+- It can neither take the name of an extension of VYRON, nor withdraw what comes from elsewhere.
+- *Remove* takes it off the list; what came from it stays installed, without updates.
+
+Past eight extensions, a field searches them by their words. A project never adds a catalog: the address is in your settings, `extensions.catalogs`. To read another catalog in place of the one of VYRON, in a company for example: `VYRON_CATALOG=https://…/index.json` (its signature is checked if it has one).
 
 ## Keeping them up to date
 

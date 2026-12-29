@@ -46,6 +46,9 @@ pub const FORMAT: u32 = 1;
 /// extension.
 pub const MOST_FILE: usize = 16 << 20;
 
+/// The most extensions of a catalog the person added.
+pub const MOST_ADDED: usize = 2_000;
+
 /// What downloads a file: its address and the most bytes it may have,
 /// to its bytes or why not. [`http_get`] in VYRON; a folder in the tests.
 pub type Get<'a> = dyn Fn(&str, usize) -> Result<Vec<u8>, String> + 'a;
@@ -143,6 +146,10 @@ pub struct Entry {
     /// an index does not say it of itself.
     #[serde(skip)]
     pub vouched: bool,
+    /// The address of the index it was read from, when it is a catalog the
+    /// person added. Never written.
+    #[serde(skip)]
+    pub from: Option<String>,
 }
 
 fn is_default(category: &Category) -> bool {
@@ -258,6 +265,7 @@ impl Index {
                         .map(|s| file(p, SIGNATURE, s.as_bytes())),
                     category: m.category(),
                     vouched: false,
+                    from: None,
                 }
             })
             .collect();
@@ -309,7 +317,7 @@ impl Index {
 
     /// Downloads the index at an address and reads it. That of VYRON
     /// ([`CATALOG_URL`]) must be signed by VYRON; another one, chosen by
-    /// the person (`VYRON_CATALOG`), is checked when it has a signature.
+    /// the person in its place (`VYRON_CATALOG`), is checked when it has a signature.
     pub fn fetch(url: &str, get: &Get<'_>) -> Result<Index, OnlineError> {
         Index::fetch_signed(url, get, vyron_update::TRUSTED_KEYS, url == CATALOG_URL)
     }
@@ -339,6 +347,29 @@ impl Index {
         }
         Ok(index)
     }
+
+    /// Downloads the index of a catalog the person added. VYRON answers for
+    /// nothing in it, whatever it says: no signature is looked for, and it has
+    /// no extension of VYRON.
+    pub fn fetch_added(url: &str, get: &Get<'_>) -> Result<Index, OnlineError> {
+        let bytes = get(url, MOST_FILE).map_err(OnlineError::Network)?;
+        let mut index = Index::parse(&bytes)?;
+        if index.extensions.len() > MOST_ADDED {
+            let why = format!("it has more than {MOST_ADDED} extensions");
+            return Err(OnlineError::Unreadable(why));
+        }
+        index.extensions.retain(|e| !is_of_vyron(&e.id));
+        index.withdrawn.retain(|one| !is_of_vyron(&one.id));
+        for entry in &mut index.extensions {
+            entry.from = Some(url.to_owned());
+        }
+        Ok(index)
+    }
+}
+
+/// Whether an extension has a name of those of VYRON.
+fn is_of_vyron(id: &str) -> bool {
+    id.split('.').next().is_some_and(|who| who == "vyron")
 }
 
 impl Entry {
@@ -358,8 +389,13 @@ impl Entry {
     }
 
     /// Whether it may be of whoever answers for this one: read before it is
-    /// downloaded, which says it for sure.
+    /// downloaded, which says it for sure. Another catalog than the one it came
+    /// from has a newer one only when an author signs both: anybody can write
+    /// a name in theirs.
     pub fn may_replace(&self, there: &Installed) -> bool {
+        if self.from != there.from && !matches!(there.signer, Signer::Author(_)) {
+            return false;
+        }
         match there.signer {
             Signer::Nobody => true,
             Signer::Vyron => self.vouched,
@@ -426,6 +462,7 @@ impl Entry {
         if self.vouched {
             package = package.vouched();
         }
+        package.from = self.from.clone();
         if package.manifest.id != self.id || package.manifest.version.to_string() != self.version {
             return Err(OnlineError::NotTheOne);
         }

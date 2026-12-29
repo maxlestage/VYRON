@@ -3,6 +3,7 @@
 //! running them on the document.
 
 mod alone;
+mod catalogs;
 mod found;
 mod key;
 mod panel;
@@ -22,9 +23,8 @@ use vyron_core::i18n::{Strings, fill};
 use vyron_core::log::Level;
 use vyron_extensions::api::{Api, Side};
 use vyron_extensions::{
-    API, Change, Entry, Index, InstallError, Installed, Library, Manifest, Moment, OnlineError,
-    Package, Permission, Pressed, Reply, Request, RunError, Signer, Unmet, Withdrawn, catalog,
-    online,
+    Change, Entry, Index, InstallError, Installed, Library, Manifest, Moment, OnlineError, Package,
+    Permission, Pressed, Reply, Request, RunError, Signer, Unmet, Withdrawn, catalog, online,
 };
 use vyron_filesystem::project::Job;
 use vyron_panel::task::{Ended, Task};
@@ -94,7 +94,8 @@ impl Workbench {
         let Some(library) = library.filter(|l| l.list.iter().any(|e| !e.modified)) else {
             return;
         };
-        if !self.config.settings.updates.check || view.online_job.is_some() {
+        if !self.config.settings.updates.check || view.online_job.is_some() || view.added.reading()
+        {
             return;
         }
         let next = *view.next_look.get_or_insert_with(|| Instant::now() + first);
@@ -190,6 +191,10 @@ impl Workbench {
             move |_| Index::fetch(&url, &online::http_get).map_err(|e| e.to_string()),
             self.waker(),
         ));
+        self.follow_catalogs();
+        let added = self.app.extensions.added.list.iter();
+        let urls: Vec<String> = added.map(|one| one.url.clone()).collect();
+        urls.iter().for_each(|url| self.read_added(url));
     }
 
     /// Downloads an extension of the catalog online beside the interface,
@@ -203,7 +208,8 @@ impl Workbench {
         };
         let locale = code(self.config.settings.locale());
         let sandbox = library.sandbox.clone().speaking(locale);
-        let url = self.app.extensions.online_url.clone();
+        let main = &self.app.extensions.online_url;
+        let url = entry.from.as_ref().unwrap_or(main).clone();
         let id = entry.id.clone();
         let job = Job::start(
             move |_| entry.download(&sandbox, &url, &online::http_get),
@@ -214,6 +220,7 @@ impl Workbench {
 
     /// Takes the modules compiled beside the interface, if they are.
     fn extensions_compiled(&mut self) {
+        let mut looked = false;
         if let Some(index) = self
             .app
             .extensions
@@ -229,10 +236,14 @@ impl Workbench {
             if index.is_ok() || !self.app.extensions.by_itself {
                 self.app.extensions.online = Some(index);
             }
-            // What was taken back first: a newer version is seen in its card.
-            if self.app.extensions.by_itself && !self.tell_taken_back() {
-                self.tell_newer_extensions();
-            }
+            looked = true;
+        }
+        looked |= self.added_read();
+        // What was taken back first: a newer version is seen in its card.
+        let view = &self.app.extensions;
+        let all = view.online_job.is_none() && !view.added.reading();
+        if looked && all && view.by_itself && !self.tell_taken_back() {
+            self.tell_newer_extensions();
         }
         if let Some(downloaded) = self
             .app
@@ -362,8 +373,12 @@ impl Workbench {
             && there.is_none_or(|there| {
                 there.signer == Signer::Nobody && package.signer != Signer::Nobody
             });
-        let back = self.app.extensions.withdrawn(&package.manifest).is_some();
-        if asks_more || elsewhere || unknown || back {
+        let from = package.from.as_deref();
+        let back = self.app.extensions.withdrawn(&package.manifest, from);
+        let back = back.is_some();
+        // From another place than before, it is agreed to again.
+        let moved = there.is_some_and(|there| there.from != package.from);
+        if asks_more || elsewhere || unknown || back || moved {
             self.app.extensions.asking = Some(package);
         } else {
             self.install_extension(&package);
@@ -785,6 +800,8 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
     }
     wb.read_catalog();
     wb.app.extensions.look(ui.ctx().cumulative_frame_nr());
+    let mut fields = catalogs::Fields::take(wb);
+    let mut retyped = false;
     let Some(library) = wb.app.extensions.library.as_ref() else {
         return;
     };
@@ -815,7 +832,7 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             list.sort_by_key(|e| {
                 let view = &wb.app.extensions;
                 (
-                    view.withdrawn(&e.manifest).is_none(),
+                    view.withdrawn(&e.manifest, e.from.as_deref()).is_none(),
                     view.newer(e).is_none(),
                 )
             });
@@ -825,6 +842,10 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                     header(ui, &e.manifest, locale, colors, t);
                     let who = RichText::new(signed_by(&e.signer, t)).small();
                     ui.label(who.color(colors.text_muted));
+                    if let Some(from) = &e.from {
+                        let from = RichText::new(fill(t.ext_cat_from, &[&place(from)])).small();
+                        ui.label(from.color(colors.text_muted));
+                    }
                     describe(ui, &e.manifest, locale, colors, t);
                     used(ui, e, now, colors, t);
                     if let Some(lines) = wb.app.extensions.logs.get(id).filter(|l| !l.is_empty())
@@ -861,7 +882,8 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                         let text = format!("{} {text}", icons::WARNING);
                         ui.label(RichText::new(text).color(colors.warning).small());
                     }
-                    if let Some(back) = wb.app.extensions.withdrawn(&e.manifest) {
+                    if let Some(back) = wb.app.extensions.withdrawn(&e.manifest, e.from.as_deref())
+                    {
                         taken_back(ui, back, locale, colors, t);
                     }
                     if library.newer.is_none()
@@ -978,7 +1000,7 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             catalog.sort_by_key(|p| p.manifest.category());
             let mut last = None;
             for p in catalog {
-                if wb.app.extensions.withdrawn(&p.manifest).is_some() {
+                if wb.app.extensions.withdrawn(&p.manifest, None).is_some() {
                     continue;
                 }
                 let installed = library.get(&p.manifest.id);
@@ -1017,12 +1039,13 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             } else if offered == 0 {
                 ui.label(RichText::new(t.ext_all_installed).color(colors.text_muted));
             }
-            if let Some(online) = online_section(wb, ui, locale, colors, t) {
-                act = Some(online);
-            }
+            let (online, changed) = catalogs::online(wb, ui, &mut fields, locale, colors, t);
+            act = online.or(act.take());
+            retyped = changed;
             ui.add_space(12.0);
             ui.label(RichText::new(t.ext_sdk).color(colors.text_muted).small());
         });
+    fields.give_back(wb, retyped);
     match act {
         Some(Act::Install(p)) => {
             wb.app.extensions.next = None;
@@ -1046,112 +1069,10 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             wb.app.extensions.next = None;
             wb.download_extension(*entry);
         }
+        Some(Act::AddCatalog) => wb.add_catalog(),
+        Some(Act::RemoveCatalog(url)) => wb.remove_catalog(&url),
         Some(Act::Close) | None => {}
     }
-}
-
-/// The catalog online: a button until it is asked for, then what it has
-/// that is not here yet.
-fn online_section(
-    wb: &Workbench,
-    ui: &mut Ui,
-    locale: &str,
-    colors: &Palette,
-    t: &Strings,
-) -> Option<Act> {
-    let mut act = None;
-    ui.add_space(12.0);
-    section_title(ui, t.ext_online, colors);
-    ui.add_space(4.0);
-    let look = |ui: &mut Ui, act: &mut Option<Act>| {
-        ui.label(
-            RichText::new(fill(
-                t.ext_online_hint,
-                &[&host(&wb.app.extensions.online_url)],
-            ))
-            .color(colors.text_muted)
-            .small(),
-        );
-        ui.add_space(4.0);
-        if ui
-            .button(RichText::new(t.ext_online_look).strong())
-            .clicked()
-        {
-            *act = Some(Act::LookOnline);
-        }
-    };
-    if wb.app.extensions.online_job.is_some() {
-        busy(ui, t.ext_online_reading, colors);
-        return None;
-    }
-    let index = match &wb.app.extensions.online {
-        None => {
-            look(ui, &mut act);
-            return act;
-        }
-        Some(Err(e)) => {
-            ui.label(
-                RichText::new(format!(
-                    "{} {}",
-                    icons::WARNING,
-                    fill(t.ext_online_error, &[&t.plain(e)])
-                ))
-                .color(colors.warning)
-                .small(),
-            );
-            ui.add_space(4.0);
-            look(ui, &mut act);
-            return act;
-        }
-        Some(Ok(index)) => index,
-    };
-    let library = wb.app.extensions.library.as_ref();
-    let mut offered = 0;
-    let mut entries: Vec<&Entry> = index.offered().collect();
-    entries.sort_by_key(|e| e.category);
-    let mut last = None;
-    for e in entries {
-        let Some(version) = e.semver() else {
-            continue;
-        };
-        let installed = library.and_then(|l| l.get(&e.id));
-        // What is installed is updated from its card; what comes with VYRON,
-        // at this version or a later one, is not offered again.
-        let here = installed.is_some_and(|i| !i.modified || i.manifest.version >= version)
-            || wb
-                .app
-                .extensions
-                .catalog
-                .iter()
-                .flatten()
-                .any(|p| p.manifest.id == e.id && p.manifest.version >= version);
-        if here {
-            continue;
-        }
-        offered += 1;
-        category(ui, &mut last, e.category, colors, t);
-        card(ui, colors, ("vyron-ext-online", &e.id), |ui| {
-            entry(ui, e, locale, colors, t);
-            ui.add_space(6.0);
-            let get = Get {
-                id: &e.id,
-                name: e.name_in(locale),
-                label: match installed {
-                    Some(_) => fill(t.ext_update, &[&e.version]),
-                    None => t.ext_install.to_owned(),
-                },
-                waits: e.api.to_update(API).map(|side| (side, e.api)),
-                may: true,
-            };
-            if get.button(ui, wb, colors, t) {
-                act = Some(Act::Download(Box::new(e.clone())));
-            }
-        });
-    }
-    if offered == 0 {
-        ui.label(RichText::new(t.ext_online_none).color(colors.text_muted));
-    }
-    act
 }
 
 /// That an extension was taken back from the catalog, and why.
@@ -1245,7 +1166,11 @@ pub(crate) fn windows(
         }
         ui.add_space(8.0);
         origin(ui, package, colors, t);
-        if let Some(back) = wb.app.extensions.withdrawn(m) {
+        if let Some(from) = package.from.as_deref() {
+            ui.add_space(4.0);
+            ui.label(fill(t.ext_cat_from, &[&place(from)]));
+        }
+        if let Some(back) = wb.app.extensions.withdrawn(m, package.from.as_deref()) {
             ui.add_space(4.0);
             taken_back(ui, back, locale, colors, t);
         }

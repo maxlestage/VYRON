@@ -31,7 +31,7 @@ VYRON lit l'extension comme s'il l'installait, et écrit `extension.sig` à côt
 vyron --publish-extension mon-extension mon-catalogue
 ```
 
-Le dossier `mon-catalogue` se met tel quel sur un site : VYRON le lit par l'adresse de son `index.json`. Une version publiée ne change plus, et la suivante demande la même clé. Du dossier vide au catalogue : [Votre première extension](first-extension.md).
+Le dossier `mon-catalogue` se met tel quel sur un site : il s'ajoute dans VYRON [par son adresse](extensions.md#le-catalogue-de-quelquun-dautre). Une version publiée ne change plus, et la suivante demande la même clé. Du dossier vide au catalogue : [Votre première extension](first-extension.md).
 
 Vous y avez trouvé un défaut, et la suite n'est pas prête ? Retirez-la, avec la raison :
 

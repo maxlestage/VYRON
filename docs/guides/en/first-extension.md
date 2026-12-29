@@ -118,7 +118,7 @@ In VYRON, *Extensions*, then *Install from a folder…* and the folder `my-words
 vyron --publish-extension my-words my-catalog
 ```
 
-A catalog is a folder: an index, and the files of each extension. The command makes it the first time, then adds your other extensions to it. Put it as it is on a website in `https://`. A VYRON started with the address of its `index.json` in the variable `VYRON_CATALOG` shows it under *Online*, and checks each file before it installs one.
+A catalog is a folder: an index, and the files of each extension. The command makes it the first time, then adds your other extensions to it. Put it as it is on a website in `https://`. Give the address of the folder: pasted in *Extensions*, under *Online*, it [adds your catalog](extensions.md#the-catalog-of-somebody-else) beside the one of VYRON, and each file is checked before one is installed. To try it first, `http://127.0.0.1:8000` works too.
 
 - **For a new version**, change `version`, sign, and run the command again: whoever has the extension is offered the update.
 - **A version once there no longer changes**, and only your key gives the next one: the command refuses the rest.

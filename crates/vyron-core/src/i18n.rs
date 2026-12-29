@@ -7156,6 +7156,36 @@ pub struct Strings {
     /// Extensions: An extension online made for an interface this VYRON no
     /// longer runs: its version.
     pub ext_online_too_old: &'static str,
+    /// What is said above the address of a catalog to add.
+    pub ext_cat_lead: &'static str,
+    /// Where the address of a catalog is typed.
+    pub ext_cat_address: &'static str,
+    /// Adds the catalog typed.
+    pub ext_cat_add: &'static str,
+    /// Takes a catalog away.
+    pub ext_cat_remove: &'static str,
+    /// What taking it away does.
+    pub ext_cat_remove_hint: &'static str,
+    /// It was taken away: where it was.
+    pub ext_cat_removed: &'static str,
+    /// The address does not begin as it must.
+    pub ext_cat_https: &'static str,
+    /// What was typed is not the address of a catalog.
+    pub ext_cat_plain: &'static str,
+    /// The catalog is there already.
+    pub ext_cat_there: &'static str,
+    /// There are too many: how many one may have.
+    pub ext_cat_many: &'static str,
+    /// It was not read yet.
+    pub ext_cat_unread: &'static str,
+    /// Which catalog an extension came from.
+    pub ext_cat_from: &'static str,
+    /// How many extensions are not shown.
+    pub ext_cat_more: &'static str,
+    /// Where an extension online is searched.
+    pub ext_search: &'static str,
+    /// Nothing has what is searched.
+    pub ext_search_none: &'static str,
     /// Extensions: How to write one.
     pub ext_sdk: &'static str,
     /// Extensions: No data folder to install in.

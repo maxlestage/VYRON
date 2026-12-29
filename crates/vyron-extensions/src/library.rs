@@ -49,6 +49,9 @@ pub struct Package {
     pub signer: Signer,
     /// Whether VYRON has it in the catalog it signs, whoever signed it.
     pub vouched: bool,
+    /// The address of the catalog it was brought from, when the person added
+    /// it.
+    pub from: Option<String>,
 }
 
 /// The files of an extension, before anything is made of them.
@@ -217,6 +220,7 @@ impl Package {
             signature: None,
             signer: Signer::Nobody,
             vouched: false,
+            from: None,
         })
     }
 
@@ -258,6 +262,9 @@ pub struct Installed {
     pub used: Uses,
     /// Who answers for it, as when it was installed.
     pub signer: Signer,
+    /// The address of the catalog it was brought from, when the person added
+    /// it: newer versions come from there.
+    pub from: Option<String>,
     /// What it runs, once ready: its module is compiled the first time.
     module: Arc<OnceLock<Result<Code, RunError>>>,
     /// The fingerprint of its module, as it was installed.
@@ -524,6 +531,10 @@ struct Fingerprints {
     /// nobody does, or when it was installed before VYRON looked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     signer: Option<String>,
+    /// The address of the catalog it was brought from, when the person added
+    /// it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    from: Option<String>,
     /// What a newer VYRON keeps here. Nothing is decided on it.
     #[serde(flatten)]
     rest: toml::Table,
@@ -535,6 +546,7 @@ impl Fingerprints {
             manifest: fingerprint(manifest),
             module: fingerprint(module),
             signer: None,
+            from: None,
             rest: toml::Table::new(),
         }
     }
@@ -667,6 +679,7 @@ impl Library {
                     let now = Fingerprints::of(text.as_bytes(), &main);
                     let kept = state.installed.get(&manifest.id);
                     let modified = kept.is_none_or(|kept| !kept.is_of(&now));
+                    let from = kept.and_then(|kept| kept.from.clone());
                     let signer = match Signer::from_kept(kept.and_then(|k| k.signer.as_deref())) {
                         Signer::Nobody if crate::catalog::has(text, &main) => Signer::Vyron,
                         signer => signer,
@@ -678,6 +691,7 @@ impl Library {
                         kept: storage::size(folder, &manifest.id),
                         used: used::read(folder, &manifest.id),
                         signer,
+                        from,
                         fingerprint: state
                             .installed
                             .get(&manifest.id)
@@ -766,6 +780,7 @@ impl Library {
         let enabled = self.get(id).is_none_or(|e| e.enabled || e.modified);
         let mut prints = Fingerprints::of(package.manifest_text.as_bytes(), &package.wasm);
         prints.signer = package.signer.kept();
+        prints.from = package.from.clone();
         let before = self.folder.join(format!("{id}{BEFORE}"));
         // No other window opens this folder meanwhile.
         let held = Held::lock(&self.folder.join(STATE));
@@ -805,6 +820,7 @@ impl Library {
             kept: storage::size(&self.folder, id),
             used: used::read(&self.folder, id),
             signer: package.signer.clone(),
+            from: package.from.clone(),
             module: Arc::default(),
             fingerprint: prints.module.clone(),
         });

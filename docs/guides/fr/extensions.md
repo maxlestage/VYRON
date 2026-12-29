@@ -6,9 +6,21 @@
 
 La pièce de puzzle (ou *Outils › Extensions*) liste les extensions installées, avec leurs permissions, un interrupteur et un bouton pour les retirer, puis le catalogue livré avec VYRON, installé en un clic. *Installer depuis un dossier…* prend un `extension.toml` et son `.wasm`, ou son `main.ry`.
 
-Sous *En ligne*, *Chercher en ligne* lit le catalogue publié avec le site de VYRON : rien n'est envoyé que les demandes de ses fichiers. Il propose ce qui n'est pas encore là ; le catalogue est signé par VYRON, et chaque fichier est comparé au SHA-256 qu'il donne avant toute installation, et une extension faite pour une autre API dit de mettre à jour VYRON ou l'extension. Un catalogue à vous : lancez VYRON avec `VYRON_CATALOG=https://…/index.json` (sa signature est vérifiée s'il en a une).
+Sous *En ligne*, *Chercher en ligne* lit le catalogue publié avec le site de VYRON : rien n'est envoyé que les demandes de ses fichiers. Il propose ce qui n'est pas encore là ; le catalogue est signé par VYRON, et chaque fichier est comparé au SHA-256 qu'il donne avant toute installation, et une extension faite pour une autre API dit de mettre à jour VYRON ou l'extension.
 
 Leurs commandes sont dans la palette ; elles agissent sur la sélection ou le mot du curseur.
+
+## Le catalogue de quelqu'un d'autre
+
+Au bas de *En ligne*, collez l'adresse d'un catalogue et cliquez *Ajouter ce catalogue*. Celle du dossier suffit, en `https://`. Il se lit à côté de celui de VYRON, avec les mêmes demandes et rien d'autre.
+
+- VYRON vérifie que chaque fichier est celui que le catalogue annonce, pas ce qu'il vaut. N'ajoutez que ceux de personnes à qui vous faites confiance.
+- La question d'installation et la carte disent de quel catalogue vient l'extension.
+- Ses mises à jour viennent du même catalogue. Un autre n'en propose que si le même auteur les a signées.
+- Il ne peut ni prendre le nom d'une extension de VYRON, ni retirer ce qui vient d'ailleurs.
+- *Retirer* l'enlève de la liste ; ce qui en vient reste installé, sans mise à jour.
+
+Au-delà de huit extensions, un champ les cherche par leurs mots. Un projet n'ajoute jamais de catalogue : l'adresse est dans vos réglages, `extensions.catalogs`. Pour lire un autre catalogue à la place de celui de VYRON, dans une entreprise par exemple : `VYRON_CATALOG=https://…/index.json` (sa signature est vérifiée s'il en a une).
 
 ## Les tenir à jour
 

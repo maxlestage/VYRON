@@ -118,7 +118,7 @@ Dans VYRON, *Extensions*, puis *Installer depuis un dossier…* et le dossier `m
 vyron --publish-extension mes-mots mon-catalogue
 ```
 
-Un catalogue est un dossier : un index, et les fichiers de chaque extension. La commande le crée la première fois, puis y ajoute vos autres extensions. Mettez-le tel quel sur un site en `https://`. Un VYRON lancé avec l'adresse de son `index.json` dans la variable `VYRON_CATALOG` le montre sous *En ligne*, et vérifie chaque fichier avant d'installer.
+Un catalogue est un dossier : un index, et les fichiers de chaque extension. La commande le crée la première fois, puis y ajoute vos autres extensions. Mettez-le tel quel sur un site en `https://`. Donnez l'adresse du dossier : collée dans *Extensions*, sous *En ligne*, elle [ajoute votre catalogue](extensions.md#le-catalogue-de-quelquun-dautre) à côté de celui de VYRON, et chaque fichier est vérifié avant d'installer. Pour l'essayer avant, `http://127.0.0.1:8000` marche aussi.
 
 - **Pour une nouvelle version**, changez `version`, signez, et relancez la commande : ceux qui ont l'extension se voient proposer la mise à jour.
 - **Une version déjà là ne change plus**, et seule votre clé donne la suivante : la commande refuse le reste.

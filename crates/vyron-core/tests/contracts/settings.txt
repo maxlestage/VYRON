@@ -1,4 +1,4 @@
-version 1.11
+version 1.12
 AiSettings.addresses: BTreeMap<String,String>
 AiSettings.agent: String
 AiSettings.agent_advice: bool
@@ -79,6 +79,7 @@ ExplorerSettings.compact_folders: bool
 ExplorerSettings.file_nesting: FileNesting
 ExplorerSettings.preview_tabs: bool
 ExplorerSettings.tab_limit: usize
+ExtensionSettings.catalogs: Vec<String>
 ExternalAgent.args: Vec<String>
 ExternalAgent.asks: Vec<String>
 ExternalAgent.keep: Vec<String>
@@ -126,6 +127,7 @@ Settings.comfort: ComfortSettings
 Settings.commands: Vec<OwnCommand>
 Settings.editor: EditorSettings
 Settings.explorer: ExplorerSettings
+Settings.extensions: ExtensionSettings
 Settings.files: FileSettings
 Settings.keybindings: BTreeMap<String,String>
 Settings.layout: LayoutSettings
@@ -154,6 +156,7 @@ struct Appearance #[serde(default)]
 struct ComfortSettings #[serde(default)]
 struct EditorSettings #[serde(default)]
 struct ExplorerSettings #[serde(default)]
+struct ExtensionSettings #[serde(default)]
 struct ExternalAgent #[serde(default)]
 struct FileNesting #[serde(default)]
 struct FileSettings #[serde(default)]

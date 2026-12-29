@@ -9,6 +9,7 @@
 //! [`catalog`]. Which extensions this VYRON runs is said by the version of
 //! their interface, [`API`]. More are in the catalog [`online`].
 
+pub mod address;
 pub mod api;
 pub mod author;
 pub mod catalog;
