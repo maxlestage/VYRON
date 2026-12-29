@@ -1,4 +1,4 @@
-version 1.1
+version 1.2
 Entry.author: String #[serde(default,skip_serializing_if="String::is_empty")]
 Entry.body: String #[serde(default,skip_serializing_if="String::is_empty")]
 Entry.id: u64
@@ -7,6 +7,7 @@ Entry.pin: Option<Pin> #[serde(default,skip_serializing_if="Option::is_none")]
 Entry.replies: Vec<Reply> #[serde(default,skip_serializing_if="Vec::is_empty")]
 Entry.rest: Unknown #[serde(flatten)]
 Entry.settled: Option<Settled> #[serde(default,skip_serializing_if="Option::is_none")]
+Entry.task: Option<Task> #[serde(default,skip_serializing_if="Option::is_none")]
 Entry.time: i64 #[serde(default)]
 Entry.title: String
 Kind::Decision 
@@ -27,6 +28,8 @@ Reply.time: i64 #[serde(default)]
 Settled.by: String #[serde(default,skip_serializing_if="String::is_empty")]
 Settled.rest: Unknown #[serde(flatten)]
 Settled.time: i64 #[serde(default)]
+Task.rest: Unknown #[serde(flatten)]
+Task.who: String #[serde(default,skip_serializing_if="String::is_empty")]
 const FILE:&str=".vyron/memory.json"
 const NEWER:&str="written by a newer VYRON"
 enum Kind #[serde(rename_all="lowercase")]
@@ -35,3 +38,4 @@ struct Memory
 struct Pin
 struct Reply
 struct Settled
+struct Task

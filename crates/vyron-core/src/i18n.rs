@@ -3917,6 +3917,70 @@ pub struct Strings {
     pub eq_console_how: &'static str,
     /// Team: how long the code and the page last.
     pub eq_console_more: &'static str,
+    /// Team: what a worker is, in the list of the people.
+    pub eq_worker: &'static str,
+    /// Team: the button that invites a worker.
+    pub eq_invite_worker: &'static str,
+    /// Team: above the command that makes a worker.
+    pub eq_given_worker: &'static str,
+    /// Team: under that command.
+    pub eq_given_worker_more: &'static str,
+    /// Team: the title of what the workers do.
+    pub jo_title: &'static str,
+    /// Team: the team has no worker.
+    pub jo_no_worker: &'static str,
+    /// Team: the project has no workflow; {} is the file.
+    pub jo_no_file: &'static str,
+    /// Team: the project has no Git address others reach.
+    pub jo_no_address: &'static str,
+    /// Team: the server was not told the Git address.
+    pub jo_address_unknown: &'static str,
+    /// Team: the server knows another Git address, {}.
+    pub jo_address_other: &'static str,
+    /// Team: the button that tells the Git address, {}.
+    pub jo_address_tell: &'static str,
+    /// Team: the file of the workflows has faults; {} is the file.
+    pub jo_faulty: &'static str,
+    /// Team: the button that gives a workflow to the workers.
+    pub jo_run: &'static str,
+    /// Team: what it does.
+    pub jo_run_why: &'static str,
+    /// Team: some changes are in no commit.
+    pub jo_unsaved: &'static str,
+    /// Team: the commit is not on the server of Git.
+    pub jo_unpushed: &'static str,
+    /// Team: a job that waits.
+    pub jo_waits: &'static str,
+    /// Team: a job that runs.
+    pub jo_runs: &'static str,
+    /// Team: a job that passed.
+    pub jo_done: &'static str,
+    /// Team: a job that failed.
+    pub jo_failed: &'static str,
+    /// Team: a job that was stopped.
+    pub jo_stopped: &'static str,
+    /// Team: the button that shows what a job wrote.
+    pub jo_open: &'static str,
+    /// Team: the button that hides it.
+    pub jo_close: &'static str,
+    /// Team: its worker is gone.
+    pub jo_gone: &'static str,
+    /// Team: nobody took it.
+    pub jo_nobody: &'static str,
+    /// Team: the worker is not for this project.
+    pub jo_stranger: &'static str,
+    /// Team: something is wrong on the worker.
+    pub jo_settings: &'static str,
+    /// Team: Git could not bring the project.
+    pub jo_unreached: &'static str,
+    /// Team: no such workflow there.
+    pub jo_no_workflow: &'static str,
+    /// Team: a deployment is not for a worker.
+    pub jo_delivers: &'static str,
+    /// Team: what it made did not go.
+    pub jo_unsent: &'static str,
+    /// Team: something else.
+    pub jo_other: &'static str,
     /// Team: the box that lets the console of the person show what goes on here.
     pub eq_show_work: &'static str,
     /// Team: what it means.
@@ -4025,6 +4089,16 @@ pub struct Strings {
     pub pm_settled: &'static str,
     /// Project Memory: who settled an entry, and when.
     pub pm_settled_by: &'static str,
+    /// Project Memory: something to do.
+    pub pm_task: &'static str,
+    /// Project Memory: the field of who does it.
+    pub pm_task_who: &'static str,
+    /// Project Memory: the list of the people who may do it.
+    pub pm_task_choose: &'static str,
+    /// Project Memory: the button that says that it is done.
+    pub pm_task_done: &'static str,
+    /// Project Memory: who did it, and when.
+    pub pm_task_done_by: &'static str,
     /// Project Memory: the button that answers an entry.
     pub pm_reply: &'static str,
     /// Project Memory: the hint of the field of a reply.

@@ -349,6 +349,13 @@ const KNOWN: &[Known] = &[
         why: "runs the steps in the background: `start` asks just before",
     },
     Known {
+        file: "vyron-worker/src/job.rs",
+        functions: &["git", "run"],
+        settled: true,
+        why: "another program, without a window: it takes and runs only the projects its \
+              owner wrote in worker.toml, which `vyron_worker::one` looks at first",
+    },
+    Known {
         file: "vyron-workflow/src/origin.rs",
         functions: &["tools"],
         settled: false,

@@ -103,6 +103,18 @@ pub struct Settled {
     pub rest: Unknown,
 }
 
+/// What makes an entry something to do. It is one of the others besides: a
+/// VYRON that does not know it shows it as a note. Settled, it is done.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Task {
+    /// Who does it, by the name they write under; empty: nobody said.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub who: String,
+    /// What a newer VYRON keeps here, written again as it is.
+    #[serde(flatten)]
+    pub rest: Unknown,
+}
+
 /// A note, a decision or a warning.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
@@ -129,6 +141,9 @@ pub struct Entry {
     /// What was answered to it, the oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replies: Vec<Reply>,
+    /// Whether it is something to do, and by whom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<Task>,
     /// Who settled it, once it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settled: Option<Settled>,
@@ -167,6 +182,7 @@ impl Entry {
         take(&mut self.pin, &was.pin, &mine.pin);
         take(&mut self.author, &was.author, &mine.author);
         take(&mut self.time, &was.time, &mine.time);
+        take(&mut self.task, &was.task, &mine.task);
         take(&mut self.settled, &was.settled, &mine.settled);
         self.follow_replies(&was.replies, &mine.replies);
     }
@@ -229,7 +245,12 @@ const TOLD_REPLIES: usize = 5;
 
 /// An entry, as one line for a model.
 fn line_of(e: &Entry) -> String {
-    let mut line = format!("- {}: {}", e.kind.english(), e.title.trim());
+    let kind = match &e.task {
+        None => e.kind.english().to_owned(),
+        Some(task) if task.who.is_empty() => "To do".to_owned(),
+        Some(task) => format!("To do, by {}", task.who),
+    };
+    let mut line = format!("- {kind}: {}", e.title.trim());
     let body = e.body.split_whitespace().collect::<Vec<_>>().join(" ");
     if !body.is_empty() {
         line.push_str(" — ");
@@ -1074,5 +1095,46 @@ mod tests {
         std::fs::write(path(&root), r#"{"version": 1, "entries": []}"#).unwrap();
         assert_eq!(Memory::load(&root), Ok(Memory::default()));
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Two people change the same task apart: both changes stay.
+    #[test]
+    fn a_task_goes_from_one_to_the_other() {
+        let task = |who: &str| {
+            Some(Task {
+                who: who.into(),
+                ..Task::default()
+            })
+        };
+        let of = |entry: Entry| Memory {
+            entries: vec![entry],
+            ..Memory::default()
+        };
+        let first = Entry {
+            id: 1,
+            title: "Call the bank".into(),
+            task: task("Ada"),
+            ..Entry::default()
+        };
+        let given = Entry {
+            task: task("Nora"),
+            ..first.clone()
+        };
+        let done = Entry {
+            settled: Some(Settled::default()),
+            ..first.clone()
+        };
+        let all = Memory::together(&of(first.clone()), &of(given), of(done));
+        assert_eq!(all.entries.len(), 1);
+        assert_eq!(all.entries[0].task, task("Nora"));
+        assert!(all.entries[0].settled.is_some());
+        assert!(line_of(&first).starts_with("- To do, by Ada: Call the bank"));
+        let nobody = Entry {
+            task: task(""),
+            ..first
+        };
+        let text = of(nobody).text().unwrap();
+        assert!(text.contains("\"task\": {}"), "{text}");
+        assert_eq!(Memory::parse(&text).unwrap().entries[0].task, task(""));
     }
 }

@@ -154,6 +154,10 @@ const CRATES: &[(&str, &str)] = &[
         "vyron-server",
         "the folder of a server, on the computer that serves",
     ),
+    (
+        "vyron-worker",
+        "its own folder, on the computer that works for a team",
+    ),
     ("vyron-settings", "the settings and the state of the person"),
     ("vyron-update", "the update it downloads"),
 ];

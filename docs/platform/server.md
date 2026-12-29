@@ -48,6 +48,7 @@ Le serveur ne garde aucun secret, seulement leurs empreintes : qui copie `server
 | Invité | oui | non | non |
 | Membre | oui | oui | non |
 | Propriétaire | oui | oui | oui |
+| Exécuteur | non | non | non |
 
 Un espace peut être fermé, ou laissé en lecture, à une personne de l'équipe. Une équipe a toujours un propriétaire.
 
@@ -79,6 +80,23 @@ Ce que [les enchaînements d'un projet gardent](artifacts.md) peut aller sur le 
 - **Rien ne s'efface seul.** `gigabytes_of_files`, dans `server.toml`, dit la place accordée : 20 au départ. Une fois pleine, le serveur refuse et le dit. Ce qui a été annoncé et n'est jamais venu est oublié après un jour.
 
 Les contenus sont dans le dossier `files`, un sous-dossier par projet. `vyron-server copy` ne les prend pas : copiez ce dossier **après** la base. Dans l'autre ordre, la base nommerait des fichiers que la copie n'a pas.
+
+## Les exécuteurs
+
+Un exécuteur est un ordinateur qui lance [les enchaînements](workflow-engine.md) à la place du vôtre : une longue série de tests, un paquet pour un autre système. `vyron-worker` est un programme à part.
+
+1. Un propriétaire de l'équipe demande *Ajouter un exécuteur* dans la fenêtre *Équipe*. VYRON montre la commande à lancer, une fois, sur cet ordinateur : `vyron-worker join`.
+2. **Nommez ses projets** dans `worker.toml`, par leur adresse Git. Il n'en prend aucun autre, et n'en a aucun au départ. Les clés que leurs étapes demandent s'écrivent au même endroit.
+3. `vyron-worker work` le met au travail. `vyron-worker.service`, à côté du programme, le garde en route sous Linux.
+
+Dans la fenêtre *Équipe*, *Lancer là-bas* donne un enchaînement du projet ouvert, au commit où il en est. Le premier exécuteur libre le prend, et chacun suit ses étapes et ce qu'elles écrivent, dans VYRON comme dans la console. Ce qu'il garde rejoint [les fichiers fabriqués](#les-fichiers-fabriqués).
+
+- **Un dossier neuf à chaque fois.** Il prend le projet à l'adresse Git que l'équipe connaît, celle dite en le partageant (un projet qui a changé de place le redit d'un clic), avec les droits du compte qui le lance, puis l'efface. Ce qui n'est qu'ici, il ne l'a pas : la fenêtre le dit avant.
+- **Rien qui attende une personne.** Une étape qui demande un accord échoue, et un enchaînement qui [déploie](../guides/fr/deploy.md) est refusé : cela se lance sur un ordinateur, devant quelqu'un.
+- **Il ne voit rien de l'équipe**, ni notes, ni personnes, ni projets : seulement le travail qu'il a pris.
+- **Un exécuteur disparu** ne garde pas un travail : sans nouvelle pendant deux minutes, il est perdu, et le dit. Un travail que personne ne prend l'est après un jour.
+
+**Ce qu'il lance a les droits de son compte.** Donnez-lui un compte, ou un ordinateur, qui ne contient rien d'autre. Une étape peut lire `worker.toml` : ne mettez ensemble que des projets qui se font confiance.
 
 ## La console, dans un navigateur
 
@@ -120,6 +138,9 @@ Tout est en JSON, sous `/v1` ; les types sont dans `crates/vyron-collaboration/s
 | `GET` et `PUT /v1/workspaces/{id}/documents/{nom}` | les documents |
 | `GET` et `POST /v1/workspaces/{id}/artifacts`, `DELETE …/artifacts/{id}` | les fichiers fabriqués |
 | `GET` et `PUT /v1/workspaces/{id}/contents/{empreinte}` | ce qu'un fichier contient, tel quel |
+| `PUT /v1/workspaces/{id}/address` | où le projet est pour Git, s'il a changé de place |
+| `GET` et `POST /v1/workspaces/{id}/jobs`, `GET` et `DELETE …/jobs/{id}` | le travail donné aux exécuteurs |
+| `POST /v1/jobs`, `PUT /v1/jobs/{id}` | un exécuteur prend un travail, et dit où il en est |
 | `GET /v1/workspaces/{id}/events?after=12` | ce qui s'est passé depuis |
 | `GET /v1/live` | en direct |
 
@@ -127,4 +148,4 @@ Une même adresse peut frapper trente fois par minute pour entrer, et poser douz
 
 ## Ce qui n'y est pas encore
 
-Des exécuteurs pour les enchaînements (P6-07). La console ne montre pas encore les demandes de fusion : les sites qui les gardent ont leur page pour téléphone.
+La console ne montre pas encore les demandes de fusion : les sites qui les gardent ont leur page pour téléphone.

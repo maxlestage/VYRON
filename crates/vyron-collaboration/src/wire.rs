@@ -5,7 +5,7 @@
 //! another version, and another path.
 
 use serde::{Deserialize, Serialize};
-use vyron_platform_core::{ArtifactId, DeviceId, PersonId, ServerId, TeamId, WorkspaceId};
+use vyron_platform_core::{ArtifactId, DeviceId, JobId, PersonId, ServerId, TeamId, WorkspaceId};
 
 /// The version of what is said here: that of the paths.
 pub const VERSION: u32 = 1;
@@ -126,6 +126,8 @@ impl std::fmt::Debug for Session {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
+    /// A program that runs the workflows it is given, and sees nothing else.
+    Worker,
     /// They read.
     Guest,
     /// They read and write.
@@ -215,6 +217,14 @@ pub struct Make {
     /// The address Git has of a workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote: Option<String>,
+}
+
+/// `PUT /v1/workspaces/{workspace}/address`: where the project is for Git
+/// now, without who opens it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Address {
+    /// The address.
+    pub remote: String,
 }
 
 /// The identity of what was made.
@@ -414,6 +424,130 @@ pub struct Artifact {
     pub at: i64,
 }
 
+/// `POST /v1/workspaces/{workspace}/jobs`: a workflow is to be run by a worker
+/// of the team, on this commit. The project is taken at the address the
+/// workspace has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskJob {
+    /// The id of the workflow, in `vyron.workflow.toml` at this commit.
+    pub workflow: String,
+    /// The whole name of the commit.
+    pub commit: String,
+    /// The branch it is seen on, to be shown.
+    pub branch: String,
+}
+
+/// `GET /v1/workspaces/{workspace}/jobs`: what the workers did, and do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Jobs {
+    /// The last ones first.
+    pub jobs: Vec<Job>,
+    /// How many workers the team has.
+    pub workers: usize,
+}
+
+/// A workflow given to the workers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Job {
+    /// Which.
+    #[serde(with = "text")]
+    pub job: JobId,
+    /// The id of the workflow.
+    pub workflow: String,
+    /// The commit.
+    pub commit: String,
+    /// The branch.
+    pub branch: String,
+    /// Who asked for it.
+    pub by: String,
+    /// When, in seconds since 1970.
+    pub at: i64,
+    /// Where it is.
+    pub state: WorkState,
+    /// The name of the worker that has it.
+    pub worker: String,
+    /// Its steps, once it runs.
+    pub steps: Vec<WorkStep>,
+    /// Why it did not run, or not to its end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<NotRun>,
+    /// The end of what it wrote, when it is asked for alone.
+    #[serde(default)]
+    pub lines: String,
+}
+
+/// `POST /v1/jobs`, by a worker: what it is given, or nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Given {
+    /// Which.
+    #[serde(with = "text")]
+    pub job: JobId,
+    /// Of which workspace.
+    #[serde(with = "text")]
+    pub workspace: WorkspaceId,
+    /// The name of the workspace.
+    pub name: String,
+    /// Where to take the project.
+    pub remote: String,
+    /// The id of the workflow.
+    pub workflow: String,
+    /// The commit.
+    pub commit: String,
+}
+
+/// `PUT /v1/jobs/{job}`, by the worker that has it: how it goes. Said again
+/// before two minutes are over, or the job is lost.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TellJob {
+    /// Where it is.
+    pub state: WorkState,
+    /// Its steps.
+    pub steps: Vec<WorkStep>,
+    /// The end of what it wrote.
+    pub lines: String,
+    /// Why it did not run, or not to its end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<NotRun>,
+}
+
+/// Why a job did not run, or not to its end, when no step says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NotRun {
+    /// Its worker does not speak any more.
+    Gone,
+    /// No worker took it.
+    Nobody,
+    /// The owner of the worker did not name this project.
+    Stranger,
+    /// The settings of the worker cannot be read.
+    Settings,
+    /// The project could not be brought from its Git address.
+    Unreached,
+    /// This commit is not there: nobody pushed it.
+    Unpushed,
+    /// The project has no file of workflows at this commit.
+    NoFile,
+    /// That file has faults.
+    Faulty,
+    /// It has no workflow of this name.
+    Unknown,
+    /// It puts the project somewhere: a person starts it.
+    Delivers,
+    /// It ran, and what it made could not be sent.
+    Unsent,
+    /// Something a newer worker says.
+    #[serde(other)]
+    Other,
+}
+
+/// Whether it goes on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GoesOn {
+    /// Someone stopped it.
+    pub stop: bool,
+}
+
 /// What can happen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "what", rename_all = "lowercase")]
@@ -440,6 +574,14 @@ pub enum Happened {
         /// How many.
         files: usize,
     },
+    /// A workflow was given to the workers, or it moved.
+    Job {
+        /// Which.
+        #[serde(with = "text")]
+        job: JobId,
+    },
+    /// The project has another Git address.
+    Moved,
     /// Files were taken away.
     Dropped {
         /// Which.

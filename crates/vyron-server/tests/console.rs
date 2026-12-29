@@ -63,9 +63,30 @@ fn a_person_reads_and_answers_from_a_phone() {
             ],
         )
         .shows(&["Accents: é ñ"]);
+    // Something to do, for someone: on their first page until it is done.
+    let form = [
+        ("mark", &*mark),
+        ("do", "add"),
+        ("title", "Call the bank"),
+        ("todo", "yes"),
+        ("who", "Nora Petit"),
+    ];
+    let option = "<option>Nora Petit</option>";
+    phone
+        .send(&path, &form)
+        .shows(&["To do · Nora Petit", "It is done", option]);
+    phone
+        .get("/console")
+        .shows(&["For you to do", "Call the bank"]);
+    let notes = Memory::parse(&nora.reads(shop, "notes").unwrap().text).unwrap();
+    let task = notes.entries.last().unwrap().clone();
+    assert_eq!(task.task.unwrap().who, "Nora Petit");
+    let id = task.id.to_string();
+    phone.send(&path, &[("mark", &mark), ("do", "settle"), ("note", &id)]);
+    assert!(!phone.get("/console").body.contains("Call the bank"));
     phone
         .send(&path, &[("mark", &mark), ("do", "settle"), ("note", "5")])
-        .shows(&["Settled · 1", "Open again"]);
+        .shows(&["Settled · 2", "Open again"]);
     // VYRON reads it, and what the page does not know is still there.
     let there = nora.reads(shop, "notes").unwrap();
     assert!(there.text.contains("\"color\": \"red\""));
@@ -73,7 +94,7 @@ fn a_person_reads_and_answers_from_a_phone() {
     assert_eq!(memory.entries[0].replies[0].author, "Nora Petit");
     assert!(memory.entries[0].settled.is_some());
     assert_eq!(memory.entries[1].title, "Accents: é ñ");
-    assert_eq!(there.written, 4);
+    assert_eq!(there.written, 6);
 
     // Who is there, as it is.
     let mut ear = nora.listens();
@@ -112,7 +133,7 @@ fn a_person_reads_and_answers_from_a_phone() {
     assert!(!phone.get(&path).body.contains(given), "shown once");
     let hers = format!("{path}/people/{}", ada.joined.person);
     phone.send(&hers, &[("mark", &mark), ("role", "guest")]);
-    assert_eq!(ada.writes(shop, "notes", 4, "x"), Err(Refusal::Forbidden));
+    assert_eq!(ada.writes(shop, "notes", 6, "x"), Err(Refusal::Forbidden));
     // Looking at the page that asks does nothing.
     phone
         .get(&hers)

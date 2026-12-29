@@ -6,6 +6,7 @@
 //! computers: the page lives with that computer, and ends when it is taken
 //! out. The rights are those of [`Store`](crate::store::Store), and no others.
 
+mod jobs;
 mod notes;
 mod words;
 mod work;
@@ -57,6 +58,10 @@ pub(crate) fn router(server: &Server) -> Router<Server> {
             get(ask_out).post(change),
         )
         .route("/console/projects/{workspace}", get(project).post(write))
+        .route(
+            "/console/projects/{workspace}/jobs/{job}",
+            get(jobs::show).post(jobs::change),
+        )
         .route(
             "/console/projects/{workspace}/files/{artifact}/{number}",
             get(file),
@@ -122,6 +127,7 @@ fn role(role: Role, w: &Words) -> &'static str {
         Role::Owner => w.owner,
         Role::Member => w.member,
         Role::Guest => w.guest,
+        Role::Worker => w.worker,
     }
 }
 
@@ -322,11 +328,38 @@ async fn home(State(server): State<Server>, headers: HeaderMap) -> Response {
     };
     let w = reader.words;
     let who = reader.who.clone();
-    let me = match server.ask(move |store| store.me(&who)).await {
-        Ok(me) => me,
+    let work = move |store: &Store| {
+        let me = store.me(&who)?;
+        let mut tasks = Vec::new();
+        let all = me.teams.iter().flat_map(|team| &team.workspaces);
+        for one in all.take(MOST_LOOKED) {
+            let there = store.document(&who, one.workspace, "notes")?;
+            let notes = notes::read(&there.text).unwrap_or_default();
+            let mine = notes
+                .into_iter()
+                .filter(|note| !note.settled && note.task.as_deref() == Some(who.name.as_str()));
+            tasks.extend(mine.map(|note| (one.workspace, one.name.clone(), note)));
+        }
+        Ok((me, tasks))
+    };
+    let (me, tasks) = match server.ask(work).await {
+        Ok(both) => both,
         Err(No(why)) => return reader.refuses(why),
     };
     let mut body = work::door(&server, &reader);
+    if !tasks.is_empty() {
+        let _ = write!(body, "<h2>{}</h2><ul class=\"card\">", w.for_you);
+        for (workspace, name, note) in tasks.iter().take(MOST_SHOWN) {
+            let _ = write!(
+                body,
+                "<li><a href=\"/console/projects/{workspace}#n{}\">{}</a> <span class=\"soft\">{}</span></li>",
+                note.id,
+                safe(&note.title),
+                safe(name)
+            );
+        }
+        body.push_str("</ul>");
+    }
     if me.teams.is_empty() {
         let _ = write!(body, "<p class=\"soft\">{}</p>", w.no_team);
     }
@@ -568,19 +601,22 @@ async fn project(
     let work = move |store: &Store| {
         let me = store.me(&who)?;
         let teams = me.teams.into_iter();
-        let mut all = teams.flat_map(|team| team.workspaces);
-        let there = all.find(|one| one.workspace == workspace);
-        let there = there.ok_or(Refusal::Missing)?;
+        let mut all = teams.flat_map(|t| t.workspaces.into_iter().map(move |one| (t.team, one)));
+        let there = all.find(|(_, one)| one.workspace == workspace);
+        let (team, there) = there.ok_or(Refusal::Missing)?;
+        let people = store.team(&who, team)?.people;
         let notes = store.document(&who, workspace, "notes")?;
         let last = store.last_number(who.person, workspace)?;
         let events = store.events(who.person, workspace, last.saturating_sub(40))?;
         let files = store.artifacts(&who, workspace)?.artifacts;
-        Ok((there, notes, events, files))
+        let jobs = store.jobs(&who, workspace)?.jobs;
+        Ok((there, people, notes, events, (files, jobs)))
     };
     match server.ask(work).await {
-        Ok((there, notes, events, files)) => {
+        Ok((there, people, notes, events, (files, jobs))) => {
             let present = server.live.present(workspace);
-            let mut body = project_page(&reader, &there, &present, &notes.text);
+            let mut body = project_page(&reader, &there, (&people, &present), &notes.text);
+            body.push_str(&jobs::card(&reader, &there, &jobs));
             body.push_str(&files_card(&reader, &there, &files));
             body.push_str(&lately(&reader, &events));
             reader.page(&there.name, &body)
@@ -590,7 +626,12 @@ async fn project(
 }
 
 /// What a project shows: who is there, and its notes.
-fn project_page(reader: &Reader, there: &Workspace, present: &[Present], document: &str) -> String {
+fn project_page(
+    reader: &Reader,
+    there: &Workspace,
+    (people, present): (&[Person], &[Present]),
+    document: &str,
+) -> String {
     let w = reader.words;
     let place = format!("/console/projects/{}", there.workspace);
     let writes = there.access == Access::Write;
@@ -616,17 +657,27 @@ fn project_page(reader: &Reader, there: &Workspace, present: &[Present], documen
         return body;
     };
     if writes {
+        let people = people.iter().filter(|one| one.role != Role::Worker);
+        let names = people.map(|one| safe(&one.name));
+        let names: String = names
+            .map(|name| format!("<option>{name}</option>"))
+            .collect();
         let _ = write!(
             body,
             "<details class=\"card\"><summary>{}</summary><form method=\"post\" action=\"{place}\">{}\
              <input type=\"hidden\" name=\"do\" value=\"add\">\
              <label for=\"title\">{}</label><input id=\"title\" name=\"title\" maxlength=\"200\" required>\
              <label for=\"body\">{}</label><textarea id=\"body\" name=\"body\"></textarea>\
+             <div class=\"row\"><label class=\"check\"><input type=\"checkbox\" name=\"todo\" value=\"yes\"> {}</label>\
+             <select name=\"who\" aria-label=\"{}\"><option value=\"\">{}</option>{names}</select></div>\
              <button class=\"main\">{}</button></form></details>",
             w.new_note,
             reader.hidden(),
             w.in_a_line,
             w.why,
+            w.to_do,
+            w.by_whom,
+            w.by_whom,
             w.add
         );
     }
@@ -687,6 +738,9 @@ fn files_card(reader: &Reader, there: &Workspace, files: &[Artifact]) -> String 
     }
     body
 }
+
+/// The most projects whose tasks are looked for, for the first page.
+const MOST_LOOKED: usize = 50;
 
 /// The most files of one group that a page names.
 const MOST_SHOWN: usize = 50;
@@ -769,7 +823,10 @@ fn lately(reader: &Reader, events: &Events) -> String {
                 Happened::Left { who } => (who, w.left),
                 Happened::Kept { .. } => (&event.by, w.sent_files),
                 Happened::Dropped { .. } => (&event.by, w.dropped_files),
-                Happened::Wrote { .. } | Happened::Other => return None,
+                Happened::Wrote { .. }
+                | Happened::Job { .. }
+                | Happened::Moved
+                | Happened::Other => return None,
             };
             let who = safe(who);
             Some(format!(
@@ -793,8 +850,13 @@ fn note_card(reader: &Reader, note: &notes::Note, place: Option<&String>) -> Str
         "warning" => format!("<span class=\"tag bad\">{}</span> ", w.warning),
         _ => String::new(),
     };
+    let task = match note.task.as_deref() {
+        None => String::new(),
+        Some("") => format!("<span class=\"tag\">{}</span> ", w.to_do),
+        Some(who) => format!("<span class=\"tag\">{} · {}</span> ", w.to_do, safe(who)),
+    };
     let mut card = format!(
-        "<article class=\"card\" id=\"n{}\"><h3>{kind}{}</h3>",
+        "<article class=\"card\" id=\"n{}\"><h3>{kind}{task}{}</h3>",
         note.id,
         safe(&note.title)
     );
@@ -823,6 +885,7 @@ fn note_card(reader: &Reader, note: &notes::Note, place: Option<&String>) -> Str
     if let Some(place) = place {
         let (doing, word) = match note.settled {
             true => ("reopen", w.reopen),
+            false if note.task.is_some() => ("settle", w.done),
             false => ("settle", w.settle),
         };
         let _ = write!(
@@ -873,6 +936,7 @@ async fn write(
         ("add", _) => Doing::Add {
             title: text("title"),
             body: text("body"),
+            task: (text("todo") == "yes").then(|| text("who")),
         },
         ("reply", Some(to)) => Doing::Reply {
             to,

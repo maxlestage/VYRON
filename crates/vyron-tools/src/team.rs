@@ -5,12 +5,14 @@
 //! person says so, and the file they look at is told only if they want it.
 
 mod files;
+mod jobs;
 mod notes;
 mod page;
 #[cfg(test)]
 mod tests;
 
 use files::Files;
+use jobs::Jobs;
 use notes::Notes;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -18,6 +20,7 @@ use std::time::{Duration, Instant};
 use vyron_collaboration::client::{Account, Client, Place, Trouble};
 use vyron_collaboration::live::{Heard, Live};
 use vyron_collaboration::proof::DeviceKey;
+pub use vyron_collaboration::remote::same_remote;
 use vyron_collaboration::wire::{
     self, Access, Code, Event, Happened, Invitation, Me, Mine, Present, Refusal, Role, Tell,
     Workspace,
@@ -145,6 +148,9 @@ pub struct TeamState {
     project: Option<(PathBuf, WorkspaceId)>,
     notes: Notes,
     files: Files,
+    jobs: Jobs,
+    /// The invitation just made is for a worker.
+    for_a_worker: bool,
     file: Option<PathBuf>,
     looked: bool,
     client: Option<Client>,
@@ -192,25 +198,6 @@ fn key(drawer: &Drawer, server: &str) -> Result<DeviceKey, Trouble> {
     }
 }
 
-/// An address of Git as two people may both have it: without who opens it, nor
-/// the way it is opened.
-pub fn same_remote(a: &str, b: &str) -> bool {
-    let bare = |text: &str| {
-        let text = text.trim().trim_end_matches('/');
-        let text = text.strip_suffix(".git").unwrap_or(text);
-        let rest = text.split_once("://").map_or(text, |(_, rest)| rest);
-        let (host, path) = match rest.split_once('/') {
-            // `git@example.com:nora/shop`.
-            Some((host, path)) if !host.contains(':') || text.contains("://") => (host, path),
-            _ => rest.split_once(':').unwrap_or((rest, "")),
-        };
-        let host = host.rsplit('@').next().unwrap_or(host);
-        let host = host.split(':').next().unwrap_or(host).to_ascii_lowercase();
-        (host, path.trim_start_matches('/').to_ascii_lowercase())
-    };
-    bare(a) == bare(b)
-}
-
 /// An address of Git without who opens it: that is all a server is given.
 fn without_who(remote: &str) -> Option<String> {
     let Some((scheme, rest)) = remote.split_once("://") else {
@@ -254,6 +241,7 @@ impl TeamState {
                 host.say(Level::Warn, fill(t.eq_notes_kept, &[&text]));
             }
             self.files.follow(host, client, *workspace, self.open);
+            self.jobs.follow(host, client, *workspace, self.open);
         }
     }
 
@@ -385,6 +373,7 @@ impl TeamState {
                 self.read(host);
                 self.notes.look();
                 self.files.changed();
+                self.jobs.changed();
             }
             Heard::Told(Tell::Closed { workspace }) if Some(workspace) == shared => {
                 self.present.clear();
@@ -411,8 +400,14 @@ impl TeamState {
             Happened::Wrote { document, written } if document == notes::NAME => {
                 self.notes.written(*written);
             }
-            Happened::Came | Happened::Left { .. } => self.read(host),
+            Happened::Came | Happened::Left { .. } => {
+                self.read(host);
+                // It may be a worker.
+                self.jobs.changed();
+            }
             Happened::Kept { .. } | Happened::Dropped { .. } => self.files.changed(),
+            Happened::Job { .. } => self.jobs.changed(),
+            Happened::Moved => self.read(host),
             Happened::Wrote { .. } | Happened::Other => {}
         }
         if let (Some(path), Some((root, _))) = (TeamState::kept(host), &self.project) {
@@ -444,6 +439,7 @@ impl TeamState {
         self.told = None;
         self.notes = Notes::default();
         self.files = Files::default();
+        self.jobs = Jobs::default();
         if let Some((project, heard)) = shared {
             live.watch(project.1, heard);
             self.project = Some(project);
@@ -544,10 +540,28 @@ impl TeamState {
         }
     }
 
+    /// The names of those of the teams of the person.
+    pub fn people(&self) -> impl Iterator<Item = String> {
+        let people = self.teams.iter().flat_map(|team| &team.people);
+        // A worker does what it is given, and has nothing to do by itself.
+        let people = people.filter(|one| one.role != Role::Worker);
+        people.map(|one| one.name.clone())
+    }
+
     /// Whether the files of the project were read, and nothing is at work on
     /// them.
     pub fn files_ready(&self) -> bool {
         self.files.is_ready()
+    }
+
+    /// Whether what the workers do was read, and nothing is asked of them.
+    pub fn jobs_ready(&self) -> bool {
+        self.jobs.is_ready()
+    }
+
+    /// Where the jobs are, the last one first.
+    pub fn job_states(&self) -> Vec<WorkState> {
+        self.jobs.states()
     }
 
     /// How many groups of files the team keeps.
@@ -696,7 +710,10 @@ impl TeamState {
                 self.share(host, Some(workspace));
                 self.read(host);
             }
-            (_, Done::Invited(invitation)) => self.invitation = Some(invitation),
+            (doing, Done::Invited(invitation)) => {
+                self.for_a_worker = matches!(doing, Doing::Invite(_, Role::Worker));
+                self.invitation = Some(invitation);
+            }
             (_, Done::Code(code)) => self.code = Some(code),
             (doing, _) => {
                 if matches!(doing, Doing::MakeTeam(_)) {
@@ -746,6 +763,7 @@ impl Tool for TeamState {
             }
         }
         self.files.changed();
+        self.jobs.changed();
         self.read(host);
     }
 

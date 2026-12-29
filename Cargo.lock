@@ -6662,6 +6662,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "vyron-worker"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml",
+ "tungstenite 0.30.0",
+ "ureq",
+ "vyron-artifacts",
+ "vyron-collaboration",
+ "vyron-core",
+ "vyron-filesystem",
+ "vyron-net",
+ "vyron-platform-core",
+ "vyron-sandbox",
+ "vyron-security",
+ "vyron-server",
+ "vyron-workflow",
+]
+
+[[package]]
 name = "vyron-workflow"
 version = "0.1.0"
 dependencies = [

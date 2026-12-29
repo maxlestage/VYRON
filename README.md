@@ -18,7 +18,7 @@ VYRON already works, but no official release is out yet: every change makes a te
 - **Git in the editor**: changes in the margin, staging a single change, history, rebase, conflicts. [Git](docs/guides/en/git.md)
 - **Online projects**: a project is chosen in the list of yours (GitHub, GitLab, Gitea, Forgejo, Bitbucket, Azure DevOps) or opens from its address, and is published without cloning it, even when others have changed it in the meantime. The projects kept on your computer are in a list: you update or remove them without losing your work. Signing in and publishing have not been tried yet with a real account, nor opening a project on the real sites of Forgejo, Bitbucket and Azure DevOps. [Git](docs/guides/en/git.md)
 - **Merge requests** of GitHub, GitLab, Gitea and Forgejo: read file by file, commented at the line, approved, merged after you agreed. Tried on imitated sites, not yet with a real account. [Merge requests](docs/guides/en/merge-requests.md)
-- **A team, with a server of your own** (`vyron-server`): who is on the project now, and its notes put together as they are written. VYRON works without it. Tried on one computer, not yet by a real team. [Work as a team](docs/guides/en/team.md)
+- **A team, with a server of your own** (`vyron-server`): who is on the project now, and its notes put together as they are written, the files it made, a console for the phone, and computers that run its workflows. VYRON works without it. Tried on one computer, not yet by a real team. [Work as a team](docs/guides/en/team.md)
 - **AI of your choice**, free, local or paid, and an agent that proves its fixes with the tests. [AI](docs/guides/en/ai.md)
 - **Help everywhere**: `F1` opens the guide inside VYRON, in French, English or Spanish.
 

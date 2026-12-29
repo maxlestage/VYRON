@@ -12,6 +12,7 @@
 mod console;
 mod files;
 pub mod http;
+mod jobs;
 pub mod live;
 mod notices;
 pub mod settings;

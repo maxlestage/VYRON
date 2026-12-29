@@ -21,7 +21,7 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_filesystem::{By, Changes, Door};
 use vyron_git::{Change, GitError, Repo, Status};
-use vyron_understand::memory::{self, Entry, FILE, Kind, Memory, Pin, Reply, Settled};
+use vyron_understand::memory::{self, Entry, FILE, Kind, Memory, Pin, Reply, Settled, Task};
 
 fn kind_name(kind: Kind, t: &Strings) -> &'static str {
     match kind {
@@ -44,6 +44,8 @@ pub struct Form {
     pub body: String,
     /// Its line.
     pub pin: Option<Pin>,
+    /// Whether it is something to do, and by whom.
+    pub task: Option<Task>,
     focused: bool,
 }
 
@@ -68,6 +70,10 @@ pub struct MemoryState {
     checked: Option<Instant>,
     /// The kind shown; None for all.
     pub filter: Option<Kind>,
+    /// Only what is to do is shown.
+    pub to_do: bool,
+    /// Those who may do something: who wrote there, and the team.
+    people: Vec<String>,
     /// The search.
     pub search: String,
     /// The entry being written.
@@ -458,6 +464,7 @@ impl Workbench {
     /// Opens Project Memory, on an entry if one is given.
     pub(crate) fn show_memory(&mut self, focus: Option<u64>) {
         self.understand.memory.open = true;
+        self.understand.memory.people = self.memory_people();
         self.understand.memory.focus = focus;
         self.understand.memory.scroll = focus.is_some();
         self.understand.memory.sure = None;
@@ -479,6 +486,22 @@ impl Workbench {
                 self.memory_write();
             }
         }
+    }
+
+    /// The names of those who may do something in this project: the person,
+    /// who wrote there, and who is in the team that shares it.
+    fn memory_people(&self) -> Vec<String> {
+        let mut all = vec![self.memory_author()];
+        all.extend(self.understand.team.people());
+        for e in &self.understand.memory.memory.entries {
+            all.extend(e.task.iter().map(|task| task.who.clone()));
+            all.push(e.author.clone());
+            all.extend(e.replies.iter().map(|r| r.author.clone()));
+        }
+        let mut seen = HashSet::new();
+        all.retain(|name| !name.is_empty() && seen.insert(name.clone()));
+        all.truncate(40);
+        all
     }
 
     /// Writes a new entry, pinned to the line of the caret.
@@ -531,7 +554,7 @@ fn join(repo: &Repo, root: &Path) -> Result<bool, GitError> {
 enum Ask {
     Answer(u64, String),
     Settle(u64, bool),
-    Save(Form),
+    Save(Box<Form>),
     Delete(u64),
     Goto(String, usize),
 }
@@ -575,7 +598,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 // can be read.
                 if let Some(form) = &mut state.form {
                     ui.add_space(8.0);
-                    if form_ui(ui, form, false, t, colors) == Some(false) {
+                    if form_ui(ui, form, (false, &state.people), t, colors) == Some(false) {
                         state.form = None;
                     }
                 }
@@ -584,9 +607,9 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             toolbar(ui, state, t, colors);
             ui.add_space(6.0);
             if let Some(form) = &mut state.form {
-                match form_ui(ui, form, true, t, colors) {
+                match form_ui(ui, form, (true, &state.people), t, colors) {
                     Some(true) => {
-                        asks.push(Ask::Save(form.clone()));
+                        asks.push(Ask::Save(Box::new(form.clone())));
                     }
                     Some(false) => state.form = None,
                     None => {}
@@ -650,6 +673,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                         e.title = title;
                         e.body = body;
                         e.pin = form.pin;
+                        e.task = form.task;
                     }
                     None => {
                         let id = m.new_id(now_ms());
@@ -659,6 +683,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                             title,
                             body,
                             pin: form.pin,
+                            task: form.task,
                             author,
                             time: now_secs(),
                             ..Entry::default()
@@ -672,7 +697,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 }
                 // What was typed does not go with a file that cannot be read.
                 let written = wb.memory_said();
-                wb.understand.memory.form = (!written).then_some(typed);
+                wb.understand.memory.form = (!written).then_some(*typed);
             }
             Ask::Delete(id) => {
                 wb.understand.memory.memory.remove(id);
@@ -707,13 +732,14 @@ fn toolbar(ui: &mut Ui, state: &mut MemoryState, t: &'static Strings, colors: &P
         }
         ui.separator();
         let all = state.memory.those_settled(false).count();
-        let shown = state.filter.is_none() && !state.settled;
+        let shown = state.filter.is_none() && !state.settled && !state.to_do;
         if ui
             .selectable_label(shown, format!("{} {all}", t.pm_all))
             .clicked()
         {
             state.filter = None;
             state.settled = false;
+            state.to_do = false;
         }
         for kind in Kind::ALL {
             let n = state.memory.count(kind);
@@ -731,12 +757,22 @@ fn toolbar(ui: &mut Ui, state: &mut MemoryState, t: &'static Strings, colors: &P
                 state.settled = false;
             }
         }
+        let to_do = state.memory.those_settled(false);
+        let to_do = to_do.filter(|e| e.task.is_some()).count();
+        if to_do > 0 || state.to_do {
+            let text = format!("{} {} {to_do}", crate::icons::CHECK, t.pm_task);
+            if ui.selectable_label(state.to_do, text).clicked() {
+                state.to_do = !state.to_do;
+                state.settled = false;
+            }
+        }
         let settled = state.memory.those_settled(true).count();
         if settled > 0 || state.settled {
             let text = format!("{} {settled}", t.pm_settled);
             if ui.selectable_label(state.settled, text).clicked() {
                 state.settled = !state.settled;
                 state.filter = None;
+                state.to_do = false;
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -750,11 +786,11 @@ fn toolbar(ui: &mut Ui, state: &mut MemoryState, t: &'static Strings, colors: &P
 }
 
 /// The form of an entry: Some(true) to save it, when it `can` be, Some(false)
-/// to give up.
+/// to give up. `people`: who may do it.
 fn form_ui(
     ui: &mut Ui,
     form: &mut Form,
-    can: bool,
+    (can, people): (bool, &[String]),
     t: &'static Strings,
     colors: &Palette,
 ) -> Option<bool> {
@@ -797,6 +833,7 @@ fn form_ui(
                     .desired_rows(3)
                     .desired_width(f32::INFINITY),
             );
+            to_do(ui, &mut form.task, people, t);
             ui.horizontal(|ui| {
                 match &form.pin {
                     Some(pin) => {
@@ -841,13 +878,47 @@ fn form_ui(
     done
 }
 
+/// Whether it is something to do, and who does it.
+fn to_do(ui: &mut Ui, task: &mut Option<Task>, people: &[String], t: &'static Strings) {
+    ui.horizontal(|ui| {
+        let mut is_one = task.is_some();
+        let on = ui.checkbox(&mut is_one, t.pm_task);
+        if on.changed() {
+            *task = is_one.then(Task::default);
+        }
+        let Some(task) = task else {
+            return;
+        };
+        ui.add(
+            egui::TextEdit::singleline(&mut task.who)
+                .hint_text(t.pm_task_who)
+                .desired_width(200.0),
+        );
+        if people.is_empty() {
+            return;
+        }
+        vyron_panel::chrome::named_by(ui, on.id, |ui| {
+            egui::ComboBox::from_id_salt("vyron-memory-who")
+                .selected_text(t.pm_task_choose)
+                .show_ui(ui, |ui| {
+                    for name in people {
+                        if ui.selectable_label(task.who == *name, name).clicked() {
+                            task.who.clone_from(name);
+                        }
+                    }
+                });
+        });
+    });
+}
+
 /// Whether an entry matches the search, in its title, text, file or author.
 fn matches(e: &Entry, search: &str) -> bool {
     let words: Vec<String> = search.split_whitespace().map(folded).collect();
     if words.is_empty() {
         return true;
     }
-    let mut text = folded(&format!("{} {} {}", e.title, e.body, e.author));
+    let who = e.task.as_ref().map_or("", |task| &task.who);
+    let mut text = folded(&format!("{} {} {} {who}", e.title, e.body, e.author));
     for r in &e.replies {
         text.push(' ');
         text.push_str(&folded(&format!("{} {}", r.text, r.author)));
@@ -941,6 +1012,7 @@ fn talk(
         let settled = e.settled.is_some();
         let (text, help) = match settled {
             true => (t.pm_reopen, t.pm_reopen_help),
+            false if e.task.is_some() => (t.pm_task_done, t.pm_settle_help),
             false => (t.pm_settle, t.pm_settle_help),
         };
         if ui.small_button(text).on_hover_text(help).clicked() {
@@ -970,6 +1042,7 @@ fn list(
         .iter()
         .rev()
         .filter(|e| e.settled.is_some() == state.settled || focus == Some(e.id))
+        .filter(|e| !state.to_do || e.task.is_some())
         .filter(|e| state.filter.is_none_or(|k| e.kind == k) && matches(e, &state.search))
         .collect();
     if shown.is_empty() {
@@ -1007,6 +1080,15 @@ fn list(
                                 egui::Label::new(RichText::new(&e.title).strong().size(13.5))
                                     .wrap(),
                             );
+                            // Once done, who did it is said below.
+                            let task = e.task.as_ref().filter(|_| e.settled.is_none());
+                            if let Some(task) = task {
+                                let text = match task.who.is_empty() {
+                                    true => t.pm_task.to_owned(),
+                                    false => format!("{} · {}", t.pm_task, task.who),
+                                };
+                                chip(ui, &text, colors.info, colors);
+                            }
                             if state.news.contains(&e.id) {
                                 chip(ui, t.pm_new_one, colors.accent, colors);
                             }
@@ -1091,7 +1173,10 @@ fn list(
                             ui.label(RichText::new(by).size(12.0).color(colors.text_muted));
                             if let Some(settled) = &e.settled {
                                 let by = said_by(&settled.by, settled.time, now, t);
-                                let text = fill(t.pm_settled_by, &[&by]);
+                                let text = match e.task.is_some() {
+                                    true => fill(t.pm_task_done_by, &[&by]),
+                                    false => fill(t.pm_settled_by, &[&by]),
+                                };
                                 ui.label(RichText::new(text).size(12.0).color(colors.success));
                             }
                         });
@@ -1117,6 +1202,7 @@ fn list(
             title: e.title.clone(),
             body: e.body.clone(),
             pin: e.pin.clone(),
+            task: e.task.clone(),
             focused: false,
         });
     }

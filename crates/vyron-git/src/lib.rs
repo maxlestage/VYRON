@@ -1120,6 +1120,15 @@ impl Repo {
         Some(String::from_utf8_lossy(&out.stdout).trim_end().to_owned())
     }
 
+    /// Whether a branch of a remote has this commit, as far as was last read:
+    /// someone else can then take it from there.
+    pub fn is_on_a_remote(&self, commit: &str) -> bool {
+        let mut c = self.command();
+        c.args(["for-each-ref", "--count=1", "--contains", commit]);
+        c.args(["--format=%(refname)", "refs/remotes"]);
+        run(c).is_ok_and(|out| !out.stdout.is_empty())
+    }
+
     /// The address of a remote: `origin` → `git@github.com:owner/repo.git`.
     pub fn remote_url(&self, name: &str) -> Option<String> {
         let mut c = self.command();

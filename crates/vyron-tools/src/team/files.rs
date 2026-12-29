@@ -149,30 +149,18 @@ fn send(
         files: files.collect(),
         made: serde_json::to_string(&told(&version)).map_err(|_| Wrong::Odd)?,
     };
-    let missing = client.keep(workspace, &keep)?.missing;
-    if missing.is_empty() {
-        return Ok(());
-    }
     // One that changed on the disk is not sent to be refused at the end.
     shelf.check(&version, worker.stop_flag())?;
-    let many = missing.len();
-    for (at, print) in missing.iter().enumerate() {
-        let both = version.files.iter().zip(&keep.files);
-        let mut both = both.filter(|(_, piece)| piece.print == *print);
-        let (kept, piece) = both.next().ok_or(Wrong::Odd)?;
-        worker.send(format!("{} · {}/{many}", piece.path, at + 1));
-        let sent = client.send_content(workspace, piece, &mut |to_server| {
-            let from = shelf.opens(kept)?;
-            to_server(&mut Going { from, worker })
-        });
-        if worker.stopped() {
-            return Err(Unkept::Stopped.into());
-        }
-        sent?;
-    }
-    match client.keep(workspace, &keep)?.missing.is_empty() {
-        true => Ok(()),
-        false => Err(Wrong::Odd),
+    let sent = client.send_files(workspace, &keep, &mut |piece, (at, many), to_server| {
+        worker.send(format!("{} · {at}/{many}", piece.path));
+        let mut files = version.files.iter();
+        let kept = files.find(|file| file.print == piece.print);
+        let from = shelf.opens(kept.ok_or(io::ErrorKind::NotFound)?)?;
+        to_server(&mut Going { from, worker })
+    });
+    match worker.stopped() {
+        true => Err(Unkept::Stopped.into()),
+        false => Ok(sent?),
     }
 }
 

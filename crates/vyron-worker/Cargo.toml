@@ -1,0 +1,38 @@
+[package]
+name = "vyron-worker"
+description = "A worker of a team: a program that takes the workflows given to it on the server of the team, runs them on a clean copy of the project, and gives back what they said and made."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "vyron-worker"
+path = "src/main.rs"
+
+[dependencies]
+vyron-artifacts.workspace = true
+vyron-collaboration.workspace = true
+vyron-core.workspace = true
+vyron-filesystem.workspace = true
+vyron-platform-core.workspace = true
+vyron-sandbox.workspace = true
+vyron-security.workspace = true
+vyron-workflow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+# The server it works for, as it is.
+vyron-net.workspace = true
+vyron-server.workspace = true
+tokio = { version = "1.55.1", default-features = false, features = ["rt-multi-thread", "sync"] }
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+ureq.workspace = true
+
+[lints]
+workspace = true

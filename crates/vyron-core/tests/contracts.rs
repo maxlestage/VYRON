@@ -228,6 +228,11 @@ const CONTRACTS: &[Contract] = &[
         places: &[("vyron-server/src/settings.rs", Look::Kept)],
     },
     Contract {
+        name: "worker-settings",
+        number: Number::Page,
+        places: &[("vyron-worker/src/settings.rs", Look::Kept)],
+    },
+    Contract {
         name: "debug-arguments",
         number: Number::Page,
         places: &[("vyron-panels/src/debug_launch.rs", Look::Kept)],

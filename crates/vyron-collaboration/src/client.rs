@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use vyron_net::line::To;
 use vyron_net::{Client as Http, Wait};
-use vyron_platform_core::{ArtifactId, DeviceId, PersonId, ServerId, TeamId, WorkspaceId};
+use vyron_platform_core::{ArtifactId, DeviceId, JobId, PersonId, ServerId, TeamId, WorkspaceId};
 
 /// How long a question may take.
 const WITHIN: Duration = Duration::from_secs(20);
@@ -41,6 +41,13 @@ pub enum Trouble {
     /// The key of this computer cannot be read, or does not sign.
     Key,
 }
+
+/// What sends a file, once it is given it open.
+pub type Gives<'a> = dyn FnMut(&mut dyn Read) -> io::Result<()> + 'a;
+
+/// The same for several files: it is told which one, and its number of how
+/// many.
+pub type OpensEach<'a> = dyn FnMut(&Piece, (usize, usize), &mut Gives<'_>) -> io::Result<()> + 'a;
 
 /// What opens a file, and gives it to what sends it.
 pub type Opens<'a> =
@@ -427,6 +434,18 @@ impl Client {
         made.id.parse().map_err(|_| Trouble::NotOne)
     }
 
+    /// Says where the project of a workspace is for Git now.
+    pub fn set_address(&self, workspace: WorkspaceId, remote: &str) -> Result<(), Trouble> {
+        let address = Address {
+            remote: remote.to_owned(),
+        };
+        self.send(
+            "PUT",
+            &format!("/v1/workspaces/{workspace}/address"),
+            &address,
+        )
+    }
+
     /// Decides what someone may do with a workspace.
     pub fn set_access(
         &self,
@@ -453,6 +472,70 @@ impl Client {
     ) -> Result<Written, Trouble> {
         let path = format!("/v1/workspaces/{workspace}/documents/{name}");
         self.send("PUT", &path, write)
+    }
+
+    /// Gives a workflow to the workers of the team.
+    pub fn ask_job(&self, workspace: WorkspaceId, ask: &AskJob) -> Result<JobId, Trouble> {
+        let made: Made = self.send("POST", &format!("/v1/workspaces/{workspace}/jobs"), ask)?;
+        made.id.parse().map_err(|_| Trouble::NotOne)
+    }
+
+    /// What the workers did, and do.
+    pub fn jobs(&self, workspace: WorkspaceId) -> Result<Jobs, Trouble> {
+        self.ask("GET", &format!("/v1/workspaces/{workspace}/jobs"), None)
+    }
+
+    /// One of them, with what it wrote.
+    pub fn job(&self, workspace: WorkspaceId, job: JobId) -> Result<Job, Trouble> {
+        self.ask(
+            "GET",
+            &format!("/v1/workspaces/{workspace}/jobs/{job}"),
+            None,
+        )
+    }
+
+    /// Stops one.
+    pub fn stop_job(&self, workspace: WorkspaceId, job: JobId) -> Result<(), Trouble> {
+        self.ask(
+            "DELETE",
+            &format!("/v1/workspaces/{workspace}/jobs/{job}"),
+            None,
+        )
+    }
+
+    /// As a worker: takes a job, when there is one.
+    pub fn take_job(&self) -> Result<Option<Given>, Trouble> {
+        self.send("POST", "/v1/jobs", &())
+    }
+
+    /// As a worker: says how it goes.
+    pub fn tell_job(&self, job: JobId, told: &TellJob) -> Result<GoesOn, Trouble> {
+        self.send("PUT", &format!("/v1/jobs/{job}"), told)
+    }
+
+    /// Sends files to the team: only what the server does not have. `open`
+    /// opens one of them, and is told which it is of how many.
+    pub fn send_files(
+        &self,
+        workspace: WorkspaceId,
+        keep: &Keep,
+        open: &mut OpensEach<'_>,
+    ) -> Result<(), Trouble> {
+        let missing = self.keep(workspace, keep)?.missing;
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let many = missing.len();
+        for (at, print) in missing.iter().enumerate() {
+            let mut files = keep.files.iter();
+            let piece = files.find(|piece| piece.print == *print);
+            let piece = piece.ok_or(Trouble::NotOne)?;
+            self.send_content(workspace, piece, &mut |to| open(piece, (at + 1, many), to))?;
+        }
+        match self.keep(workspace, keep)?.missing.is_empty() {
+            true => Ok(()),
+            false => Err(Trouble::NotOne),
+        }
     }
 
     /// The files the team keeps.

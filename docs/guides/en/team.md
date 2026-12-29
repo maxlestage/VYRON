@@ -43,6 +43,14 @@ Open it, then *Share it with…* in the same window. For the others, *Open with�
 
 Once the project is shared, the *Team* window shows the files [your workflows](../../platform/workflow-engine.md) kept. *Send to the team* puts them on the server, with their commit and their commands; *Take* puts them among your versions, checked. Nothing goes nor comes by itself.
 
+## Tasks
+
+A note of *Project Memory* can be something to do: tick *To do* and say by whom. The filter *To do* gathers them, *It is done* settles them, and the first page of the console shows yours.
+
+## A computer that works for the team
+
+An owner adds a worker in the *Team* window: a computer that runs your workflows in your place. *Run there* gives it the project at the commit you are at, if it is pushed already; its steps, what they write and what they make are read in the same window. It takes only the projects its owner named, and never a deployment: [setting it up](../../platform/server.md#les-exécuteurs).
+
 ## Without a connection
 
 Everything goes on. VYRON tries again by itself: what you wrote leaves then, and what you missed comes once.

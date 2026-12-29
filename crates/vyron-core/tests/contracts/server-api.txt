@@ -1,13 +1,17 @@
-version 1.0
+version 1.1
 Access::None 
 Access::Read 
 Access::Write 
+Address.remote: String
 Artifact.at: i64
 Artifact.by: String
 Artifact.files: Vec<Piece>
 Artifact.id: ArtifactId #[serde(with="text")]
 Artifact.made: String
 Artifacts.artifacts: Vec<Artifact>
+AskJob.branch: String
+AskJob.commit: String
+AskJob.workflow: String
 Asked.number: u64
 Asked.to: AsksTo
 Asked.what: String
@@ -40,10 +44,19 @@ Event.what: Happened #[serde(flatten)]
 Event.workspace: WorkspaceId #[serde(with="text")]
 Events.events: Vec<Event>
 Events.more: bool
+Given.commit: String
+Given.job: JobId #[serde(with="text")]
+Given.name: String
+Given.remote: String
+Given.workflow: String
+Given.workspace: WorkspaceId #[serde(with="text")]
+GoesOn.stop: bool
 Happened::Came 
 Happened::Dropped {#[doc="Which."]#[serde(with="text")]id:ArtifactId,}
+Happened::Job {#[doc="Which."]#[serde(with="text")]job:JobId,}
 Happened::Kept {#[doc="Which."]#[serde(with="text")]id:ArtifactId,#[doc="How many."]files:usize,}
 Happened::Left {#[doc="Their name."]who:String,}
+Happened::Moved 
 Happened::Other  #[serde(other)]
 Happened::Wrote {#[doc="Its name."]document:String,#[doc="How many times it was written,with this one."]written:u64,}
 Hello.api: u32
@@ -52,6 +65,19 @@ Hello.server: ServerId #[serde(with="text")]
 Invitation.invitation: String
 Invitation.until: i64
 Invite.role: Role
+Job.at: i64
+Job.branch: String
+Job.by: String
+Job.commit: String
+Job.job: JobId #[serde(with="text")]
+Job.lines: String #[serde(default)]
+Job.state: WorkState
+Job.steps: Vec<WorkStep>
+Job.why: Option<NotRun> #[serde(default,skip_serializing_if="Option::is_none")]
+Job.worker: String
+Job.workflow: String
+Jobs.jobs: Vec<Job>
+Jobs.workers: usize
 Join.device: String
 Join.invitation: String
 Join.key: String
@@ -74,6 +100,18 @@ Mine.name: String
 Mine.role: Role
 Mine.team: TeamId #[serde(with="text")]
 Mine.workspaces: Vec<Workspace>
+NotRun::Delivers 
+NotRun::Faulty 
+NotRun::Gone 
+NotRun::NoFile 
+NotRun::Nobody 
+NotRun::Other  #[serde(other)]
+NotRun::Settings 
+NotRun::Stranger 
+NotRun::Unknown 
+NotRun::Unpushed 
+NotRun::Unreached 
+NotRun::Unsent 
 Open.device: DeviceId #[serde(with="text")]
 Open.drawn: String
 Open.signature: String
@@ -101,6 +139,7 @@ Refusal::Unreadable
 Role::Guest 
 Role::Member 
 Role::Owner 
+Role::Worker 
 Say::Away {#[doc="Which."]#[serde(with="text")]workspace:WorkspaceId,}
 Say::Here {#[doc="Where."]#[serde(with="text")]workspace:WorkspaceId,#[doc="The file they look at,from the root of the project;none when they"]#[doc="do not say it."]#[serde(default,skip_serializing_if="Option::is_none")]file:Option<String>,}
 Say::Other  #[serde(other)]
@@ -120,6 +159,10 @@ Tell::Other  #[serde(other)]
 Tell::Present {#[doc="Where."]#[serde(with="text")]workspace:WorkspaceId,#[doc="Who."]people:Vec<Present>,}
 Tell::Stop {#[doc="Which."]work:String,}
 Tell::Watching {#[doc="Which."]#[serde(with="text")]workspace:WorkspaceId,#[doc="The number."]after:u64,}
+TellJob.lines: String
+TellJob.state: WorkState
+TellJob.steps: Vec<WorkStep>
+TellJob.why: Option<NotRun> #[serde(default,skip_serializing_if="Option::is_none")]
 Work.asks: Option<Asked> #[serde(default,skip_serializing_if="Option::is_none")]
 Work.changes: Vec<WorkChange> #[serde(default)]
 Work.id: String
@@ -158,14 +201,17 @@ Written.written: u64
 enum Access #[serde(rename_all="lowercase")]
 enum AsksTo #[serde(rename_all="lowercase")]
 enum Happened #[serde(tag="what",rename_all="lowercase")]
+enum NotRun #[serde(rename_all="lowercase")]
 enum Refusal #[serde(tag="why",rename_all="lowercase")]
 enum Role #[serde(rename_all="lowercase")]
 enum Say #[serde(tag="say",rename_all="lowercase")]
 enum Tell #[serde(tag="tell",rename_all="lowercase")]
 enum WorkKind #[serde(rename_all="lowercase")]
 enum WorkState #[serde(rename_all="lowercase")]
+struct Address
 struct Artifact
 struct Artifacts
+struct AskJob
 struct Asked
 struct Awaited
 struct Code
@@ -175,9 +221,13 @@ struct Draw
 struct Drawn
 struct Event
 struct Events
+struct Given
+struct GoesOn
 struct Hello
 struct Invitation
 struct Invite
+struct Job
+struct Jobs
 struct Join
 struct Joined
 struct Keep
@@ -193,6 +243,7 @@ struct Session
 struct SetAccess
 struct SetRole
 struct Team
+struct TellJob
 struct Work
 struct WorkChange
 struct WorkStep

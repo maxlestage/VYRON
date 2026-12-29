@@ -4,6 +4,7 @@
 //! only its form, its size, its time, and how many come from one place.
 
 use crate::files;
+use crate::jobs;
 use crate::live::Live;
 use crate::settings::Settings;
 use crate::store::{Caller, Store};
@@ -122,7 +123,18 @@ impl Server {
                 "/v1/workspaces/{workspace}/documents/{name}",
                 get(document).put(write),
             )
+            .route("/v1/workspaces/{workspace}/address", put(set_address))
             .route("/v1/workspaces/{workspace}/events", get(events))
+            .route(
+                "/v1/workspaces/{workspace}/jobs",
+                get(jobs::list).post(jobs::ask),
+            )
+            .route(
+                "/v1/workspaces/{workspace}/jobs/{job}",
+                get(jobs::one).delete(jobs::stop),
+            )
+            .route("/v1/jobs", post(jobs::take))
+            .route("/v1/jobs/{job}", put(jobs::tell))
             .route(
                 "/v1/workspaces/{workspace}/artifacts",
                 get(files::list).post(files::keep),
@@ -321,6 +333,20 @@ async fn make_workspace(
     let work = move |store: &Store| store.make_workspace(&caller, team, &make);
     let id = server.ask(work).await?.to_string();
     json(Made { id })
+}
+
+async fn set_address(
+    State(server): State<Server>,
+    Path(workspace): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, No> {
+    let caller = caller(&server, &headers).await?;
+    let (workspace, to) = (id(&workspace)?, read::<Address>(&body)?);
+    let work = move |store: &Store| store.set_address(&caller, workspace, &to.remote);
+    server.ask(work).await?;
+    server.live.changed();
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn set_access(

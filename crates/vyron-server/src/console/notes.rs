@@ -17,6 +17,8 @@ pub(super) struct Note {
     pub(super) time: i64,
     pub(super) place: Option<String>,
     pub(super) settled: bool,
+    /// Who does it, when it is something to do; empty: nobody said.
+    pub(super) task: Option<String>,
     pub(super) replies: Vec<Reply>,
 }
 
@@ -69,6 +71,9 @@ pub(super) fn read(document: &str) -> Option<Vec<Note>> {
             time: entry["time"].as_i64().unwrap_or(0),
             place,
             settled: !entry["settled"].is_null(),
+            task: entry["task"]
+                .is_object()
+                .then(|| text(&entry["task"], "who")),
             replies: replies.collect(),
         }
     };
@@ -84,8 +89,16 @@ fn one(entries: &mut [Value], id: u64) -> Option<&mut Map<String, Value>> {
 
 /// What a page asks for.
 pub(super) enum Doing {
-    Add { title: String, body: String },
-    Reply { to: u64, text: String },
+    /// A new one; something to do when it says by whom, or by nobody yet.
+    Add {
+        title: String,
+        body: String,
+        task: Option<String>,
+    },
+    Reply {
+        to: u64,
+        text: String,
+    },
     Settle(u64),
     Reopen(u64),
 }
@@ -98,8 +111,11 @@ impl Doing {
     pub(super) fn is_said(&self) -> bool {
         let good = |text: &str| !text.trim().is_empty() && text.len() <= MOST_TEXT;
         match self {
-            Doing::Add { title, body } => {
-                good(title) && title.chars().count() <= 200 && body.len() <= MOST_TEXT
+            Doing::Add { title, body, task } => {
+                good(title)
+                    && title.chars().count() <= 200
+                    && body.len() <= MOST_TEXT
+                    && task.as_ref().is_none_or(|who| who.chars().count() <= 80)
             }
             Doing::Reply { text, .. } => good(text),
             Doing::Settle(_) | Doing::Reopen(_) => true,
@@ -126,13 +142,19 @@ impl Doing {
             .collect();
         let new = (now..).find(|id| !taken.contains(id))?;
         match self {
-            Doing::Add { title, body } => {
+            Doing::Add { title, body, task } => {
                 let mut entry = json!({"id": new, "kind": "note", "title": title.trim()});
                 if !body.trim().is_empty() {
                     entry["body"] = json!(body.trim());
                 }
                 entry["author"] = json!(who);
                 entry["time"] = json!(time);
+                if let Some(who) = task {
+                    entry["task"] = match who.trim() {
+                        "" => json!({}),
+                        who => json!({ "who": who }),
+                    };
+                }
                 entries.push(entry);
             }
             Doing::Reply { to, text } => {
@@ -176,10 +198,12 @@ mod tests {
             Doing::Add {
                 title: "New".into(),
                 body: String::new(),
+                task: Some(" Ada ".into()),
             },
             Doing::Add {
                 title: "With more".into(),
                 body: "Why.".into(),
+                task: None,
             },
             Doing::Settle(5),
         ] {
@@ -192,6 +216,9 @@ mod tests {
         assert_eq!(first.replies[0].text, "Since May.");
         assert_eq!(first.settled.as_ref().unwrap().by, "Nora");
         assert_eq!(memory.entries[2].body, "Why.");
+        let tasks = memory.entries.iter().map(|e| e.task.as_ref());
+        let tasks: Vec<_> = tasks.map(|task| task.map(|task| &*task.who)).collect();
+        assert_eq!(tasks, [None, Some("Ada"), None]);
         // Each has a number of its own, even in the same instant.
         let mut ids: Vec<u64> = memory.ids().collect();
         ids.sort_unstable();
@@ -212,10 +239,12 @@ mod tests {
             ("With more", "In cents")
         );
         assert_eq!(notes[2].place.as_deref(), Some("a.py:3"));
+        assert_eq!(notes[1].task.as_deref(), Some("Ada"));
         // The first note of a project.
         let first = Doing::Add {
             title: "First".into(),
             body: String::new(),
+            task: None,
         };
         let document = first.done("", "Nora", 1).unwrap();
         assert_eq!(Memory::parse(&document).unwrap().entries.len(), 1);
@@ -226,6 +255,7 @@ mod tests {
         let add = || Doing::Add {
             title: "x".into(),
             body: String::new(),
+            task: None,
         };
         for document in ["{ broken", "[]", r#"{"version":2}"#, r#"{"entries":3}"#] {
             assert!(read(document).is_none(), "{document}");

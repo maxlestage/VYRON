@@ -1,6 +1,7 @@
 //! The window of Team.
 
 use super::files::Act;
+use super::jobs;
 use super::{Doing, Talk, TeamState, trouble_text};
 use egui::{Frame, Margin, RichText, ScrollArea, Stroke, Ui};
 use vyron_collaboration::wire::{Mine, Person, Role};
@@ -27,6 +28,8 @@ enum Ask {
     ShowWork(bool),
     /// Something of the files of the project.
     Files(Act),
+    /// Something of the workers.
+    Jobs(jobs::Act),
 }
 
 /// The window; whether it was closed.
@@ -78,6 +81,13 @@ pub(super) fn window(
                                     ask = Some(Ask::Files(act));
                                 }
                             });
+                            title(ui, t.jo_title);
+                            card(ui, colors, |ui| {
+                                let known = state.workspace().and_then(|one| one.remote.as_deref());
+                                if let Some(act) = state.jobs.show(ui, (writes, known), t, colors) {
+                                    ask = Some(Ask::Jobs(act));
+                                }
+                            });
                         }
                     }
                     teams(ui, state, &mut ask, t, colors);
@@ -88,6 +98,7 @@ pub(super) fn window(
     if header.refresh {
         me.read(host);
         me.files.changed();
+        me.jobs.changed();
     }
     if header.close {
         me.open = false;
@@ -101,6 +112,11 @@ pub(super) fn window(
         Some(Ask::Share(workspace)) => me.share(host, workspace),
         Some(Ask::ShowFile(shows)) => me.show_file(host, shows),
         Some(Ask::ShowWork(shows)) => me.show_work(host, shows),
+        Some(Ask::Jobs(act)) => {
+            if let (Some(client), Some((_, workspace))) = (&me.client, &me.project) {
+                me.jobs.ask(host, client, *workspace, act);
+            }
+        }
         Some(Ask::Files(act)) => {
             if let (Some(client), Some((_, workspace))) = (&me.client, &me.project) {
                 me.files.ask(host, client, *workspace, act);
@@ -207,16 +223,27 @@ fn talk(ui: &mut Ui, state: &TeamState, t: &'static Strings, colors: &Palette) {
         }
     });
     if let Some(given) = &state.invitation {
+        let web = state.place.as_ref().map_or("", |place| place.web.as_str());
+        let (how, what, more) = match state.for_a_worker {
+            true => {
+                let command = format!(
+                    "vyron-worker join worker {web} {} builder",
+                    given.invitation
+                );
+                (t.eq_given_worker, command, t.eq_given_worker_more)
+            }
+            false => (t.eq_given, given.invitation.clone(), t.eq_given_more),
+        };
         card(ui, colors, |ui| {
-            ui.label(RichText::new(t.eq_given).color(colors.text));
-            ui.horizontal(|ui| {
-                let text = RichText::new(&given.invitation).monospace().size(12.5);
+            ui.label(RichText::new(how).color(colors.text));
+            ui.horizontal_wrapped(|ui| {
+                let text = RichText::new(&what).monospace().size(12.5);
                 ui.add(egui::Label::new(text).selectable(true));
                 if ui.button(t.ex_copy).clicked() {
-                    ui.ctx().copy_text(given.invitation.clone());
+                    ui.ctx().copy_text(what.clone());
                 }
             });
-            muted(ui, t.eq_given_more, colors);
+            muted(ui, more, colors);
         });
     }
 }
@@ -333,6 +360,7 @@ fn role_name(role: Role, t: &'static Strings) -> &'static str {
         Role::Owner => t.eq_owner,
         Role::Member => t.eq_member,
         Role::Guest => t.eq_guest,
+        Role::Worker => t.eq_worker,
     }
 }
 
@@ -377,6 +405,7 @@ fn teams(
                     for (role, text) in [
                         (Role::Member, t.eq_invite_member),
                         (Role::Guest, t.eq_invite_guest),
+                        (Role::Worker, t.eq_invite_worker),
                     ] {
                         if ui.add_enabled(free, egui::Button::new(text)).clicked() {
                             *ask = Some(Ask::Do(Doing::Invite(mine.team, role)));

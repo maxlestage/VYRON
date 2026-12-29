@@ -8,8 +8,10 @@
 //! session with it.
 
 mod artifacts;
+mod jobs;
 
 pub use artifacts::Expected;
+pub use jobs::SILENT;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use std::fmt::Display;
 use std::path::Path;
@@ -21,7 +23,7 @@ use vyron_collaboration::wire::*;
 use vyron_platform_core::{DeviceId, PersonId, ServerId, TeamId, WorkspaceId};
 
 /// The version of the file. One of a newer server is not opened.
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 
 /// How long an invitation is good, in seconds: a week.
 const INVITED_FOR: i64 = 7 * 24 * 3600;
@@ -112,6 +114,20 @@ CREATE TABLE contents (
 ) STRICT;
 ";
 
+/// What each version after the first added. A file of before gets what it lacks
+/// when it is opened.
+const ADDED: [&str; VERSION as usize - 1] = ["
+CREATE TABLE jobs (
+    id TEXT PRIMARY KEY, workspace TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+    workflow TEXT NOT NULL, at_commit TEXT NOT NULL, branch TEXT NOT NULL,
+    by TEXT NOT NULL, at INTEGER NOT NULL, state TEXT NOT NULL,
+    device TEXT REFERENCES devices ON DELETE SET NULL, worker TEXT NOT NULL,
+    steps TEXT NOT NULL, lines TEXT NOT NULL, why TEXT NOT NULL,
+    asked_to_stop INTEGER NOT NULL, heard INTEGER NOT NULL
+) STRICT;
+CREATE INDEX jobs_of ON jobs (workspace, at);
+"];
+
 /// The time, in seconds since 1970; another one in the tests.
 pub type Clock = Box<dyn Fn() -> i64 + Send + Sync>;
 
@@ -194,6 +210,7 @@ fn kept(number: u64) -> i64 {
 
 fn word_of(role: Role) -> &'static str {
     match role {
+        Role::Worker => "worker",
         Role::Guest => "guest",
         Role::Member => "member",
         Role::Owner => "owner",
@@ -201,7 +218,7 @@ fn word_of(role: Role) -> &'static str {
 }
 
 fn role_of(word: &str) -> Option<Role> {
-    [Role::Guest, Role::Member, Role::Owner]
+    [Role::Worker, Role::Guest, Role::Member, Role::Owner]
         .into_iter()
         .find(|role| word_of(*role) == word)
 }
@@ -262,6 +279,9 @@ impl Store {
         let server = ServerId::random().map_err(|e| e.to_string())?;
         let tx = db.transaction().map_err(said)?;
         tx.execute_batch(TABLES).map_err(said)?;
+        for added in ADDED {
+            tx.execute_batch(added).map_err(said)?;
+        }
         tx.pragma_update(None, "user_version", VERSION)
             .map_err(said)?;
         for (name, value) in [("server", server.to_string()), ("name", called)] {
@@ -290,17 +310,30 @@ impl Store {
             ));
         }
         let said = |e: rusqlite::Error| format!("{}: {e}", path.display());
-        let db = Connection::open(path).map_err(said)?;
-        let version: i64 = db
+        let mut db = Connection::open(path).map_err(said)?;
+        db.busy_timeout(Duration::from_secs(5)).map_err(said)?;
+        // Nobody else brings it up to date meanwhile, and a cut leaves it as
+        // it was.
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(said)?;
+        let version: i64 = tx
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(said)?;
-        if version != VERSION {
+        if !(1..=VERSION).contains(&version) {
             return Err(format!(
                 "{} is of another version of the server ({version}, this one knows {VERSION})",
                 path.display()
             ));
         }
-        db.busy_timeout(Duration::from_secs(5)).map_err(said)?;
+        if version < VERSION {
+            for added in &ADDED[version as usize - 1..] {
+                tx.execute_batch(added).map_err(said)?;
+            }
+            tx.pragma_update(None, "user_version", VERSION)
+                .map_err(said)?;
+        }
+        tx.commit().map_err(said)?;
         db.pragma_update(None, "foreign_keys", true).map_err(said)?;
         db.pragma_update_and_check(None, "journal_mode", "wal", |_| Ok(()))
             .map_err(said)?;
@@ -681,7 +714,10 @@ impl Store {
     /// Who is in a team of the person.
     pub fn team(&self, caller: &Caller, team: TeamId) -> Answer<Team> {
         self.whole(|tx, _| {
-            role_in(tx, team, caller.person)?.ok_or(Refusal::Missing)?;
+            let role = role_in(tx, team, caller.person)?;
+            // A worker does not learn who is there.
+            role.filter(|role| *role != Role::Worker)
+                .ok_or(Refusal::Missing)?;
             let sql = "SELECT name FROM teams WHERE id = ?1";
             let name = tx.query_row(sql, [team.to_string()], |row| row.get(0));
             let name = name.map_err(broken)?;
@@ -771,7 +807,7 @@ impl Store {
         self.whole(|tx, now| {
             match role_in(tx, team, caller.person)? {
                 None => return Err(Refusal::Missing),
-                Some(Role::Guest) => return Err(Refusal::Forbidden),
+                Some(Role::Worker | Role::Guest) => return Err(Refusal::Forbidden),
                 Some(Role::Member | Role::Owner) => {}
             }
             let workspace = WorkspaceId::random().map_err(broken)?;
@@ -781,6 +817,20 @@ impl Store {
             )
             .map_err(broken)?;
             Ok(workspace)
+        })
+    }
+
+    /// Says where a project is for Git now, by someone who writes there.
+    pub fn set_address(&self, caller: &Caller, workspace: WorkspaceId, to: &str) -> Answer<()> {
+        let to = remote(to)?;
+        self.whole(|tx, now| {
+            if reach(tx, workspace, caller.person)?.1 != Access::Write {
+                return Err(Refusal::Forbidden);
+            }
+            let sql = "UPDATE workspaces SET remote = ?1 WHERE id = ?2";
+            tx.execute(sql, params![to, workspace.to_string()])
+                .map_err(broken)?;
+            happened(tx, workspace, &caller.name, now, &Happened::Moved)
         })
     }
 
@@ -1007,6 +1057,7 @@ impl Store {
             }
             Ok(())
         })?;
+        self.clean_jobs()?;
         self.clean_files()
     }
 }
@@ -1051,7 +1102,7 @@ fn owns(tx: &Transaction, team: TeamId, person: PersonId) -> Answer<()> {
     match role_in(tx, team, person)? {
         None => Err(Refusal::Missing),
         Some(Role::Owner) => Ok(()),
-        Some(Role::Guest | Role::Member) => Err(Refusal::Forbidden),
+        Some(Role::Worker | Role::Guest | Role::Member) => Err(Refusal::Forbidden),
     }
 }
 
@@ -1069,6 +1120,8 @@ fn has_an_owner(tx: &Transaction, team: TeamId) -> Answer<()> {
 fn allowed(role: Role, decided: Option<Access>) -> Access {
     match (role, decided) {
         (Role::Owner, _) => Access::Write,
+        // A worker sees nothing but the jobs it is given.
+        (Role::Worker, _) => Access::None,
         // A guest never writes, whatever was decided when they were more.
         (Role::Guest, Some(access)) => access.min(Access::Read),
         (Role::Guest, None) => Access::Read,

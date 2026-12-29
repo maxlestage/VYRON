@@ -43,6 +43,14 @@ Ouvrez-le, puis *Le partager avec…* dans la même fenêtre. Chez les autres, *
 
 Quand le projet est partagé, la fenêtre *Équipe* montre les fichiers que [vos enchaînements](../../platform/workflow-engine.md) ont gardés. *Envoyer à l'équipe* les met sur le serveur, avec leur commit et leurs commandes ; *Récupérer* les met parmi vos versions, vérifiés. Rien ne part ni n'arrive tout seul.
 
+## Les tâches
+
+Une note de *Project Memory* peut être à faire : cochez *À faire* et dites par qui. Le filtre *À faire* les réunit, *C'est fait* les règle, et la première page de la console montre les vôtres.
+
+## Un ordinateur qui travaille pour l'équipe
+
+Un propriétaire ajoute un exécuteur dans la fenêtre *Équipe* : un ordinateur qui lance vos enchaînements à votre place. *Lancer là-bas* lui donne le projet au commit où vous en êtes, s'il est déjà envoyé ; ses étapes, ce qu'elles écrivent et ce qu'elles fabriquent se lisent dans la même fenêtre. Il ne prend que les projets que son propriétaire a nommés, et jamais un déploiement : [le mettre en route](../../platform/server.md#les-exécuteurs).
+
 ## Sans connexion
 
 Tout continue. VYRON réessaie tout seul : ce que vous avez écrit part à ce moment-là, et ce que vous avez manqué arrive une fois.

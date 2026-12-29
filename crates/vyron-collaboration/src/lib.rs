@@ -16,4 +16,5 @@
 pub mod client;
 pub mod live;
 pub mod proof;
+pub mod remote;
 pub mod wire;

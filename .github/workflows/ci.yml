@@ -509,6 +509,23 @@ jobs:
           name: team-server-${{ steps.packages.outputs.version }}-${{ matrix.name }}
           path: dist/team-server
           retention-days: 30
+      # The worker of a team, a program of its own, for every system: a team
+      # adds a computer to make what this system alone makes.
+      - name: The worker
+        shell: bash
+        run: |
+          cargo build --release --locked -p vyron-worker --target "${{ matrix.target }}"
+          mkdir -p dist/team-worker
+          exe=vyron-worker
+          if [ "$RUNNER_OS" = Windows ]; then exe=vyron-worker.exe; fi
+          cp "target/${{ matrix.target }}/release/$exe" docs/platform/server.md LICENSE dist/team-worker/
+          if [ "$RUNNER_OS" = Linux ]; then cp packaging/server/vyron-worker.service dist/team-worker/; fi
+          "dist/team-worker/$exe" --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: team-worker-${{ steps.packages.outputs.version }}-${{ matrix.package || matrix.name }}
+          path: dist/team-worker
+          retention-days: 30
       # The installers, each one its own artifact, not zipped: .deb, .rpm and
       # AppImage for Linux, VYRON.app in a .dmg for macOS (the .msi is made by
       # the msi job). The name of each artifact is the name of its file.

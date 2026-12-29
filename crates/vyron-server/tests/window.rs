@@ -92,6 +92,13 @@ fn join(stage: &mut Stage<TeamState>, up: &Up, invitation: &str, name: &str) {
     stage.draw();
 }
 
+/// Goes to the end of the window: the computers of the person are there.
+fn down(stage: &mut Stage<TeamState>) {
+    stage.draw();
+    stage.scroll("Your teams", 2000.0);
+    stage.draw();
+}
+
 fn here(stage: &mut Stage<TeamState>) -> Vec<String> {
     let notes = stage.host().notes.clone().unwrap().1;
     titles(&notes)
@@ -180,7 +187,7 @@ fn two_people_share_a_project_its_notes_and_where_they_are() {
     });
 
     // The way to the console, for a browser.
-    ada.draw();
+    down(&mut ada);
     ada.click("Open the console");
     ada.wait(|p| p.view.code.is_some());
     ada.draw();
@@ -198,6 +205,8 @@ fn two_people_share_a_project_its_notes_and_where_they_are() {
     drop(store);
 
     // She stops: she is not there, and what she writes stays here.
+    ada.draw();
+    ada.scroll("Your teams", -4000.0);
     ada.draw();
     ada.click("Stop sharing here");
     nora.wait(|p| {
@@ -309,6 +318,106 @@ fn files_made_here_are_taken_there() {
     );
     assert_eq!(shelf(&hers).all().0.len(), 1);
     assert_eq!(shelf(&his).all().0.len(), 1);
+}
+
+/// A workflow of the project is given to a worker of the team, and what comes
+/// of it is read in the window.
+#[test]
+fn a_workflow_is_given_to_a_worker_of_the_team() {
+    use vyron_collaboration::wire::{Given, GoesOn, TellJob, WorkState, WorkStep};
+    let up = Up::new();
+    let desk = Desk::new();
+    let step = "[[workflow.step]]\nid = \"tests\"\nname = \"The tests\"\nrun = \"echo ok\"\n";
+    let text = format!(
+        "format = 1\n[[workflow]]\nid = \"verify\"\nname = \"Check it all\"\n{step}\
+         [[workflow]]\nid = \"live\"\nname = \"Deploy\"\ntarget = \"production\"\n{step}"
+    );
+    std::fs::write(desk.file("vyron.workflow.toml"), text).unwrap();
+    for args in [
+        &["add", "vyron.workflow.toml"][..],
+        &["-c", "user.name=Nora", "-c", "user.email=nora@example.com"],
+    ] {
+        let mut git = std::process::Command::new("git");
+        vyron_core::process::no_window(&mut git);
+        git.current_dir(vyron_core::process::plain(&desk.shop.0))
+            .args(args);
+        if args.len() > 2 {
+            git.args(["commit", "-q", "-m", "One"]);
+        }
+        assert!(git.status().unwrap().success());
+    }
+    let mut nora = desk.opens(&notes(&[]));
+    let first = up.store().invite_admin().unwrap().invitation;
+    join(&mut nora, &up, &first, "Nora Petit");
+    nora.view().team_name = "Friends".into();
+    nora.draw();
+    nora.click("Make a team");
+    nora.wait(|p| p.view.teams.len() == 1);
+    nora.draw();
+    nora.click("Share it with Friends");
+    nora.wait(|p| p.view.workspace().is_some());
+    nora.wait(|p| p.view.jobs_ready());
+    nora.draw();
+    nora.assert_shows(&["This team has no worker"]);
+    down(&mut nora);
+    nora.click("Add a worker");
+    nora.wait(|p| p.view.invitation.is_some());
+    let given = nora.view().invitation.clone().unwrap().invitation;
+    nora.draw();
+    let command = format!("vyron-worker join worker http://{} {given} builder", up.at);
+    nora.assert_shows(&["On the computer that will do the work", &command]);
+    let worker = up.join(&given, "builder").unwrap();
+    // The project went elsewhere since it was shared: the team is told.
+    let mut git = std::process::Command::new("git");
+    vyron_core::process::no_window(&mut git);
+    git.current_dir(vyron_core::process::plain(&desk.shop.0));
+    git.args(["remote", "set-url", "origin"]);
+    git.arg("https://nora:made-up@example.com/shops/one.git");
+    assert!(git.status().unwrap().success());
+    // It is heard that someone came: the window sees that there is a worker.
+    nora.wait(|p| {
+        let people = &p.view.teams[0].people;
+        people.iter().any(|one| one.role == Role::Worker)
+    });
+    nora.wait(|p| p.view.jobs_ready());
+    nora.draw();
+    nora.assert_shows(&["For the team, this project is at https://example.com/nora/shop.git"]);
+    let there = "https://example.com/shops/one.git";
+    nora.click(&format!("Say it is at {there}"));
+    nora.wait(|p| p.view.workspace().unwrap().remote.as_deref() == Some(there));
+    nora.wait(|p| p.view.jobs_ready());
+    nora.draw();
+    nora.assert_hides(&["For the team, this project is at"]);
+    // This commit is only here: it is said before. A deployment is not
+    // proposed.
+    nora.assert_shows(&["Check it all", "push it first"]);
+    nora.assert_hides(&["Deploy"]);
+    nora.click("Run there");
+    nora.wait(|p| p.view.jobs_ready());
+    nora.draw();
+    nora.assert_shows(&["Waiting", "Check it all", "Nora Petit"]);
+    let job: Option<Given> = worker.post("/v1/jobs", &()).unwrap();
+    let job = job.unwrap();
+    assert_eq!(job.workflow, "verify");
+    assert_eq!(job.remote, there);
+    let told = TellJob {
+        state: WorkState::Done,
+        steps: vec![WorkStep {
+            name: "The tests".into(),
+            state: WorkState::Done,
+        }],
+        lines: "── The tests\nok\n".into(),
+        why: None,
+    };
+    let goes: GoesOn = worker.put(&format!("/v1/jobs/{}", job.job), &told).unwrap();
+    assert!(!goes.stop);
+    nora.wait(|p| p.view.job_states().first() == Some(&WorkState::Done));
+    nora.draw();
+    nora.assert_shows(&["Passed", "builder"]);
+    nora.click("See");
+    nora.wait(|p| p.view.jobs_ready());
+    nora.draw();
+    nora.assert_shows(&["── The tests\nok\n"]);
 }
 
 /// What goes on is told once the person ticked it, and answered from their
@@ -469,7 +578,7 @@ fn what_is_written_without_a_connection_goes_later() {
         );
     }
     // Leaving leaves nothing.
-    nora.draw();
+    down(&mut nora);
     nora.click("Leave this server");
     nora.click("This computer will need a new invitation. Leave?");
     nora.wait(|p| p.view.place.is_none());

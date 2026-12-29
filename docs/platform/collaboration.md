@@ -22,6 +22,10 @@ Un VYRON plus ancien ne montre pas les réponses, et les garde telles quelles.
 
 Chaque note et chaque réponse a un numéro, la milliseconde où elle a été écrite. VYRON retient sur l'ordinateur ceux que vous avez lus ; les autres, écrits par d'autres que vous, sont *Nouveaux*. À la première ouverture d'un projet, rien n'est nouveau.
 
+## Les tâches
+
+Une note peut être **à faire**, par quelqu'un ou par personne encore : cochez-le en l'écrivant. *Project Memory* les montre à part, *C'est fait* les règle, et la console de l'équipe commence par les vôtres. Une tâche reste une note, avec ses réponses et les fichiers dont elle parle : elle voyage par Git, et un VYRON plus ancien la montre comme une autre.
+
 ## Quand deux personnes écrivent en même temps
 
 Il n'y a pas de fusion automatique générale : chaque sorte de fichier a sa règle.

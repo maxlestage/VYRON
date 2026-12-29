@@ -18,7 +18,7 @@ use vyron_collaboration::wire::*;
 /// to type in it, that would be lost.
 const AGAIN: &str = "15";
 
-fn state(state: WorkState, w: &Words) -> (&'static str, &'static str) {
+pub(super) fn state(state: WorkState, w: &Words) -> (&'static str, &'static str) {
     match state {
         WorkState::Asks => (w.st_asks, "bad"),
         WorkState::Runs => (w.st_runs, "good"),

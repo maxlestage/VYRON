@@ -6,7 +6,7 @@
 
 | Contrat | Version | Ce que c'est | Qui compte dessus | Sa page |
 |---|---|---|---|---|
-| `platform-names` | 5.1 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
+| `platform-names` | 6.0 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `platform-events` | 1.2 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
 | `extension-api` | 1.9 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Écrire une extension](../guides/fr/write-an-extension.md) |
 | `extension-catalog` | 1.4 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
@@ -19,7 +19,7 @@
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
 | `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
 | `project-workflows` | 1.8 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
-| `project-memory` | 1.1 | `.vyron/memory.json`, les notes d'un projet | vos projets, et votre équipe | [Comprendre un projet](../guides/fr/understand-a-project.md) |
+| `project-memory` | 1.2 | `.vyron/memory.json`, les notes d'un projet | vos projets, et votre équipe | [Comprendre un projet](../guides/fr/understand-a-project.md) |
 | `state` | 1.4 | `state.toml` : dossiers récents, session, dossiers approuvés | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `api-keys` | 1.0 | Les clés des fournisseurs, quand le trousseau du système manque | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `refused-folders` | 1.0 | `refused.json`, les dossiers à qui vous avez dit non : une liste de chemins | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
@@ -32,10 +32,11 @@
 | `remote-copy` | 1.0 | La copie d'un dossier d'une autre machine : d'où elle vient, ce qu'il y a là-bas, chaque fichier tel qu'il est arrivé, et ceux qui attendent d'être envoyés | VYRON | [Un projet sur une autre machine](remote-projects.md) |
 | `project-history` | 1.9 | Par projet : le journal, la courbe de santé, les tests passés avec leurs images, les lignes qu'ils essaient, les constructions, ce que les commandes ont pris, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `ai-journal` | 1.0 | `ai-journal/`, ce que l'IA a fait et ce que vous avez répondu : une base SQLite et le repère de sa fin | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
-| `server-api` | 1.0 | `/v1`, ce que VYRON et le serveur d'une équipe se disent, et ce qu'un ordinateur signe | un VYRON et un serveur d'un autre âge | [Le serveur](../platform/server.md#les-chemins) |
+| `server-api` | 1.1 | `/v1`, ce que VYRON et le serveur d'une équipe se disent, et ce qu'un ordinateur signe | un VYRON et un serveur d'un autre âge | [Le serveur](../platform/server.md#les-chemins) |
 | `team-place` | 1.0 | `team.json` et le dossier `team/` : le serveur rejoint, les projets partagés, et ce qui a été réuni en dernier | VYRON | [Travailler à plusieurs](../platform/collaboration.md#avec-un-serveur) |
-| `server-base` | 1.0 | `server.db`, ce que le serveur garde : une base SQLite | le serveur | [Le serveur](../platform/server.md) |
+| `server-base` | 2.0 | `server.db`, ce que le serveur garde : une base SQLite | le serveur | [Le serveur](../platform/server.md) |
 | `server-settings` | 1.0 | `server.toml`, les réglages du serveur | qui s'en occupe | [Le serveur](../platform/server.md#le-mettre-en-route) |
+| `worker-settings` | 1.0 | `worker.toml`, les projets d'un exécuteur et leurs clés, et `place.json`, sa place sur le serveur | qui s'en occupe | [Le serveur](../platform/server.md#les-exécuteurs) |
 | `workflow-history` | 1.6 | `workflows/`, chaque enchaînement lancé : ses étapes, comment elles ont fini et leurs dernières lignes | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `workflows-alone` | 1.0 | `workflows/`, les enchaînements que vous laissez démarrer tout seuls, tels que vous les avez vus | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `deliveries` | 1.0 | `workflows/`, les déploiements partis de cet ordinateur : vers quelle cible, quelle version, et comment ils ont fini | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
@@ -176,3 +177,8 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `server-base` | 1.0 | 29/12/2026 | Première version (P6-01) |
 | `server-settings` | 1.0 | 29/12/2026 | Première version (P6-01) |
 | `team-place` | 1.0 | 29/12/2026 | Première version (P5-04, P5-07) |
+| `platform-names` | 6.0 | 29/12/2026 | `JobId`, le travail donné à un exécuteur (P6-07). Rien n'est retiré |
+| `project-memory` | 1.2 | 29/12/2026 | `task` : une note qui est à faire, et par qui (P7-06). Un VYRON d'avant la montre comme une note, et la garde |
+| `server-api` | 1.1 | 29/12/2026 | Le rôle `worker`, et le travail donné aux exécuteurs : `/v1/jobs`, `/v1/workspaces/{id}/jobs` ; et où un projet est pour Git, `/v1/workspaces/{id}/address` (P6-07) |
+| `server-base` | 2.0 | 29/12/2026 | La table `jobs`. Une base d'avant est complétée à l'ouverture, avec ce qu'elle garde ; un serveur d'avant refuse la nouvelle (P6-07) |
+| `worker-settings` | 1.0 | 29/12/2026 | Première version (P6-07) |

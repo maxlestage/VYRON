@@ -1,0 +1,17 @@
+version 1.0
+Place.called: String
+Place.device: String
+Place.key: String
+Place.person: String
+Place.server: String
+Place.version: u32
+Place.web: String
+Project.address: String
+Project.keys: BTreeMap<String,String> #[serde(default)]
+Settings.project: Vec<Project>
+const FILE:&str="worker.toml"
+const FIRST:&str="\#The projects this worker works for.It takes the project from its Git#address with the rights of the account that starts it,and runs what the#project says:give it a computer,or an account,that holds nothing else.##[[project]]#address=\"https://git.example.com/nora/shop.git\"##The keys its steps ask for,by their name.No other project gets them.#[project.keys]#SHOP_TOKEN=\"...\""
+const PLACE:&str="place.json"
+struct Place
+struct Project #[serde(deny_unknown_fields)]
+struct Settings #[serde(deny_unknown_fields,default)]

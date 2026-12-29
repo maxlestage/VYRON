@@ -84,7 +84,7 @@ impl Store {
             return Err(Refusal::Unreadable);
         }
         self.whole(|tx, now| {
-            writes(tx, workspace, caller)?;
+            sends(tx, workspace, caller)?;
             let (at, id) = (workspace.to_string(), keep.id.to_string());
             let sql = "SELECT whole FROM artifacts WHERE workspace = ?1 AND id = ?2";
             let there = tx.query_row(sql, [&at, &id], |row| row.get::<_, bool>(0));
@@ -156,7 +156,7 @@ impl Store {
         print: &str,
     ) -> Answer<Expected> {
         self.whole(|tx, _| {
-            writes(tx, workspace, caller)?;
+            sends(tx, workspace, caller)?;
             expected(tx, workspace, print)
         })
     }
@@ -170,7 +170,7 @@ impl Store {
         aside: &Path,
     ) -> Answer<()> {
         self.whole(|tx, _| {
-            writes(tx, workspace, caller)?;
+            sends(tx, workspace, caller)?;
             if expected(tx, workspace, print)? == Expected::There {
                 return Ok(());
             }
@@ -317,6 +317,15 @@ impl Store {
             }
             Ok(())
         })
+    }
+}
+
+/// Whether the caller sends files there: they write in it, or they are a
+/// worker that has one of its jobs.
+fn sends(tx: &Transaction, workspace: WorkspaceId, caller: &Caller) -> Answer<()> {
+    match super::jobs::works_there(tx, workspace, caller.device)? {
+        true => Ok(()),
+        false => writes(tx, workspace, caller),
     }
 }
 

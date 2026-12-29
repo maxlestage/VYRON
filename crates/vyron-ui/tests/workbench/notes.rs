@@ -241,3 +241,35 @@ fn what_is_not_the_memory_stays_in_conflict() {
     assert!(h.state().understand.memory.error.is_some());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Something to do is a note with a person: shown apart, and done rather than
+/// settled. A VYRON that does not know it keeps it.
+#[test]
+fn a_note_is_something_to_do_for_someone() {
+    let dir = temp("notes-to-do");
+    write(&dir, vec![entry(1, "Prices in cents", "Ada")]);
+    let mut h = opened(&dir);
+    h.state_mut().run(CommandId::ShowMemory);
+    h.run();
+    h.run();
+    click(&mut h, &format!("{}  New entry", vyron_ui::icons::ADD));
+    h.event(egui::Event::Text("Call the bank".into()));
+    h.run();
+    click(&mut h, "To do");
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "To do")
+        .click();
+    h.run();
+    h.run();
+    click(&mut h, "Ada");
+    click(&mut h, "Save");
+    let there = read(&dir);
+    assert_eq!(there.entries[1].title, "Call the bank");
+    assert_eq!(there.entries[1].task.as_ref().unwrap().who, "Ada");
+    assert_eq!(there.entries[1].kind, Kind::Note, "an older VYRON reads it");
+    h.get_by_label("To do · Ada");
+    click(&mut h, &format!("{} To do 1", vyron_ui::icons::CHECK));
+    assert!(h.query_by_value("Prices in cents").is_none());
+    click(&mut h, "It is done");
+    assert!(read(&dir).entries[1].settled.is_some());
+    assert!(h.query_by_label("To do · Ada").is_none());
+}

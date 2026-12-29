@@ -25,6 +25,6 @@ mod task_id;
 pub use artifact_id::ArtifactId;
 pub use changes::{By, Change, Changes, What};
 pub use document_id::{DocumentId, DocumentIds};
-pub use people::{DeviceId, PersonId, ServerId, TeamId, WorkspaceId};
+pub use people::{DeviceId, JobId, PersonId, ServerId, TeamId, WorkspaceId};
 pub use project_id::{NotAnId, ProjectId};
 pub use task_id::TaskId;

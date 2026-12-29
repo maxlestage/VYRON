@@ -43,6 +43,14 @@ Crea después un equipo, e invita a los demás. Una invitación sirve una vez, d
 
 Cuando el proyecto está compartido, la ventana *Equipo* muestra los archivos que guardaron [tus flujos](../../platform/workflow-engine.md). *Enviar al equipo* los pone en el servidor, con su commit y sus comandos; *Obtener* los pone entre tus versiones, comprobados. Nada sale ni llega solo.
 
+## Las tareas
+
+Una nota de *Project Memory* puede ser algo por hacer: marca *Por hacer* y di quién. El filtro *Por hacer* las reúne, *Está hecho* las cierra, y la primera página de la consola muestra las tuyas.
+
+## Un ordenador que trabaja para el equipo
+
+Un propietario añade un ejecutor en la ventana *Equipo*: un ordenador que lanza tus flujos en tu lugar. *Lanzar allí* le da el proyecto en el commit en que estás, si ya está enviado; sus pasos, lo que escriben y lo que hacen se leen en la misma ventana. Solo toma los proyectos que nombró su dueño, y nunca un despliegue: [ponerlo en marcha](../../platform/server.md#les-exécuteurs).
+
 ## Sin conexión
 
 Todo sigue. VYRON lo vuelve a intentar solo: lo que escribiste sale entonces, y lo que te perdiste llega una vez.
