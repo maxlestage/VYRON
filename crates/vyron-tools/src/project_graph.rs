@@ -6,6 +6,7 @@
 mod around;
 mod ask;
 mod element;
+mod flows;
 mod functions;
 mod making;
 mod parts;
@@ -23,7 +24,8 @@ use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 use vyron_panel::unread::Unread;
-use vyron_understand::code::Code;
+use vyron_understand::architecture::Architecture;
+use vyron_understand::code::{Apart, Code, Flow};
 use vyron_understand::graph::Graph;
 use vyron_understand::test_radar::Stats;
 
@@ -179,6 +181,10 @@ pub struct Wanted {
     pub line: usize,
 }
 
+/// The code, the files that do several things, and the types that go from
+/// one part to another.
+type CodeRead = (Code, Vec<Apart>, Vec<Flow>);
+
 /// The Project Graph window.
 pub struct GraphState {
     /// Whether it is open.
@@ -204,7 +210,7 @@ pub struct GraphState {
     job: Option<Task<Graph>>,
     /// The functions of the project, and which uses which.
     pub functions: Functions,
-    code_job: Option<Task<Code>>,
+    code_job: Option<Task<CodeRead>>,
     /// The tests across their runs, as Test Radar kept them.
     known: Vec<Stats>,
     /// The function asked for, shown once the project is read.
@@ -333,7 +339,11 @@ impl GraphState {
                 self.around.read_making(&root, graph.clone(), host);
                 let (files, exclude) = (graph.clone(), host.exclude());
                 let read = move |w: &task::Worker<()>| {
-                    vyron_understand::code::of_graph(&root, &files, &exclude, w.stop_flag())
+                    let code =
+                        vyron_understand::code::of_graph(&root, &files, &exclude, w.stop_flag());
+                    let apart = code.apart();
+                    let flows = code.flows(&Architecture::of(&files));
+                    (code, apart, flows)
                 };
                 self.code_job = Some(Task::spawn("vyron-code", &host.repaint(), read));
             }
@@ -345,8 +355,9 @@ impl GraphState {
         if let Some(asked) = &mut self.question.last {
             asked.job.poll();
         }
-        if let Some(code) = task::take(&mut self.code_job, host, |t| t.pg_title) {
+        if let Some((code, apart, flows)) = task::take(&mut self.code_job, host, |t| t.pg_title) {
             self.functions.code = Some(code);
+            (self.parts.apart, self.parts.flows) = (apart, flows);
             // What was written while it was read.
             self.functions.find(&self.search);
             if let Some(wanted) = self.wanted.take() {
@@ -538,9 +549,8 @@ fn window(
             });
             ui.add_space(4.0);
             if g.parts.open {
-                if let Some(file) = parts::page(ui, &mut g.parts, t, colors) {
-                    open = Some((file, None));
-                }
+                let code = g.functions.code.as_ref();
+                open = parts::page(ui, &mut g.parts, code, t, colors);
                 return;
             }
             let avail = ui.available_size();

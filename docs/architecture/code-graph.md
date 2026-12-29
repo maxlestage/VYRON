@@ -40,7 +40,7 @@ Une étape est reliée aux fichiers par sa commande : `cargo test -p shop` essai
 Ce que fait un script n'est pas lu. S'il en sort des fichiers, l'étape est montrée pour le projet entier ; sinon elle ne l'est pas. Un nom de fichier que la CI calcule n'est montré que par sa partie lisible.
 
 ## Les parties du projet, et ce qui les rendrait plus simples
-*P9-02, première séance, 29/12/2026. Le code : `architecture.rs`, et la page `project_graph/parts.rs`. Dans un terminal : `cargo run -p vyron-understand --example architecture -- <dossier>`.*
+*P9-02, 29/12/2026. Le code : `architecture.rs`, `code/apart.rs` et `code/flows.rs`, et la page `project_graph/parts.rs`. Dans un terminal : `cargo run -p vyron-understand --example architecture -- <dossier>`.*
 
 Une partie est un dossier ; en Rust, une crate, ou un module quand il n'y a qu'une crate. Les essais, les exemples et les mesures n'en sont pas : ils utilisent tout. Quatre nombres : les parties, les paires de parties liées, les cercles, et la part moyenne des fichiers qu'un changement peut toucher, de près ou de loin. Un dossier et un dossier qu'il contient ne font pas un cercle : le second est un détail du premier.
 
@@ -56,7 +56,25 @@ Deux propositions, calculées sans IA. Chacune fait baisser un nombre, et aucune
 
 *Comparer avec…* copie la version choisie dans un dossier temporaire, avec Git seul et sans rien télécharger, la lit, puis efface la copie.
 
-Ce qu'il ne dit pas encore : quel fichier fait plusieurs choses à la fois, et par où passent les données. Au-delà de 3 000 fichiers, le reste du projet n'est pas lu.
+### Les fichiers qui font plusieurs choses à la fois
+
+Dans un fichier, deux définitions vont ensemble quand l'une utilise l'autre, quand elles sont du même type, ou quand l'une est écrite dans l'autre. Un lien incertain suffit : ce qui est dit séparé ne partage rien de visible. Un fichier est montré quand il a au moins deux groupes de 100 lignes. Les essais n'y comptent pas.
+
+### Par où passent les données
+
+Un type (structure, classe, interface, énumération) est montré quand une autre partie que la sienne le donne ou l'utilise :
+- **donné** : des fonctions le rendent, d'après ce que leur première ligne écrit. En Python sans annotation, on ne le sait pas ;
+- **utilisé** : toutes les autres définitions qui le nomment, hors de sa partie. Seuls les liens sûrs comptent.
+
+Les types que le plus de parties voient viennent d'abord. Le nom d'un type ou d'une partie filtre la liste.
+
+| Projet | Fichiers à diviser | Types qui passent | Temps, une fois le code lu |
+| --- | --- | --- | --- |
+| VYRON | 15 | 1 011 | 0,15 s |
+| Le même éditeur en TypeScript | 32 | 2 726 | 0,37 s |
+| Un hébergeur en Rust | 2 | 341 | 0,04 s |
+
+Ce qu'il ne dit pas : le chemin d'une valeur dans une fonction, ligne après ligne ; ce qui passe par un fichier, une base de données ou le réseau ; un type qu'une bibliothèque définit. Au-delà de 3 000 fichiers, le reste du projet n'est pas lu.
 
 ## Comment un lien est décidé
 Chaque nom écrit dans une fonction est rapproché d'une définition, comme son langage le ferait :

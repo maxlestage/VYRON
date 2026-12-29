@@ -44,6 +44,10 @@ Sur le dessin, un bouclier marque un fichier où *Security Scanner* trouve un pr
 
 L'onglet *Architecture* regarde les parties du projet : ses crates en Rust, ses dossiers ailleurs. Il dit combien se tiennent, lesquelles s'utilisent en cercle, et quelle part des fichiers un changement peut toucher. En dessous, VYRON propose des fichiers à déplacer ou des liens à couper. Cochez-en : les nombres de la colonne d'à côté disent ce que cela donnerait. Rien n'est modifié ; un clic sur un lien ouvre le fichier à reprendre.
 
+Plus bas, deux listes :
+- *Fichiers qui font plusieurs choses à la fois* : dans chacun, des groupes de fonctions ne se servent jamais les uns des autres. Chaque groupe a au moins 100 lignes et pourrait avoir son propre fichier.
+- *Données qui passent d'une partie à l'autre* : pour chaque type, la partie qui le définit, celles qui le donnent et celles qui l'utilisent. Un clic montre où. Écrivez le nom d'un type ou d'une partie pour le trouver.
+
 *Comparer avec…* met en face le dernier commit, une version ou une autre branche, et liste les liens apparus et disparus depuis.
 
 Une flamme marque un fichier dont une fonction coûte cher, une fois mesurée dans *Performance Observatory*, onglet *Par fonction*. La fiche dit aussi quel enchaînement, ou quel job de votre CI, essaie ou construit ce que vous regardez, et quel fichier en sort : un clic mène à l'étape, ou à l'installateur gardé.

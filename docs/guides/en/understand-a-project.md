@@ -44,6 +44,10 @@ In the drawing, a shield marks a file where *Security Scanner* finds a problem, 
 
 The *Architecture* tab looks at the parts of the project: its crates in Rust, its folders elsewhere. It says how many are linked, which ones use each other in a circle, and what share of the files a change may touch. Below, VYRON suggests files to move or links to cut. Tick some: the numbers of the next column say what it would give. Nothing is changed; a click on a link opens the file to rework.
 
+Further down, two lists:
+- *Files that do several things at once*: in each one, groups of functions never use each other. Each group has at least 100 lines and could have a file of its own.
+- *Data that go from one part to another*: for each type, the part that defines it, those that give it and those that use it. A click shows where. Write the name of a type or of a part to find it.
+
 *Compare with…* puts beside it the last commit, a version or another branch, and lists the links that came and went since.
 
 A flame marks a file with a function that costs a lot, once measured in *Performance Observatory*, tab *By function*. The card also says which workflow, or which job of your CI, tests or builds what you look at, and which file comes out of it: a click leads to the step, or to the installer that was kept.

@@ -578,13 +578,22 @@ impl Project<'_> {
     }
 }
 
+/// What is known of the definitions once joined.
+pub struct Joined {
+    pub items: Vec<Item>,
+    /// Which uses which, in the order of those that use.
+    pub links: Vec<Link>,
+    /// The functions that give each type.
+    pub givers: HashMap<usize, Vec<usize>>,
+}
+
 /// All the definitions, and the links between them.
 pub fn join(
     files: &[PathBuf],
     mut all: Vec<Words>,
     graph: &Graph,
     roots: Vec<(PathBuf, String)>,
-) -> (Vec<Item>, Vec<Link>) {
+) -> Joined {
     let mut items: Vec<Item> = Vec::new();
     let mut first = Vec::new();
     for (file, words) in all.iter_mut().enumerate() {
@@ -667,7 +676,7 @@ pub fn join(
         named,
         near,
         far,
-        first,
+        first: first.clone(),
     };
     let mut links: BTreeMap<(usize, usize), (usize, bool)> = BTreeMap::new();
     for (file, words) in all.iter().enumerate() {
@@ -685,7 +694,7 @@ pub fn join(
             }
         }
     }
-    let links = links
+    let links: Vec<Link> = links
         .into_iter()
         .map(|((from, to), (line, sure))| Link {
             from,
@@ -694,5 +703,32 @@ pub fn join(
             sure,
         })
         .collect();
-    (items, links)
+    // Where the type a function gives is another of the same name, the link
+    // that was understood says which.
+    let mut givers: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (file, words) in all.iter().enumerate() {
+        for (by, name) in &words.gives {
+            let from = first[file] + by;
+            let own = |to: &usize| items[*to].file == file && items[*to].name == *name;
+            let is = |link: &&Link| link.sure && items[link.to].name == *name;
+            let linked = links[links.partition_point(|l| l.from < from)..]
+                .iter()
+                .take_while(|link| link.from == from)
+                .find(is)
+                .map(|link| link.to);
+            // `Self` names no type.
+            let count = words.items.len();
+            let own = || (first[file]..first[file] + count).find(own);
+            let owned = items[from].owner == *name;
+            if let Some(to) = linked.or_else(|| owned.then(own).flatten()) {
+                givers.entry(to).or_default().push(from);
+            }
+        }
+    }
+    givers.values_mut().for_each(|all| all.sort_unstable());
+    Joined {
+        items,
+        links,
+        givers,
+    }
 }

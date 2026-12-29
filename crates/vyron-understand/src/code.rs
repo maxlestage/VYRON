@@ -9,19 +9,23 @@
 //! another is given as doubtful, never as true. What comes from a library is
 //! not guessed to be of the project.
 
+mod apart;
 mod breaks;
+mod flows;
 mod meaning;
 mod read;
 mod told;
 
 use crate::graph::Graph;
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use vyron_filesystem::Exclude;
 use vyron_filesystem::project::several;
 
+pub use apart::{Apart, Group};
 pub use breaks::{Breaks, Watch};
+pub use flows::{Flow, Side};
 pub use told::told;
 
 /// The largest file read, in bytes: a longer one is made by a tool.
@@ -95,10 +99,17 @@ pub struct Code {
     pub links: Vec<Link>,
     /// For each definition, those of the links that lead to it.
     to: Vec<Vec<usize>>,
+    /// The functions that give each type, where their language says it.
+    givers: HashMap<usize, Vec<usize>>,
 }
 
 impl Code {
-    fn new(files: Vec<PathBuf>, items: Vec<Item>, links: Vec<Link>) -> Code {
+    fn new(files: Vec<PathBuf>, joined: meaning::Joined) -> Code {
+        let meaning::Joined {
+            items,
+            links,
+            givers,
+        } = joined;
         let mut to = vec![Vec::new(); items.len()];
         for (n, link) in links.iter().enumerate() {
             to[link.to].push(n);
@@ -108,6 +119,22 @@ impl Code {
             items,
             links,
             to,
+            givers,
+        }
+    }
+
+    /// Whether a definition is a test, or is written for the tests of its
+    /// file.
+    fn is_of_tests(&self, mut n: usize) -> bool {
+        loop {
+            let one = &self.items[n];
+            if one.test || (one.kind == "mod" && one.name.starts_with("test")) {
+                return true;
+            }
+            match one.within {
+                Some(within) => n = within,
+                None => return false,
+            }
         }
     }
 
@@ -261,8 +288,8 @@ pub fn of_graph(root: &Path, graph: &Graph, exclude: &Exclude, cancel: &AtomicBo
     if cancel.load(Ordering::Relaxed) {
         return Code::default();
     }
-    let (items, links) = meaning::join(&files, words, graph, crate::graph::crate_roots(root));
-    Code::new(files, items, links)
+    let joined = meaning::join(&files, words, graph, crate::graph::crate_roots(root));
+    Code::new(files, joined)
 }
 
 /// The files of the graph, and those of the languages it does not follow

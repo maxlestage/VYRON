@@ -2,7 +2,7 @@
 //! worth, what would make them simpler and what that would give, and what
 //! changed since a version that Git keeps.
 
-use super::place;
+use super::{flows, place};
 use egui::{Checkbox, ComboBox, Grid, Label, RichText, ScrollArea, Ui, vec2};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,6 +12,7 @@ use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::task::{self, Task};
 use vyron_understand::architecture::{Architecture, Change, Difference, Measures, Version};
+use vyron_understand::code::{Apart, Code, Flow, Group};
 use vyron_understand::graph::Graph;
 
 /// The most lines shown of a list.
@@ -38,6 +39,12 @@ pub struct Parts {
     pub open: bool,
     now: Option<Now>,
     now_job: Option<Task<Now>>,
+    /// The files that do several things, once the code is read.
+    pub(super) apart: Vec<Apart>,
+    /// The types that go from one part to another, and what is looked for
+    /// among them.
+    pub(super) flows: Vec<Flow>,
+    wanted: String,
     /// Which changes are ticked.
     ticked: Vec<bool>,
     /// What those ticked would give, and which these were.
@@ -61,6 +68,7 @@ impl Parts {
         *self = Parts {
             open: self.open,
             version: self.version.take(),
+            wanted: std::mem::take(&mut self.wanted),
             ..Parts::default()
         };
     }
@@ -144,13 +152,17 @@ fn named(version: &Version, t: &Strings) -> String {
     }
 }
 
+/// A file to open, and the line to show.
+type Open = Option<(PathBuf, Option<usize>)>;
+
 /// The page. Gives the file to open.
 pub(super) fn page(
     ui: &mut Ui,
     page: &mut Parts,
+    code: Option<&Code>,
     t: &'static Strings,
     colors: &Palette,
-) -> Option<PathBuf> {
+) -> Open {
     let why = RichText::new(t.ar_why).size(12.5).color(colors.text_muted);
     ui.add(Label::new(why).wrap());
     ui.add_space(8.0);
@@ -161,6 +173,7 @@ pub(super) fn page(
     let mut open = None;
     let mut version = page.version.clone();
     let mut ticked = page.ticked.clone();
+    let mut wanted = page.wanted.clone();
     let scroll = ScrollArea::vertical().id_salt("vyron-parts");
     scroll.auto_shrink([false, false]).show(ui, |ui| {
         let after = page.ticked.contains(&true).then_some(&page.after);
@@ -175,9 +188,21 @@ pub(super) fn page(
             since(ui, version, compared, t, colors);
             ui.add_space(14.0);
         }
-        open = changes(ui, now, &mut ticked, t, colors);
+        open = changes(ui, now, &mut ticked, t, colors).map(|file| (file, None));
+        let Some(code) = code else {
+            return;
+        };
+        if !page.apart.is_empty() {
+            ui.add_space(14.0);
+            open = open.take().or(apart(ui, code, &page.apart, t, colors));
+        }
+        if !page.flows.is_empty() {
+            ui.add_space(14.0);
+            let told = flows::flows(ui, code, &page.flows, &mut wanted, t, colors);
+            open = open.take().or(told);
+        }
     });
-    page.ticked = ticked;
+    (page.ticked, page.wanted) = (ticked, wanted);
     if version != page.version {
         page.version = version;
         (page.compared, page.compared_job) = (None, None);
@@ -410,6 +435,59 @@ fn changes(
         });
     }
     open
+}
+
+/// The files that do several things. Gives the one to open.
+fn apart(ui: &mut Ui, code: &Code, all: &[Apart], t: &Strings, colors: &Palette) -> Open {
+    let mut open = None;
+    let title = fill(t.ar_apart, &[&t.count(all.len())]);
+    ui.add(Label::new(RichText::new(title).size(13.5).strong()).truncate());
+    let why = RichText::new(t.ar_apart_why).size(12.0);
+    ui.add(Label::new(why.color(colors.text_muted)).wrap());
+    let mut list = |ui: &mut Ui, all: &[Apart]| {
+        for one in all {
+            let file = &code.files[one.file];
+            ui.add_space(6.0);
+            ui.label(RichText::new(written(file)).size(13.0));
+            ui.indent(("vyron-parts-apart", one.file), |ui| {
+                for group in &one.groups {
+                    let (lines, users) = (t.count(group.lines), t.count(group.users));
+                    let said = fill(t.ar_group, &[&names(code, group), &lines, &users]);
+                    if ui.link(RichText::new(said).size(12.0)).clicked() {
+                        let first = group.items.first().map(|&n| code.items[n].line);
+                        open = Some((file.clone(), first));
+                    }
+                }
+            });
+        }
+    };
+    list(ui, &all[..all.len().min(MOST)]);
+    rest(ui, "apart", all.len(), t, |ui| list(ui, &all[MOST..]));
+    open
+}
+
+/// How a group is told: its names that others use most, then its first ones.
+fn names(code: &Code, group: &Group) -> String {
+    const SHOWN: usize = 3;
+    let mut used: Vec<(usize, &str)> = Vec::new();
+    for &n in &group.items {
+        let one = &code.items[n];
+        let name = match one.owner.as_str() {
+            "" => &one.name,
+            owner => owner,
+        };
+        let users = code.users(n);
+        let users = users.filter(|link| code.items[link.from].file != one.file);
+        let users = users.count();
+        match used.iter_mut().find(|(_, known)| *known == name) {
+            Some((count, _)) => *count += users,
+            None => used.push((users, name)),
+        }
+    }
+    used.sort_by_key(|(users, _)| std::cmp::Reverse(*users));
+    let shown: Vec<&str> = used.iter().take(SHOWN).map(|(_, name)| *name).collect();
+    let more = if used.len() > SHOWN { "…" } else { "" };
+    format!("{}{more}", shown.join(", "))
 }
 
 fn written(file: &Path) -> String {

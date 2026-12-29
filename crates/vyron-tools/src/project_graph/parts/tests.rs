@@ -171,3 +171,80 @@ fn a_folder_trusted_later_may_then_be_compared() {
     stage.assert_hides(&[why]);
     stage.assert_shows(&["Compare with…"]);
 }
+
+#[test]
+fn a_file_that_does_several_things_leads_to_each_of_them() {
+    let long = |name: &str| format!("def {name}(x):\n{}\n\n", "    x += 1\n".repeat(120));
+    let shop = long("total") + &long("greeting");
+    let folder = Folder::with(&[
+        ("shop.py", &shop),
+        ("till.py", "from shop import total\n\ntotal(2)\n"),
+    ]);
+    let mut stage = open(Fake::on(&folder.0));
+    let greeting = "greeting (121 lines; used by 0 other files)";
+    stage.assert_shows(&[
+        "Files that do several things at once (1)",
+        "shop.py",
+        "total (121 lines; used by 1 other file)",
+        greeting,
+    ]);
+    stage.click(greeting);
+    assert_eq!(stage.host().places, [(folder.0.join("shop.py"), 123, 0)]);
+}
+
+#[test]
+fn a_type_that_goes_to_another_part_says_who_gives_it_and_who_uses_it() {
+    let folder = Folder::with(&[
+        (
+            "cart/cart.ts",
+            "export interface Cart {\n  total: number;\n}\nexport function opened(): Cart {\n  return { total: 0 };\n}\n",
+        ),
+        (
+            "till/pay.ts",
+            "import { Cart } from \"../cart/cart\";\n\nexport function pay(cart: Cart): number {\n  return cart.total;\n}\n",
+        ),
+    ]);
+    let mut stage = open(Fake::on(&folder.0));
+    stage.assert_shows(&[
+        "Data that go from one part to another (1)",
+        "Cart",
+        "defined in cart",
+        "Given by",
+        "cart (1)",
+        "Used by",
+        "till (1)",
+    ]);
+    // A field to find one is of use only among many.
+    stage.assert_hides(&["Find a type or a part…"]);
+    stage.scroll("Today", 400.0);
+    // A text that follows others on a line is placed from its start: it is
+    // clicked near its end.
+    let mut placed = stage.placed().into_iter();
+    let (_, place) = placed.rfind(|(text, _)| text == "till (1)").unwrap();
+    stage.click_at(place.right_center() - vec2(6.0, 0.0));
+    let native = |path: &str| path.replace('/', std::path::MAIN_SEPARATOR_STR);
+    let pay = folder.0.join(native("till/pay.ts"));
+    assert_eq!(stage.host().places, [(pay, 2, 0)]);
+}
+
+#[test]
+fn a_type_is_found_among_many() {
+    let (mut cart, mut till) = (String::new(), String::new());
+    for n in 0..12 {
+        cart += &format!("export interface Line{n} {{\n  total: number;\n}}\n");
+        till += &format!("import {{ Line{n} }} from \"../cart/cart\";\n");
+    }
+    for n in 0..12 {
+        till += &format!("export function pay{n}(line: Line{n}): number {{\n  return 1;\n}}\n");
+    }
+    let folder = Folder::with(&[("cart/cart.ts", &cart), ("till/pay.ts", &till)]);
+    let mut stage = open(Fake::on(&folder.0));
+    stage.assert_shows(&["Data that go from one part to another (12)"]);
+    stage.scroll("Today", 400.0);
+    stage.assert_shows(&["Line7", "… and 4 more"]);
+    stage.assert_hides(&["Line11"]);
+    stage.write("Find a type or a part…", "line11");
+    stage.draw();
+    stage.assert_shows(&["Line11"]);
+    stage.assert_hides(&["Line7", "… and 4 more"]);
+}

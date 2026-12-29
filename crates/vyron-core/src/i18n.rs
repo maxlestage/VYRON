@@ -3686,6 +3686,26 @@ pub struct Strings {
     pub ar_same: &'static str,
     /// A version that Git could not give: its name, what Git says.
     pub ar_unread: &'static str,
+    /// The files that do several things: how many.
+    pub ar_apart: &'static str,
+    /// Why it would be simpler to divide them.
+    pub ar_apart_why: &'static str,
+    /// Such a group: its main names, its lines, how many other files use it.
+    pub ar_group: &'static str,
+    /// The types that go from one part to another: how many.
+    pub ar_flows: &'static str,
+    /// What that list is.
+    pub ar_flows_why: &'static str,
+    /// The field that finds one of them.
+    pub ar_flows_find: &'static str,
+    /// None has the text looked for.
+    pub ar_flows_none: &'static str,
+    /// After the name of a type: the part that defines it.
+    pub ar_flow_home: &'static str,
+    /// Before the parts whose functions give a type.
+    pub ar_given: &'static str,
+    /// Before the parts that use a type.
+    pub ar_taken: &'static str,
     /// The guide: Project Graph.
     pub gi_graph: &'static str,
     /// Project Memory: its title.

@@ -44,6 +44,10 @@ En el dibujo, un escudo marca un archivo donde *Security Scanner* encuentra un p
 
 La pestaña *Arquitectura* mira las partes del proyecto: sus crates en Rust, sus carpetas en lo demás. Dice cuántas están enlazadas, cuáles se usan en círculo y qué parte de los archivos puede tocar un cambio. Debajo, VYRON propone archivos que mover o enlaces que cortar. Marca algunos: los números de la columna de al lado dicen qué daría. Nada se modifica; un clic en un enlace abre el archivo que rehacer.
 
+Más abajo, dos listas:
+- *Archivos que hacen varias cosas a la vez*: en cada uno, hay grupos de funciones que nunca se usan entre sí. Cada grupo tiene al menos 100 líneas y podría tener su propio archivo.
+- *Datos que pasan de una parte a otra*: para cada tipo, la parte que lo define, las que lo dan y las que lo usan. Un clic muestra dónde. Escribe el nombre de un tipo o de una parte para encontrarlo.
+
 *Comparar con…* pone al lado el último commit, una versión u otra rama, y lista los enlaces que aparecieron y desaparecieron desde entonces.
 
 Una llama marca un archivo con una función que cuesta mucho, una vez medida en *Performance Observatory*, pestaña *Por función*. La ficha también dice qué flujo, o qué trabajo de tu CI, prueba o construye lo que miras, y qué archivo sale de ahí: un clic lleva al paso, o al instalador guardado.

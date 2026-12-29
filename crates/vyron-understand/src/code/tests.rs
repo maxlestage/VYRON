@@ -4,6 +4,10 @@ use std::sync::atomic::AtomicUsize;
 
 /// The code of a project made of these files.
 fn read(files: &[(&str, &str)]) -> Code {
+    read_with_its_graph(files).0
+}
+
+fn read_with_its_graph(files: &[(&str, &str)]) -> (Code, Graph) {
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let n = COUNT.fetch_add(1, Ordering::Relaxed);
     let root = std::env::temp_dir().join(format!("vyron-code-{}-{n}", std::process::id()));
@@ -14,9 +18,10 @@ fn read(files: &[(&str, &str)]) -> Code {
         std::fs::write(path, text).unwrap();
     }
     let exclude = Exclude::new(&["target"]);
-    let code = build(&root, &exclude, &AtomicBool::new(false));
+    let graph = crate::graph::build(&root, &exclude, &AtomicBool::new(false));
+    let code = of_graph(&root, &graph, &exclude, &AtomicBool::new(false));
     std::fs::remove_dir_all(&root).unwrap();
-    code
+    (code, graph)
 }
 
 /// What a definition uses, by its full name: a doubtful one ends with `?`.
@@ -604,4 +609,140 @@ fn the_function_being_written_is_found_in_the_project() {
     // Not saved yet: the project does not have it.
     assert_eq!(at(12), Some(("new".into(), 12)));
     assert_eq!(code.named_in(lib, "new", 12), None);
+}
+
+/// Two things in a file: `first` and `second` say how their functions are
+/// written, each of 60 lines.
+fn two_things(more: &str) -> Code {
+    let long = |name: &str, uses: &str| {
+        let lines = "    x += 1\n".repeat(58);
+        format!("def {name}(x):\n{lines}    return {uses}\n\n\n")
+    };
+    let mut file = long("total", "taxed(x)") + &long("taxed", "x");
+    file += &long("greeting", "bold(x)");
+    file += &long("bold", "x");
+    file += more;
+    read(&[
+        ("shop.py", &file),
+        (
+            "till.py",
+            "from shop import total\n\n\ndef pay(x):\n    return total(x)\n",
+        ),
+        (
+            "mail.py",
+            "from shop import greeting\n\n\ndef send(x):\n    return greeting(x)\n",
+        ),
+        ("tests/test_shop.py", &file),
+    ])
+}
+
+#[test]
+fn a_file_that_does_several_things_is_told() {
+    let code = two_things("");
+    let all = code.apart();
+    let [one] = &all[..] else {
+        panic!("one file: {all:?}");
+    };
+    assert_eq!(code.files[one.file], Path::new("shop.py"));
+    let named = |group: &Group| -> Vec<&str> {
+        let names = group.items.iter().map(|&n| code.items[n].name.as_str());
+        names.collect()
+    };
+    let named: Vec<_> = one.groups.iter().map(named).collect();
+    assert_eq!(named, [["total", "taxed"], ["greeting", "bold"]]);
+    for group in &one.groups {
+        assert_eq!((group.lines, group.users), (120, 1));
+    }
+    // One function that uses both makes one thing of them.
+    let joined = "def both(x):\n    return total(x) + greeting(x)\n";
+    assert!(two_things(joined).apart().is_empty());
+}
+
+#[test]
+fn a_type_and_what_it_does_are_one_thing_and_a_test_is_none() {
+    let method = |name: &str| {
+        let lines = "        let _ = 1;\n".repeat(60);
+        format!("impl Cart {{\n    pub fn {name}(&self) {{\n{lines}    }}\n}}\n")
+    };
+    let lines = "        let _ = 2;\n".repeat(120);
+    let tests =
+        format!("#[cfg(test)]\nmod tests {{\n    #[test]\n    fn adds() {{\n{lines}    }}\n}}\n");
+    let file = format!(
+        "pub struct Cart;\n{}{}{tests}",
+        method("add"),
+        method("sum")
+    );
+    let code = read(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n",
+        ),
+        ("src/lib.rs", &file),
+    ]);
+    assert!(code.items.iter().any(|one| one.owner == "Cart"));
+    assert_eq!(code.apart(), []);
+}
+
+/// What goes from one part to another: the type and its part, who gives it,
+/// who receives it.
+fn flows(files: &[(&str, &str)]) -> Vec<[String; 3]> {
+    let (code, graph) = read_with_its_graph(files);
+    let parts = crate::architecture::Architecture::of(&graph);
+    let side = |side: &Side| {
+        let names = side.items.iter().map(|&n| code.items[n].full_name());
+        let part = side.part.to_string_lossy().replace('\\', "/");
+        format!("{part}: {}", names.collect::<Vec<_>>().join(", "))
+    };
+    let sides = |all: &[Side]| all.iter().map(side).collect::<Vec<_>>().join("; ");
+    let told = |flow: &Flow| {
+        let home = flow.home.to_string_lossy().replace('\\', "/");
+        let name = &code.items[flow.item].name;
+        [
+            format!("{name} of {home}"),
+            sides(&flow.given),
+            sides(&flow.taken),
+        ]
+    };
+    code.flows(&parts).iter().map(told).collect()
+}
+
+#[test]
+fn the_types_that_go_from_one_crate_to_another() {
+    let cart = "pub struct Cart;\npub struct Alone;\nimpl Cart {\n    pub fn new() -> Self {\n        Cart\n    }\n}\npub fn lost(_: Alone) {}\n";
+    let shop = "use cart::Cart;\npub fn opened() -> Option<Cart> {\n    Some(Cart::new())\n}\n#[cfg(test)]\nmod tests {\n    use super::*;\n    fn made() -> Cart {\n        Cart::new()\n    }\n}\n";
+    let till =
+        "use cart::Cart;\npub fn paid(cart: &Cart) -> bool {\n    let _ = cart;\n    true\n}\n";
+    let manifest = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n");
+    let (a, b, c) = (manifest("cart"), manifest("shop"), manifest("till"));
+    let all = flows(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"cart\", \"shop\", \"till\"]\n",
+        ),
+        ("cart/Cargo.toml", &a),
+        ("cart/src/lib.rs", cart),
+        ("shop/Cargo.toml", &b),
+        ("shop/src/lib.rs", shop),
+        ("till/Cargo.toml", &c),
+        ("till/src/lib.rs", till),
+    ]);
+    // `Alone` never leaves its part, and what a test does is not told.
+    let wanted = ["Cart of cart", "cart: Cart.new; shop: opened", "till: paid"];
+    assert_eq!(all, [wanted.map(str::to_owned)]);
+}
+
+#[test]
+fn the_types_that_go_from_one_folder_to_another() {
+    let all = flows(&[
+        (
+            "cart/cart.ts",
+            "export interface Cart {\n  total: number;\n}\nexport function opened(): Cart {\n  return { total: 0 };\n}\n",
+        ),
+        (
+            "till/pay.ts",
+            "import { Cart } from \"../cart/cart\";\nexport function pay(cart: Cart): number {\n  return cart.total;\n}\n",
+        ),
+    ]);
+    let wanted = ["Cart of cart", "cart: opened", "till: pay"];
+    assert_eq!(all, [wanted.map(str::to_owned)]);
 }

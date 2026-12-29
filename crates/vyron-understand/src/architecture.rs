@@ -422,7 +422,7 @@ impl Version {
 
 /// Whether a file is not part of what the project is made of: a test, an
 /// example, a measure, or what prepares a construction.
-fn is_aside(file: &Path) -> bool {
+pub(crate) fn is_aside(file: &Path) -> bool {
     let folder = |name: &str| matches!(name, "examples" | "benches" | "example" | "bench");
     let parents = file.parent().into_iter().flat_map(Path::components);
     is_test_path(file)
