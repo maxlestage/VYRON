@@ -348,8 +348,7 @@ pub fn go_on(
         Some(Was::Cut) => State::Cut,
         Some(Was::Over(left)) => State::Over(left),
     });
-    let cores = std::thread::available_parallelism().map_or(1, usize::from);
-    let at_once = workflow.at_once.unwrap_or(cores.clamp(1, AT_ONCE));
+    let at_once = at_once(workflow);
     let mut way = Way {
         steps: &workflow.steps,
         agreed: vec![false; workflow.steps.len()],
@@ -434,6 +433,12 @@ pub fn go_on(
         broken: way.broken,
         took: start.elapsed(),
     }
+}
+
+/// How many steps of a workflow run at the same time on this computer.
+pub(crate) fn at_once(workflow: &Workflow) -> usize {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    workflow.at_once.unwrap_or(cores.clamp(1, AT_ONCE))
 }
 
 /// Where the steps are.

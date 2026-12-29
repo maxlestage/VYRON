@@ -22,6 +22,8 @@ pub(super) enum Seen {
     Now,
     /// The runs that were kept.
     List,
+    /// What they teach of the workflow chosen.
+    Lessons,
     /// One of them, and when it was.
     One(Box<Going>, String),
     /// What went to the targets of the project.
@@ -60,6 +62,8 @@ pub(super) struct Kept {
     pub(super) asks: bool,
     /// The last first.
     pub(super) runs: Vec<Past>,
+    /// How many times they were read: what they taught goes with one of them.
+    pub(super) turn: u64,
     /// What went to the targets, the last first.
     pub(super) delivered: Vec<Delivery>,
     /// Why that could not be read.
@@ -173,6 +177,7 @@ impl Kept {
             let cut = last_of_each(&read.runs).filter(|past| past.can_resume());
             self.left = cut.map(Going::of).collect();
             self.runs = read.runs;
+            self.turn += 1;
             (self.delivered, self.undelivered) = match read.delivered {
                 Ok(all) => (all, None),
                 Err(e) => (Vec::new(), Some(t.plain(&e.to_string()))),

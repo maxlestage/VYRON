@@ -119,6 +119,27 @@ Le fichier est lu en entier d'abord. **Toutes** ses erreurs sont montrées, chac
 - *Historique* garde les cinquante dernières exécutions du projet, avec les dernières lignes de chaque étape.
 - **Une limite** : une commande en cours quand VYRON est tué n'est pas toujours arrêtée avec lui. Le plus souvent, elle finit en écrivant dans une sortie fermée ; une commande muette peut tourner encore quand vous reprenez.
 
+## Ce que ses exécutions apprennent
+Les cinquante exécutions gardées servent aussi à cela. Aucun modèle, aucun envoi : un calcul, sur cet ordinateur, d'après les vingt dernières.
+
+- **La durée habituelle** s'affiche quand chaque étape a fini trois fois : le temps du milieu des cinq dernières, en comptant celles qui avancent ensemble. Pendant l'exécution, c'est le temps qui reste.
+- **Une étape bien plus longue que d'habitude** le dit : plus de deux fois la plus longue des dix dernières, et dix secondes de plus.
+- **Les conseils** ne parlent que de ce qui s'est vu au moins trois fois :
+
+| Ce qui s'est vu | Ce que propose le conseil |
+|---|---|
+| Une étape attend celle du dessus sans le dire dans `needs`, et les lancer ensemble ferait gagner dix secondes et un cinquième du temps | ne plus l'attendre |
+| Une étape de dix secondes ou plus est refaite à chaque fois | dire ce qu'elle lit, dans `files` |
+| Elle échoue, puis passe sans que ses fichiers aient changé, ou au deuxième essai | la regarder : elle n'est pas fiable |
+| Ses nouveaux essais n'ont jamais aidé | un seul essai |
+| Sa limite de temps l'arrête, ou une étape sans limite a été arrêtée à la main | une limite à sa mesure |
+| C'est toujours elle qui arrête l'enchaînement | la regarder |
+
+- **Rien ne change sans vous** : un conseil ouvre les réglages de l'étape, déjà remplis ; seul *Enregistrer* écrit, et *Annuler la modification* revient en arrière.
+- **Mesuré** sur trente exécutions vertes de la CI de VYRON (396 durées d'étapes de vingt secondes ou plus) : la moitié des durées annoncées tombent à moins de 18 % de la vraie, six sur dix à moins de 25 %. Prévenir à deux fois la durée habituelle se trompait 16 % du temps ; à deux fois la plus longue, 2,5 %.
+
+**Les limites** : VYRON ne voit pas pourquoi une étape en attendait une autre ; à vous de dire si elle en a besoin. Une exécution dans un conteneur et une autre ici comptent ensemble. Changer la commande d'une étape repart de zéro pour elle. Seules comptent les exécutions de cet ordinateur.
+
 ## Ne pas refaire ce qui n'a pas changé
 ```toml
 [[workflow.step]]

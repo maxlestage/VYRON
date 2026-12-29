@@ -5,6 +5,7 @@ use super::changing;
 use super::delivering::{self, Band};
 use super::drawing::{self, Drawing};
 use super::given;
+use super::learning::{self, usual};
 use super::past::{Seen, when};
 use super::shelf;
 use super::{Going, Page, Part, Shown, WorkflowsState};
@@ -26,8 +27,8 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::{modal, spinner};
 use vyron_understand::observatory::duration;
 use vyron_workflow::{
-    Act, Alone, Aside, Check, Doubt, FILE, Fault, Found, How, Inside, Lack, Past, Stands, Start,
-    Step, Unable, Unkept, When, Why, Workflow,
+    Act, Alone, Aside, Check, Doubt, FILE, Fault, Found, How, Inside, Lack, Learnt, Past, Stands,
+    Start, Step, Unable, Unkept, Usual, When, Why, Workflow,
 };
 
 /// The height of a line of an output: all the same, so that only those in
@@ -35,7 +36,7 @@ use vyron_workflow::{
 const LINE: f32 = 16.0;
 
 /// What a click asks for.
-enum Asked {
+pub(super) enum Asked {
     Create,
     Run,
     /// All of it, even what did not change.
@@ -70,6 +71,12 @@ enum Asked {
     Listed(bool),
     /// Changes this step; or adds one after it.
     Change(usize, bool),
+    /// What the runs teach of the workflow, or the workflow.
+    Lessons(bool),
+    /// Opens the form of the step of this lesson, as it could be.
+    Better(usize),
+    /// Shows this step of the workflow.
+    See(usize),
     /// What was clicked in its form.
     Changing(changing::Click),
     /// Puts back what the last change replaced.
@@ -106,6 +113,7 @@ pub(super) fn window(
     {
         ctx.request_repaint_after(Duration::from_millis(150));
     }
+    me.learns();
     // Over a file that says something else, how it went would mislead.
     let told = me
         .going
@@ -117,7 +125,7 @@ pub(super) fn window(
         _ if me.shelf.is_some() => Some(t.kf_title.to_owned()),
         _ if me.deliver.is_some() => Some(t.dp_list.to_owned()),
         Seen::Deliveries => Some(t.dp_list.to_owned()),
-        Seen::Now => told.map(|going| state(going, t)),
+        Seen::Now | Seen::Lessons => told.map(|going| state(going, t)),
         Seen::List => Some(t.wf_history.to_owned()),
         Seen::One(past, _) => Some(state(past, t)),
     };
@@ -217,7 +225,17 @@ pub(super) fn window(
         }
         Some(Asked::Step(at)) => me.step = Some(at),
         Some(Asked::Listed(listed)) => me.listed = listed,
-        Some(Asked::Change(step, more)) => me.change(host, step, more),
+        Some(Asked::Change(step, more)) => me.change(host, step, more, None),
+        Some(Asked::Lessons(yes)) => {
+            me.kept.seen = if yes { Seen::Lessons } else { Seen::Now };
+        }
+        Some(Asked::Better(at)) => {
+            let lesson = me.learnt.as_ref().and_then(|its| its.lesson(at));
+            if let Some((step, Some(better))) = lesson {
+                me.change(host, step, false, Some(better));
+            }
+        }
+        Some(Asked::See(at)) => (me.kept.seen, me.step) = (Seen::Now, Some(at)),
         Some(Asked::Changing(changing::Click::Back)) => me.changing = None,
         Some(Asked::Changing(changing::Click::Save)) => me.write_step(host, false),
         Some(Asked::Changing(changing::Click::Remove)) => me.write_step(host, true),
@@ -297,6 +315,13 @@ fn contents(ui: &mut Ui, me: &mut WorkflowsState, t: &Strings, colors: &Palette)
     match &me.kept.seen {
         Seen::Now => {}
         Seen::List => return history(ui, me, t, colors),
+        Seen::Lessons => {
+            let learnt = me.learnt.as_ref();
+            let its = me.workflow().and_then(|w| Some((w, learnt?.of(w)?)));
+            if let Some((workflow, learnt)) = its {
+                return learning::page(ui, learnt, workflow, t, colors);
+            }
+        }
         Seen::Deliveries => {
             return delivering::list(ui, me, t, colors).map(Asked::Delivered);
         }
@@ -512,6 +537,14 @@ fn chain(
         let note = RichText::new(note).size(12.0).color(color);
         ui.add(Label::new(note).wrap());
     }
+    // What a run of another day took says nothing of that one.
+    let learnt = me.learnt.as_ref().filter(|_| past.is_none());
+    let learnt = learnt.and_then(|its| its.of(workflow));
+    if let Some(learnt) = learnt
+        && learning::line(ui, learnt, workflow, going, t, colors)
+    {
+        asked = Some(Asked::Lessons(true));
+    }
     ui.add_space(8.0);
     let place = ui.available_size();
     if me.listed {
@@ -526,7 +559,8 @@ fn chain(
                         for (at, step) in workflow.steps.iter().enumerate() {
                             let shown = going.and_then(|g| g.steps.get(at));
                             let terms = terms(workflow, at, t);
-                            if row(ui, step, &terms, shown, at == looked, t, colors) {
+                            let its = (shown, usual(learnt, at));
+                            if row(ui, step, &terms, its, at == looked, t, colors) {
                                 asked = Some(Asked::Step(at));
                             }
                             ui.add_space(4.0);
@@ -535,7 +569,7 @@ fn chain(
             });
             let right = vec2(ui.available_width(), place.y);
             ui.allocate_ui_with_layout(right, Layout::top_down(Align::Min), |ui| {
-                asked = one(ui, me, workflow, going, looked, t, colors).or(asked.take());
+                asked = one(ui, me, workflow, (going, learnt), looked, t, colors).or(asked.take());
             });
         });
         return asked;
@@ -543,12 +577,12 @@ fn chain(
     let top = Drawing::of(&workflow.steps).height(place.x, place.y * 0.55);
     ui.allocate_ui(vec2(place.x, top), |ui| {
         ui.set_min_size(vec2(place.x, top));
-        if let Some(at) = drawing::show(ui, workflow, going, looked, t, colors) {
+        if let Some(at) = drawing::show(ui, workflow, (going, learnt), looked, t, colors) {
             asked = Some(Asked::Step(at));
         }
     });
     ui.add_space(8.0);
-    one(ui, me, workflow, going, looked, t, colors).or(asked)
+    one(ui, me, workflow, (going, learnt), looked, t, colors).or(asked)
 }
 
 /// The step that is looked at: what it said, or what it asks; and, under the
@@ -557,7 +591,7 @@ fn one(
     ui: &mut Ui,
     me: &WorkflowsState,
     workflow: &Workflow,
-    going: Option<&Going>,
+    (going, learnt): (Option<&Going>, Option<&Learnt>),
     looked: usize,
     t: &Strings,
     colors: &Palette,
@@ -576,7 +610,15 @@ fn one(
         } else {
             let now = !me.running() && matches!(me.kept.seen, Seen::Now);
             let change = name(ui, step, now.then_some(looked), t);
-            asked = said(ui, step, shown, terms.as_deref(), t, colors).or(change);
+            asked = said(
+                ui,
+                step,
+                (shown, usual(learnt, looked)),
+                terms.as_deref(),
+                t,
+                colors,
+            )
+            .or(change);
         }
     });
     asked
@@ -996,6 +1038,7 @@ impl Sign {
 /// that has not started.
 pub(super) fn stands(
     shown: Option<&Shown>,
+    usual: Option<Usual>,
     t: &Strings,
     colors: &Palette,
 ) -> (Sign, Option<(String, Color32)>) {
@@ -1039,9 +1082,18 @@ pub(super) fn stands(
     let Some(started) = shown.started else {
         return waits;
     };
-    let took = duration(t, started.elapsed());
-    let said = format!("{} · {took}", t.wf_h_going);
-    (Sign::Turns, Some((said, colors.accent)))
+    let since = started.elapsed();
+    let took = duration(t, since);
+    let Some(usual) = usual else {
+        let said = format!("{} · {took}", t.wf_h_going);
+        return (Sign::Turns, Some((said, colors.accent)));
+    };
+    let (text, color) = match usual.is_passed_by(since) {
+        true => (t.wl_too_long, colors.warning),
+        false => (t.wl_usually, colors.accent),
+    };
+    let said = fill(text, &[&t.wf_h_going, &took, &learning::about(usual.most)]);
+    (Sign::Turns, Some((said, color)))
 }
 
 /// A step as its card says it: its name, then where it is, or what it does
@@ -1099,7 +1151,7 @@ fn row(
     ui: &mut Ui,
     step: &Step,
     terms: &str,
-    shown: Option<&Shown>,
+    (shown, usual): (Option<&Shown>, Option<Usual>),
     looked: bool,
     t: &Strings,
     colors: &Palette,
@@ -1116,7 +1168,7 @@ fn row(
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                let (sign, state) = stands(shown, t, colors);
+                let (sign, state) = stands(shown, usual, t, colors);
                 sign.draw(ui);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
@@ -1180,7 +1232,7 @@ fn agreement(ui: &mut Ui, step: &Step, t: &Strings, colors: &Palette) -> Option<
 fn said(
     ui: &mut Ui,
     step: &Step,
-    shown: Option<&Shown>,
+    (shown, usual): (Option<&Shown>, Option<Usual>),
     terms: Option<&str>,
     t: &Strings,
     colors: &Palette,
@@ -1193,7 +1245,7 @@ fn said(
             ui.add(Label::new(terms.color(colors.text_muted)).wrap());
         }
         // Its card has little room: whole here.
-        if let (_, Some((state, color))) = stands(shown, t, colors) {
+        if let (_, Some((state, color))) = stands(shown, usual, t, colors) {
             ui.add(Label::new(RichText::new(state).size(12.5).color(color)).wrap());
         }
     }

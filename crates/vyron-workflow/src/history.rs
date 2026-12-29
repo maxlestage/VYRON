@@ -863,7 +863,9 @@ fn replay(file: &Path) -> Option<Past> {
                     how,
                     took: end.took,
                     tries: end.tries,
-                    seen: Seen::Nothing,
+                    seen: end.print.map_or(Seen::Nothing, |PrintKept { read, made }| {
+                        Seen::Print(Print { read, made })
+                    }),
                     kept: end.kept.and_then(|id| id.parse().ok()),
                 });
             }

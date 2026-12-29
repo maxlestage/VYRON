@@ -147,7 +147,7 @@ fn every_state_is_readable() {
     for shown in all {
         let workflow = stage.view().workflow().unwrap().clone();
         let colors = Palette::of(&vyron_settings::ThemeSet::built_in().all()[0]);
-        let (_, state) = view::stands(Some(&shown), stage.host().strings(), &colors);
+        let (_, state) = view::stands(Some(&shown), None, stage.host().strings(), &colors);
         let (state, _) = state.expect("it is said");
         assert!(words.insert(state.clone()), "{state} is said twice");
         stage.view().going = Some(Going {

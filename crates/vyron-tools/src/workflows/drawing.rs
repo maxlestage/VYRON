@@ -1,6 +1,7 @@
 //! A workflow drawn: its steps on cards, in columns, each linked to those it
 //! waits for. A card says in words what its colour says.
 
+use super::learning::usual;
 use super::view;
 use super::{Going, Shown};
 use egui::epaint::CubicBezierShape;
@@ -9,7 +10,7 @@ use egui::{UiBuilder, pos2, vec2};
 use std::collections::BTreeSet;
 use vyron_core::Strings;
 use vyron_panel::look::{Palette, mix};
-use vyron_workflow::{How, Step, When, Workflow};
+use vyron_workflow::{How, Learnt, Step, Usual, When, Workflow};
 
 /// The width of a card.
 const CARD_W: f32 = 236.0;
@@ -193,7 +194,7 @@ fn color_of(from: Option<&Shown>, to: Option<&Shown>, colors: &Palette) -> Color
 pub(super) fn show(
     ui: &mut Ui,
     workflow: &Workflow,
-    going: Option<&Going>,
+    (going, learnt): (Option<&Going>, Option<&Learnt>),
     looked: usize,
     t: &Strings,
     colors: &Palette,
@@ -230,7 +231,8 @@ pub(super) fn show(
             }
             for (at, step) in workflow.steps.iter().enumerate() {
                 let rect = drawing.cards[at].translate(away);
-                if card(ui, rect, step, shown(at), at == looked, t, colors) {
+                let its = (shown(at), usual(learnt, at));
+                if card(ui, rect, step, its, at == looked, t, colors) {
                     clicked = Some(at);
                 }
             }
@@ -283,12 +285,12 @@ fn card(
     ui: &mut Ui,
     rect: Rect,
     step: &Step,
-    shown: Option<&Shown>,
+    (shown, usual): (Option<&Shown>, Option<Usual>),
     looked: bool,
     t: &Strings,
     colors: &Palette,
 ) -> bool {
-    let (sign, state) = view::stands(shown, t, colors);
+    let (sign, state) = view::stands(shown, usual, t, colors);
     let edge = match (&state, looked) {
         (_, true) => colors.accent,
         (Some((_, color)), false) => mix(colors.border, *color, 0.55),

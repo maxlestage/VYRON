@@ -149,6 +149,17 @@ pub fn sheet(text: &str, workflow: &str, step: &str) -> Option<Sheet> {
     Some(steps[at].sheet(at.checked_sub(1).map(|before| &*steps[before].id)))
 }
 
+/// Whether a step says nothing of what it waits for: it comes after the one
+/// above it, that may have nothing to do with it.
+pub(crate) fn goes_without_saying(text: &str, workflow: &str, step: &str) -> bool {
+    let Ok(doc) = Document::parse(text) else {
+        return false;
+    };
+    let steps = steps(&doc, workflow).unwrap_or_default();
+    let its = steps.iter().find(|its| its.id == step);
+    its.is_some_and(|its| its.get("needs").is_none())
+}
+
 /// The text of the file once this is changed in a workflow; checked whole, as
 /// it is before anything runs.
 pub fn change(

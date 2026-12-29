@@ -12,6 +12,7 @@ mod changing;
 mod delivering;
 mod drawing;
 mod given;
+mod learning;
 mod past;
 pub(crate) mod shelf;
 mod view;
@@ -42,8 +43,8 @@ use vyron_panel::task::{Ended, Repaint, Task};
 use vyron_panel::tool::Tool;
 use vyron_understand::observatory::{duration, shown};
 use vyron_workflow::{
-    Answers, Before, Book, FILE, Fault, How, Keys, Left, Over, Pen, Said, Was, With, Workflow,
-    read, starter,
+    Answers, Before, Book, FILE, Fault, How, Keys, Left, Over, Pen, Said, Sheet, Was, With,
+    Workflow, read, starter,
 };
 
 /// How many lines of a step are kept: the last ones say why it failed.
@@ -194,6 +195,8 @@ pub struct WorkflowsState {
     changing: Option<changing::Form>,
     /// The deliveries ready to be added, when they are looked at.
     adding: Option<adding::Page>,
+    /// What the runs teach of the workflow shown.
+    learnt: Option<learning::Its>,
     /// What the file held before each change made here, and after it.
     undone: Vec<(String, String)>,
     /// Those that are to start by themselves.
@@ -269,8 +272,9 @@ impl WorkflowsState {
         }
     }
 
-    /// Opens the form of a step, or of one `more` after it.
-    fn change(&mut self, host: &mut dyn Host, step: usize, more: bool) {
+    /// Opens the form of a step, or of one `more` after it; or of the step as
+    /// it could be: `better`.
+    fn change(&mut self, host: &mut dyn Host, step: usize, more: bool, better: Option<Sheet>) {
         let t = host.strings();
         let (Some(root), Some(workflow)) = (&self.root, self.workflow()) else {
             return;
@@ -284,7 +288,11 @@ impl WorkflowsState {
         let commands = commands.unwrap_or_default();
         let form = same.then(|| {
             let workflow = workflow.clone();
-            changing::Form::new((text, tasks, commands), workflow, step, more, t)
+            let mut form = changing::Form::new((text, tasks, commands), workflow, step, more, t)?;
+            if let Some(better) = better {
+                form.propose(better, t);
+            }
+            Some(form)
         });
         match form.flatten() {
             Some(form) => self.changing = Some(form),
@@ -999,6 +1007,7 @@ impl WorkflowsState {
         self.deliver = None;
         self.sending = None;
         self.changing = None;
+        self.learnt = None;
         self.undone.clear();
         self.waits = alone::Waits::default();
     }

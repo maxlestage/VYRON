@@ -10546,6 +10546,40 @@ pub struct Strings {
     pub wf_h_skipped: &'static str,
     /// A text of the workflows.
     pub wf_h_going: &'static str,
+    /// How long a workflow takes most often.
+    pub wl_usual: &'static str,
+    /// How long is left of a workflow that runs.
+    pub wl_left: &'static str,
+    /// The link to the lessons of a workflow.
+    pub wl_lessons: &'static str,
+    /// The title of the lessons of a workflow.
+    pub wl_title: &'static str,
+    /// Where the lessons come from.
+    pub wl_about: &'static str,
+    /// Opens the settings of a step as they could be.
+    pub wl_settle: &'static str,
+    /// Shows the step of a lesson.
+    pub wl_look: &'static str,
+    /// A step that runs: its state, since when, and how long it takes.
+    pub wl_usually: &'static str,
+    /// The same, when it takes far too long.
+    pub wl_too_long: &'static str,
+    /// A lesson: two steps could go together.
+    pub wl_alongside: &'static str,
+    /// A lesson: a step is done each time.
+    pub wl_always: &'static str,
+    /// A lesson: a step passes or fails on the same files.
+    pub wl_unsteady: &'static str,
+    /// A lesson: a step often passes only when it is tried again.
+    pub wl_again: &'static str,
+    /// A lesson: trying a step again never helps.
+    pub wl_in_vain: &'static str,
+    /// A lesson: the limit of a step is too short.
+    pub wl_short: &'static str,
+    /// A lesson: a step should have a limit.
+    pub wl_endless: &'static str,
+    /// A lesson: a step often stops the workflow.
+    pub wl_breaks: &'static str,
     /// What a check does, under its name.
     pub wf_check_secrets: &'static str,
     /// A text of the workflows.

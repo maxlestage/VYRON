@@ -164,6 +164,15 @@ impl Form {
         Some(form)
     }
 
+    /// Fills in what could be better: when it runs, and for how long. Nothing
+    /// is written before the person saves.
+    pub(super) fn propose(&mut self, better: Sheet, t: &Strings) {
+        self.sheet.needs = better.needs;
+        self.sheet.tries = better.tries;
+        self.sheet.limit = better.limit;
+        self.follow(t);
+    }
+
     /// The step as the person wants it.
     fn wanted(&self) -> Sheet {
         let mut sheet = Sheet {
@@ -307,7 +316,7 @@ pub(super) fn page(ui: &mut Ui, form: &mut Form, t: &Strings, colors: &Palette) 
     let before = form.wanted();
     ui.allocate_ui(vec2(place.x, top), |ui| {
         ui.set_min_size(vec2(place.x, top));
-        if let Some(at) = drawing::show(ui, &form.becomes, None, form.place, t, colors) {
+        if let Some(at) = drawing::show(ui, &form.becomes, (None, None), form.place, t, colors) {
             let id = form.becomes.steps[at].id.clone();
             form.link(&id);
         }

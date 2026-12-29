@@ -32,6 +32,9 @@
 //! A step that says where it writes works behind a wall ([`Inside`]): it reads
 //! none of the files of the person, and changes nothing else of the project.
 //!
+//! The runs that were kept teach how long it takes, and what would make it
+//! quicker or steadier: [`Learnt`].
+//!
 //! [`starter`] writes a first file from what the project already does, and
 //! [`ready()`] deliveries to the services that many use.
 
@@ -42,6 +45,7 @@ mod edit;
 mod file;
 mod history;
 mod keys;
+mod learnt;
 mod origin;
 mod print;
 mod ready;
@@ -59,6 +63,7 @@ pub use file::{
 };
 pub use history::{Book, Passed, Past, PastStep, Pen, Stands};
 pub use keys::Keys;
+pub use learnt::{Learnt, Lesson, Now, Usual, What};
 pub use print::{Doubt, Files, Print};
 pub use ready::{Ready, ready};
 pub use run::{

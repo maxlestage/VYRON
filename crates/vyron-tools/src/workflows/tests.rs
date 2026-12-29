@@ -9,6 +9,7 @@ mod changed;
 mod delivering;
 mod drawn;
 mod kept_files;
+mod learning;
 
 /// Two workflows: one that passes with a check, one that fails in its
 /// middle.
