@@ -28,6 +28,15 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+# The window that asks it, tried here: the desktop needs no server.
+egui.workspace = true
+egui_kittest.workspace = true
+vyron-core.workspace = true
+vyron-git.workspace = true
+vyron-panel.workspace = true
+vyron-settings.workspace = true
+vyron-tools.workspace = true
+vyron-understand.workspace = true
 # A certificate made for the time of a test.
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 ureq.workspace = true

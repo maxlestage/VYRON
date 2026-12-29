@@ -1,0 +1,16 @@
+version 1.0
+SharedProject.heard: u64
+SharedProject.rest: Unknown #[serde(flatten)]
+SharedProject.workspace: String
+TeamPlace.called: String
+TeamPlace.device: String
+TeamPlace.person: String
+TeamPlace.projects: BTreeMap<String,SharedProject>
+TeamPlace.rest: Unknown #[serde(flatten)]
+TeamPlace.server: String
+TeamPlace.shows_file: bool
+TeamPlace.version: u32
+TeamPlace.web: String
+const TEAM:&str="team.json"
+struct SharedProject #[serde(default)]
+struct TeamPlace #[serde(default)]

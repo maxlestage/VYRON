@@ -167,7 +167,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 414],
+    pub commands: [&'static str; 415],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -3827,6 +3827,130 @@ pub struct Strings {
     pub mr_new_note: &'static str,
     /// Merge Requests: the button that makes it.
     pub mr_new_make: &'static str,
+    /// Team: its title.
+    pub eq_title: &'static str,
+    /// Team: what a server is for, in a sentence.
+    pub eq_about: &'static str,
+    /// Team: that nothing needs it.
+    pub eq_about_more: &'static str,
+    /// Team: the field of the address of the server.
+    pub eq_address: &'static str,
+    /// Team: the field of the invitation.
+    pub eq_invitation: &'static str,
+    /// Team: the field of the name of the person.
+    pub eq_your_name: &'static str,
+    /// Team: the field of the name of this computer.
+    pub eq_this_computer: &'static str,
+    /// Team: the button that joins the server.
+    pub eq_join: &'static str,
+    /// Team: the talk with the server is open.
+    pub eq_open: &'static str,
+    /// Team: the talk is cut.
+    pub eq_cut: &'static str,
+    /// Team: what happens meanwhile.
+    pub eq_cut_more: &'static str,
+    /// Team: the server does not want this computer any more.
+    pub eq_over: &'static str,
+    /// Team: said above an invitation just made.
+    pub eq_given: &'static str,
+    /// Team: what to be careful with.
+    pub eq_given_more: &'static str,
+    /// Team: the title of the part about the project open: its name.
+    pub eq_project: &'static str,
+    /// Team: the project is shared: the name of the workspace.
+    pub eq_shared: &'static str,
+    /// Team: the person may only read.
+    pub eq_only_read: &'static str,
+    /// Team: nobody else is on the project.
+    pub eq_nobody: &'static str,
+    /// Team: the box that tells the others the file looked at.
+    pub eq_show_file: &'static str,
+    /// Team: the button that stops sharing.
+    pub eq_stop: &'static str,
+    /// Team: the project is not shared.
+    pub eq_not_shared: &'static str,
+    /// Team: what to do first when the person is in no team.
+    pub eq_team_first: &'static str,
+    /// Team: the button that shares it in a workspace that is there: its name, and that of the team.
+    pub eq_share_there: &'static str,
+    /// Team: the button that shares it in a new workspace: the name of the team.
+    pub eq_share_new: &'static str,
+    /// Team: the title of the part about the teams.
+    pub eq_teams: &'static str,
+    /// Team: the person is in no team.
+    pub eq_no_team: &'static str,
+    /// Team: the role of who decides who is there.
+    pub eq_owner: &'static str,
+    /// Team: the role of who reads and writes.
+    pub eq_member: &'static str,
+    /// Team: the role of who only reads.
+    pub eq_guest: &'static str,
+    /// Team: the button that invites a member.
+    pub eq_invite_member: &'static str,
+    /// Team: the button that invites a guest.
+    pub eq_invite_guest: &'static str,
+    /// Team: the hint of the name of a new team.
+    pub eq_team_name: &'static str,
+    /// Team: the button that makes a team.
+    pub eq_make_team: &'static str,
+    /// Team: the button that takes someone out of a team.
+    pub eq_take_out: &'static str,
+    /// Team: the same, once more.
+    pub eq_take_out_sure: &'static str,
+    /// Team: the button that leaves a team.
+    pub eq_leave_team: &'static str,
+    /// Team: the same, once more.
+    pub eq_leave_team_sure: &'static str,
+    /// Team: the title of the part about the computers of the person.
+    pub eq_computers: &'static str,
+    /// Team: the computer the person is at.
+    pub eq_this_one: &'static str,
+    /// Team: the button that takes a computer out.
+    pub eq_forget: &'static str,
+    /// Team: the same, once more.
+    pub eq_forget_sure: &'static str,
+    /// Team: the button that invites another computer of the person.
+    pub eq_add_computer: &'static str,
+    /// Team: the button that leaves the server.
+    pub eq_leave: &'static str,
+    /// Team: the same, once more.
+    pub eq_leave_sure: &'static str,
+    /// Team: the server does not answer: its name.
+    pub eq_unreachable: &'static str,
+    /// Team: something else answers there: its name.
+    pub eq_not_one: &'static str,
+    /// Team: the address cannot be read.
+    pub eq_bad_address: &'static str,
+    /// Team: the address is in clear.
+    pub eq_in_clear: &'static str,
+    /// Team: another server answers at the address: its name.
+    pub eq_another: &'static str,
+    /// Team: the key of this computer cannot be read.
+    pub eq_no_key: &'static str,
+    /// Team: the invitation is not good.
+    pub eq_bad_invitation: &'static str,
+    /// Team: the server does not know this computer any more: its name.
+    pub eq_out: &'static str,
+    /// Team: what was asked for is not there.
+    pub eq_missing: &'static str,
+    /// Team: the person may not do this.
+    pub eq_forbidden: &'static str,
+    /// Team: a team would have no owner left.
+    pub eq_last: &'static str,
+    /// Team: too many questions were asked: the name of the server.
+    pub eq_busy: &'static str,
+    /// Team: a name cannot be taken.
+    pub eq_unreadable: &'static str,
+    /// Team: something is wrong in the server: its name.
+    pub eq_broken: &'static str,
+    /// Team: the place could not be written on this computer: why.
+    pub eq_not_kept: &'static str,
+    /// Team: the notes could not be put together: why.
+    pub eq_notes_kept: &'static str,
+    /// Team: the project is not shared with the person any more.
+    pub eq_closed: &'static str,
+    /// Team: the status bar: how many others are on the project.
+    pub eq_here: &'static str,
     /// Project Memory: its title.
     pub pm_title: &'static str,
     /// Project Memory: how many entries, and where they are kept.
@@ -6905,6 +7029,8 @@ pub struct Strings {
     pub gi_pipeline: &'static str,
     /// The guide: Merge Requests.
     pub gi_reviews: &'static str,
+    /// The guide: Team.
+    pub gi_team: &'static str,
     /// The guide on Regex Lab.
     pub gi_regex: &'static str,
     /// The guide on the HTTP client.

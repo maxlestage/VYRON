@@ -18,6 +18,7 @@ VYRON s'utilise déjà, mais aucune version officielle n'est encore publiée : c
 - **Git dans l'éditeur** : les modifications dans la marge, une seule modification indexée, l'historique, le rebase, les conflits. [Git](docs/guides/fr/git.md)
 - **Projets en ligne** : un projet se choisit dans la liste des vôtres (GitHub, GitLab, Gitea, Forgejo, Bitbucket, Azure DevOps) ou s'ouvre par son adresse, et se publie sans le cloner, même quand d'autres l'ont changé entre-temps. Les projets gardés sur votre ordinateur sont dans une liste : vous les mettez à jour ou les retirez sans perdre votre travail. Se connecter et publier n'ont pas encore été essayés avec un vrai compte, ni ouvrir un projet sur les vrais sites de Forgejo, Bitbucket et Azure DevOps. [Git](docs/guides/fr/git.md)
 - **Demandes de fusion** de GitHub, GitLab, Gitea et Forgejo : lues fichier par fichier, commentées à la ligne, approuvées, fusionnées après votre accord. Essayées sur des sites imités, pas encore avec un vrai compte. [Demandes de fusion](docs/guides/fr/merge-requests.md)
+- **Une équipe, avec un serveur à vous** (`vyron-server`) : qui est sur le projet maintenant, et ses notes réunies au moment où elles s'écrivent. VYRON marche sans lui. Essayé sur un seul ordinateur, pas encore par une vraie équipe. [Travailler en équipe](docs/guides/fr/team.md)
 - **L'IA de votre choix**, gratuite, locale ou payante, et un agent qui prouve ses corrections par les tests. [IA](docs/guides/fr/ai.md)
 - **De l'aide partout** : `F1` ouvre le guide intégré à VYRON, en français, en anglais ou en espagnol.
 
@@ -46,6 +47,7 @@ Un guide court par tâche.
 - [Déployer, et revenir en arrière](docs/guides/fr/deploy.md)
 - [Travailler avec Git](docs/guides/fr/git.md)
 - [Demandes de fusion](docs/guides/fr/merge-requests.md)
+- [Travailler en équipe](docs/guides/fr/team.md)
 - [Travailler sur une autre machine](docs/guides/fr/another-computer.md) (essai)
 - [Travailler dans le conteneur du projet](docs/guides/fr/dev-container.md) (début)
 - [Travailler avec l'IA](docs/guides/fr/ai.md)

@@ -474,6 +474,7 @@ impl Domain {
             | CommandId::PinNote
             | CommandId::ShowPipeline
             | CommandId::ShowReviews
+            | CommandId::ShowTeam
             | CommandId::ShowObservatory
             | CommandId::ShowBuildFlow
             | CommandId::ShowBuildCenter

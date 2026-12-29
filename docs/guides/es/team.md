@@ -1,0 +1,52 @@
+# Trabajar en equipo
+
+[English](../en/team.md) · [Français](../fr/team.md) · **Español** · [Todas las guías](../../../README.es.md#guías)
+
+Varias personas en un proyecto ya comparten su código, sus notas y sus reglas por [Git](git.md), y hablan de él en [las solicitudes de fusión](merge-requests.md). Un servidor tuyo añade lo que Git no lleva: quién está ahora, y las notas en el momento en que se escriben.
+
+VYRON no lo necesita. Nadie más que tu equipo lo ejecuta, y nada va a él antes de que lo digas.
+
+## Alguien ejecuta el servidor
+
+`vyron-server` es un programa aparte, para un ordenador que se queda encendido.
+
+```sh
+vyron-server init nuestro-servidor "La tienda"
+vyron-server serve nuestro-servidor
+```
+
+`init` muestra la primera invitación. El servidor solo responde a su propio ordenador mientras no tenga un certificado: [cómo abrirlo a un equipo](../../platform/server.md) (en francés).
+
+## Unirse
+
+*Herramientas › Equipo*, y luego la dirección del servidor, la invitación, tu nombre y el de este ordenador. No hay contraseña: tu ordenador guarda una clave en el llavero del sistema.
+
+Crea después un equipo, e invita a los demás. Una invitación sirve una vez, durante una semana: envíala por un medio seguro.
+
+| | Lee | Escribe | Decide quién está |
+|---|---|---|---|
+| Invitado | sí | no | no |
+| Miembro | sí | sí | no |
+| Propietario | sí | sí | sí |
+
+## Compartir un proyecto
+
+Ábrelo, y luego *Compartirlo con…* en la misma ventana. En los demás, *Abrir con…* lo propone solo cuando su proyecto tiene la misma dirección Git.
+
+- **Quién está** se ve en la barra de estado.
+- **El archivo que miras** solo se dice si lo marcas, y nunca el que guarda secretos.
+- **Las notas** de *Project Memory* se reúnen en el momento en que se escriben. Cuando dos personas cambian la misma, los dos textos se quedan. También siguen en Git, para quien no usa el servidor.
+
+*Dejar de compartir aquí* lo termina solo para ti.
+
+## Sin conexión
+
+Todo sigue. VYRON lo vuelve a intentar solo: lo que escribiste sale entonces, y lo que te perdiste llega una vez.
+
+## Un ordenador perdido, alguien que se va
+
+*Tus ordenadores en este servidor* quita uno: se corta enseguida. Un propietario quita a alguien del equipo del mismo modo. Lo que esa persona escribió se queda.
+
+## Aún no está
+
+Varios cursores en el mismo archivo. Para eso, comparte una rama.

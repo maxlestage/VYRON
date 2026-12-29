@@ -185,6 +185,18 @@ pub trait Host {
     fn connect_account(&mut self, server: &Server);
     /// The part of the keychain that holds the keys of the workflows.
     fn workflow_keys(&self) -> vyron_settings::Drawer;
+    /// The part of the keychain that holds the keys of this computer on the
+    /// servers of teams.
+    fn team_keys(&self) -> vyron_settings::Drawer;
+    /// How many times the notes of the project (Project Memory) changed since
+    /// VYRON opened; none when they cannot be read, or without a project.
+    fn notes_changed(&self) -> Option<u64>;
+    /// Those notes, as their file has them.
+    fn notes(&self) -> Option<String>;
+    /// Puts notes that came from the others with those of the project: `read`
+    /// is what was put together with them, so that what the person wrote
+    /// meanwhile stays. False when nothing could be written.
+    fn take_notes(&mut self, read: &str, now: &str) -> bool;
     /// Where the person wants a file of this name saved, from the project
     /// when one is open. None too where nothing can be written: the reason is
     /// said.

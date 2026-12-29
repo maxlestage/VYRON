@@ -19,6 +19,8 @@ getrandom.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+# The talk that lasts, over the line of vyron-net.
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 ureq.workspace = true
 
 [lints]

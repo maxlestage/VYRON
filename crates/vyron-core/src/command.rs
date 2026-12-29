@@ -569,6 +569,9 @@ pub enum CommandId {
     /// Merge Requests: what people propose for the project on its server, read,
     /// talked about and merged.
     ShowReviews,
+    /// Team: the server of the team of the person, who is on the project, and the
+    /// notes they share.
+    ShowTeam,
     /// Regex Lab: a regular expression tried on a text, its matches and groups,
     /// explained piece by piece.
     ShowRegexLab,
@@ -911,7 +914,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 414] = [
+    pub const ALL: [CommandId; 415] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1173,6 +1176,7 @@ impl CommandId {
         CommandId::PinNote,
         CommandId::ShowPipeline,
         CommandId::ShowReviews,
+        CommandId::ShowTeam,
         CommandId::ShowRegexLab,
         CommandId::SendHttpRequest,
         CommandId::ShowTours,
@@ -1607,6 +1611,7 @@ impl CommandId {
             CommandId::PinNote => "memory.pin",
             CommandId::ShowPipeline => "project.pipeline",
             CommandId::ShowReviews => "project.reviews",
+            CommandId::ShowTeam => "project.team",
             CommandId::ShowRegexLab => "tools.regex_lab",
             CommandId::SendHttpRequest => "http.send",
             CommandId::ShowTours => "tours.show",

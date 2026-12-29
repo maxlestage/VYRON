@@ -11,6 +11,9 @@ repository.workspace = true
 
 [dependencies]
 ureq.workspace = true
+# For a line that stays open, with the certificates the questions trust.
+rustls.workspace = true
+rustls-platform-verifier.workspace = true
 
 [lints]
 workspace = true

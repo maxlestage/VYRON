@@ -41,6 +41,11 @@ const KNOWN: &[Known] = &[
         why: "names the private files of a package: the Changelog Writer asks the rule with them",
     },
     Known {
+        file: "vyron-tools/src/team.rs",
+        functions: &["tell_the_file"],
+        why: "the name of a private file is told to nobody of the team, whatever is allowed",
+    },
+    Known {
         file: "vyron-workflow/src/walled.rs",
         functions: &["goes_in"],
         why: "private files are hidden from a step behind its wall, whatever is allowed",

@@ -46,6 +46,7 @@ pub mod reviews;
 pub mod secret_history;
 pub mod security_lab;
 pub mod security_scanner;
+pub mod team;
 pub mod test_radar;
 pub mod threat_model;
 pub mod timeline;

@@ -6059,6 +6059,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "tungstenite 0.30.0",
  "ureq",
  "vyron-net",
  "vyron-platform-core",
@@ -6325,6 +6326,8 @@ dependencies = [
 name = "vyron-net"
 version = "0.1.0"
 dependencies = [
+ "rustls",
+ "rustls-platform-verifier",
  "ureq",
 ]
 
@@ -6468,6 +6471,8 @@ name = "vyron-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "egui",
+ "egui_kittest",
  "rcgen",
  "rusqlite",
  "rustls",
@@ -6481,8 +6486,14 @@ dependencies = [
  "tungstenite 0.30.0",
  "ureq",
  "vyron-collaboration",
+ "vyron-core",
+ "vyron-git",
  "vyron-net",
+ "vyron-panel",
  "vyron-platform-core",
+ "vyron-settings",
+ "vyron-tools",
+ "vyron-understand",
 ]
 
 [[package]]
@@ -6493,6 +6504,7 @@ dependencies = [
  "directories",
  "keyring-core",
  "serde",
+ "serde_json",
  "toml",
  "toml_edit",
  "vyron-core",
@@ -6538,6 +6550,7 @@ dependencies = [
  "sysinfo",
  "tracing",
  "vyron-artifacts",
+ "vyron-collaboration",
  "vyron-container",
  "vyron-core",
  "vyron-deps",

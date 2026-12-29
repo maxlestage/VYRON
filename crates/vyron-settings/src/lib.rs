@@ -17,6 +17,7 @@ mod by_hand;
 pub mod keys;
 pub mod settings;
 pub mod state;
+mod team;
 pub mod terminal_theme;
 pub mod theme;
 
@@ -31,5 +32,6 @@ pub use state::{
     Agreed, ClosedFile, GitAccount, OpenFile, OpenSplit, OpenTerminal, Session, State, TrustBefore,
     Unknown,
 };
+pub use team::{SharedProject, TEAM, TeamPlace, keep_put_together, put_together};
 pub use terminal_theme::TerminalTheme;
 pub use theme::{Color, SYNTAX_NAMES, Theme, ThemeColors, ThemeFile, ThemeKind, ThemeSet};

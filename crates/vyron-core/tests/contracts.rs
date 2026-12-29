@@ -213,6 +213,11 @@ const CONTRACTS: &[Contract] = &[
         ],
     },
     Contract {
+        name: "team-place",
+        number: Number::Constant("vyron-settings/src/team.rs", "VERSION"),
+        places: &[("vyron-settings/src/team.rs", Look::ByHand)],
+    },
+    Contract {
         name: "server-base",
         number: Number::Constant("vyron-server/src/store.rs", "VERSION"),
         places: &[("vyron-server/src/store.rs", Look::Words)],

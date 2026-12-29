@@ -2,7 +2,7 @@
 
 *Ce que VYRON partage entre les personnes d'un projet, par où cela passe, et ce qui arrive quand deux personnes écrivent en même temps (phase 5, 29/12/2026).*
 
-La phase 5 commence par ce qui passe par Git et par les sites Git, sans serveur de VYRON : c'est la réponse à la question 11 de [la feuille de route](../feuille-de-route-4.0.md). Travailler seul ne demande rien de tout cela, et rien ne part sans un envoi de votre part.
+La phase 5 a commencé par ce qui passe par Git et par les sites Git, sans serveur : c'est la réponse à la question 11 de [la feuille de route](../feuille-de-route-4.0.md). Une équipe peut y ajouter le sien. Travailler seul ne demande rien de tout cela, et rien ne part sans un envoi de votre part.
 
 ## Ce qui se partage aujourd'hui
 
@@ -47,6 +47,22 @@ VYRON les lit et y répond sur GitHub, GitLab, Gitea et Forgejo (`crates/vyron-f
 
 [Qui est qui](identity.md) dit d'où viennent les noms, et pourquoi aucun ne donne un droit.
 
-## Ce qui attend un serveur
+## Avec un serveur
 
-La présence, le travail en direct dans le même fichier, les équipes et leurs droits viennent avec le serveur de la phase 6. D'ici là, les droits sont ceux du site Git : qui peut lire, écrire et fusionner s'y décide, et VYRON ne les contourne pas.
+Une équipe qui a [son serveur](server.md) le rejoint dans la fenêtre *Équipe* (`crates/vyron-tools/src/team.rs`). Rien n'est partagé avant que la personne ne le dise, projet par projet ; le serveur reçoit l'adresse Git du projet sans le nom ni le mot de passe qui l'ouvrent.
+
+**Qui est là.** Les autres personnes du projet sont dans la barre d'état. Le fichier que vous regardez n'est dit que si vous cochez la case, et jamais celui qui garde des secrets.
+
+**Les notes se réunissent toutes seules**, par la même règle qu'à la fusion. VYRON connaît trois choses : ce qui a été réuni la dernière fois, ce qui est ici, ce qu'a le serveur. Il garde ce que chacun a écrit depuis. Ce qui a été réuni est gardé sur l'ordinateur : une note effacée sans connexion l'est bien au retour, au lieu de revenir.
+
+**Sans connexion**, tout continue. VYRON réessaie seul, après une seconde, puis deux, puis quatre, jusqu'à une minute ; ce que vous avez écrit part, et ce que vous avez manqué arrive une fois.
+
+**Un invité** a les notes des autres, et les siennes restent sur son ordinateur.
+
+`.vyron/memory.json` reste dans Git : qui n'a pas le serveur a les mêmes notes, avec le code.
+
+## Ce qui n'y est pas encore
+
+Le travail en direct dans le même fichier. Le serveur sait réunir une liste de notes ; deux curseurs dans un même texte demandent autre chose, et la question n'est pas posée avant qu'une équipe s'en serve.
+
+Sans serveur, les droits sont ceux du site Git : qui peut lire, écrire et fusionner s'y décide, et VYRON ne les contourne pas.

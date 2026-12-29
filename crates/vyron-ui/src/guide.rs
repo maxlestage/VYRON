@@ -369,6 +369,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowReviews],
     },
     Topic {
+        icon: icons::PEOPLE,
+        title: |t| t.eq_title,
+        intro: |t| t.gi_team,
+        commands: &[C::ShowTeam],
+    },
+    Topic {
         icon: icons::REGEX,
         title: |t| t.rx_title,
         intro: |t| t.gi_regex,

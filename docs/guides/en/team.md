@@ -1,0 +1,52 @@
+# Work as a team
+
+**English** · [Français](../fr/team.md) · [Español](../es/team.md) · [All guides](../../../README.md#guides)
+
+Several people on a project already share its code, its notes and its rules through [Git](git.md), and talk about it in [merge requests](merge-requests.md). A server of your own adds what Git does not carry: who is there now, and the notes as they are written.
+
+VYRON does not need it. Nobody but your team runs it, and nothing goes to it before you say so.
+
+## Someone runs the server
+
+`vyron-server` is a program of its own, for a computer that stays on.
+
+```sh
+vyron-server init our-server "The shop"
+vyron-server serve our-server
+```
+
+`init` prints the first invitation. The server answers its own computer only, until it has a certificate: [how to open it to a team](../../platform/server.md) (in French).
+
+## Join
+
+*Tools › Team*, then the address of the server, the invitation, your name and that of this computer. There is no password: your computer keeps a key in the keychain of the system.
+
+Then make a team, and invite the others. An invitation is good once, for a week: send it by a way you trust.
+
+| | Reads | Writes | Decides who is there |
+|---|---|---|---|
+| Guest | yes | no | no |
+| Member | yes | yes | no |
+| Owner | yes | yes | yes |
+
+## Share a project
+
+Open it, then *Share it with…* in the same window. For the others, *Open with…* offers it by itself when their project has the same Git address.
+
+- **Who is there** shows in the status bar.
+- **The file you look at** is told only if you tick it, and never one that keeps secrets.
+- **The notes** of *Project Memory* are put together as they are written. When two people change the same one, both texts stay. They stay in Git too, for whoever does not use the server.
+
+*Stop sharing here* ends it for you alone.
+
+## Without a connection
+
+Everything goes on. VYRON tries again by itself: what you wrote leaves then, and what you missed comes once.
+
+## A computer lost, someone who leaves
+
+*Your computers on this server* takes one out: it is cut at once. An owner takes someone out of the team in the same way. What they wrote stays.
+
+## Not there yet
+
+Several carets in the same file. For that, share a branch.

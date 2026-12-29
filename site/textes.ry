@@ -159,7 +159,7 @@ fr = typographie.francais({
   guide_eyebrow: "De l'aide partout"
   guide_titre: "Perdu ? Appuyez sur F1."
   guide_lead: "VYRON explique ce qu'il sait faire, là où vous en avez besoin : un guide sous F1, une rubrique par sujet et par outil, tous les raccourcis avec une recherche, des astuces sur l'écran d'accueil, des bulles d'aide sur les boutons. En voici huit rubriques, avec les vrais raccourcis de VYRON."
-  guide_points: ["Un guide de 56 rubriques, sous F1" "Chaque raccourci, cherché par nom ou par touche" "Un bouton « Essayer » sur chaque action" "Des astuces sur l'écran d'accueil" "Des bulles d'aide sur les boutons" "Tous les raccourcis se changent"]
+  guide_points: ["Un guide de 57 rubriques, sous F1" "Chaque raccourci, cherché par nom ou par touche" "Un bouton « Essayer » sur chaque action" "Des astuces sur l'écran d'accueil" "Des bulles d'aide sur les boutons" "Tous les raccourcis se changent"]
   curseurs: {
     label: "Plusieurs curseurs, comme dans VYRON"
     code_label: "Le code où l'on pose les curseurs"
@@ -725,7 +725,7 @@ en = {
   guide_eyebrow: "Help everywhere"
   guide_titre: "Lost? Press F1."
   guide_lead: "VYRON explains what it can do, where you need it: a guide under F1, one topic per subject and per tool, every shortcut with a search, tips on the welcome screen, tooltips on the buttons. Here are eight of its topics, with VYRON's real shortcuts."
-  guide_points: ["A guide of 56 topics, under F1" "Every shortcut, found by name or by key" "A “Try it” button on each action" "Tips on the welcome screen" "Tooltips on the buttons" "Every shortcut can be changed"]
+  guide_points: ["A guide of 57 topics, under F1" "Every shortcut, found by name or by key" "A “Try it” button on each action" "Tips on the welcome screen" "Tooltips on the buttons" "Every shortcut can be changed"]
   curseurs: {
     label: "Several carets, as in VYRON"
     code_label: "The code where carets are placed"
@@ -1291,7 +1291,7 @@ es = {
   guide_eyebrow: "Ayuda en todas partes"
   guide_titre: "¿Te pierdes? Pulsa F1."
   guide_lead: "VYRON explica lo que sabe hacer, donde lo necesitas: una guía con F1, un tema por asunto y por herramienta, todos los atajos con un buscador, consejos en la pantalla de inicio, burbujas de ayuda en los botones. Aquí tienes ocho de sus temas, con los atajos reales de VYRON."
-  guide_points: ["Una guía de 56 temas, con F1" "Cada atajo, buscado por nombre o por tecla" "Un botón «Probar» en cada acción" "Consejos en la pantalla de inicio" "Burbujas de ayuda en los botones" "Todos los atajos se pueden cambiar"]
+  guide_points: ["Una guía de 57 temas, con F1" "Cada atajo, buscado por nombre o por tecla" "Un botón «Probar» en cada acción" "Consejos en la pantalla de inicio" "Burbujas de ayuda en los botones" "Todos los atajos se pueden cambiar"]
   curseurs: {
     label: "Varios cursores, como en VYRON"
     code_label: "El código donde se colocan los cursores"

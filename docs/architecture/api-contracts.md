@@ -33,6 +33,7 @@
 | `project-history` | 1.9 | Par projet : le journal, la courbe de santé, les tests passés avec leurs images, les lignes qu'ils essaient, les constructions, ce que les commandes ont pris, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `ai-journal` | 1.0 | `ai-journal/`, ce que l'IA a fait et ce que vous avez répondu : une base SQLite et le repère de sa fin | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 | `server-api` | 1.0 | `/v1`, ce que VYRON et le serveur d'une équipe se disent, et ce qu'un ordinateur signe | un VYRON et un serveur d'un autre âge | [Le serveur](../platform/server.md#les-chemins) |
+| `team-place` | 1.0 | `team.json` et le dossier `team/` : le serveur rejoint, les projets partagés, et ce qui a été réuni en dernier | VYRON | [Travailler à plusieurs](../platform/collaboration.md#avec-un-serveur) |
 | `server-base` | 1.0 | `server.db`, ce que le serveur garde : une base SQLite | le serveur | [Le serveur](../platform/server.md) |
 | `server-settings` | 1.0 | `server.toml`, les réglages du serveur | qui s'en occupe | [Le serveur](../platform/server.md#le-mettre-en-route) |
 | `workflow-history` | 1.6 | `workflows/`, chaque enchaînement lancé : ses étapes, comment elles ont fini et leurs dernières lignes | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
@@ -174,3 +175,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `server-api` | 1.0 | 29/12/2026 | Première version (P6-01) |
 | `server-base` | 1.0 | 29/12/2026 | Première version (P6-01) |
 | `server-settings` | 1.0 | 29/12/2026 | Première version (P6-01) |
+| `team-place` | 1.0 | 29/12/2026 | Première version (P5-04, P5-07) |

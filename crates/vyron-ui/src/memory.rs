@@ -269,6 +269,55 @@ impl Workbench {
         });
     }
 
+    /// How many times the memory changed; none when it cannot be read, or
+    /// when its file is only online.
+    pub(crate) fn memory_turn(&self) -> Option<u64> {
+        let state = &self.understand.memory;
+        let root = state.root.as_deref().filter(|_| state.error.is_none())?;
+        let file = memory::path(root);
+        let away = self.away().is_some_and(|away| away.contains(&file));
+        (!away).then_some(state.generation)
+    }
+
+    /// The memory, as its file has it.
+    pub(crate) fn memory_text(&self) -> Option<String> {
+        self.memory_turn()?;
+        self.understand.memory.memory.text().ok()
+    }
+
+    /// Puts what came from the others with what the person wrote since `read`.
+    pub(crate) fn memory_take(&mut self, read: &str, now: &str) -> bool {
+        let (Ok(read), Ok(now)) = (Memory::parse(read), Memory::parse(now)) else {
+            return false;
+        };
+        let Some(root) = self.understand.memory.root.clone() else {
+            return false;
+        };
+        if self.memory_turn().is_none() {
+            return false;
+        }
+        let state = &mut self.understand.memory;
+        let mut all = state.memory.put_on(&read, now);
+        all.check(&root);
+        if all != state.memory {
+            state.memory = all;
+            if !self.memory_write() {
+                return false;
+            }
+            self.memory_news(&root);
+        }
+        true
+    }
+
+    /// Writes what the person just said: it is not news for them.
+    fn memory_said(&mut self) -> bool {
+        let written = self.memory_write();
+        if written && self.understand.memory.news.is_empty() {
+            self.memory_is_read();
+        }
+        written
+    }
+
     /// Writes the memory; the pins of the documents are put again. False when
     /// Git brought a file that is not to be written over: what is in memory is
     /// gone then, and the window says why.
@@ -309,11 +358,6 @@ impl Workbench {
         let Err(e) = saved else {
             state.read = state.memory.clone();
             state.stamp = stamp(&root);
-            // What the person writes is not news for them.
-            let news = state.news.clone();
-            if news.is_empty() {
-                self.memory_is_read();
-            }
             return Ok(told);
         };
         // The band says it for one of a newer VYRON.
@@ -579,7 +623,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 if let Some(e) = m.get_mut(id) {
                     e.replies.push(reply);
                 }
-                if wb.memory_write() {
+                if wb.memory_said() {
                     wb.understand.memory.answer = None;
                 }
             }
@@ -592,7 +636,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 if let Some(e) = wb.understand.memory.memory.get_mut(id) {
                     e.settled = by;
                 }
-                wb.memory_write();
+                wb.memory_said();
             }
             Ask::Save(form) => {
                 let author = wb.memory_author();
@@ -627,12 +671,12 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     wb.understand.memory.lost.remove(&id);
                 }
                 // What was typed does not go with a file that cannot be read.
-                let written = wb.memory_write();
+                let written = wb.memory_said();
                 wb.understand.memory.form = (!written).then_some(typed);
             }
             Ask::Delete(id) => {
                 wb.understand.memory.memory.remove(id);
-                wb.memory_write();
+                wb.memory_said();
             }
             Ask::Goto(file, line) => {
                 let root = wb.understand.memory.root.clone().unwrap_or_default();

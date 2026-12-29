@@ -50,6 +50,8 @@ pub struct Fake {
     pub vault: Option<Arc<vyron_settings::MemoryVault>>,
     /// The server the project is on.
     pub server: Option<Server>,
+    /// The notes of the project: how many times they changed, and them.
+    pub notes: Option<(u64, String)>,
     /// The servers whose account it asked for.
     pub connected: Vec<String>,
     /// What is known of the project; when it is none, it is looked for at
@@ -211,6 +213,25 @@ impl Host for Fake {
     }
     fn connect_account(&mut self, server: &Server) {
         self.connected.push(server.address.web());
+    }
+    fn team_keys(&self) -> vyron_settings::Drawer {
+        let none = Path::new("no/such/keys.toml");
+        let keys = match &self.vault {
+            Some(vault) => vyron_settings::Keys::open(none, vault.clone()),
+            None => vyron_settings::Keys::default(),
+        };
+        keys.drawer("team")
+    }
+    fn notes_changed(&self) -> Option<u64> {
+        self.notes.as_ref().map(|notes| notes.0)
+    }
+    fn notes(&self) -> Option<String> {
+        self.notes.as_ref().map(|notes| notes.1.clone())
+    }
+    fn take_notes(&mut self, _read: &str, now: &str) -> bool {
+        let turn = self.notes.as_ref().map_or(0, |notes| notes.0);
+        self.notes = Some((turn + 1, now.to_owned()));
+        true
     }
     fn workflow_keys(&self) -> vyron_settings::Drawer {
         let none = Path::new("no/such/keys.toml");

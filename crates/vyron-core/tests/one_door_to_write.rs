@@ -453,6 +453,12 @@ const KNOWN: &[Known] = &[
         why: "lists kept in the folder of VYRON",
     },
     Known {
+        file: "vyron-tools/src/team.rs",
+        functions: &["is_done"],
+        settled: true,
+        why: "the place of the person on the server of their team, in the folder of VYRON",
+    },
+    Known {
         file: "vyron-tools/src/measured.rs",
         functions: &["brought"],
         settled: true,

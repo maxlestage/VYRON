@@ -10,6 +10,8 @@
 //! - give back a status of error as a response, for the caller to read;
 //! - wait for as long as their use needs, chosen from a few kinds.
 
+pub mod line;
+
 use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
 use std::time::Duration;
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};

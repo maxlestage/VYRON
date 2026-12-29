@@ -271,6 +271,9 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                     }
                 }
                 if room(ui, later) > 16.0 {
+                    others(wb, ui, t, colors, room(ui, later));
+                }
+                if room(ui, later) > 16.0 {
                     container(wb, ui, t, colors, room(ui, later));
                 }
                 // Its programs are not those one steps through.
@@ -408,6 +411,22 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
     }
     if let Some(l) = asked.chosen_locale {
         wb.change_settings(|s| s.appearance.locale = Some(l));
+    }
+}
+
+/// Who else is on the project now, when it is shared: a click shows them.
+fn others(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette, room: f32) {
+    let names: Vec<&str> = wb.understand.team.others().map(|one| &*one.name).collect();
+    let first = match names[..] {
+        [] => return,
+        [one] => one.to_owned(),
+        [one, ..] => format!("{one} +{}", names.len() - 1),
+    };
+    let help = format!("{}\n{}", fill(t.eq_here, &[&names.len()]), names.join(", "));
+    let icon = icons::PEOPLE;
+    let r = fitted(ui, room, icon, &format!("{icon}  {first}"), colors.success);
+    if r.on_hover_text(help).clicked() {
+        wb.queue.push(CommandId::ShowTeam);
     }
 }
 

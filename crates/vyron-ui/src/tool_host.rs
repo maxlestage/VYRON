@@ -245,6 +245,22 @@ impl Host for Workbench {
         self.online_connect_server(server);
     }
 
+    fn team_keys(&self) -> vyron_settings::Drawer {
+        self.config.keys.drawer("team")
+    }
+
+    fn notes_changed(&self) -> Option<u64> {
+        self.memory_turn()
+    }
+
+    fn notes(&self) -> Option<String> {
+        self.memory_text()
+    }
+
+    fn take_notes(&mut self, read: &str, now: &str) -> bool {
+        self.memory_take(read, now)
+    }
+
     fn workflow_keys(&self) -> vyron_settings::Drawer {
         self.config.keys.drawer("workflow")
     }
