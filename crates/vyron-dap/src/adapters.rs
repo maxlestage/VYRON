@@ -199,6 +199,8 @@ pub enum Problem {
     /// Another program is debugged on the port where Node would let the one
     /// asked for be.
     PortTaken(u16),
+    /// The program to attach to no longer runs.
+    Over,
     /// Something else went wrong, in a sentence.
     Other(String),
     /// The session was stopped while it got ready: the build was stopped.

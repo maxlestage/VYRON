@@ -538,6 +538,7 @@ pub fn problem_text(t: &Strings, problem: &Problem) -> String {
         Problem::OldNode { has, needs } => fill(t.dbg_node_old, &[has, needs]),
         Problem::NodeNeeds { tool, install } => fill(t.dbg_node_needs, &[tool, install]),
         Problem::PortTaken(port) => fill(t.dbg_port_taken, &[port]),
+        Problem::Over => t.dbg_over.to_owned(),
         Problem::Other(e) => e.clone(),
         Problem::Cancelled => t.dbg_ended.to_owned(),
     }

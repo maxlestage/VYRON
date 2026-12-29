@@ -437,7 +437,7 @@ impl Workbench {
                             there: None,
                         }),
                         (None, Some(target)) => {
-                            attach::prepare(&target, top.as_deref(), w.stop_flag())
+                            crate::attach::prepare(&target, top.as_deref(), w.stop_flag())
                         }
                         (None, None) => {
                             let (top, stop) = (top.as_deref(), w.stop_flag());
@@ -807,15 +807,19 @@ impl Workbench {
                                 Pending::Launch | Pending::Initialize | Pending::Configured
                             ) {
                                 // What it lacks, in the words of VYRON.
+                                let over = self.attached_too_late();
                                 let lacks = (self.running.debug.run.as_ref())
                                     .and_then(Run::kind)
                                     .and_then(|kind| adapters::refusal(kind, &e));
+                                let lacks = if over { Some(Problem::Over) } else { lacks };
                                 let said = lacks.map_or_else(
                                     || format!("{command}: {e}"),
                                     |problem| problem_text(t, &problem),
                                 );
                                 self.running.debug.say(Voice::Problem, said);
-                                self.say_forbidden();
+                                if !over {
+                                    self.say_forbidden();
+                                }
                                 // Never held: it is not let go.
                                 if let Some(run) = self.running.debug.run.as_mut() {
                                     run.target = None;

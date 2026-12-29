@@ -7,9 +7,11 @@ use crate::palette::Mode;
 use crate::workbench::Workbench;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use vyron_core::i18n::fill;
 use vyron_core::process::Sides;
-use vyron_dap::attach::{Runner, Target};
+use vyron_dap::adapters::{Plan, Problem};
+use vyron_dap::attach::{self, Runner, Target};
 use vyron_panel::task::{Ended, Task};
 use vyron_tools::processes::Process;
 
@@ -147,6 +149,33 @@ fn file_name(path: &Path) -> String {
     name.to_string_lossy().into_owned()
 }
 
+/// Whether a program ended since it was listed. Asks its container when it
+/// is in one: not to be called while the person waits, then.
+fn is_over(target: &Target, root: Option<&Path>, stop: &AtomicBool) -> bool {
+    let (Some(sides), Some(root)) = (&target.there, root) else {
+        return !vyron_tools::processes::still_runs(target.pid, &target.program);
+    };
+    attach::running_there(sides, root, stop)
+        .is_ok_and(|all| all.iter().all(|(its, _)| its.pid != target.pid))
+}
+
+/// Gets ready to debug a program that runs, unless it ended since it was
+/// listed, or as it was reached.
+pub(crate) fn prepare(
+    target: &Target,
+    root: Option<&Path>,
+    stop: &AtomicBool,
+) -> Result<Plan, Problem> {
+    if is_over(target, root, stop) {
+        return Err(Problem::Over);
+    }
+    attach::prepare(target, root, stop).map_err(|problem| match problem {
+        Problem::Cancelled => problem,
+        _ if is_over(target, root, stop) => Problem::Over,
+        _ => problem,
+    })
+}
+
 impl Workbench {
     /// Lists the programs that run, to debug one.
     pub(crate) fn list_programs(&mut self) {
@@ -164,7 +193,7 @@ impl Workbench {
                 let here = vyron_tools::processes::running();
                 let mut all: Vec<_> = here.into_iter().filter_map(of_here).collect();
                 if let Some((sides, root)) = there.zip(root.as_deref()) {
-                    match vyron_dap::attach::running_there(&sides, root, w.stop_flag()) {
+                    match attach::running_there(&sides, root, w.stop_flag()) {
                         Ok(inside) => all.extend(inside),
                         Err(e) => tracing::warn!("the programs of the container: {e:?}"),
                     }
@@ -254,12 +283,27 @@ impl Workbench {
         }
     }
 
+    /// The program to attach to ended, on this computer: the debugger only
+    /// says that it could not.
+    pub(crate) fn attached_too_late(&self) -> bool {
+        let target = self
+            .running
+            .debug
+            .run
+            .as_ref()
+            .and_then(|run| run.target.as_ref());
+        target.is_some_and(|target| {
+            target.there.is_none()
+                && !vyron_tools::processes::still_runs(target.pid, &target.program)
+        })
+    }
+
     /// The system keeps a debugger from holding what it did not start: says
     /// how to let it.
     pub(crate) fn say_forbidden(&mut self) {
         let attached = |run: &Run| run.target.is_some();
         if self.running.debug.run.as_ref().is_some_and(attached)
-            && let Some(command) = vyron_dap::attach::forbidden()
+            && let Some(command) = attach::forbidden()
         {
             let said = fill(self.strings().dbg_forbidden, &[&command]);
             self.running.debug.say(Voice::Info, said);
@@ -270,6 +314,38 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_that_ended_is_not_reached() {
+        let sleeps = match cfg!(windows) {
+            true => ("ping", vec!["-n", "60", "127.0.0.1"]),
+            false => ("sleep", vec!["60"]),
+        };
+        let mut command = std::process::Command::new(sleeps.0);
+        command.args(sleeps.1).stdout(std::process::Stdio::null());
+        let mut child = vyron_core::process::no_window(&mut command)
+            .spawn()
+            .unwrap();
+        let running = vyron_tools::processes::running();
+        let its = running.into_iter().find(|p| p.pid == child.id()).unwrap();
+        let (target, _) = of_here(its).unwrap();
+        let go_on = AtomicBool::new(false);
+        assert!(!is_over(&target, None, &go_on));
+        child.kill().unwrap();
+        // Ended and not yet waited for, it is over too.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        if cfg!(target_os = "linux") {
+            assert!(is_over(&target, None, &go_on));
+        }
+        child.wait().unwrap();
+        assert_eq!(prepare(&target, None, &go_on), Err(Problem::Over));
+        // Its number is now that of another.
+        let me = Target {
+            pid: std::process::id(),
+            ..target
+        };
+        assert!(is_over(&me, None, &go_on));
+    }
 
     #[test]
     fn a_command_is_shown_on_a_line_without_its_secrets() {

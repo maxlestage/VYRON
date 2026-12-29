@@ -243,6 +243,12 @@ const KNOWN: &[Known] = &[
         why: "builds what is debugged: `start_debugging_file` asks",
     },
     Known {
+        file: "vyron-ui/src/attach.rs",
+        functions: &["prepare", "is_over"],
+        settled: false,
+        why: "looks whether a program that runs still does, then reaches it: `debug_running` asks",
+    },
+    Known {
         file: "vyron-dap/src/attach.rs",
         functions: &["prepare", "prepare_there", "python"],
         settled: false,

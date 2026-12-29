@@ -715,9 +715,48 @@ fn a_program_held_goes_on_and_is_let_go() {
     }
 }
 
+/// Chosen in the list once it was over, a program is said to be: what the
+/// debugger then refuses has nothing to do with the rights of the person.
+fn a_program_that_ended_since_it_was_listed_is_told() {
+    for ends in [true, false] {
+        let (dir, mut h) = project_of(Kind::Gdb, "refuse-alone", Duration::from_secs(20));
+        let file = std::env::current_exe().unwrap();
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        let mut program = std::process::Command::new(&file)
+            .arg(fake::RUNNING)
+            .spawn()
+            .unwrap();
+        h.state_mut().run(CommandId::AttachDebugger);
+        until(&mut h, "the program in the list", |h| shows(h, &name));
+        h.event(Event::Text(program.id().to_string()));
+        settle(&mut h, 100);
+        if ends {
+            program.kill().unwrap();
+            program.wait().unwrap();
+        }
+        h.key_press(Key::Enter);
+        until(&mut h, "the end of the session", |h| {
+            shows(h, "Debugging session ended.")
+        });
+        assert_eq!(shows(&h, "This program is over."), ends);
+        assert_eq!(shows(&h, "the breakpoints could not be read"), !ends);
+        if ends {
+            assert!(!shows(&h, "ptrace_scope"));
+        }
+        let _ = program.kill();
+        let _ = program.wait();
+        drop(h);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 26] = [
+    let tests: [(&str, fn()); 27] = [
+        (
+            "a_program_that_ended_since_it_was_listed_is_told",
+            a_program_that_ended_since_it_was_listed_is_told,
+        ),
         (
             "a_program_held_goes_on_and_is_let_go",
             a_program_held_goes_on_and_is_let_go,

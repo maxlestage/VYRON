@@ -71,6 +71,24 @@ pub(crate) fn processes() -> (HashMap<u32, Process>, HashMap<u32, u32>) {
     (all, parents)
 }
 
+/// Whether a program found before, by its id and its file, still runs.
+pub fn still_runs(pid: u32, program: &Path) -> bool {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
+    let Ok(mut sys) = System::new() else {
+        return true;
+    };
+    let pid = Pid::from_u32(pid);
+    let kind = ProcessRefreshKind::nothing().with_exe(UpdateKind::Always);
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, kind);
+    let ended = [ProcessStatus::Zombie, ProcessStatus::Dead];
+    sys.process(pid).is_some_and(|p| {
+        // Its id may be given again. The file of one that runs may be gone:
+        // it was built again since.
+        let another = p.exe().is_some_and(|its| its != program && its.is_file());
+        !ended.contains(&p.status()) && !another
+    })
+}
+
 /// Whether `pid` descends from `ancestor`.
 fn descends(pid: u32, ancestor: u32, parents: &HashMap<u32, u32>) -> bool {
     let mut at = pid;

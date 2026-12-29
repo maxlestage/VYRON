@@ -8799,6 +8799,8 @@ pub struct Strings {
     pub dbg_detached: &'static str,
     /// Another program is debugged on the port of Node.
     pub dbg_port_taken: &'static str,
+    /// The program to attach to ended before.
+    pub dbg_over: &'static str,
     /// The system keeps a debugger from holding a program: the command that
     /// lets it.
     pub dbg_forbidden: &'static str,
