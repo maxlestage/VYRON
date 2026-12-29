@@ -67,8 +67,12 @@ pub enum Unchecked {
     Skipped(usize),
     /// These tests ran at first, and are not there any more.
     TestsGone(Vec<String>),
-    /// The mission changed these files of tests: what proves it is its own.
+    /// The mission changed these files of tests, there before it: what
+    /// proves it is its own.
     TestsChanged(Vec<String>),
+    /// The mission made these files of tests: nobody else says that they try
+    /// the right thing.
+    TestsAdded(Vec<String>),
     /// Commands ran after the last tests: how many. They may have changed
     /// something.
     CommandsAfter(usize),
@@ -269,15 +273,8 @@ impl Verdict {
 
     /// The files of tests it made are its work, and nothing to warn of; those
     /// that were there before still are.
-    pub(crate) fn expects_new_tests(&mut self, changes: &[Change]) {
-        let made = |path: &String| changes.iter().any(|c| c.path == *path && c.made());
-        self.unchecked.retain_mut(|what| match what {
-            Unchecked::TestsChanged(files) => {
-                files.retain(|path| !made(path));
-                !files.is_empty()
-            }
-            _ => true,
-        });
+    pub(crate) fn expects_new_tests(&mut self) {
+        (self.unchecked).retain(|what| !matches!(what, Unchecked::TestsAdded(_)));
     }
 
     /// Whether there is something to say: not for a mere answer.
@@ -537,13 +534,18 @@ impl Witness {
         if !gone.is_empty() {
             out.push(Unchecked::TestsGone(gone));
         }
-        let tests = changes.iter().map(|c| &c.path);
-        let tests: Vec<_> = tests
-            .filter(|path| is_test_path(Path::new(path)))
-            .cloned()
-            .collect();
-        if !tests.is_empty() {
-            out.push(Unchecked::TestsChanged(tests));
+        let tests = |made: bool| -> Vec<String> {
+            let of_tests = |c: &&Change| c.made() == made && is_test_path(Path::new(&c.path));
+            (changes.iter().filter(of_tests))
+                .map(|c| c.path.clone())
+                .collect()
+        };
+        let (changed, added) = (tests(false), tests(true));
+        if !changed.is_empty() {
+            out.push(Unchecked::TestsChanged(changed));
+        }
+        if !added.is_empty() {
+            out.push(Unchecked::TestsAdded(added));
         }
         if self.after > 0 {
             out.push(Unchecked::CommandsAfter(self.after));

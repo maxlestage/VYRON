@@ -907,7 +907,8 @@ impl Workbench {
         let folder = self.online_folder(folder);
         let folder = self.ssh_folder(folder);
         let another = self.open_root().as_ref() != Some(&folder);
-        tracing::info!("opening the folder {}", folder.display());
+        let t = self.strings();
+        tracing::info!("{}", fill(t.log_opening, &[&readable(&folder)]));
         // While the window is still in it.
         self.say_left(Some(&folder));
         let online = self.online_enter(&folder);
@@ -924,7 +925,7 @@ impl Workbench {
         if remote {
             self.nvim_set_aside();
         } else if self.app.restricted {
-            tracing::info!("{} is not trusted: restricted mode", folder.display());
+            tracing::info!("{}", fill(t.log_restricted, &[&readable(&folder)]));
             self.refuse_folder(online.as_ref().unwrap_or(&folder));
             self.nvim_set_aside();
         } else {

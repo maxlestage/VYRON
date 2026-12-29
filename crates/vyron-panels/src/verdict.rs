@@ -114,6 +114,7 @@ fn unchecked(what: &Unchecked, t: &Strings) -> String {
         Unchecked::Skipped(n) => fill(t.vd_skipped, &[n]),
         Unchecked::TestsGone(tests) => fill(t.vd_tests_gone, &[&names(tests)]),
         Unchecked::TestsChanged(files) => fill(t.vd_tests_changed, &[&names(files)]),
+        Unchecked::TestsAdded(files) => fill(t.vd_tests_added, &[&names(files)]),
         Unchecked::CommandsAfter(n) => fill(t.vd_commands_after, &[n]),
         Unchecked::ByCommands(n) => fill(t.vd_by_commands, &[n]),
         Unchecked::NotRead(files) => fill(t.vd_not_read, &[&names(files)]),

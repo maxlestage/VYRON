@@ -130,6 +130,43 @@ fn markdown_is_written_with_its_bar() {
     assert!(h.query_by_label("Markdown: Bold").is_none());
 }
 
+/// On a narrow window, the tools go to the next line: none is over another,
+/// and none is out of sight.
+#[test]
+fn the_tools_of_markdown_stay_apart_on_a_narrow_window() {
+    let dir = temp("md-narrow");
+    std::fs::write(dir.join("notes.md"), "|a|bb|\n|-|-|\n|ccc|d|\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("notes.md"));
+    settle(&mut h);
+    let mut lines = Vec::new();
+    for wide in [1280.0, 900.0, 640.0] {
+        h.set_size(egui::vec2(wide, 700.0));
+        settle(&mut h);
+        let tools = [
+            "Markdown: Bold",
+            "Markdown: Table of Contents",
+            "Markdown: Sort Table by Column",
+            "Preview",
+        ];
+        let tools = tools.map(|name| h.get_by_label(name).rect());
+        for (i, a) in tools.iter().enumerate() {
+            assert!(a.right() <= wide, "{wide}: {tools:?}");
+            for b in &tools[i + 1..] {
+                assert!(
+                    !a.shrink(0.5).intersects(b.shrink(0.5)),
+                    "{wide}: {tools:?}"
+                );
+            }
+        }
+        lines.push(tools[3].top() > tools[0].bottom());
+    }
+    assert!(!lines[0]);
+    assert!(lines[2]);
+}
+
 #[test]
 fn pictures_go_into_markdown() {
     let dir = temp("md-pictures");

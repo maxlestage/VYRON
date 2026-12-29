@@ -166,7 +166,7 @@ fn read(file: PathBuf) -> Opened {
     }
     let held = match Held::lock(&file, Duration::ZERO) {
         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-            tracing::info!("the conversation of this project is in another window");
+            tracing::debug!("the conversation of this project is in another window");
             return Opened::Left;
         }
         held => held.ok(),

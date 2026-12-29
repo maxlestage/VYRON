@@ -400,7 +400,7 @@ impl Workbench {
             .map(|(id, _)| *id)
             .collect();
         for doc in late {
-            tracing::warn!("formatting before saving took too long: saved as it is");
+            tracing::warn!("{}", self.strings().log_format_late);
             self.lsp_save_formatted(doc);
         }
         ctx.request_repaint_after(std::time::Duration::from_millis(200));

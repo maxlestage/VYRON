@@ -235,7 +235,9 @@ impl Workbench {
             return;
         };
         let (how, seconds) = (over.how, over.seconds);
-        tracing::info!(target: "agent", "external agent checked: {how}, {seconds} s");
+        tracing::debug!(target: "agent", "external agent checked: {how}");
+        let said = fill(self.strings().log_agent_checked, &[&seconds]);
+        tracing::info!(target: "agent", "{said}");
         if let Some(again) = over.again {
             self.try_agent(again);
         }

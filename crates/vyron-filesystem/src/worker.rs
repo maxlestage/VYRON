@@ -239,7 +239,7 @@ fn handle(request: Request) -> Response {
             let mut changes = door.close();
             changes.document = Some(document);
             match &result {
-                Ok(()) => tracing::info!("saved {} ({} bytes)", path.display(), text.len()),
+                Ok(()) => tracing::debug!("saved {} ({} bytes)", path.display(), text.len()),
                 Err(e) => tracing::error!("could not save {}: {e}", path.display()),
             }
             Response::Saved {

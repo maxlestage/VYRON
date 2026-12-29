@@ -705,7 +705,7 @@ impl Workspace {
         let mut verdict = crate::verdict::of(&self.root, at, changes, &self.seen);
         verdict.given = self.given_back(changes, said, cancel);
         if let Some(Given::Tests(_)) = verdict.given {
-            verdict.expects_new_tests(changes);
+            verdict.expects_new_tests();
         }
         if let Some(Given::Documents(_) | Given::Release(_)) = verdict.given {
             // No test says anything of them, written or not.

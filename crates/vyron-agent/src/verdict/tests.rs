@@ -119,10 +119,14 @@ fn what_the_tests_leave_aside_is_said() {
     let changes = [
         change("cart.py", "1", "2"),
         change("tests/test_cart.py", "1", "2"),
+        Change {
+            before: None,
+            ..change("tests/test_price.py", "", "2")
+        },
     ];
     let copy = told(&seen, &changes);
     assert_eq!(copy.proof, Proof::Passed);
-    let [again, skipped, gone, changed, after] = &copy.unchecked[..] else {
+    let [again, skipped, gone, changed, added, after] = &copy.unchecked[..] else {
         panic!("{:?}", copy.unchecked);
     };
     assert_eq!(*again, Unchecked::NotAgain(vec!["pytest other".into()]));
@@ -130,6 +134,9 @@ fn what_the_tests_leave_aside_is_said() {
     assert_eq!(*gone, Unchecked::TestsGone(vec!["hides".into()]));
     let tests = vec!["tests/test_cart.py".to_owned()];
     assert_eq!(*changed, Unchecked::TestsChanged(tests));
+    // One that it only added weakens none of those that were there.
+    let tests = vec!["tests/test_price.py".to_owned()];
+    assert_eq!(*added, Unchecked::TestsAdded(tests));
     assert_eq!(*after, Unchecked::CommandsAfter(1));
     // In the project, what a command changed is not in the list.
     let here = of(Path::new(PLACE), Where::Project, &changes, &seen);

@@ -653,7 +653,7 @@ pub fn load_fonts(families: &[String]) -> Vec<UserFont> {
             .entry((family.to_owned(), face))
             .or_insert_with(|| {
                 let path = pick_font(family, face, installed_fonts())?;
-                tracing::info!("font {family} {face:?}: {}", path.display());
+                tracing::debug!("font {family} {face:?}: {}", path.display());
                 std::fs::read(path).ok()
             })
             .clone()

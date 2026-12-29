@@ -7447,8 +7447,10 @@ pub struct Strings {
     pub vd_skipped: &'static str,
     /// Tests that ran at first and are not there any more.
     pub vd_tests_gone: &'static str,
-    /// The agent changed these files of tests.
+    /// The agent changed these files of tests, there before it.
     pub vd_tests_changed: &'static str,
+    /// The agent made these files of tests.
+    pub vd_tests_added: &'static str,
     /// Commands ran after the last tests; how many.
     pub vd_commands_after: &'static str,
     /// Commands ran in the project; how many.
@@ -8470,7 +8472,31 @@ pub struct Strings {
     /// What the errors of the system and of the network mean, in the order
     /// of `KNOWN` in `plain.rs`: after a colon, so without a capital nor a
     /// full stop.
-    pub causes: [&'static str; 34],
+    pub causes: [&'static str; 36],
+    /// Output panel: a folder opens.
+    pub log_opening: &'static str,
+    /// Output panel: the folder opened is not trusted.
+    pub log_restricted: &'static str,
+    /// Output panel: no language server is installed for a language.
+    pub log_no_server: &'static str,
+    /// Output panel: a language server, in a folder.
+    pub log_server_started: &'static str,
+    /// Output panel: a language server.
+    pub log_server_ready: &'static str,
+    /// Output panel: a language server, and why.
+    pub log_server_stopped: &'static str,
+    /// Output panel: a file saved without waiting for its formatting.
+    pub log_format_late: &'static str,
+    /// Output panel: an external agent works.
+    pub log_agent_started: &'static str,
+    /// Output panel: an external agent ended: the seconds, the files changed.
+    pub log_agent_ended: &'static str,
+    /// Output panel: an external agent was tried, in so many seconds.
+    pub log_agent_checked: &'static str,
+    /// Output panel: a version of VYRON.
+    pub log_available: &'static str,
+    /// Output panel: no version is newer.
+    pub log_up_to_date: &'static str,
     /// A request asked from a file that holds none.
     pub hc_not_http: &'static str,
     /// The part of Rust a project needs is not installed: its server, its

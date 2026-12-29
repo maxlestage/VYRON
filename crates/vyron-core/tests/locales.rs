@@ -4,6 +4,8 @@
 
 #[path = "../build/locales.rs"]
 mod locales;
+#[allow(dead_code)]
+mod reading;
 
 use locales::{Shape, fields, locale};
 
@@ -191,5 +193,65 @@ fn a_word_counted_somewhere_has_its_forms_everywhere() {
             .map(|(key, (word, _))| format!("{key}: {word}"))
             .collect();
         assert!(plain.is_empty(), "{tag}: write their forms: {plain:#?}");
+    }
+}
+
+/// The words written in English in what the Output panel shows on a normal
+/// day: the text of `tracing::info!`, without its values and its target.
+fn told_in_english(source: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let source = source.split("\n#[cfg(test)]\nmod ").next().unwrap();
+    for told in source.split("tracing::info!(").skip(1) {
+        let told = told.trim_start();
+        let told = match told.strip_prefix("target:") {
+            Some(rest) => rest
+                .split_once(',')
+                .map_or("", |(_, rest)| rest)
+                .trim_start(),
+            None => told,
+        };
+        let text = told.strip_prefix('"').and_then(|t| t.split('"').next());
+        let mut depth = 0;
+        let said: String = (text.unwrap_or_default().chars())
+            .filter(|c| {
+                depth += i32::from(*c == '{');
+                let kept = depth == 0;
+                depth -= i32::from(*c == '}');
+                kept
+            })
+            .collect();
+        // The name of a program before what it says is no sentence.
+        if said.split_whitespace().filter(|w| w.len() > 1).count() > 1 {
+            found.push(text.unwrap_or_default().to_owned());
+        }
+    }
+    found
+}
+
+/// What happens every day is told in the language of the interface; the
+/// details for developers go to the file of the log, with `debug!`.
+#[test]
+fn the_output_panel_speaks_the_language_of_the_interface() {
+    let english: Vec<String> = (reading::sources().iter())
+        .flat_map(|(file, source)| {
+            let told = told_in_english(source);
+            told.into_iter().map(move |text| format!("{file}: {text}"))
+        })
+        .collect();
+    assert!(english.is_empty(), "{english:#?}");
+    for (source, count) in [
+        ("tracing::info!(\"opening the folder {}\", folder);", 1),
+        (
+            "tracing::info!(target: \"updates\", \"VYRON is up to date\");",
+            1,
+        ),
+        (
+            "tracing::info!(\"{}\", fill(t.log_opening, &[&folder]));",
+            0,
+        ),
+        ("tracing::info!(\"neovim: {}\", program);", 0),
+        ("tracing::debug!(\"opening the folder\");", 0),
+    ] {
+        assert_eq!(told_in_english(source).len(), count, "{source}");
     }
 }

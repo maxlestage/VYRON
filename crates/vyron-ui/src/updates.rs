@@ -267,7 +267,8 @@ impl Workbench {
         self.app.updates.news = None;
         match news {
             News::Found(Ok(Some(update))) => {
-                tracing::info!(target: "updates", "VYRON {} is available", update.version);
+                let said = fill(t.log_available, &[&update.version]);
+                tracing::info!(target: "updates", "{said}");
                 if !self.app.updates.asked {
                     self.say(
                         Level::Info,
@@ -277,7 +278,7 @@ impl Workbench {
                 self.app.updates.status = Status::Available(Box::new(update));
             }
             News::Found(Ok(None)) => {
-                tracing::info!(target: "updates", "VYRON is up to date");
+                tracing::info!(target: "updates", "{}", t.log_up_to_date);
                 self.app.updates.status = Status::UpToDate;
             }
             News::Found(Err(e)) => {

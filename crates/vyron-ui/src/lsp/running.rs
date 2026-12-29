@@ -30,7 +30,8 @@ impl Workbench {
         };
         let Some((spec, program, place)) = found else {
             if self.language.lsp.told.insert(language) {
-                tracing::info!("no language server for {}", language.name());
+                let t = self.strings();
+                tracing::info!("{}", fill(t.log_no_server, &[&language.name()]));
             }
             return None;
         };
@@ -59,6 +60,7 @@ impl Workbench {
         let s = match found {
             Some(s) => s,
             None => {
+                let t = self.strings();
                 let locale = locale(self);
                 let mut server = Server {
                     spec,
@@ -78,7 +80,11 @@ impl Workbench {
                         server.init =
                             client.request("initialize", proto::initialize(&root, locale));
                         server.client = Some(client);
-                        tracing::info!("{} started in {}", spec.name, root.display());
+                        let said = &[
+                            &spec.name as &dyn std::fmt::Display,
+                            &vyron_core::paths::readable(&root),
+                        ];
+                        tracing::info!("{}", fill(t.log_server_started, said));
                     }
                     Err(e) => server.state = ServerState::Failed(e.to_string()),
                 }
@@ -275,6 +281,7 @@ impl Workbench {
     pub(super) fn lsp_handle(&mut self, s: usize, message: Incoming, ctx: &egui::Context) {
         match message {
             Incoming::Response { id, result } => {
+                let t = self.strings();
                 let server = &mut self.language.lsp.servers[s];
                 if id == server.init {
                     match result {
@@ -285,7 +292,7 @@ impl Workbench {
                             if let Some(c) = &server.client {
                                 c.notify("initialized", json!({}));
                             }
-                            tracing::info!("{} is ready", server.spec.name);
+                            tracing::info!("{}", fill(t.log_server_ready, &[&server.spec.name]));
                             if servers::for_language(Language::Shell)
                                 .iter()
                                 .any(|spec| spec.name == server.spec.name)
@@ -513,9 +520,10 @@ impl Workbench {
         let now = std::time::Instant::now();
         let locale = locale(self);
         let waker = self.waker_after();
+        let t = self.strings();
         let server = &mut self.language.lsp.servers[s];
         let name = server.spec.name;
-        tracing::warn!("{name} stopped: {why}");
+        tracing::warn!("{}", fill(t.log_server_stopped, &[&name, &why]));
         server.client = None;
         server.progress.clear();
         server.open.clear();

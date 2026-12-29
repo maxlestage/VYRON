@@ -269,7 +269,9 @@ fn the_new_tests_are_counted_by_the_editor() {
         told.any(|update| match update {
             Update::Verdict(verdict) => {
                 let mut left = verdict.unchecked.iter();
-                left.any(|what| matches!(what, Unchecked::TestsChanged(_)))
+                left.any(|what| {
+                    matches!(what, Unchecked::TestsChanged(_) | Unchecked::TestsAdded(_))
+                })
             }
             _ => false,
         })

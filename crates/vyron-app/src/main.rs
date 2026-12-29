@@ -89,7 +89,7 @@ fn wall() -> Option<std::path::PathBuf> {
         // The one an update puts there knows how to do it as well.
         Ok(()) => std::env::current_exe().ok(),
         Err(lack) => {
-            tracing::info!("no wall around the commands of the agent here: {lack:?}");
+            tracing::debug!("no wall around the commands of the agent here: {lack:?}");
             None
         }
     }

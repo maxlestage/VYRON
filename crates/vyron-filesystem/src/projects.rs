@@ -605,7 +605,7 @@ impl Register {
             },
         };
         if let Which::Moved(_) = which {
-            tracing::info!("the project {id} is now in {}", folder.display());
+            tracing::debug!("the project {id} is now in {}", folder.display());
         }
         let git = asked.git.filter(|_| asked.online.is_none());
         let last = projects.of(id).and_then(Record::last);

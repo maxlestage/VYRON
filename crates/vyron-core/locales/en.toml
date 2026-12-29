@@ -4186,6 +4186,7 @@ vd_not_again = "Tests not run again after the last change: {}"
 vd_skipped = "Tests skipped: {}"
 vd_tests_gone = "Tests gone along the way: {}"
 vd_tests_changed = "The agent changed the tests themselves: {}"
+vd_tests_added = "Tests written by the agent, for you to read: {}"
 vd_commands_after = "Commands run after the last tests: {}"
 vd_by_commands = "Commands run in the project: {}. What they changed there is not in the list."
 vd_not_read = "Secrets not looked for in: {}"
@@ -4823,7 +4824,21 @@ causes = [
     "its encoding cannot write this text",
     "it is read-only in VYRON",
     "it changed in the meantime",
+    "Docker no longer answers",
+    "the container did not start",
 ]
+log_opening = "Opening the folder {}"
+log_restricted = "{} is not trusted: restricted mode"
+log_no_server = "No language server for {}"
+log_server_started = "{} started in {}"
+log_server_ready = "{} is ready"
+log_server_stopped = "{} stopped: {}"
+log_format_late = "Formatting before saving took too long: the file is saved as it is"
+log_agent_started = "External agent started"
+log_agent_ended = "External agent ended: {} s, {} file{|s}"
+log_agent_checked = "External agent tried: {} s"
+log_available = "VYRON {} is available"
+log_up_to_date = "VYRON is up to date"
 hc_not_http = "This file holds no HTTP request. Open a .http or .rest file, or choose the language HTTP for this one (at the bottom right)."
 lsp_missing_component = "{} is not installed for the version of Rust of this project ({})."
 lsp_missing_component_help = "The project asks for its own version of Rust (rust-toolchain.toml), and each version has its own tools. VYRON can add the missing one."

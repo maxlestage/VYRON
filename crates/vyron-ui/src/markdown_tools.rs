@@ -217,7 +217,9 @@ pub(crate) fn toolbar(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pal
         .inner_margin(Margin::symmetric(12, 3))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
+            // On the next line when there is no room left, never one over
+            // the other.
+            ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let mut b = |ui: &mut Ui, text: RichText, c: CommandId| {
                     let r = ui
@@ -277,11 +279,19 @@ pub(crate) fn toolbar(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pal
                     );
                     b(ui, m("\u{21C5}"), CommandId::MarkdownTableSortByColumn);
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add(egui::Button::new(RichText::new(t.md_preview).size(12.0)).frame(false))
-                        .clicked()
-                    {
+                let preview = RichText::new(t.md_preview).size(12.0);
+                let preview = egui::Button::new(preview).frame(false);
+                let font = egui::FontId::proportional(12.0);
+                let text = t.md_preview.to_owned();
+                let wide = (ui.painter()).layout_no_wrap(text, font, colors.text);
+                let around = 2.0 * ui.spacing().button_padding.x;
+                if ui.available_size_before_wrap().x < wide.size().x + around {
+                    ui.end_row();
+                }
+                let line = egui::vec2(ui.available_size_before_wrap().x, 22.0);
+                let right = egui::Layout::right_to_left(egui::Align::Center);
+                ui.allocate_ui_with_layout(line, right, |ui| {
+                    if ui.add(preview).clicked() {
                         chosen = Some(CommandId::MarkdownPreview);
                     }
                 });

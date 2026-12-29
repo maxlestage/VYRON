@@ -604,7 +604,7 @@ impl Workbench {
             let send = |update| w.send(News::of(update, &root, kept));
             vyron_agent::external::run(&task, w.stop_flag(), &held, &given, send);
         });
-        tracing::info!(target: "agent", "external agent started");
+        tracing::info!(target: "agent", "{}", self.strings().log_agent_started);
         let scribe = self.ai_scribe(Some(&request.root), Who::External(name.clone()));
         ai_journal::given(&scribe, &request.question, &name);
         noted::sent_to(&scribe, &sent, "");
@@ -707,6 +707,7 @@ impl Workbench {
 
     /// Takes what the thread of the agent sent.
     fn external_news(&mut self) {
+        let t = self.strings();
         let free = self.ai.assistant.free.clone();
         let Some(place) = self.ai.assistant.turns.len().checked_sub(1) else {
             return;
@@ -746,7 +747,8 @@ impl Workbench {
                 Ending::Lost => "lost",
             };
             let files = end.files.len();
-            tracing::info!(target: "agent", "external agent ended: {how}, {seconds} s, {files} files");
+            tracing::debug!(target: "agent", "external agent ended: {how}");
+            tracing::info!(target: "agent", "{}", fill(t.log_agent_ended, &[&seconds, &files]));
             let refused = matches!(end.outcome, Ending::Told(Outcome::NotWanted));
             again = (run.again_with.take())
                 .filter(|_| refused)
