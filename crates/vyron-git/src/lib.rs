@@ -834,6 +834,33 @@ impl Repo {
         run(c).map(|_| true)
     }
 
+    /// The three versions of a file that a merge left in conflict: what both
+    /// had, what is here, and what comes. None for one that is not there.
+    pub fn sides(&self, path: &Path) -> Option<[Option<Vec<u8>>; 3]> {
+        let rel = slash(&self.relative(path)?);
+        Some([":1", ":2", ":3"].map(|stage| self.bytes_at(stage, &rel)))
+    }
+
+    /// Solves the conflict of a file with this content: it is staged, and Git
+    /// writes it.
+    pub fn solve(&self, path: &Path, content: &[u8]) -> Result<(), GitError> {
+        let rel = self
+            .relative(path)
+            .map(|rel| slash(&rel))
+            .ok_or_else(|| GitError::Failed(path.display().to_string()))?;
+        let mut c = self.command();
+        c.args(["hash-object", "-w", "--stdin", "--no-filters"]);
+        let out = run_with_input(c, content)?;
+        let hash = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        let mut c = self.command();
+        let entry = format!("100644,{hash},{rel}");
+        c.args(["update-index", "--add", "--cacheinfo", &entry]);
+        run(c)?;
+        let mut c = self.command();
+        c.args(["checkout-index", "-f", "--", &rel]);
+        run(c).map(|_| ())
+    }
+
     /// Takes files out of the next commit; their changes stay in the files.
     pub fn unstage(&self, paths: &[PathBuf], unborn: bool) -> Result<(), GitError> {
         if unborn {

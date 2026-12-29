@@ -429,7 +429,7 @@ fn project_memory() -> Memory {
         pin,
         author: "Nora Petit".into(),
         time: AT,
-        rest: Default::default(),
+        ..Entry::default()
     };
     let mut memory = Memory::default();
     memory.entries = vec![

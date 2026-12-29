@@ -49,7 +49,7 @@ Le travail à plusieurs en direct est la phase 5 : il n'existe pas encore. Les l
 
 | Point | Ce qui doit être vrai | Tests | Ce qui manque |
 |---|---|---|---|
-| Q-15 | Un conflit se voit et se règle, sans rien perdre | `vyron-ui::a_conflict_is_opened_solved_with_the_bar_and_published` `vyron-git::a_taking_in_cut_at_any_step_can_be_taken_back` | À plusieurs en direct : phase 5 |
+| Q-15 | Un conflit se voit et se règle, sans rien perdre | `vyron-ui::a_conflict_is_opened_solved_with_the_bar_and_published` `vyron-git::a_taking_in_cut_at_any_step_can_be_taken_back` `vyron-understand::two_branches_that_wrote_apart_lose_nothing` `vyron-ui::a_merge_keeps_the_notes_of_both_branches` | À plusieurs en direct : phase 5 |
 | Q-16 | Sans réseau, on continue ; au retour, ce qui attendait part | `vyron-ui::what_is_saved_without_a_connection_leaves_once_it_is_back` `vyron-ui::a_copy_opens_without_a_connection` `vyron-ui::git_there_comes_back_with_the_connection` | |
 | Q-17 | Un accès retiré se dit, et n'est pas réessayé en silence | `vyron-ui::an_expired_token_is_given_again` `vyron-ui::a_token_that_is_refused_is_not_kept` | Retirer une personne d'une équipe : phase 5 |
 | Q-18 | Deux fenêtres à la fois ne s'effacent rien | `vyron-settings::two_windows_do_not_erase_each_other` `vyron-journal::several_windows_write_in_one_chain` `vyron-artifacts::two_windows_that_keep_at_once_lose_nothing` | |

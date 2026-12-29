@@ -128,6 +128,12 @@ pub struct State {
     /// Read and written as the Git fields are.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub release_folders: BTreeSet<String>,
+    /// What was already read of the memory of each project, by its root: the
+    /// numbers of its entries and of their replies. A project that is not
+    /// here was never opened: all it holds counts as read. Read and written
+    /// as the Git fields are.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub notes_read: BTreeMap<String, Vec<u64>>,
     /// The external agents the person agreed to start, by name, with the
     /// [mark](crate::ExternalAgent::mark) of what they agreed to.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -593,6 +599,7 @@ impl State {
         self.agent_folders = from.agent_folders;
         self.commands_there = from.commands_there;
         self.release_folders = from.release_folders;
+        self.notes_read = from.notes_read;
     }
 
     /// The folders of a project whose files a mission may change; none when
@@ -600,6 +607,20 @@ impl State {
     pub fn agent_folders(&self, project: &Path) -> &[String] {
         let folders = self.agent_folders.get(&*project.to_string_lossy());
         folders.map_or(&[], Vec::as_slice)
+    }
+
+    /// What was read of the memory of a project; none when it was never
+    /// opened.
+    pub fn notes_read(&self, project: &Path) -> Option<&[u64]> {
+        let read = self.notes_read.get(&*project.to_string_lossy())?;
+        Some(read)
+    }
+
+    /// Keeps what was read of the memory of a project. For
+    /// [`State::change_git`].
+    pub fn read_notes(&mut self, project: &Path, ids: Vec<u64>) {
+        let project = project.to_string_lossy().into_owned();
+        self.notes_read.insert(project, ids);
     }
 
     /// Whether a project is built in Release.
@@ -778,6 +799,7 @@ impl State {
             trusted.retain(|f| is_out(f));
         }
         self.agent_folders.retain(|f, _| is_out(Path::new(f)));
+        self.notes_read.retain(|f, _| is_out(Path::new(f)));
     }
 
     /// Keeps the tabs of a folder, in place of those kept before.

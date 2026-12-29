@@ -1,7 +1,8 @@
 //! Project Memory: the notes, decisions and warnings of the team, kept in
 //! `.vyron/memory.json` (`vyron-understand`). Its window, and the pins shown
 //! at the end of their lines in the editor, which follow the code as it
-//! changes.
+//! changes. People answer an entry and settle it there; what the others wrote
+//! since is said, and what a merge of Git leaves in two is put together.
 
 pub use vyron_editor_view::memory::{DocPins, PinMark, kind_color, kind_icon};
 
@@ -19,7 +20,8 @@ use vyron_core::folded;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_filesystem::{By, Changes, Door};
-use vyron_understand::memory::{self, Entry, FILE, Kind, Memory, Pin};
+use vyron_git::{Change, GitError, Repo, Status};
+use vyron_understand::memory::{self, Entry, FILE, Kind, Memory, Pin, Reply, Settled};
 
 fn kind_name(kind: Kind, t: &Strings) -> &'static str {
     match kind {
@@ -80,6 +82,24 @@ pub struct MemoryState {
     scroll: bool,
     /// The entry about to be deleted, once more clicked.
     sure: Option<u64>,
+    /// The entries settled are shown, in place of the others.
+    pub settled: bool,
+    /// The entry being answered, and what is typed.
+    pub answer: Option<Answer>,
+    /// What the others wrote, that the person has not read yet.
+    pub news: HashSet<u64>,
+    /// The file as it was when its two sides were last put together.
+    joined: Option<SystemTime>,
+}
+
+/// A reply being written.
+#[derive(Debug, Clone, Default)]
+pub struct Answer {
+    /// The entry it answers.
+    pub to: u64,
+    /// What it says.
+    pub text: String,
+    focused: bool,
 }
 
 impl MemoryState {
@@ -138,6 +158,12 @@ fn now_ms() -> u64 {
 }
 
 impl Workbench {
+    /// The name the person writes under: the one Git signs commits with.
+    fn memory_author(&self) -> String {
+        let root = self.understand.memory.root.as_deref();
+        root.and_then(vyron_git::user_name).unwrap_or_default()
+    }
+
     /// Reads the memory of the project again. The entry being written stays:
     /// Git may change the file while the person types.
     fn memory_load(&mut self) {
@@ -157,6 +183,7 @@ impl Workbench {
                 state.read = m.clone();
                 state.memory = m;
                 state.error = None;
+                self.memory_news(&root);
             }
             Err(e) => {
                 let is_newer = e == memory::NEWER;
@@ -167,6 +194,79 @@ impl Workbench {
                 }
             }
         }
+    }
+
+    /// Says what the others wrote since the person last read the memory of the
+    /// project. The first time it is opened, nothing is new.
+    fn memory_news(&mut self, root: &Path) {
+        let Some(read) = self.state.notes_read(root).map(<[u64]>::to_vec) else {
+            return self.memory_is_read();
+        };
+        let new = |id: &u64| !read.contains(id);
+        let state = &self.understand.memory;
+        // Git runs only where the person trusts what is there.
+        let me = (state.memory.ids().any(|id| new(&id)) && !self.is_restricted())
+            .then(|| vyron_git::user_name(root))
+            .flatten();
+        let theirs = |id: u64, author: &str| new(&id) && me.as_deref() != Some(author);
+        let mut news = HashSet::new();
+        for e in &state.memory.entries {
+            let replies = e.replies.iter().map(|r| (r.id, r.author.as_str()));
+            let all = std::iter::once((e.id, e.author.as_str())).chain(replies);
+            news.extend(all.filter(|(id, who)| theirs(*id, who)).map(|(id, _)| id));
+        }
+        let state = &mut self.understand.memory;
+        let more = news.iter().any(|id| !state.news.contains(id));
+        state.news = news;
+        if more && !state.open {
+            let text = fill(
+                self.strings().pm_news,
+                &[&self.understand.memory.news.len()],
+            );
+            self.say(Level::Info, text);
+        }
+    }
+
+    /// Keeps that all the memory holds was read.
+    fn memory_is_read(&mut self) {
+        let state = &mut self.understand.memory;
+        state.news.clear();
+        let Some(root) = state.root.clone().filter(|_| state.error.is_none()) else {
+            return;
+        };
+        let mut ids: Vec<u64> = state.memory.ids().collect();
+        ids.sort_unstable();
+        if self.state.notes_read(&root) != Some(&ids) {
+            self.online_change_git_anyway(|state| state.read_notes(&root, ids.clone()));
+        }
+    }
+
+    /// Git stopped on the file of the memory, which two branches changed: what
+    /// both wrote is put together, and staged. Whatever else it stopped on is
+    /// left to the person.
+    pub(crate) fn memory_join(&mut self, status: &Status) {
+        let state = &self.understand.memory;
+        let (Some(root), Some(repo)) = (state.root.clone(), self.git.state.repo.clone()) else {
+            return;
+        };
+        let file = memory::path(&root);
+        let Some(rel) = repo.relative(&file) else {
+            return;
+        };
+        let mut files = status.files.iter();
+        let split = files.any(|f| f.path == rel && f.change() == Some(Change::Conflict));
+        let now = stamp(&root);
+        if !split || self.git.state.action.is_some() || now == state.joined {
+            return;
+        }
+        self.understand.memory.joined = now;
+        let done = self.strings().pm_joined;
+        self.git_action(crate::git::Touch::File(rel), move |repo| {
+            join(repo, &root).map(|joined| match joined {
+                true => done.to_owned(),
+                false => String::new(),
+            })
+        });
     }
 
     /// Writes the memory; the pins of the documents are put again. False when
@@ -209,6 +309,11 @@ impl Workbench {
         let Err(e) = saved else {
             state.read = state.memory.clone();
             state.stamp = stamp(&root);
+            // What the person writes is not news for them.
+            let news = state.news.clone();
+            if news.is_empty() {
+                self.memory_is_read();
+            }
             return Ok(told);
         };
         // The band says it for one of a newer VYRON.
@@ -357,8 +462,31 @@ impl Workbench {
     }
 }
 
+/// Puts together the two sides of the memory that a merge left apart. False
+/// when one of them cannot be read: Git keeps its conflict.
+fn join(repo: &Repo, root: &Path) -> Result<bool, GitError> {
+    let file = memory::path(root);
+    let read = |side: Option<Vec<u8>>| {
+        let Some(bytes) = side else {
+            return Some(Memory::default());
+        };
+        Memory::parse(std::str::from_utf8(&bytes).ok()?).ok()
+    };
+    let Some([Some(base), Some(ours), Some(theirs)]) = repo.sides(&file).map(|all| all.map(read))
+    else {
+        return Ok(false);
+    };
+    // The pins are found again in the files as they are now.
+    let mut all = Memory::together(&base, &ours, theirs);
+    all.check(root);
+    let text = all.text().map_err(|e| GitError::Failed(e.to_string()))?;
+    repo.solve(&file, text.as_bytes()).map(|()| true)
+}
+
 /// What is asked in the window, done once it is drawn.
 enum Ask {
+    Answer(u64, String),
+    Settle(u64, bool),
     Save(Form),
     Delete(u64),
     Goto(String, usize),
@@ -429,6 +557,8 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         // Escape gives up the entry being written, not the window.
         wb.understand.memory.form = None;
         close = false;
+    } else if escape && wb.understand.memory.answer.take().is_some() {
+        close = false;
     }
     if header.refresh {
         wb.memory_load();
@@ -436,14 +566,36 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     }
     for ask in asks {
         match ask {
+            Ask::Answer(id, text) => {
+                let author = wb.memory_author();
+                let m = &mut wb.understand.memory.memory;
+                let reply = Reply {
+                    id: m.new_id(now_ms()),
+                    text,
+                    author,
+                    time: now_secs(),
+                    ..Reply::default()
+                };
+                if let Some(e) = m.get_mut(id) {
+                    e.replies.push(reply);
+                }
+                if wb.memory_write() {
+                    wb.understand.memory.answer = None;
+                }
+            }
+            Ask::Settle(id, settled) => {
+                let by = settled.then(|| Settled {
+                    by: wb.memory_author(),
+                    time: now_secs(),
+                    ..Settled::default()
+                });
+                if let Some(e) = wb.understand.memory.memory.get_mut(id) {
+                    e.settled = by;
+                }
+                wb.memory_write();
+            }
             Ask::Save(form) => {
-                let author = wb
-                    .understand
-                    .memory
-                    .root
-                    .as_deref()
-                    .and_then(vyron_git::user_name)
-                    .unwrap_or_default();
+                let author = wb.memory_author();
                 let m = &mut wb.understand.memory.memory;
                 let typed = form.clone();
                 let title = form.title.trim().to_owned();
@@ -465,7 +617,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                             pin: form.pin,
                             author,
                             time: now_secs(),
-                            rest: Default::default(),
+                            ..Entry::default()
                         });
                         wb.understand.memory.focus = Some(id);
                         wb.understand.memory.scroll = true;
@@ -493,8 +645,10 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     if close {
         wb.understand.memory.open = false;
         wb.understand.memory.form = None;
+        wb.understand.memory.answer = None;
         wb.understand.memory.focus = None;
         wb.focus_editor = true;
+        wb.memory_is_read();
     }
 }
 
@@ -508,12 +662,14 @@ fn toolbar(ui: &mut Ui, state: &mut MemoryState, t: &'static Strings, colors: &P
             state.form = Some(Form::default());
         }
         ui.separator();
-        let all = state.memory.entries.len();
+        let all = state.memory.those_settled(false).count();
+        let shown = state.filter.is_none() && !state.settled;
         if ui
-            .selectable_label(state.filter.is_none(), format!("{} {all}", t.pm_all))
+            .selectable_label(shown, format!("{} {all}", t.pm_all))
             .clicked()
         {
             state.filter = None;
+            state.settled = false;
         }
         for kind in Kind::ALL {
             let n = state.memory.count(kind);
@@ -528,6 +684,15 @@ fn toolbar(ui: &mut Ui, state: &mut MemoryState, t: &'static Strings, colors: &P
                 } else {
                     Some(kind)
                 };
+                state.settled = false;
+            }
+        }
+        let settled = state.memory.those_settled(true).count();
+        if settled > 0 || state.settled {
+            let text = format!("{} {settled}", t.pm_settled);
+            if ui.selectable_label(state.settled, text).clicked() {
+                state.settled = !state.settled;
+                state.filter = None;
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -639,11 +804,100 @@ fn matches(e: &Entry, search: &str) -> bool {
         return true;
     }
     let mut text = folded(&format!("{} {} {}", e.title, e.body, e.author));
+    for r in &e.replies {
+        text.push(' ');
+        text.push_str(&folded(&format!("{} {}", r.text, r.author)));
+    }
     if let Some(pin) = &e.pin {
         text.push(' ');
         text.push_str(&folded(&pin.file));
     }
     words.iter().all(|w| text.contains(w.as_str()))
+}
+
+/// Who said something, and when.
+fn said_by(who: &str, time: i64, now: i64, t: &'static Strings) -> String {
+    let when = (time > 0).then(|| crate::git::ago(t, (now - time).max(0)));
+    let who = Some(who.to_owned()).filter(|who| !who.is_empty());
+    let parts: Vec<String> = who.into_iter().chain(when).collect();
+    parts.join(" · ")
+}
+
+/// A reply, under its entry.
+fn reply_ui(ui: &mut Ui, r: &Reply, new: bool, now: i64, t: &'static Strings, colors: &Palette) {
+    ui.add_space(4.0);
+    ui.horizontal_top(|ui| {
+        ui.add_space(10.0);
+        let line = ui.label(RichText::new("│").color(mix(colors.border, colors.text_muted, 0.4)));
+        line.on_hover_cursor(egui::CursorIcon::Default);
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                let who = match r.author.is_empty() {
+                    true => t.pm_other_words,
+                    false => &r.author,
+                };
+                let by = said_by(who, r.time, now, t);
+                ui.label(RichText::new(by).size(12.0).color(colors.text_muted));
+                if new {
+                    chip(ui, t.pm_new_one, colors.accent, colors);
+                }
+            });
+            ui.add(egui::Label::new(RichText::new(&r.text).color(colors.text)).wrap());
+        });
+    });
+}
+
+/// What the person can say of an entry: answer it, settle it, or open it
+/// again.
+fn talk(
+    ui: &mut Ui,
+    e: &Entry,
+    answer: &mut Option<Answer>,
+    t: &'static Strings,
+    asks: &mut Vec<Ask>,
+) {
+    ui.add_space(4.0);
+    if let Some(typed) = answer.as_mut().filter(|a| a.to == e.id) {
+        let field = ui.add(
+            egui::TextEdit::multiline(&mut typed.text)
+                .hint_text(t.pm_reply_hint)
+                .desired_rows(2)
+                .desired_width(f32::INFINITY),
+        );
+        if !std::mem::replace(&mut typed.focused, true) {
+            field.request_focus();
+        }
+        let ready = !typed.text.trim().is_empty();
+        let text = typed.text.trim().to_owned();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(ready, egui::Button::new(t.pm_send_reply))
+                .clicked()
+            {
+                asks.push(Ask::Answer(e.id, text));
+            }
+            if ui.button(t.cancel).clicked() {
+                *answer = None;
+            }
+        });
+        return;
+    }
+    ui.horizontal(|ui| {
+        if ui.small_button(t.pm_reply).clicked() {
+            *answer = Some(Answer {
+                to: e.id,
+                ..Answer::default()
+            });
+        }
+        let settled = e.settled.is_some();
+        let (text, help) = match settled {
+            true => (t.pm_reopen, t.pm_reopen_help),
+            false => (t.pm_settle, t.pm_settle_help),
+        };
+        if ui.small_button(text).on_hover_text(help).clicked() {
+            asks.push(Ask::Settle(e.id, !settled));
+        }
+    });
 }
 
 fn list(
@@ -660,11 +914,13 @@ fn list(
         return;
     }
     // The newest first.
+    let focus = state.focus;
     let shown: Vec<&Entry> = state
         .memory
         .entries
         .iter()
         .rev()
+        .filter(|e| e.settled.is_some() == state.settled || focus == Some(e.id))
         .filter(|e| state.filter.is_none_or(|k| e.kind == k) && matches(e, &state.search))
         .collect();
     if shown.is_empty() {
@@ -672,7 +928,7 @@ fn list(
         return;
     }
     let now = now_secs();
-    let focus = state.focus;
+    let mut answer = state.answer.clone();
     let scroll = std::mem::take(&mut state.scroll);
     let mut edit = None;
     ScrollArea::vertical()
@@ -702,6 +958,9 @@ fn list(
                                 egui::Label::new(RichText::new(&e.title).strong().size(13.5))
                                     .wrap(),
                             );
+                            if state.news.contains(&e.id) {
+                                chip(ui, t.pm_new_one, colors.accent, colors);
+                            }
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
@@ -781,7 +1040,16 @@ fn list(
                                 by.push_str(&crate::git::ago(t, (now - e.time).max(0)));
                             }
                             ui.label(RichText::new(by).size(12.0).color(colors.text_muted));
+                            if let Some(settled) = &e.settled {
+                                let by = said_by(&settled.by, settled.time, now, t);
+                                let text = fill(t.pm_settled_by, &[&by]);
+                                ui.label(RichText::new(text).size(12.0).color(colors.success));
+                            }
                         });
+                        for r in &e.replies {
+                            reply_ui(ui, r, state.news.contains(&r.id), now, t, colors);
+                        }
+                        talk(ui, e, &mut answer, t, asks);
                     })
                     .response;
                 if focused && scroll {
@@ -790,6 +1058,7 @@ fn list(
                 ui.add_space(6.0);
             }
         });
+    state.answer = answer;
     if let Some(id) = edit
         && let Some(e) = state.memory.get(id)
     {
@@ -884,9 +1153,14 @@ mod tests {
                 rest: Default::default(),
             }),
             author: "Ada".into(),
-            time: 0,
-            rest: Default::default(),
+            replies: vec![Reply {
+                text: "Déjà réglé".into(),
+                author: "Nora".into(),
+                ..Reply::default()
+            }],
+            ..Entry::default()
         };
+        assert!(matches(&e, "nora deja"));
         assert!(matches(&e, ""));
         assert!(matches(&e, "sqlite server"));
         assert!(matches(&e, "DB.RS ada"));

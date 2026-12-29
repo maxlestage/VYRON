@@ -4,7 +4,7 @@
 # is more than 3 % bigger. A program that has a reason to grow gets its new
 # size here, in the commit that makes it grow; one that shrinks, too.
 linux-x86_64 97419632
-linux-arm64 82500000
-windows-x86_64 98306560
-macos-arm64 71100000
-macos-x86_64 80600000
+linux-arm64 82163096
+windows-x86_64 98395136
+macos-arm64 71082912
+macos-x86_64 80646824

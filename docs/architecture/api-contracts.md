@@ -19,8 +19,8 @@
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
 | `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
 | `project-workflows` | 1.8 | `vyron.workflow.toml`, les enchaînements d'un projet | vos projets, et votre équipe | [Les enchaînements](../platform/workflow-engine.md) |
-| `project-memory` | 1.0 | `.vyron/memory.json`, les notes d'un projet | vos projets, et votre équipe | [Comprendre un projet](../guides/fr/understand-a-project.md) |
-| `state` | 1.3 | `state.toml` : dossiers récents, session, dossiers approuvés | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
+| `project-memory` | 1.1 | `.vyron/memory.json`, les notes d'un projet | vos projets, et votre équipe | [Comprendre un projet](../guides/fr/understand-a-project.md) |
+| `state` | 1.4 | `state.toml` : dossiers récents, session, dossiers approuvés | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `api-keys` | 1.0 | Les clés des fournisseurs, quand le trousseau du système manque | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `refused-folders` | 1.0 | `refused.json`, les dossiers à qui vous avez dit non : une liste de chemins | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `unsaved-texts` | 1.0 | Vos textes non enregistrés, retrouvés après une fermeture | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
@@ -165,3 +165,5 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `settings` | 1.13 | 29/12/2026 | `terminal.theme`, facultatif : le nom du thème du terminal, une palette ou un thème de VYRON. Vide ou inconnu, le terminal suit VYRON. Seulement dans vos réglages : un projet n'en décide pas |
 | `settings` | 1.14 | 29/12/2026 | `ai.agent_alone`, facultatif : le niveau 4, seul dans une copie et derrière le mur (P2-10, P2-11). Un VYRON plus ancien l'ignore et demande avant chaque commande |
 | `platform-names` | 5.0 | 29/12/2026 | Le niveau `Autonomy::Alone`, et `enclosed` dans `Wish::Run` : derrière le mur, dans une copie, sans Internet. Chaque partie qui demande à lancer un programme dit ce qu'il en est |
+| `project-memory` | 1.1 | 29/12/2026 | Les réponses à une note, `replies`, et qui l'a réglée, `settled` (P5-05). Un VYRON d'avant les garde sans les montrer |
+| `state` | 1.4 | 29/12/2026 | Ce qui est déjà lu des notes de chaque projet, `notes_read` (P5-08) |

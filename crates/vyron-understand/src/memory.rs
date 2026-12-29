@@ -5,9 +5,13 @@
 //! An entry can be pinned to a line of a file. It keeps the text of that
 //! line, so it finds it again when lines are added above it, in VYRON or
 //! anywhere else.
+//!
+//! People talk about an entry in its replies, and settle it once it is done
+//! with. What two of them wrote apart is put [together](Memory::together)
+//! without a conflict to untangle: nothing written is lost.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use vyron_core::safe_file;
 use vyron_filesystem::Door;
@@ -65,8 +69,42 @@ pub struct Pin {
     pub rest: Unknown,
 }
 
+/// What someone answered to an entry.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reply {
+    /// Its number, as that of an entry, and never the same as another of the
+    /// memory.
+    pub id: u64,
+    /// What it says.
+    pub text: String,
+    /// Who wrote it. Nobody: the same entry as someone else wrote it
+    /// meanwhile, kept so that nothing is lost.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
+    /// When it was written, in seconds since 1970.
+    #[serde(default)]
+    pub time: i64,
+    /// What a newer VYRON keeps here, written again as it is.
+    #[serde(flatten)]
+    pub rest: Unknown,
+}
+
+/// The end of an entry: nobody has to think of it any more.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settled {
+    /// Who said so.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub by: String,
+    /// When, in seconds since 1970.
+    #[serde(default)]
+    pub time: i64,
+    /// What a newer VYRON keeps here, written again as it is.
+    #[serde(flatten)]
+    pub rest: Unknown,
+}
+
 /// A note, a decision or a warning.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     /// Its number: the millisecond it was written, so that two people never
     /// give the same one.
@@ -88,12 +126,34 @@ pub struct Entry {
     /// When it was written, in seconds since 1970.
     #[serde(default)]
     pub time: i64,
+    /// What was answered to it, the oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replies: Vec<Reply>,
+    /// Who settled it, once it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled: Option<Settled>,
     /// What a newer VYRON keeps here, written again as it is.
     #[serde(flatten)]
     pub rest: Unknown,
 }
 
 impl Entry {
+    /// Whether it says the same as another, wherever its line is.
+    fn says_as(&self, other: &Entry) -> bool {
+        let but_the_pin = Entry {
+            pin: other.pin.clone(),
+            ..self.clone()
+        };
+        but_the_pin == *other
+    }
+
+    /// Whether it is the same one, written once, whatever was answered to it
+    /// since.
+    fn is(&self, other: &Entry) -> bool {
+        (self.id, self.time, &self.author, &self.title)
+            == (other.id, other.time, &other.author, &other.title)
+    }
+
     /// Takes what `mine` changed since `was`, and leaves the rest.
     fn follow(&mut self, was: &Entry, mine: &Entry) {
         fn take<T: PartialEq + Clone>(here: &mut T, was: &T, mine: &T) {
@@ -107,6 +167,25 @@ impl Entry {
         take(&mut self.pin, &was.pin, &mine.pin);
         take(&mut self.author, &was.author, &mine.author);
         take(&mut self.time, &was.time, &mine.time);
+        take(&mut self.settled, &was.settled, &mine.settled);
+        self.follow_replies(&was.replies, &mine.replies);
+    }
+
+    /// The same for its replies: those of each side stay.
+    fn follow_replies(&mut self, was: &[Reply], mine: &[Reply]) {
+        let of = |list: &[Reply], id: u64| list.iter().find(|r| r.id == id).cloned();
+        self.replies
+            .retain(|r| of(was, r.id).as_ref() != Some(r) || of(mine, r.id).is_some());
+        for reply in mine {
+            if of(was, reply.id).as_ref() == Some(reply) {
+                continue;
+            }
+            match self.replies.iter_mut().find(|r| r.id == reply.id) {
+                Some(there) => there.clone_from(reply),
+                None => self.replies.push(reply.clone()),
+            }
+        }
+        self.replies.sort_by_key(|r| r.id);
     }
 }
 
@@ -145,6 +224,9 @@ fn words(text: &str) -> std::collections::HashSet<String> {
         .collect()
 }
 
+/// The replies of an entry a model is told, the last ones.
+const TOLD_REPLIES: usize = 5;
+
 /// An entry, as one line for a model.
 fn line_of(e: &Entry) -> String {
     let mut line = format!("- {}: {}", e.kind.english(), e.title.trim());
@@ -155,6 +237,11 @@ fn line_of(e: &Entry) -> String {
     }
     if let Some(pin) = &e.pin {
         line.push_str(&format!(" ({}:{})", pin.file, pin.line));
+    }
+    // The last words are what was agreed on.
+    for reply in &e.replies[e.replies.len().saturating_sub(TOLD_REPLIES)..] {
+        let text = reply.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        line.push_str(&format!(" [{}: {text}]", reply.author));
     }
     line.push('\n');
     line
@@ -235,19 +322,23 @@ impl Memory {
     /// error when the file cannot be read: it is then never written over.
     pub fn load(root: &Path) -> Result<Memory, String> {
         match std::fs::read_to_string(path(root)) {
-            Ok(text) if text.trim().is_empty() => Ok(Memory::default()),
-            Ok(text) => {
-                let value: serde_json::Value =
-                    serde_json::from_str(&text).map_err(|e| e.to_string())?;
-                if safe_file::is_newer(&value, first_version()) {
-                    return Err(NEWER.to_owned());
-                }
-                // Read again from the text: the error says where it is.
-                serde_json::from_str(&text).map_err(|e| e.to_string())
-            }
+            Ok(text) => Memory::parse(&text),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Memory::default()),
             Err(e) => Err(e.to_string()),
         }
+    }
+
+    /// Reads the text of a memory; one without text is empty.
+    pub fn parse(text: &str) -> Result<Memory, String> {
+        if text.trim().is_empty() {
+            return Ok(Memory::default());
+        }
+        let value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        if safe_file::is_newer(&value, first_version()) {
+            return Err(NEWER.to_owned());
+        }
+        // Read again from the text: the error says where it is.
+        serde_json::from_str(text).map_err(|e| e.to_string())
     }
 
     /// Writes it, indented, so that it reads well in a diff. A file that
@@ -259,16 +350,22 @@ impl Memory {
             true => Error::new(ErrorKind::Unsupported, e),
             false => Error::new(ErrorKind::InvalidData, e),
         })?;
-        let mut text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        text.push('\n');
+        let text = self.text().map_err(std::io::Error::other)?;
         door.write(&path(root), text.as_bytes(), None)
+    }
+
+    /// The text of its file.
+    pub fn text(&self) -> serde_json::Result<String> {
+        serde_json::to_string_pretty(self).map(|text| text + "\n")
     }
 
     /// What was changed here since `read`, put on `now`: what the file holds
     /// once Git, or another person, has changed it meanwhile.
     pub fn put_on(&self, read: &Memory, mut now: Memory) -> Memory {
         now.entries.retain(|e| {
-            let taken_away = read.get(e.id).is_some() && self.get(e.id).is_none();
+            // Unless someone changed it, or answered, meanwhile.
+            let taken_away =
+                self.get(e.id).is_none() && read.get(e.id).is_some_and(|was| was.says_as(e));
             !taken_away
         });
         for mine in &self.entries {
@@ -280,11 +377,18 @@ impl Memory {
                 (Some(was), Some(theirs)) => theirs.follow(was, mine),
                 // Deleted there: only what the person wrote brings it back.
                 (Some(was), None) => {
-                    let mut same = was.clone();
-                    same.pin.clone_from(&mine.pin);
-                    if same != *mine {
+                    if !was.says_as(mine) {
                         now.entries.push(mine.clone());
                     }
+                }
+                // Both have it from elsewhere.
+                (None, Some(theirs)) if theirs.is(mine) => {
+                    let was = Entry {
+                        replies: Vec::new(),
+                        settled: None,
+                        ..theirs.clone()
+                    };
+                    theirs.follow(&was, mine);
                 }
                 (None, _) => {
                     let id = now.new_id(mine.id);
@@ -295,13 +399,57 @@ impl Memory {
         now
     }
 
-    /// A number no entry has, from the time in milliseconds.
+    /// What two people wrote apart since `base`, on two branches: what a merge
+    /// of Git would leave as a conflict. Where both changed the words of an
+    /// entry, those of `ours` stay, and the others become a reply of nobody:
+    /// it is for people to choose.
+    pub fn together(base: &Memory, ours: &Memory, theirs: Memory) -> Memory {
+        let mut all = ours.put_on(base, theirs.clone());
+        for there in &theirs.entries {
+            let (Some(was), Some(here)) = (base.get(there.id), ours.get(there.id)) else {
+                continue;
+            };
+            let words = |e: &Entry| (e.title.clone(), e.body.clone());
+            let apart = words(there) != words(was) && words(here) != words(was);
+            if !apart || words(there) == words(here) {
+                continue;
+            }
+            let text = format!("{}\n{}", there.title, there.body);
+            let id = all.new_id(there.id + 1);
+            if let Some(entry) = all.get_mut(there.id) {
+                entry.replies.push(Reply {
+                    id,
+                    text: text.trim().to_owned(),
+                    time: there.time,
+                    ..Reply::default()
+                });
+            }
+        }
+        all
+    }
+
+    /// A number no entry has, nor any reply, from the time in milliseconds.
     pub fn new_id(&self, now_ms: u64) -> u64 {
+        let taken: HashSet<u64> = self.ids().collect();
         let mut id = now_ms;
-        while self.entries.iter().any(|e| e.id == id) {
+        while taken.contains(&id) {
             id += 1;
         }
         id
+    }
+
+    /// The numbers of all it holds, the replies too.
+    pub fn ids(&self) -> impl Iterator<Item = u64> {
+        self.entries.iter().flat_map(|e| {
+            let replies = e.replies.iter().map(|r| r.id);
+            std::iter::once(e.id).chain(replies)
+        })
+    }
+
+    /// The entries nobody settled, or those that are.
+    pub fn those_settled(&self, settled: bool) -> impl Iterator<Item = &Entry> {
+        let list = self.entries.iter();
+        list.filter(move |e| e.settled.is_some() == settled)
     }
 
     /// An entry, by its number.
@@ -321,15 +469,14 @@ impl Memory {
         self.entries.len() != before
     }
 
-    /// How many entries of a kind.
+    /// How many entries of a kind are not settled.
     pub fn count(&self, kind: Kind) -> usize {
-        self.entries.iter().filter(|e| e.kind == kind).count()
+        self.those_settled(false).filter(|e| e.kind == kind).count()
     }
 
-    /// The entries pinned to a file.
+    /// The entries pinned to a file, but those settled.
     pub fn pinned_to<'a>(&'a self, file: &'a str) -> impl Iterator<Item = &'a Entry> + 'a {
-        self.entries
-            .iter()
+        self.those_settled(false)
             .filter(move |e| e.pin.as_ref().is_some_and(|p| p.file == file))
     }
 
@@ -369,16 +516,16 @@ impl Memory {
 
     /// What the assistant is told of it: the warnings and decisions first,
     /// then the notes, in `budget` characters at most. Empty when there is
-    /// nothing.
+    /// nothing. What is settled is not told.
     pub fn brief(&self, budget: usize) -> String {
-        if self.entries.is_empty() {
+        if self.those_settled(false).next().is_none() {
             return String::new();
         }
         let mut text = String::from(
             "The memory of the project: what its team wrote down to keep in mind. Follow its decisions and warnings.\n",
         );
         let order = [Kind::Warning, Kind::Decision, Kind::Note];
-        let mut entries: Vec<&Entry> = self.entries.iter().collect();
+        let mut entries: Vec<&Entry> = self.those_settled(false).collect();
         entries.sort_by_key(|e| order.iter().position(|k| *k == e.kind));
         for e in entries {
             let line = line_of(e);
@@ -404,7 +551,7 @@ impl Memory {
         let order = [Kind::Warning, Kind::Decision, Kind::Note];
         let mut chosen: Vec<(usize, usize, usize, i64, &Entry)> = Vec::new();
         let mut left_out = 0;
-        for e in &self.entries {
+        for e in self.those_settled(false) {
             let common = words(&format!("{} {}", e.title, e.body))
                 .intersection(&asked)
                 .count();
@@ -490,8 +637,120 @@ mod tests {
             pin,
             author: "Ada".into(),
             time: 1_700_000_000,
-            rest: Unknown::new(),
+            ..Entry::default()
         }
+    }
+
+    fn reply(id: u64, author: &str, text: &str) -> Reply {
+        Reply {
+            id,
+            author: author.into(),
+            text: text.into(),
+            time: 1_700_000_100,
+            ..Reply::default()
+        }
+    }
+
+    fn memory(entries: Vec<Entry>) -> Memory {
+        Memory {
+            entries,
+            ..Memory::default()
+        }
+    }
+
+    /// Two branches, and what a merge of Git makes of them.
+    #[test]
+    fn two_branches_that_wrote_apart_lose_nothing() {
+        let base = memory(vec![
+            entry(1, Kind::Note, "Prices in cents", None),
+            entry(2, Kind::Warning, "Old server", None),
+            entry(3, Kind::Decision, "Use SQLite", None),
+        ]);
+        let mut ours = base.clone();
+        ours.entries[0]
+            .replies
+            .push(reply(10, "Nora", "Since when?"));
+        ours.remove(2);
+        ours.entries[1].title = "Use SQLite only".into();
+        ours.entries.push(entry(20, Kind::Note, "Ours", None));
+        let mut theirs = base.clone();
+        theirs.entries[0]
+            .replies
+            .push(reply(11, "Ada", "Since May."));
+        theirs.entries[1]
+            .replies
+            .push(reply(12, "Ada", "Still there."));
+        theirs.entries[2].title = "Use a server".into();
+        theirs.entries.push(entry(21, Kind::Note, "Theirs", None));
+
+        let all = Memory::together(&base, &ours, theirs.clone());
+        let titles: Vec<&str> = all.entries.iter().map(|e| e.title.as_str()).collect();
+        // The one taken away here got an answer there: it stays.
+        let wanted = [
+            "Prices in cents",
+            "Old server",
+            "Use SQLite only",
+            "Theirs",
+            "Ours",
+        ];
+        assert_eq!(titles, wanted);
+        let said = |id| {
+            let replies = all.get(id).unwrap().replies.iter();
+            replies.map(|r| r.text.as_str()).collect::<Vec<_>>()
+        };
+        assert_eq!(said(1), ["Since when?", "Since May."]);
+        assert_eq!(said(2), ["Still there."]);
+        assert_eq!(said(3), ["Use a server"], "the other words are kept");
+        assert_eq!(all.get(3).unwrap().replies[0].author, "");
+        // Every number is alone, and once more changes nothing.
+        let ids: Vec<u64> = all.ids().collect();
+        assert_eq!(ids.iter().collect::<HashSet<_>>().len(), ids.len());
+        assert_eq!(Memory::together(&all, &all, all.clone()), all);
+        assert_eq!(Memory::together(&theirs, &theirs, all.clone()), all);
+    }
+
+    /// The same entry on both sides without a common one: it is there once.
+    #[test]
+    fn what_both_have_from_elsewhere_is_there_once() {
+        let mut ours = memory(vec![entry(5, Kind::Note, "Same", None)]);
+        let mut theirs = ours.clone();
+        ours.entries[0].replies.push(reply(6, "Nora", "One"));
+        theirs.entries[0].replies.push(reply(7, "Ada", "Two"));
+        let all = Memory::together(&Memory::default(), &ours, theirs);
+        assert_eq!(all.entries.len(), 1);
+        assert_eq!(all.entries[0].replies.len(), 2);
+    }
+
+    #[test]
+    fn what_is_settled_is_no_longer_told() {
+        let mut m = memory(vec![
+            entry(1, Kind::Warning, "The old API", Some(pin(1, "x"))),
+            entry(2, Kind::Decision, "In euros", None),
+        ]);
+        m.entries[1]
+            .replies
+            .push(reply(3, "Nora", "In cents,\nin fact."));
+        let brief = m.brief(1000);
+        assert!(brief.contains("The old API"));
+        assert!(
+            brief.contains("- Decision: In euros [Nora: In cents, in fact.]"),
+            "{brief}"
+        );
+        m.entries[0].settled = Some(Settled {
+            by: "Ada".into(),
+            time: 1,
+            ..Settled::default()
+        });
+        assert!(!m.brief(1000).contains("The old API"));
+        assert_eq!(m.about_file("src/a.rs"), "");
+        assert_eq!((m.count(Kind::Warning), m.count(Kind::Decision)), (0, 1));
+        assert_eq!(m.those_settled(true).count(), 1);
+        m.remove(2);
+        assert_eq!(m.brief(1000), "");
+        // A settled entry is written, and read back.
+        let text = serde_json::to_string(&m).unwrap();
+        assert!(text.contains("\"settled\":{\"by\":\"Ada\""), "{text}");
+        assert_eq!(serde_json::from_str::<Memory>(&text).unwrap(), m);
     }
 
     #[test]

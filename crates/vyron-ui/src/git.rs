@@ -385,6 +385,7 @@ impl Workbench {
                         }
                     }
                 }
+                self.memory_join(&status);
                 self.git.state.status = Some(Arc::new(status));
             }
         }

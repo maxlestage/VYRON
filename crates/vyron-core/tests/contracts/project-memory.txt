@@ -1,10 +1,12 @@
-version 1.0
+version 1.1
 Entry.author: String #[serde(default,skip_serializing_if="String::is_empty")]
 Entry.body: String #[serde(default,skip_serializing_if="String::is_empty")]
 Entry.id: u64
 Entry.kind: Kind #[serde(default)]
 Entry.pin: Option<Pin> #[serde(default,skip_serializing_if="Option::is_none")]
+Entry.replies: Vec<Reply> #[serde(default,skip_serializing_if="Vec::is_empty")]
 Entry.rest: Unknown #[serde(flatten)]
+Entry.settled: Option<Settled> #[serde(default,skip_serializing_if="Option::is_none")]
 Entry.time: i64 #[serde(default)]
 Entry.title: String
 Kind::Decision 
@@ -17,9 +19,19 @@ Pin.code: String #[serde(default)]
 Pin.file: String
 Pin.line: usize
 Pin.rest: Unknown #[serde(flatten)]
+Reply.author: String #[serde(default,skip_serializing_if="String::is_empty")]
+Reply.id: u64
+Reply.rest: Unknown #[serde(flatten)]
+Reply.text: String
+Reply.time: i64 #[serde(default)]
+Settled.by: String #[serde(default,skip_serializing_if="String::is_empty")]
+Settled.rest: Unknown #[serde(flatten)]
+Settled.time: i64 #[serde(default)]
 const FILE:&str=".vyron/memory.json"
 const NEWER:&str="written by a newer VYRON"
 enum Kind #[serde(rename_all="lowercase")]
 struct Entry
 struct Memory
 struct Pin
+struct Reply
+struct Settled

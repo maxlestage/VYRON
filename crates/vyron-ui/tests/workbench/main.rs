@@ -18,6 +18,7 @@ mod kits;
 mod markdown;
 mod needs;
 mod newer;
+mod notes;
 mod online;
 mod online_accounts;
 mod online_folders;

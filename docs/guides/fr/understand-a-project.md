@@ -64,6 +64,6 @@ Renommez ou déplacez le dossier d'un projet : VYRON retrouve sa courbe de sant�
 
 ## Partager ce que vous savez
 
-- *Project Memory* (`Ctrl+Alt+M`) : notes et décisions, pour le projet ou épinglées à une ligne (`Ctrl+Alt+K`), gardées dans `.vyron/memory.json`. L'assistant les lit.
+- *Project Memory* (`Ctrl+Alt+M`) : notes et décisions, pour le projet ou épinglées à une ligne (`Ctrl+Alt+K`), gardées dans `.vyron/memory.json`. L'assistant les lit. Votre équipe y répond, et *Régler* sort une note de la liste sans la perdre. Ce que les autres ont écrit depuis votre dernière lecture est marqué *Nouveau*. Deux branches ont écrit des notes chacune de leur côté : à la fusion, VYRON garde tout et règle lui-même le conflit de ce fichier.
 - *Code Tours* (`Ctrl+Alt+O`) : une visite du code, pas à pas, gardée dans `.tours/`.
 - *Work Journal* (*Outils*, `Ctrl+Alt+A`) : vos journées, gardées sur votre ordinateur ; le point du matin est écrit pour vous.

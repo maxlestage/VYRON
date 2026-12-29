@@ -64,6 +64,6 @@ Rename or move the folder of a project: VYRON finds its health curve, its past t
 
 ## Share what you know
 
-- *Project Memory* (`Ctrl+Alt+M`): notes and decisions, for the project or pinned to a line (`Ctrl+Alt+K`), kept in `.vyron/memory.json`. The assistant reads them.
+- *Project Memory* (`Ctrl+Alt+M`): notes and decisions, for the project or pinned to a line (`Ctrl+Alt+K`), kept in `.vyron/memory.json`. The assistant reads them. Your team replies there, and *Settle* takes a note out of the list without losing it. What the others wrote since you last read is marked *New*. When two branches each wrote notes, VYRON keeps them all at the merge, and solves the conflict of this file itself.
 - *Code Tours* (`Ctrl+Alt+O`): a walk through the code, step by step, kept in `.tours/`.
 - *Work Journal* (*Tools*, `Ctrl+Alt+A`): your days, kept on your computer; the stand-up is written for you.

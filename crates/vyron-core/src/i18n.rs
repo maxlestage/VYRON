@@ -3745,6 +3745,32 @@ pub struct Strings {
     pub pm_search: &'static str,
     /// Project Memory: the hint of the title of an entry.
     pub pm_title_hint: &'static str,
+    /// Project Memory: how many entries and replies the others wrote since the person read it.
+    pub pm_news: &'static str,
+    /// Project Memory: the mark of what was not read yet.
+    pub pm_new_one: &'static str,
+    /// Project Memory: said once the notes of two branches were put together.
+    pub pm_joined: &'static str,
+    /// Project Memory: the filter that shows what is settled.
+    pub pm_settled: &'static str,
+    /// Project Memory: who settled an entry, and when.
+    pub pm_settled_by: &'static str,
+    /// Project Memory: the button that answers an entry.
+    pub pm_reply: &'static str,
+    /// Project Memory: the hint of the field of a reply.
+    pub pm_reply_hint: &'static str,
+    /// Project Memory: the button that keeps the reply typed.
+    pub pm_send_reply: &'static str,
+    /// Project Memory: the button that settles an entry.
+    pub pm_settle: &'static str,
+    /// Project Memory: what settling an entry does.
+    pub pm_settle_help: &'static str,
+    /// Project Memory: the button that opens a settled entry again.
+    pub pm_reopen: &'static str,
+    /// Project Memory: what opening an entry again does.
+    pub pm_reopen_help: &'static str,
+    /// Project Memory: what stands for the author of the words the other branch had for an entry.
+    pub pm_other_words: &'static str,
     /// Project Memory: the hint of the text of an entry.
     pub pm_body_hint: &'static str,
     /// Project Memory: the line an entry is pinned to.
