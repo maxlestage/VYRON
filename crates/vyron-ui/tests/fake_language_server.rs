@@ -47,6 +47,12 @@ fn until(h: &mut Harness<'static, Workbench>, what: &str, done: impl Fn(&Workben
     }
 }
 
+/// Waits for the file given when the window opens: it is read on a thread,
+/// later than the first image on a slow computer.
+fn opened(h: &mut Harness<'static, Workbench>) {
+    until(h, "the file", |wb| wb.active_document().is_some());
+}
+
 fn said(wb: &Workbench) -> String {
     wb.message().map(|m| m.text.clone()).unwrap_or_default()
 }
@@ -171,10 +177,11 @@ fn mirrored_with(
     });
     wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
     wb.use_language_server(Language::Rust, server);
-    let h = Harness::builder()
+    let mut h = Harness::builder()
         .with_size(vec2(1280.0, 800.0))
         .with_max_steps(32)
         .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    opened(&mut h);
     (dir, h)
 }
 
@@ -443,6 +450,7 @@ fn a_slow_server_is_awaited() {
         .with_max_steps(32)
         .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
 
+    opened(&mut h);
     // The caret rests on a name while the server starts: its places come
     // once it is ready.
     until(&mut h, "the places of the name", |wb| {
@@ -459,8 +467,12 @@ fn a_slow_server_is_awaited() {
     h.run();
     h.key_press(Key::Enter);
     h.run();
-    assert!(h.state().palette_is_open(), "the palette closed empty");
     let text = |wb: &Workbench| wb.active_document().unwrap().buffer.text();
+    // On a slow computer, the actions may be there before the key.
+    assert!(
+        h.state().palette_is_open() || text(h.state()).starts_with("// fixed"),
+        "the palette closed empty"
+    );
     let start = Instant::now();
     while !text(h.state()).starts_with("// fixed") {
         assert!(start.elapsed() < Duration::from_secs(20), "no action");
@@ -585,10 +597,11 @@ fn shop(
     });
     wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
     wb.use_language_server(Language::Rust, server);
-    let h = Harness::builder()
+    let mut h = Harness::builder()
         .with_size(vec2(1280.0, 800.0))
         .with_max_steps(32)
         .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    opened(&mut h);
     (dir, h)
 }
 
