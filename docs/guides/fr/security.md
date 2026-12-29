@@ -26,7 +26,8 @@ Ces outils sont du côté de la défense : ils regardent votre propre code et vo
 *Security Toolkit › Empreintes › Choisir un fichier…* calcule ses sommes de contrôle, puis lit ce que son auteur donne avec lui, posé dans le même dossier :
 
 - la liste des empreintes (`SHA256SUMS`, `checksums.txt`, `fichier.zip.sha256`) : elle dit si le fichier est arrivé entier ;
-- la signature (`.sig`, `.asc`) du fichier ou de la liste : elle dit de qui il est, si vous avez accepté sa clé.
+- la signature (`.sig`, `.asc`) du fichier ou de la liste : elle dit de qui il est, si vous avez accepté sa clé ;
+- `provenance.jsonl`, s'il y est : il dit de quel commit et par quelles commandes le fichier a été fait.
 
 VYRON ne cherche aucune clé sur Internet et n'en accepte aucune à votre place. Comparez celle qu'il affiche avec celle que l'auteur publie, puis :
 

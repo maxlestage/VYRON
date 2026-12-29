@@ -18,11 +18,13 @@
 
 mod compare;
 mod origin;
+mod provenance;
 mod shelf;
 mod version;
 
 pub use compare::{Difference, What, compare};
 pub use origin::{MOST_NAMED, Origin, Other, Ran, Tool, differs};
+pub use provenance::{PROVENANCE, Release, Told, provenance, told};
 pub use shelf::{Cleaned, Kept, MOST, MOST_FILES, MOST_ONE, Making, Shelf, Stands, Trouble};
 pub use version::{Made, Piece, Version};
 pub use vyron_platform_core::ArtifactId;

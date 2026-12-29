@@ -26,7 +26,8 @@ Estas herramientas están del lado de la defensa: miran tu propio código y tus 
 *Security Toolkit › Hashes › Elegir un archivo…* calcula sus sumas de comprobación y luego lee lo que su autor da con él, puesto en la misma carpeta:
 
 - la lista de huellas (`SHA256SUMS`, `checksums.txt`, `archivo.zip.sha256`): dice si el archivo llegó entero;
-- la firma (`.sig`, `.asc`) del archivo o de la lista: dice de quién es, si aceptaste su clave.
+- la firma (`.sig`, `.asc`) del archivo o de la lista: dice de quién es, si aceptaste su clave;
+- `provenance.jsonl`, si está: dice de qué commit y con qué comandos se hizo el archivo.
 
 VYRON no busca ninguna clave en Internet ni acepta ninguna por ti. Compara la que muestra con la que publica el autor, y después:
 

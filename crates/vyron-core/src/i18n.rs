@@ -2327,6 +2327,24 @@ pub struct Strings {
     pub tk_dl_no_program: &'static str,
     /// The list is not signed.
     pub tk_dl_unsigned: &'static str,
+    /// Security Toolkit, a file downloaded: the commit it was made from, its
+    /// project, and the commands.
+    pub tk_dl_made: &'static str,
+    /// Security Toolkit, a file downloaded: the commands that made it, at a
+    /// commit nobody knows.
+    pub tk_dl_made_unknown: &'static str,
+    /// Security Toolkit, a file downloaded: in place of the commands, when
+    /// they are not told.
+    pub tk_dl_made_nothing: &'static str,
+    /// Security Toolkit, a file downloaded: how many files were not in the
+    /// commit.
+    pub tk_dl_made_more: &'static str,
+    /// Security Toolkit, a file downloaded: this file says how it was made,
+    /// and nobody signed it.
+    pub tk_dl_made_nobody: &'static str,
+    /// Security Toolkit, a file downloaded: the file that says how it was made
+    /// is not the one of the list.
+    pub tk_dl_made_changed: &'static str,
     /// Nothing was found beside the file.
     pub tk_dl_none: &'static str,
     /// Guide.
@@ -6578,6 +6596,27 @@ pub struct Strings {
     pub nv_page_list: &'static str,
     /// Changelog Writer, the release: whether this list is signed: the key.
     pub nv_page_sign: &'static str,
+    /// Changelog Writer, the release: whether this file goes too, that says
+    /// where the others come from.
+    pub nv_page_origin: &'static str,
+    /// Changelog Writer, the release: before what others will read of the
+    /// commands and the tools.
+    pub nv_page_origin_shown: &'static str,
+    /// Changelog Writer, the release: the files whose making nobody saw.
+    pub nv_page_origin_without: &'static str,
+    /// Changelog Writer, the release: the making of the files is looked for.
+    pub nv_page_tracing: &'static str,
+    /// Changelog Writer, the release: the step and the commit that made a
+    /// file.
+    pub nv_page_from: &'static str,
+    /// Changelog Writer, the release: the step and the commit that made a
+    /// file, not the one of this tag.
+    pub nv_page_from_other: &'static str,
+    /// Changelog Writer, the release: the step that made a file, at a commit
+    /// nobody knows.
+    pub nv_page_from_unknown: &'static str,
+    /// Changelog Writer, the release: how many files were not in the commit.
+    pub nv_page_from_more: &'static str,
     /// Changelog Writer, the release: the print of a file being made, how much
     /// of it was read, and its size.
     pub nv_page_reading: &'static str,

@@ -1,5 +1,6 @@
 //! The files the person joins to the page of a release.
 
+use super::origin::{self, Looked, Seen};
 use super::sums::{self, SUMS, Same};
 use egui::{RichText, Ui};
 use std::fmt::Display;
@@ -9,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+use vyron_artifacts::PROVENANCE;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::paths::{name_of, real};
@@ -25,13 +27,25 @@ use vyron_understand::signing::{self, Unsigned};
 /// A file that goes with the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Joined {
-    path: PathBuf,
+    pub(super) path: PathBuf,
     /// Its name there.
-    name: String,
-    size: u64,
+    pub(super) name: String,
+    pub(super) size: u64,
+    /// How it was made, once it was looked for.
+    seen: Option<Option<Seen>>,
 }
 
 impl Joined {
+    /// How it was made, if VYRON saw it.
+    pub(super) fn seen(&self) -> Option<&Seen> {
+        self.seen.as_ref()?.as_ref()
+    }
+
+    /// The same, to be looked for again.
+    pub(super) fn forgets(&mut self) {
+        self.seen = None;
+    }
+
     /// This file, or why it does not go there.
     pub(super) fn new(path: &Path, t: &Strings) -> Result<Joined, String> {
         // Under its name, and that of the file a link leads to.
@@ -54,6 +68,7 @@ impl Joined {
                 path: path.clone(),
                 name: name_there(&name),
                 size,
+                seen: None,
             }),
         }
     }
@@ -67,8 +82,30 @@ pub(super) fn add(files: &mut Vec<Joined>, file: Joined) {
     }
 }
 
-/// Shows them, each with a way to leave it out.
-pub(super) fn draw(files: &mut Vec<Joined>, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+/// Those whose making was not looked for yet.
+pub(super) fn unseen(files: &[Joined]) -> Vec<Joined> {
+    let unseen = files.iter().filter(|file| file.seen.is_none());
+    unseen.cloned().collect()
+}
+
+/// Keeps what was found of the files that are still there.
+pub(super) fn learn(files: &mut [Joined], found: Vec<Looked>) {
+    for (of, seen) in found {
+        if let Some(file) = files.iter_mut().find(|file| **file == of) {
+            file.seen = Some(seen);
+        }
+    }
+}
+
+/// Shows them, each with a way to leave it out, and where it comes from: `tag`
+/// is that of the release.
+pub(super) fn draw(
+    files: &mut Vec<Joined>,
+    tag: &str,
+    ui: &mut Ui,
+    t: &'static Strings,
+    colors: &Palette,
+) {
     let mut out = None;
     for (at, file) in files.iter().enumerate() {
         ui.horizontal(|ui| {
@@ -79,6 +116,9 @@ pub(super) fn draw(files: &mut Vec<Joined>, ui: &mut Ui, t: &'static Strings, co
             let text = format!("{} · {}", file.name, t.size(file.size));
             ui.label(RichText::new(text).color(colors.text));
         });
+        if let Some(seen) = file.seen() {
+            origin::draw(ui, seen, tag, t, colors);
+        }
     }
     if let Some(at) = out {
         files.remove(at);
@@ -92,6 +132,9 @@ pub(super) struct Proof {
     pub(super) list: bool,
     /// The key that signs this list.
     pub(super) key: Option<SigningKey>,
+    /// Whether what is known of their making goes too: the address of the
+    /// project, that it names.
+    pub(super) origin: Option<String>,
 }
 
 /// What is being done.
@@ -152,10 +195,11 @@ pub(super) struct Sending {
 impl Sending {
     pub(super) fn new(files: Vec<Joined>, mut proof: Proof, root: &Path) -> Sending {
         proof.list &= may_have_a_list(&files);
+        proof.origin.take_if(|_| !may_say_the_origin(&files));
         let far = Arc::<Far>::default();
         // There is something to show before it begins.
         if let Some(file) = files.first() {
-            let doing = match proof.list {
+            let doing = match proof.list || proof.origin.is_some() {
                 true => Doing::Reading,
                 false => Doing::Sending,
             };
@@ -187,20 +231,39 @@ impl Sending {
             let print = File::open(&file.path)
                 .and_then(|mut from| sums::print(&mut from, file.size, &said));
             let print = print.map_err(|_| failed(Fault::NoFile))?;
-            print.ok_or_else(|| failed(Fault::Stopped))
+            let print = print.ok_or_else(|| failed(Fault::Stopped))?;
+            // What is said of its making is said of what it was then.
+            let seen = file.seen().filter(|_| self.proof.origin.is_some());
+            if seen.is_some_and(|seen| seen.print != print) {
+                return Err(failed(Fault::NoFile));
+            }
+            Ok(print)
         };
         self.files.iter().enumerate().map(one).collect()
     }
 
-    /// The list of these prints, and its signature.
-    fn lists(&self, prints: &[String]) -> Result<Vec<(String, Vec<u8>)>, NoPage> {
-        let names = self.files.iter().map(|file| &*file.name);
-        let list = sums::list(names.zip(prints.iter().map(String::as_str)));
-        let mut all = vec![(SUMS.to_owned(), list.into_bytes())];
+    /// What says where the files come from, the list of all their prints, and
+    /// its signature.
+    fn lists(&self, mut prints: Vec<String>) -> Result<Vec<(String, Vec<u8>)>, NoPage> {
+        let mut all = Vec::new();
+        let mut names: Vec<&str> = self.files.iter().map(|file| &*file.name).collect();
+        if let Some(project) = &self.proof.origin {
+            let said = origin::written(&self.files, project);
+            // The list holds it too: it is signed with them.
+            names.push(PROVENANCE);
+            prints.push(sums::of(&said));
+            all.push((PROVENANCE.to_owned(), said));
+        }
+        if !self.proof.list {
+            return Ok(all);
+        }
+        let list = sums::list(names.into_iter().zip(prints.iter().map(String::as_str)));
+        let list = list.into_bytes();
+        all.push((SUMS.to_owned(), list.clone()));
         if let Some(key) = &self.proof.key {
             self.far.say(Doing::Signing, SUMS, 0, 0);
             let may = || !self.is_stopped();
-            let list = (SUMS, &*all[0].1);
+            let list = (SUMS, &*list);
             let signature = signing::sign(key, list, &self.root, &may, &self.far.stop);
             let signature = signature.map_err(NoPage::Unsigned)?;
             all.push((format!("{SUMS}{}", signing::ending(key.kind)), signature));
@@ -215,9 +278,9 @@ impl Sending {
         release: releases::Release,
     ) -> Result<releases::Shown, NoPage> {
         let (mut prints, mut lists) = (Vec::new(), Vec::new());
-        if self.proof.list {
+        if self.proof.list || self.proof.origin.is_some() {
             prints = self.prints()?;
-            lists = self.lists(&prints)?;
+            lists = self.lists(prints.clone())?;
         }
         let open = |(at, file): (usize, &Joined)| -> Piece {
             let (path, size) = (file.path.clone(), file.size);
@@ -295,6 +358,35 @@ impl Sending {
 /// none is such a list already.
 pub(super) fn may_have_a_list(files: &[Joined]) -> bool {
     !files.is_empty() && !files.iter().any(|file| sums::is_ours(&file.name))
+}
+
+/// Whether something can be said of the making of these files.
+pub(super) fn may_say_the_origin(files: &[Joined]) -> bool {
+    let known = files.iter().any(|file| file.seen().is_some());
+    known && !files.iter().any(|file| origin::is_ours(&file.name))
+}
+
+/// Asks whether what is known of the making of the files goes with them.
+pub(super) fn draw_origin(
+    says: &mut bool,
+    files: &[Joined],
+    ui: &mut Ui,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    let label = fill(t.nv_page_origin, &[&PROVENANCE]);
+    ui.checkbox(says, label).on_hover_ui(|ui| {
+        ui.label(t.nv_page_origin_shown);
+        ui.label(RichText::new(origin::shown(files)).monospace().size(12.0));
+    });
+    let unknown = files.iter().filter(|file| file.seen().is_none());
+    let unknown: Vec<&str> = unknown.map(|file| &*file.name).collect();
+    if *says && !unknown.is_empty() {
+        let text = fill(t.nv_page_origin_without, &[&unknown.join(", ")]);
+        ui.indent("vyron-release-origin", |ui| {
+            ui.label(RichText::new(text).size(12.0).color(colors.warning));
+        });
+    }
 }
 
 /// Asks what goes with the files. `key` is that of the person, if they have

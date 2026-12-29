@@ -123,3 +123,81 @@ fn what_a_signature_is_worth_is_said_in_words() {
     shown(signed(Err(missing))).assert_shows(&["the program gpg is not on this computer"]);
     shown(vec![list(Says::Under("till.zip".into()))]).assert_shows(&["another name: till.zip."]);
 }
+
+/// What another file says of how this one was made.
+fn provenance(commit: &str) -> String {
+    let said = serde_json::json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{"name": "shop.zip", "digest": {"sha256": ABC}}],
+        "predicateType": "https://slsa.dev/provenance/v1",
+        "predicate": {"buildDefinition": {
+            "externalParameters": {"commands": [{"step": "build", "command": "make shop"}]},
+            "internalParameters": {"system": "linux x86_64", "uncommittedFiles": 2},
+            "resolvedDependencies": [{
+                "uri": "git+https://example.com/nora/shop",
+                "digest": {"gitCommit": commit},
+            }],
+        }},
+    });
+    format!("{said}\n")
+}
+
+/// Anyone can write where a file comes from: it is worth what the list that
+/// holds it is, and nothing once it changed.
+#[test]
+fn how_a_file_was_made_is_worth_the_signature_that_holds_it() {
+    let text = provenance("c0ffee");
+    let print = hashes::sums(text.as_bytes()).sha256;
+    let all = format!("{ABC}  shop.zip\n{print}  provenance.jsonl\n");
+    let names = [
+        ("shop.zip", "abc"),
+        ("provenance.jsonl", &text),
+        ("SHA256SUMS", &all),
+    ];
+    let folder = Folder::with(&names);
+    let file = folder.0.join("shop.zip");
+    let worth =
+        |said: &[Said], own: Vec<Said>| match made(&file, &hashes::sums(b"abc"), said, |_| {
+            own.clone()
+        }) {
+            Some(Said::Made(_, told, worth)) => {
+                assert_eq!(told.commit.as_deref(), Some("c0ffee"));
+                Some(worth)
+            }
+            _ => None,
+        };
+    let signed = [list(Says::Same), known("SHA256SUMS")];
+    assert_eq!(worth(&signed, vec![]), Some(Worth::Signed));
+    assert_eq!(
+        worth(&[], vec![known("provenance.jsonl")]),
+        Some(Worth::Signed)
+    );
+    assert_eq!(worth(&[list(Says::Same)], vec![]), Some(Worth::Nobody));
+    // That of the file alone does not hold it.
+    assert_eq!(worth(&[known("shop.zip")], vec![]), Some(Worth::Nobody));
+    let broken = Said::Signed("SHA256SUMS".into(), Ok(Seen::Broken));
+    let both = [known("SHA256SUMS"), broken];
+    assert_eq!(worth(&both, vec![]), Some(Worth::Nobody));
+    std::fs::write(
+        folder.0.join("provenance.jsonl"),
+        provenance("c0ffee") + "\n",
+    )
+    .unwrap();
+    assert_eq!(worth(&signed, vec![]), Some(Worth::Changed));
+}
+
+#[test]
+fn how_a_file_was_made_is_said_in_words() {
+    let text = provenance("c0ffee");
+    let folder = Folder::with(&[("shop.zip", "abc"), ("provenance.jsonl", &text)]);
+    chosen(&folder).assert_shows(&[
+        "Made at the commit c0ffee of https://example.com/nora/shop, by: make shop (linux x86_64)",
+        "With 2 files that were not in it",
+        "provenance.jsonl says so, but nothing proves who wrote it.",
+    ]);
+    let list = format!("{ABC}  shop.zip\n{}  provenance.jsonl\n", "0".repeat(64));
+    std::fs::write(folder.0.join("SHA256SUMS"), list).unwrap();
+    let stage = chosen(&folder);
+    stage.assert_shows(&["provenance.jsonl is not the one the author gave"]);
+    stage.assert_hides(&["c0ffee"]);
+}

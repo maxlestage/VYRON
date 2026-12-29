@@ -26,7 +26,8 @@ These tools are on the side of defence: they look at your own code and sites, an
 *Security Toolkit › Hashes › Choose a file…* computes its checksums, then reads what its author gives with it, put in the same folder:
 
 - the list of prints (`SHA256SUMS`, `checksums.txt`, `file.zip.sha256`): it says whether the file arrived whole;
-- the signature (`.sig`, `.asc`) of the file or of the list: it says whose it is, if you accepted their key.
+- the signature (`.sig`, `.asc`) of the file or of the list: it says whose it is, if you accepted their key;
+- `provenance.jsonl`, if it is there: it says from which commit and by which commands the file was made.
 
 VYRON looks for no key on the Internet and accepts none for you. Compare the one it shows with the one the author publishes, then:
 

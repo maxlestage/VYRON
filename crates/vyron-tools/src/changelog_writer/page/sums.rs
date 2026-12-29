@@ -42,6 +42,13 @@ pub(super) fn print(
     Ok(None)
 }
 
+/// The print of these bytes.
+pub(super) fn of(content: &[u8]) -> String {
+    let mut sum = Sha256::new();
+    sum.update(content);
+    written(sum)
+}
+
 /// The list of these files, by their name there.
 pub(super) fn list<'a>(files: impl Iterator<Item = (&'a str, &'a str)>) -> String {
     files

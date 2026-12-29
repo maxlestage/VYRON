@@ -2,11 +2,14 @@
 //! once the person said yes, the page made with the notes.
 
 mod files;
+mod origin;
 mod sums;
 
 use self::files::{Joined, NoPage, Proof, Sending};
+use self::origin::{Looked, Seen};
 use super::release::main;
 use crate::pipeline::follow::{Refused, refused, unreached};
+use crate::workflows::shelf;
 use egui::{Button, RichText, ScrollArea, TextEdit, Ui};
 use std::path::Path;
 use vyron_core::Strings;
@@ -36,6 +39,14 @@ enum State {
 
 type Said = Result<State, Refused>;
 
+/// What is read of the project meanwhile.
+struct Here {
+    /// The key the person signs with.
+    key: Option<SigningKey>,
+    /// The commit of the tag.
+    commit: Option<String>,
+}
+
 pub(super) struct Page {
     /// Where, and whose account.
     server: Server,
@@ -44,15 +55,20 @@ pub(super) struct Page {
     notes: String,
     early: bool,
     state: Option<Said>,
-    looking: Option<Task<(Said, Option<SigningKey>)>>,
+    looking: Option<Task<(Said, Here)>>,
     making: Option<Task<Said>>,
     /// What goes with it.
     files: Vec<Joined>,
     /// Whether the list of their prints goes too, and is signed.
     list: bool,
     signs: bool,
-    /// The key the person signs with.
-    key: Option<SigningKey>,
+    here: Here,
+    /// Whether what is known of their making goes too.
+    says_origin: bool,
+    /// Their making being looked for.
+    tracing: Option<Task<Vec<Looked>>>,
+    /// Whether the person said yes meanwhile.
+    agreed: bool,
     /// The files on their way.
     sending: Option<Sending>,
     /// Why the last file was not joined.
@@ -130,8 +146,11 @@ impl Page {
         let (there, name) = (server.clone(), tag.to_owned());
         let repo = host.git_repo();
         let work = move |_: &_| {
-            let key = repo.and_then(|repo| repo.signing_key());
-            (look(&there, &name, t), key)
+            let here = Here {
+                key: repo.as_ref().and_then(|repo| repo.signing_key()),
+                commit: repo.and_then(|repo| repo.commit_of_tag(&name)),
+            };
+            (look(&there, &name, t), here)
         };
         Page {
             server,
@@ -145,7 +164,13 @@ impl Page {
             files: Vec::new(),
             list: true,
             signs: false,
-            key: None,
+            here: Here {
+                key: None,
+                commit: None,
+            },
+            says_origin: false,
+            tracing: None,
+            agreed: false,
             sending: None,
             left_out: None,
         }
@@ -155,7 +180,10 @@ impl Page {
     pub(super) fn with_files_of(mut self, before: Option<Page>) -> Page {
         if let Some(before) = before {
             self.files = before.files;
+            // The tag may be on another commit now.
+            self.files.iter_mut().for_each(Joined::forgets);
             (self.list, self.signs) = (before.list, before.signs);
+            self.says_origin = before.says_origin;
         }
         self
     }
@@ -163,6 +191,7 @@ impl Page {
     /// Joins the file at `path`, that the person picked.
     pub(super) fn join(&mut self, path: &Path, t: &Strings) {
         self.left_out = None;
+        self.agreed = false;
         match Joined::new(path, t) {
             Ok(file) => files::add(&mut self.files, file),
             Err(why) => self.left_out = Some(why),
@@ -180,7 +209,24 @@ impl Page {
     }
 
     pub(super) fn is_waited(&self) -> bool {
-        self.is_busy() || self.looking.is_some()
+        self.is_busy() || self.looking.is_some() || self.tracing.is_some()
+    }
+
+    /// Looks for the making of the files that were just joined.
+    fn trace(&mut self, host: &mut dyn Host, root: &Path) {
+        if self.tracing.is_some() || !matches!(self.state, Some(Ok(State::ToMake))) {
+            return;
+        }
+        let files = files::unseen(&self.files);
+        if files.is_empty() {
+            return;
+        }
+        let place = shelf::place(host, root);
+        let tag = self.here.commit.clone();
+        let work = move |worker: &task::Worker<_>| {
+            origin::look(files, place, tag.as_deref(), worker.stop_flag())
+        };
+        self.tracing = Some(Task::spawn("vyron-release", &host.repaint(), work));
     }
 
     /// Whether the server has not the tag.
@@ -190,9 +236,21 @@ impl Page {
 
     /// Takes what is over.
     pub(super) fn poll(&mut self, host: &mut dyn Host, root: &Path) {
-        if let Some((said, key)) = task::take(&mut self.looking, host, |t| t.cw_title) {
-            self.key = key;
+        if let Some((said, here)) = task::take(&mut self.looking, host, |t| t.cw_title) {
+            self.here = here;
             self.state = Some(said);
+        }
+        if let Some(found) = task::take(&mut self.tracing, host, |t| t.cw_title) {
+            files::learn(&mut self.files, found);
+        }
+        self.trace(host, root);
+        if self.agreed && self.tracing.is_none() {
+            self.agreed = false;
+            // What they could not see before they said yes is asked again.
+            let seen = self.files.iter().filter_map(Joined::seen);
+            if seen.into_iter().all(Seen::is_sure) {
+                self.make(host, root);
+            }
         }
         if let Some(said) = task::take(&mut self.making, host, |t| t.cw_title) {
             let t = host.strings();
@@ -215,11 +273,15 @@ impl Page {
 
     /// Makes the page: the person said yes.
     pub(super) fn make(&mut self, host: &mut dyn Host, root: &Path) {
-        if self.is_waited() || !matches!(self.state, Some(Ok(State::ToMake))) {
+        if !matches!(self.state, Some(Ok(State::ToMake))) {
+            return;
+        }
+        self.agreed = self.tracing.is_some();
+        if self.is_waited() {
             return;
         }
         let list = self.list && files::may_have_a_list(&self.files);
-        let key = self.key.clone().filter(|_| list && self.signs);
+        let key = self.here.key.clone().filter(|_| list && self.signs);
         // The project can name the program that signs.
         if key.is_some() && !host.may_run(root) {
             return;
@@ -231,7 +293,10 @@ impl Page {
             title => title.to_owned(),
         };
         let (notes, early) = (self.notes.clone(), self.early);
-        let sending = Sending::new(self.files.clone(), Proof { list, key }, root);
+        let address = || format!("{}/{}", server.address.web(), server.path);
+        let origin = self.says_origin.then(address);
+        let proof = Proof { list, key, origin };
+        let sending = Sending::new(self.files.clone(), proof, root);
         self.sending = Some(sending.clone());
         let work = move |_: &_| {
             let release = Release {
@@ -322,18 +387,27 @@ impl Page {
                 });
         }
         ui.add_space(4.0);
-        files::draw(&mut self.files, ui, t, colors);
+        files::draw(&mut self.files, &self.tag, ui, t, colors);
         let mut asked = None;
         let join = format!("{}  {}", icons::ADD, t.nv_page_join);
-        if ui.button(join).clicked() {
-            asked = Some(Asked::Join);
-        }
+        ui.horizontal(|ui| {
+            if ui.button(join).clicked() {
+                asked = Some(Asked::Join);
+            }
+            // Beside it: what comes and goes moves nothing under the pointer.
+            if self.tracing.is_some() {
+                ui.label(muted(t.nv_page_tracing));
+            }
+        });
         if let Some(why) = &self.left_out {
             ui.label(RichText::new(why).color(colors.warning));
         }
+        if files::may_say_the_origin(&self.files) {
+            files::draw_origin(&mut self.says_origin, &self.files, ui, t, colors);
+        }
         if files::may_have_a_list(&self.files) {
             let wanted = (&mut self.list, &mut self.signs);
-            files::draw_proof(wanted, self.key.as_ref(), ui, t);
+            files::draw_proof(wanted, self.here.key.as_ref(), ui, t);
         }
         ui.add_space(8.0);
         let question = fill(
@@ -355,9 +429,15 @@ impl Page {
 
     /// The height of what is under the notes.
     fn below(&self) -> f32 {
-        let files = self.files.len() as f32;
+        let said = self
+            .files
+            .iter()
+            .filter(|file| file.seen().is_some())
+            .count();
+        let more = 2 * usize::from(said > 0);
+        let files = (self.files.len() + said + more) as f32;
         let proof = match files::may_have_a_list(&self.files) {
-            true => 1.0 + f32::from(self.list && self.key.is_some()),
+            true => 1.0 + f32::from(self.list && self.here.key.is_some()),
             false => 0.0,
         };
         130.0 + 24.0 * (files + proof)

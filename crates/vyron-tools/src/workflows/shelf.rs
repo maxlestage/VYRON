@@ -26,16 +26,16 @@ use vyron_panel::{icons, spinner};
 use vyron_workflow::{Again, Doing, FILE, Remade, Unmade, Workflow};
 
 /// Where the versions of a project are, once it is known.
-pub(super) type Place = (PathBuf, Known);
+pub(crate) type Place = (PathBuf, Known);
 
 /// Where those of this project are; none on a computer without a folder for
 /// VYRON.
-pub(super) fn place(host: &mut dyn Host, root: &std::path::Path) -> Option<Place> {
+pub(crate) fn place(host: &mut dyn Host, root: &std::path::Path) -> Option<Place> {
     Some((host.kept_file("artifacts")?, host.project_now(root)))
 }
 
 /// Its shelf, for work on a thread.
-pub(super) fn shelf((dir, project): Place) -> Option<Shelf> {
+pub(crate) fn shelf((dir, project): Place) -> Option<Shelf> {
     Some(Shelf::new(project.wait()?.file(&dir, "")))
 }
 

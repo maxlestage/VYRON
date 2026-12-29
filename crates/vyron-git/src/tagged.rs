@@ -24,6 +24,16 @@ impl Repo {
         run(c).is_ok()
     }
 
+    /// The whole id of the commit this tag is on.
+    pub fn commit_of_tag(&self, name: &str) -> Option<String> {
+        let mut c = self.command();
+        c.args(["rev-parse", "--verify", "--quiet"]);
+        c.arg(format!("refs/tags/{name}^{{commit}}"));
+        let said = run(c).ok()?.stdout;
+        let commit = String::from_utf8_lossy(&said).trim().to_owned();
+        (!commit.is_empty()).then_some(commit)
+    }
+
     /// Whether Git takes this name for a tag.
     pub fn may_be_a_tag(&self, name: &str) -> bool {
         let mut c = self.command();
@@ -183,6 +193,10 @@ mod tests {
         repo.add_tag("v1.1.0", "v1.1.0\n\n## Added\n\n- A list")
             .unwrap();
         assert!(repo.has_tag("v1.1.0"));
+        // The commit, not the tag that has its own text.
+        let commit = git(&here, &["rev-parse", "HEAD"]);
+        assert_eq!(repo.commit_of_tag("v1.1.0"), Some(commit));
+        assert_eq!(repo.commit_of_tag("v9.9.9"), None);
         assert!(repo.add_tag("v1.1.0", "again").is_err());
         let text = git(&here, &["tag", "-l", "--format=%(contents)", "v1.1.0"]);
         assert!(text.contains("## Added"), "{text}");

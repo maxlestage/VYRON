@@ -5,6 +5,7 @@ use super::hashes::Sums;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use vyron_artifacts::PROVENANCE;
 
 /// A list of prints is a few lines: what is longer is something else.
 const LONGEST: u64 = 1024 * 1024;
@@ -148,6 +149,13 @@ pub fn lists(file: &Path, sums: &Sums) -> Vec<List> {
         .collect();
     found.sort_by_cached_key(|list| (list.says == Says::Other, list.path.clone()));
     found
+}
+
+/// The file beside this one that says how the files were made, and its text.
+pub fn provenance(file: &Path) -> Option<(PathBuf, String)> {
+    let path = file.with_file_name(PROVENANCE);
+    let text = String::from_utf8(short(&path)?).ok()?;
+    Some((path, text))
 }
 
 /// The signatures beside this file, of it.

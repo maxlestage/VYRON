@@ -8,6 +8,7 @@ use crate::stage::{Folder, Stage};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use vyron_artifacts::{Made, Making, Origin, Ran};
 use vyron_core::log::Level;
 use vyron_forge::{Kind, Token};
 use vyron_panel::icons;
@@ -494,4 +495,172 @@ fn a_file_that_changes_on_its_way_is_not_shown() {
         "or changed while it was being sent",
     ]);
     assert!(!hub.page.load(Ordering::SeqCst));
+}
+
+/// The file `shop.zip` as the step `build` made it and VYRON kept it, from
+/// this commit.
+fn kept(
+    stage: &mut Stage<ChangelogState>,
+    root: &std::path::Path,
+    commit: Option<String>,
+    unsaved: usize,
+) {
+    use crate::workflows::shelf::{place, shelf};
+    std::fs::write(root.join("shop.zip"), "for Linux").unwrap();
+    let origin = Origin {
+        commit,
+        unsaved: vec!["notes/mine.txt".into(); unsaved],
+        unsaved_in_all: unsaved,
+        commands: vec![Ran {
+            step: "build".into(),
+            command: "make shop API_TOKEN=hunter2hunter2".into(),
+        }],
+        tools: vec![],
+        system: "linux x86_64".into(),
+    };
+    let made = Made {
+        at: 1_798_520_400_000,
+        workflow: "release".into(),
+        step: "build".into(),
+        origin: Some(origin),
+    };
+    let at = place(stage.host(), root).unwrap();
+    let files = ["shop.zip".into()];
+    let made = Making::Now(made);
+    let shelf = shelf(at).unwrap();
+    shelf
+        .keep(root, &files, made, &AtomicBool::new(false))
+        .unwrap();
+    std::fs::remove_file(root.join("shop.zip")).unwrap();
+}
+
+#[test]
+fn the_page_says_where_its_files_come_from_once_it_is_ticked() {
+    let hub = hub();
+    let (folder, _there, mut stage) = sent(&hub, Some("nora"));
+    let built = Folder::with(&[]);
+    let vyron = Folder::with(&[]);
+    stage.host().kept = Some(vyron.0.clone());
+    let repo = vyron_git::Repo::discover(&folder.0).unwrap();
+    let commit = repo.commit_of_tag("v1.3.0").unwrap();
+    kept(&mut stage, &folder.0, Some(commit.clone()), 0);
+    looks(&mut stage);
+    // Nobody saw this one being made.
+    joins(&mut stage, &built, "other.zip", "elsewhere");
+    ends(&mut stage);
+    stage.assert_hides(&["provenance.jsonl", "Made by"]);
+    // Known by its content, whatever its name.
+    joins(&mut stage, &built, "shop-linux.zip", "for Linux");
+    ends(&mut stage);
+    let line = format!("Made by the step “build”, at the commit {}.", &commit[..8]);
+    stage.assert_shows(&[&line, "Join provenance.jsonl too"]);
+    stage.assert_hides(&["It will say nothing of"]);
+    stage.click("Join provenance.jsonl too");
+    stage.draw();
+    stage.assert_shows(&["It will say nothing of other.zip"]);
+    stage.click(&button(icons::GLOBE, "Make the page"));
+    ends(&mut stage);
+    stage.assert_shows(&["The page of v1.3.0 is on 127.0.0.1"]);
+    assert_eq!(
+        names(&hub),
+        [
+            "other.zip",
+            "shop-linux.zip",
+            "provenance.jsonl",
+            "SHA256SUMS"
+        ]
+    );
+    let posts = hub.posts();
+    let (said, list) = (&posts[3].body, &posts[4].body);
+    // The list holds it: it is signed with the files.
+    assert!(list.ends_with("  provenance.jsonl\n"), "{list}");
+    let line: Value = serde_json::from_str(said).unwrap();
+    assert_eq!(line["subject"].as_array().unwrap().len(), 1);
+    assert_eq!(line["subject"][0]["name"], "shop-linux.zip");
+    let digest = line["subject"][0]["digest"]["sha256"].as_str().unwrap();
+    assert!(
+        list.contains(&format!("{digest}  shop-linux.zip")),
+        "{list}"
+    );
+    let built = &line["predicate"]["buildDefinition"];
+    let source = &built["resolvedDependencies"][0];
+    assert_eq!(source["digest"]["gitCommit"], commit);
+    assert!(source["uri"].as_str().unwrap().ends_with("/nora/shop"));
+    assert!(!said.contains("hunter2"), "{said}");
+}
+
+#[test]
+fn a_file_made_from_something_else_than_the_tag_is_told() {
+    let hub = hub();
+    let (folder, _there, mut stage) = sent(&hub, Some("nora"));
+    let built = Folder::with(&[]);
+    let vyron = Folder::with(&[]);
+    stage.host().kept = Some(vyron.0.clone());
+    kept(&mut stage, &folder.0, Some("a".repeat(40)), 2);
+    looks(&mut stage);
+    joins(&mut stage, &built, "shop.zip", "for Linux");
+    ends(&mut stage);
+    stage.assert_shows(&[
+        "Made by the step “build” at the commit aaaaaaaa, which is not the one of v1.3.0.",
+        "With 2 files that were not in it.",
+    ]);
+    // It never goes without being asked for.
+    stage.click(&button(icons::GLOBE, "Make the page"));
+    ends(&mut stage);
+    assert_eq!(names(&hub), ["shop.zip", "SHA256SUMS"]);
+}
+
+/// What was seen is of a content: another one under the same name is not it.
+#[test]
+fn a_file_that_changed_since_it_was_looked_at_does_not_go() {
+    let hub = hub();
+    let (folder, _there, mut stage) = sent(&hub, Some("nora"));
+    let built = Folder::with(&[]);
+    let vyron = Folder::with(&[]);
+    stage.host().kept = Some(vyron.0.clone());
+    kept(&mut stage, &folder.0, None, 0);
+    looks(&mut stage);
+    joins(&mut stage, &built, "shop.zip", "for Linux");
+    ends(&mut stage);
+    stage.assert_shows(&["Made by the step “build”, at an unknown commit."]);
+    stage.click("Join provenance.jsonl too");
+    std::fs::write(built.0.join("shop.zip"), "for Lunix").unwrap();
+    stage.click(&button(icons::GLOBE, "Make the page"));
+    ends(&mut stage);
+    stage.assert_shows(&["shop.zip did not arrive"]);
+    assert!(hub.posts().is_empty());
+}
+
+fn ready(page: &mut super::Page, host: &mut vyron_panel::fake::Fake, root: &std::path::Path) {
+    while page.is_waited() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        page.poll(host, root);
+    }
+}
+
+/// Yes was said while VYRON was still looking: what it found is shown first,
+/// but for what changes nothing.
+#[test]
+fn a_yes_said_too_early_does_not_hide_what_is_found() {
+    use super::Page;
+    let hub = hub();
+    let (folder, _there, mut stage) = sent(&hub, Some("nora"));
+    let built = Folder::with(&[("shop.zip", "for Linux"), ("other.zip", "elsewhere")]);
+    let vyron = Folder::with(&[]);
+    stage.host().kept = Some(vyron.0.clone());
+    kept(&mut stage, &folder.0, Some("a".repeat(40)), 0);
+    let server = hub.seen_by(Some("nora"));
+    let (host, root) = (stage.host(), &folder.0);
+    let t = vyron_core::i18n::Locale::En.strings();
+    for (file, goes) in [("shop.zip", false), ("other.zip", true)] {
+        let mut page = Page::look(host, server.clone(), root, "v1.3.0", "1.3.0".into(), false);
+        ready(&mut page, host, root);
+        page.join(&built.0.join(file), t);
+        page.poll(host, root);
+        // What was found is taken by the next look only.
+        page.make(host, root);
+        assert!(hub.posts().is_empty());
+        ready(&mut page, host, root);
+        assert_eq!(!hub.posts().is_empty(), goes, "{file}");
+    }
 }

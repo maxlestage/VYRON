@@ -11,7 +11,7 @@ mod changing;
 mod drawing;
 mod given;
 mod past;
-mod shelf;
+pub(crate) mod shelf;
 mod view;
 
 pub(crate) use past::when;

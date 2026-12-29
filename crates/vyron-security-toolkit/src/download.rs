@@ -7,6 +7,7 @@ use egui::{ProgressBar, RichText, Ui};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use vyron_artifacts::{Told, told};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_git::signing::Signers;
@@ -28,6 +29,19 @@ pub enum Said {
     /// The signature of this file, the one read or a list, and what it is
     /// worth.
     Signed(String, Result<Seen, Unsigned>),
+    /// How the file was made, as another one says it, by its name.
+    Made(String, Told, Worth),
+}
+
+/// What the file that says how others were made is worth.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Worth {
+    /// Someone the person knows signed it, or the list that holds it.
+    Signed,
+    /// Nobody they know did.
+    Nobody,
+    /// It is not the one of the list.
+    Changed,
 }
 
 /// What is known of a file.
@@ -68,6 +82,37 @@ fn signed(file: &Path, signers: &Signers, stop: &std::sync::atomic::AtomicBool) 
     all.filter_map(of).collect()
 }
 
+/// How the file was made, when something beside it says so.
+fn made(
+    file: &Path,
+    sums: &Sums,
+    said: &[Said],
+    signed: impl Fn(&Path) -> Vec<Said>,
+) -> Option<Said> {
+    let (path, text) = beside::provenance(file).filter(|(path, _)| path != file)?;
+    let told = told(&text, &sums.sha256)?;
+    // It is a file as the others: the lists know it, and may be signed.
+    let lists = beside::lists(&path, &hashes::sums(text.as_bytes()));
+    let known = |of: &str, said: &[Said]| {
+        let by = |one: &Said| matches!(one, Said::Signed(by, Ok(Seen::Known { .. })) if by == of);
+        let broken = |one: &Said| matches!(one, Said::Signed(by, Ok(Seen::Broken)) if by == of);
+        said.iter().any(by) && !said.iter().any(broken)
+    };
+    let own = signed(&path);
+    let name = name_of(&path);
+    let holds = |list: &beside::List| list.says == Says::Same && known(&name_of(&list.path), said);
+    let broken = |one: &Said| matches!(one, Said::Signed(_, Ok(Seen::Broken)));
+    let other = lists.iter().any(|list| list.says == Says::Other);
+    let worth = if other || own.iter().any(broken) {
+        Worth::Changed
+    } else if known(&name, &own) || lists.iter().any(holds) {
+        Worth::Signed
+    } else {
+        Worth::Nobody
+    };
+    Some(Said::Made(name, told, worth))
+}
+
 impl Reading {
     /// Starts reading this file.
     pub fn start(path: PathBuf, repaint: &Repaint) -> Reading {
@@ -94,6 +139,8 @@ impl Reading {
             }
             // Two signatures that say the same are one.
             said.dedup();
+            let signed = |path: &Path| signed(path, &signers, stop);
+            said.extend(made(&path, &sums, &said, signed));
             let name = name_of(&path);
             Ok((!worker.stopped()).then_some(Looked { name, sums, said }))
         });
@@ -203,6 +250,45 @@ fn draw_signed(
     }
 }
 
+/// How the file was made, in words.
+fn draw_made(
+    ui: &mut Ui,
+    (of, told, worth): (&str, &Told, Worth),
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    if worth == Worth::Changed {
+        let text = fill(t.tk_dl_made_changed, &[&of]);
+        line(ui, CLOSE, &text, colors.error);
+        return;
+    }
+    let commands = match &told.commands[..] {
+        [] => t.tk_dl_made_nothing.to_owned(),
+        commands => commands.join(" ; "),
+    };
+    let mut text = match (&told.commit, &told.project) {
+        (Some(commit), Some(project)) => fill(t.tk_dl_made, &[commit, project, &commands]),
+        _ => fill(t.tk_dl_made_unknown, &[&commands]),
+    };
+    if let Some(system) = &told.system {
+        text = format!("{text} ({system})");
+    }
+    let (icon, color) = match worth {
+        Worth::Signed => (CHECK, colors.text),
+        _ => (INFO, colors.text_muted),
+    };
+    line(ui, icon, &text, color);
+    if told.unsaved > 0 {
+        let unsaved = usize::try_from(told.unsaved).unwrap_or(usize::MAX);
+        let text = fill(t.tk_dl_made_more, &[&t.count(unsaved)]);
+        line(ui, WARNING, &text, colors.warning);
+    }
+    if worth == Worth::Nobody {
+        let text = fill(t.tk_dl_made_nobody, &[&of]);
+        line(ui, INFO, &text, colors.text_muted);
+    }
+}
+
 /// What was found beside a file.
 pub fn draw(ui: &mut Ui, looked: &Looked, t: &'static Strings, colors: &Palette) {
     ui.add_space(8.0);
@@ -227,6 +313,7 @@ pub fn draw(ui: &mut Ui, looked: &Looked, t: &'static Strings, colors: &Palette)
                 line(ui, CLOSE, &fill(t.tk_dl_other, &[list]), colors.error);
             }
             Said::Signed(of, seen) => draw_signed(ui, (of, seen), t, colors),
+            Said::Made(of, told, worth) => draw_made(ui, (of, told, *worth), t, colors),
         }
     }
     let is_signed = |one: &Said| matches!(one, Said::Signed(..));
