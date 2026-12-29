@@ -771,6 +771,8 @@ pub struct Strings {
     pub term_clear: &'static str,
     /// Button: shows the help of the terminal.
     pub term_help_button: &'static str,
+    /// The button that holds the others when the panel is narrow.
+    pub term_more: &'static str,
     /// Title of the help of the terminal.
     pub term_help_title: &'static str,
     /// The help of the terminal, one line per point.

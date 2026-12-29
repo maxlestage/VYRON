@@ -703,6 +703,44 @@ fn the_tabs_of_the_bottom_panel_leave_their_room_to_the_buttons() {
     assert!(names[0] > 2 && names[1] > names[0], "{names:?}");
 }
 
+/// Two shells and their buttons used to cover the last views: nothing opened
+/// the debugger or the output any more.
+#[test]
+fn several_terminals_do_not_cover_the_other_views() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.layout.bottom_panel = true;
+        s.layout.right_sidebar = true;
+    });
+    h.set_size(egui::vec2(1000.0, 700.0));
+    h.state_mut().run(CommandId::NewFile);
+    h.state_mut().run(CommandId::NewTerminal);
+    h.state_mut().run(CommandId::NewTerminal);
+    settle(&mut h);
+    let last = h.get_by_role_and_label(Role::Tab, "HTTP").rect();
+    let names = h.query_all_by_label_contains("\u{ea85}  ");
+    let names: Vec<_> = names.map(|n| n.rect()).collect();
+    assert_eq!(names.len(), 2);
+    for name in names {
+        assert!(name.left() > last.right(), "{name:?} {last:?}");
+    }
+    // The buttons are in one, and still work.
+    let theme = "Choose Terminal Theme…";
+    assert!(h.query_by_label_contains(theme).is_none());
+    let more = "More actions of the terminal";
+    h.get_by_role_and_label(Role::Button, more).click();
+    settle(&mut h);
+    h.get_by_label_contains(theme).click();
+    settle(&mut h);
+    h.get_by_label("Terminal Theme");
+    h.key_press(Key::Escape);
+    // With the room, each is there.
+    h.set_size(egui::vec2(1600.0, 800.0));
+    settle(&mut h);
+    assert!(h.query_by_label(more).is_none());
+    h.get_by_role_and_label(Role::Button, theme);
+}
+
 /// The terminal has a theme of its own: chosen in its gallery, which its
 /// button opens, or in the settings. That of VYRON does not move.
 #[test]

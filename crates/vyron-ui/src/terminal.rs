@@ -780,57 +780,100 @@ fn task_end(
     }
 }
 
+/// What a button of the head of the terminal does.
+#[derive(Clone, Copy)]
+enum Act {
+    Help,
+    Themes,
+    Find,
+    Split,
+    Close,
+    Clear,
+}
+
+/// The buttons of the head of the terminal, from the right to the left: their
+/// icon, what they say, and whether they are pressed.
+fn acts(wb: &Workbench, t: &Strings) -> Vec<(Act, &'static str, String, bool)> {
+    use vyron_core::CommandId::{ChooseTerminalTheme, Find, SplitTerminal};
+    let terminal = &wb.running.terminal;
+    let with_keys = |text: &str, id| match wb.config.keymap.label(id) {
+        Some(keys) => format!("{text} ({keys})"),
+        None => text.to_owned(),
+    };
+    let themes = with_keys(t.command(ChooseTerminalTheme), ChooseTerminalTheme);
+    let help = t.term_help_button.to_owned();
+    let mut acts = vec![
+        (Act::Help, icons::QUESTION, help, terminal.help),
+        (Act::Themes, icons::PAINTCAN, themes, terminal.themes),
+    ];
+    if !terminal.tabs.is_empty() {
+        let find = with_keys(t.term_find, Find);
+        let split = with_keys(t.command(SplitTerminal), SplitTerminal);
+        acts.extend([
+            (Act::Find, icons::SEARCH, find, terminal.find.is_some()),
+            (Act::Split, icons::SPLIT, split, terminal.split.is_some()),
+            (Act::Close, icons::TRASH, t.term_kill.to_owned(), false),
+            (Act::Clear, icons::CLEAR, t.term_clear.to_owned(), false),
+        ]);
+    }
+    acts
+}
+
+fn act(wb: &mut Workbench, act: Act) {
+    match act {
+        Act::Help => {
+            wb.running.terminal.help ^= true;
+            wb.running.terminal.focus = true;
+        }
+        Act::Themes => wb.queue.push(vyron_core::CommandId::ChooseTerminalTheme),
+        Act::Find if wb.running.terminal.find.is_some() => {
+            wb.running.terminal.find = None;
+            wb.running.terminal.focus = true;
+        }
+        Act::Find => wb.terminal_find(),
+        Act::Split => wb.terminal_split(),
+        Act::Close => wb.terminal_close(wb.running.terminal.active),
+        Act::Clear => wb.terminal_clear(),
+    }
+}
+
+/// The least room of the head for the icons of the views, the cross of the
+/// panel, `+` and its arrow.
+const HEAD: f32 = 240.0;
+
 /// The tabs of the terminals and their buttons, in the header of the
 /// bottom panel (drawn from right to left).
-pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
-    if icon_button(
-        ui,
-        icons::QUESTION,
-        t.term_help_button,
-        24.0,
-        wb.running.terminal.help,
-        colors,
-    )
-    .clicked()
-    {
-        wb.running.terminal.help ^= true;
-        wb.running.terminal.focus = true;
-    }
-    let themes = vyron_core::CommandId::ChooseTerminalTheme;
-    let open = wb.running.terminal.themes;
-    if icon_button(ui, icons::PAINTCAN, t.command(themes), 24.0, open, colors).clicked() {
-        wb.queue.push(themes);
-    }
-    if !wb.running.terminal.tabs.is_empty() {
-        let open = wb.running.terminal.find.is_some();
-        let tip = match wb.config.keymap.label(vyron_core::CommandId::Find) {
-            Some(keys) => format!("{} ({keys})", t.term_find),
-            None => t.term_find.to_owned(),
-        };
-        if icon_button(ui, icons::SEARCH, &tip, 24.0, open, colors).clicked() {
-            if open {
-                wb.running.terminal.find = None;
-                wb.running.terminal.focus = true;
-            } else {
-                wb.terminal_find();
+pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, whole: f32, t: &Strings, colors: &Palette) {
+    let shown = &wb.running.terminal.tabs;
+    let words = shown.iter().filter(|tab| tab.over().is_some()).count() as f32 * 64.0;
+    // The name of each tab, at its shortest; one alone says none.
+    let names = match shown.len() {
+        0 | 1 => 0.0,
+        n => 18.0 + n as f32 * 88.0 + words,
+    };
+    let acts = acts(wb, t);
+    let mut chosen = None;
+    if whole < HEAD + acts.len() as f32 * 26.0 + names {
+        // Behind one button, rather than over the other views.
+        let more = icon_button(ui, icons::ELLIPSIS, t.term_more, 24.0, false, colors);
+        egui::Popup::menu(&more).show(|ui| {
+            for (act, icon, says, on) in &acts {
+                let text = format!("{icon}  {says}");
+                if ui.add(egui::Button::new(text).selected(*on)).clicked() {
+                    chosen = Some(*act);
+                    ui.close();
+                }
+            }
+        });
+    } else {
+        for (act, icon, says, on) in &acts {
+            if icon_button(ui, icon, says, 24.0, *on, colors).clicked() {
+                chosen = Some(*act);
             }
         }
-        let split = wb.running.terminal.split.is_some();
-        let tip = t.command(vyron_core::CommandId::SplitTerminal);
-        let tip = match wb.config.keymap.label(vyron_core::CommandId::SplitTerminal) {
-            Some(keys) => format!("{tip} ({keys})"),
-            None => tip.to_owned(),
-        };
-        if icon_button(ui, icons::SPLIT, &tip, 24.0, split, colors).clicked() {
-            wb.terminal_split();
-        }
-        if icon_button(ui, icons::TRASH, t.term_kill, 24.0, false, colors).clicked() {
-            let i = wb.running.terminal.active;
-            wb.terminal_close(i);
-        }
-        if icon_button(ui, icons::CLEAR, t.term_clear, 24.0, false, colors).clicked() {
-            wb.terminal_clear();
-        }
+    }
+    if let Some(chosen) = chosen {
+        act(wb, chosen);
     }
     let r = icon_button(
         ui,
