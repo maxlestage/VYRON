@@ -46,11 +46,25 @@ pub struct Server {
 
 impl Server {
     /// Its program, as that of an agent: it is started with the same care.
-    fn program(&self) -> External {
+    /// The folder of the `project`, that many servers are given by its full
+    /// path, becomes the one where it starts: the copy a mission works in, so
+    /// that what it writes there is read before it is accepted.
+    fn program(&self, project: Option<&Path>) -> External {
+        let whole = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        let project = project.map(whole);
+        let is_it = |word: &str| {
+            let path = Path::new(word);
+            path.is_absolute() && project.as_deref() == Some(&*whole(path))
+        };
+        let here = |arg: &String| match arg.split_once('=') {
+            _ if is_it(arg) => ".".to_owned(),
+            Some((name, value)) if is_it(value) => format!("{name}=."),
+            _ => arg.clone(),
+        };
         External {
             name: self.name.clone(),
             program: self.program.clone(),
-            args: self.args.clone(),
+            args: self.args.iter().map(here).collect(),
             keep: self.keep.clone(),
             asks: Vec::new(),
         }
@@ -59,7 +73,8 @@ impl Server {
     /// How an external agent starts it itself, with the variables the person
     /// named. None when it would run a file of the project.
     pub(crate) fn for_agent(&self, project: &Path) -> Option<session::Server> {
-        if !self.program.is_file() || from_project(&self.program(), project).is_some() {
+        let program = self.program(Some(project));
+        if !self.program.is_file() || from_project(&program, project).is_some() {
             return None;
         }
         let keep = self.keep.iter();
@@ -67,7 +82,7 @@ impl Server {
         Some(session::Server {
             name: self.name.clone(),
             program: self.program.to_str()?.to_owned(),
-            args: self.args.clone(),
+            args: program.args,
             variables: known.collect(),
         })
     }
@@ -75,7 +90,7 @@ impl Server {
     /// Starts it in `folder` for a mission in `project`, and asks for its
     /// tools. A program that is a file of the project is not started.
     fn open(&self, folder: &Path, project: &Path, stop: Stop) -> Result<Tools, Problem> {
-        let program = self.program();
+        let program = self.program(Some(project));
         if let Some(file) = from_project(&program, project) {
             return Err(Problem::NotStarted(format!(
                 "{file}: a file of the project"
@@ -117,7 +132,7 @@ pub fn try_it(
     leash: &Leash,
 ) -> Result<Vec<String>, NoTools> {
     let check = Check {
-        agent: server.program(),
+        agent: server.program(project),
         place: place.to_owned(),
         project: project.map(Path::to_owned),
         sign_in: None,
@@ -293,4 +308,40 @@ fn takes(tool: &Tool) -> String {
 /// A text of somebody else, on one line: it stays in its place in the list.
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A server given the folder of the project by its full path would write
+    /// in it, not in the copy the person reads: it is given where it starts.
+    #[test]
+    fn the_folder_of_the_project_is_the_one_of_the_mission() {
+        let project = std::env::temp_dir().canonicalize().unwrap();
+        let project = project.join(format!("vyron-server-root-{}", std::process::id()));
+        std::fs::create_dir_all(project.join("docs")).unwrap();
+        let whole = project.display().to_string();
+        let docs = project.join("docs").display().to_string();
+        let args = |all: &[&str]| {
+            let server = Server {
+                name: "Files".into(),
+                program: std::env::current_exe().unwrap(),
+                args: all.iter().map(|arg| (*arg).to_owned()).collect(),
+                keep: Vec::new(),
+            };
+            let program = server.program(Some(&project));
+            (program.args.clone(), from_project(&program, &project))
+        };
+        let root = format!("--root={whole}");
+        let (given, refused) = args(&["-y", &whole, &root, "."]);
+        assert_eq!(
+            (&*given, refused),
+            (&["-y", ".", "--root=.", "."].map(String::from)[..], None)
+        );
+        // Another folder of the project is still refused by its full path.
+        let (given, refused) = args(&[&docs]);
+        assert_eq!((given, refused), (vec![docs], Some("docs".into())));
+        let _ = std::fs::remove_dir_all(project);
+    }
 }

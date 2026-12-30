@@ -47,6 +47,7 @@ fn main() {
         a_server_is_stopped_with_its_mission,
         a_server_may_change_the_project_and_it_is_told,
         a_server_is_tried_from_the_settings,
+        published_servers_are_used,
     ];
     let wanted = args.iter().skip(1).find(|arg| !arg.starts_with('-'));
     let mut passed = 0;
@@ -397,4 +398,89 @@ fn a_server_is_tried_from_the_settings() {
     };
     assert!(last.contains("no access") && !last.contains(KEY), "{last}");
     assert_eq!(b.notes().matches("start").count(), 2, "{}", b.notes());
+}
+
+/// Servers that others published, when `VYRON_TEST_MCP` names the folder
+/// where `npm install @modelcontextprotocol/server-everything
+/// @modelcontextprotocol/server-filesystem @modelcontextprotocol/server-memory`
+/// was run. Nothing is downloaded here.
+fn published_servers_are_used() {
+    let Some(npm) = std::env::var_os("VYRON_TEST_MCP").map(PathBuf::from) else {
+        println!("  VYRON_TEST_MCP is not set: skipped");
+        return;
+    };
+    let node = vyron_core::process::which("node").expect("node is here");
+    let bench = Bench::new("published");
+    let root = bench.root.display().to_string();
+    let at = |package: &str, args: &[&str]| {
+        let main = format!("node_modules/@modelcontextprotocol/{package}/dist/index.js");
+        let mut all = vec![npm.join(main).display().to_string()];
+        all.extend(args.iter().map(|arg| (*arg).to_owned()));
+        Server {
+            name: "Shop".into(),
+            program: node.clone(),
+            args: all,
+            keep: Vec::new(),
+        }
+    };
+    let file = |name: &str| bench.root.join(name).display().to_string();
+    let entity = json!({"name": "Nora", "entityType": "person", "observations": ["buys tea"]});
+    // What is asked, and what the answer has: nothing for one that fails.
+    type Asked = Vec<(&'static str, Value, Option<&'static str>)>;
+    let tries: Vec<(Server, Asked)> = vec![
+        (
+            at("server-everything", &[]),
+            vec![
+                ("echo", json!({"message": "one tea"}), Some("one tea")),
+                ("get-sum", json!({"a": 2, "b": 3}), Some("5")),
+                ("get-tiny-image", json!({}), Some("image")),
+                ("get-sum", json!({"a": "two"}), None),
+            ],
+        ),
+        (
+            at("server-filesystem", &[&root]),
+            vec![
+                ("list_directory", json!({"path": root}), Some("a.txt")),
+                (
+                    "write_file",
+                    json!({"path": file("b.txt"), "content": "two"}),
+                    Some("b.txt"),
+                ),
+                ("read_text_file", json!({"path": "/etc/hostname"}), None),
+            ],
+        ),
+        (
+            at("server-memory", &[]),
+            vec![
+                (
+                    "create_entities",
+                    json!({"entities": [entity]}),
+                    Some("Nora"),
+                ),
+                ("read_graph", json!({}), Some("buys tea")),
+            ],
+        ),
+    ];
+    for (server, asked) in tries {
+        let (cancel, leash) = (AtomicBool::new(false), Leash::default());
+        let place = bench.dir.join("place");
+        let found = try_it(&server, &place, None, &cancel, &leash);
+        println!("  {}: {found:?}", server.args[0]);
+        assert!(found.is_ok_and(|tools| !tools.is_empty()));
+        let actions: Vec<Value> = asked
+            .iter()
+            .map(|(name, with, _)| uses(name, with.clone()))
+            .collect();
+        let seen = bench.mission(&actions, |task| task.servers = vec![server], Approval::Once);
+        assert_eq!(seen.results.len(), asked.len(), "{:?}", seen.results);
+        for ((ok, said), (name, _, wanted)) in seen.results.iter().zip(&asked) {
+            println!(
+                "  {name}: {ok} {}",
+                said.chars().take(200).collect::<String>()
+            );
+            assert_eq!(*ok, wanted.is_some(), "{name}: {said}");
+            assert!(said.contains(wanted.unwrap_or_default()), "{name}: {said}");
+        }
+    }
+    assert_eq!(std::fs::read_to_string(file("b.txt")).unwrap(), "two");
 }
