@@ -173,7 +173,7 @@ Un événement porte un identifiant unique, la version de son schéma, sa date, 
 | 2 — Assisted (validation) | Préparer, montrer les différences, attendre | Fait : « Relire d'abord », `vyron-agent` |
 | 3 — Supervised (autonomie encadrée) | Modifier et tester dans un périmètre autorisé ; les actions sensibles restent soumises à validation | Fait : dans les dossiers que vous désignez |
 | 4 — Autonomous (autonomie contrôlée) | Planifier, coder, tester, corriger dans un environnement isolé, avec un budget | Fait sous Linux et macOS : dans une copie, derrière un mur |
-| 5 — Orchestrated (plusieurs agents) | Plusieurs agents spécialisés collaborent : architecture, développement, tests, sécurité, documentation | En partie : une équipe que vous choisissez ; VYRON ne la compose pas |
+| 5 — Orchestrated (plusieurs agents) | Plusieurs agents spécialisés collaborent : architecture, développement, tests, sécurité, documentation | Fait : VYRON propose l'équipe d'après la demande, vous l'acceptez ou la changez |
 
 | Agent spécialisé | Sa mission |
 |---|---|

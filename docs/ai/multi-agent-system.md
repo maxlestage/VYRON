@@ -29,7 +29,7 @@ Un clic montre la conversation, un autre arrête son agent seul. Une conversatio
 - **Une panne reste chez elle.** Un agent qui échoue, ou que vous arrêtez, rend les fichiers pour lesquels rien n'attend. Les autres continuent.
 
 ## Une mission, plusieurs agents l'un après l'autre
-Sous la question, *→ +* ajoute un agent après le premier, cinq au plus. *Équipe conseillée* met Architecture, Développement puis Relecture.
+Sous la question, *→ +* ajoute un agent après le premier, cinq au plus. *Équipe conseillée* propose ceux qui vont à votre demande, d'après ses mots et sans modèle (`vyron-agent/src/relay.rs`, `advised`) : un bug donne Débogage puis Relecture, une lenteur Performance puis Relecture, une faille Sécurité, Développement puis Relecture, et le reste Architecture, Développement puis Relecture. Les noms sont écrits avant le clic, et vous les changez.
 
 - **Chacun reçoit ce que les précédents ont rendu** : leurs mots, ce que VYRON en a vérifié, les fichiers changés et l'état des tests. Il ne reçoit pas toute leur conversation.
 - **Chacun garde son métier.** Un rôle qui ne fait que lire n'écrit rien, même si un autre de l'équipe écrit : la règle est [celle des rôles](autonomy-levels.md), agent par agent.
@@ -45,7 +45,7 @@ Une limite à connaître : ce qu'une commande change est repris si un agent de l
 Les conversations de tous les agents d'un projet sont gardées ensemble. Si VYRON se ferme pendant qu'un agent travaille, sa ligne dit « Interrompu » au retour. Rien ne repart seul.
 
 ## Ce que cela ne fait pas
-- VYRON ne découpe pas une demande entre plusieurs agents, et n'en lance aucun de lui-même : l'équipe d'une mission est celle que vous composez.
+- VYRON propose une équipe, et n'en lance aucune de lui-même. Il ne découpe pas une demande en plusieurs missions.
 - Un agent externe travaille seul : il ne démarre pas pendant qu'un agent de VYRON travaille, et l'inverse attend. Il peut demander à VYRON ce qu'il comprend du projet (`vyron-agent/src/lend.rs`), jamais lui faire faire quelque chose.
 - Un serveur d'outils (MCP) de la personne ne sert qu'à une mission : chaque agent démarre les siens (`vyron-agent/src/servers.rs`) et les arrête en finissant. Deux agents ne s'attendent pas pour un même outil.
 - Vous, vous n'attendez jamais : un fichier que vous changez pendant ce temps est signalé comme un conflit, comme avant.

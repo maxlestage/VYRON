@@ -12,13 +12,6 @@ use vyron_core::i18n::fill;
 use vyron_panel::look::Palette;
 use vyron_settings::{AiSettings, MissionSettings};
 
-/// The agents advised together: one says how, one does it, one reviews it.
-const ADVISED: [Specialty; 3] = [
-    Specialty::Architect,
-    Specialty::Developer,
-    Specialty::Review,
-];
-
 /// The limits, in the order they are shown.
 const LIMITS: [Limit; 5] = [
     Limit::Steps,
@@ -388,10 +381,14 @@ fn after(ui: &mut Ui, mission: &Mission, t: &Strings) -> Option<Vec<Specialty>> 
         ui.set_min_width(150.0);
         if mission.then.is_empty() {
             let r = ui.button(RichText::new(t.mission_team).size(11.5));
+            let advised = relay::advised(mission.objective);
             if r.on_hover_text(t.mission_team_hint).clicked() {
-                changed = Some(ADVISED.to_vec());
+                changed = Some(advised.clone());
                 ui.close();
             }
+            // Who, before the click: it depends on what was written.
+            let names: Vec<&str> = advised.iter().map(|each| agent(*each, t).0).collect();
+            ui.label(RichText::new(names.join(" → ")).size(11.0).weak());
             ui.separator();
         }
         if let Some(each) = agents(ui, None, t) {
@@ -947,11 +944,19 @@ mod tests {
         stage.tall(4000.0);
         stage.assert_hides(&["Advised team", "one after the other"]);
         stage.click("→");
+        // It depends on what is asked, and is shown before the click.
+        stage.view().objective = "The total is wrong".into();
+        stage.draw();
+        stage.assert_shows(&["Debugging → Review"]);
+        stage.view().objective = "Add the euro".into();
+        stage.draw();
+        stage.assert_shows(&["Architecture → Development → Review"]);
         stage.click("Advised team");
-        assert_eq!(stage.view().changed, [Change::Team(ADVISED.to_vec())]);
+        let advised = relay::advised("");
+        assert_eq!(stage.view().changed, [Change::Team(advised.clone())]);
         stage.view().changed.clear();
-        stage.view().specialty = ADVISED[0];
-        stage.view().then = ADVISED[1..].to_vec();
+        stage.view().specialty = advised[0];
+        stage.view().then = advised[1..].to_vec();
         stage.draw();
         // The first only reads: the mission goes as far as the others.
         stage.assert_shows(&[

@@ -29,6 +29,96 @@ pub struct Handed {
     pub again: bool,
 }
 
+/// The words of a request that say which work it is, in the languages of
+/// VYRON, each as its words begin. The first work that has one is taken: a
+/// slow page that is a hole is a hole.
+const WORDS: [(Specialty, &[&str]); 6] = [
+    (
+        Specialty::Security,
+        &[
+            "secur",
+            "sécur",
+            "segur",
+            "vulnérab",
+            "vulnerab",
+            "faille",
+            "exploit",
+            "injection",
+            "inyecc",
+        ],
+    ),
+    (
+        Specialty::Performance,
+        &[
+            "slow",
+            "fast",
+            "speed",
+            "perform",
+            "optimi",
+            "lent",
+            "rapid",
+            "vite",
+            "ralenti",
+            "accélér",
+            "rápid",
+            "velocid",
+            "aceler",
+        ],
+    ),
+    (
+        Specialty::Debug,
+        &[
+            "bug", "crash", "fix", "broken", "fail", "wrong", "plant", "échou", "cass", "corrig",
+            "faux", "fausse", "répar", "marche", "arregl", "repar", "falla",
+        ],
+    ),
+    (
+        Specialty::Release,
+        &[
+            "release",
+            "changelog",
+            "publish",
+            "publier",
+            "version",
+            "versión",
+            "lanzamiento",
+        ],
+    ),
+    (
+        Specialty::Documentation,
+        &["readme", "document", "guide", "guía", "manual", "manuel"],
+    ),
+    (
+        Specialty::Tests,
+        &["test", "coverage", "couvert", "cobertura", "prueba"],
+    ),
+];
+
+/// The agents advised for a request, one after the other: told by its words
+/// only, with no model. The person sees them, and changes them, before
+/// anything starts.
+pub fn advised(request: &str) -> Vec<Specialty> {
+    let request = request.to_lowercase();
+    let words: Vec<&str> = request.split(|c: char| !c.is_alphanumeric()).collect();
+    let says = |begins: &[&str]| {
+        let is_one = |word: &&str| begins.iter().any(|begin| word.starts_with(begin));
+        words.iter().any(is_one)
+    };
+    let work = WORDS.iter().find(|(_, begins)| says(begins));
+    match work.map(|(who, _)| *who) {
+        // It only answers the alerts: another one corrects.
+        Some(Specialty::Security) => {
+            vec![Specialty::Security, Specialty::Developer, Specialty::Review]
+        }
+        Some(who) => vec![who, Specialty::Review],
+        None => vec![
+            Specialty::Architect,
+            Specialty::Developer,
+            Specialty::Review,
+        ],
+    }
+}
+
 /// How far a mission of these agents can go: as far as the one of them that
 /// goes the furthest.
 pub fn most(first: Specialty, then: &[Specialty]) -> Autonomy {
@@ -253,6 +343,35 @@ mod tests {
             if let Next::Over { again } = relay.hand(handed(relay, again)) {
                 return (who, again);
             }
+        }
+    }
+
+    #[test]
+    fn the_team_advised_follows_the_request() {
+        use Specialty::{Architect, Debug, Developer, Documentation, Performance, Release};
+        use Specialty::{Review, Security, Tests};
+        for (request, first) in [
+            ("", Architect),
+            ("Add the euro to the shop", Architect),
+            ("Ajoute les commandes à la boutique publique", Architect),
+            ("The total is wrong with two teas", Debug),
+            ("Le panier plante quand il est vide : répare-le", Debug),
+            ("El carrito falla cuando está vacío", Debug),
+            ("La recherche est trop lente", Performance),
+            ("Make the search faster, and fix it", Performance),
+            ("Cherche les failles de la page de connexion", Security),
+            ("Revisa la seguridad del formulario", Security),
+            ("Prépare la prochaine version", Release),
+            ("Update the README", Documentation),
+            ("Écris des tests pour le panier", Tests),
+        ] {
+            let team = advised(request);
+            assert_eq!(team[0], first, "{request}");
+            assert_eq!(team.last(), Some(&Review));
+            assert!(team.len() <= MOST);
+            // Somebody writes what the first one only says.
+            let says_only = most(first, &[]) == Autonomy::Advise;
+            assert_eq!(team.contains(&Developer), says_only, "{request}");
         }
     }
 
