@@ -69,7 +69,7 @@ ways! {
     OF_ELIXIR = r"^\*\* \((?P<k>\w+)\) FILE:(?P<l>\d+)(?::(?P<c>\d+))?: (?P<m>.+)$";
 
     /// `error[E0308]: mismatched types`: its place comes below.
-    HEAD = r"^ {0,4}(?P<w>error|warning)(?:\[(?P<k>\w+)\])?: (?P<m>.+)$";
+    HEAD = r"^ {0,4}(?P<w>error|warning)(?:\[(?P<k>[\w-]+)\])?: (?P<m>.+)$";
     /// `✘ [ERROR] …` of esbuild: its place comes below.
     HEAD_OF_ESBUILD = r"^\S \[(?P<w>ERROR|WARNING)\] (?P<m>.+)$";
     /// `  --> src/main.rs:3:9` of Rust and Rythme, `└─ lib/shop.ex:4:9` of
@@ -78,9 +78,16 @@ ways! {
     /// `[UNRESOLVED_IMPORT] Could not resolve …` of Rolldown, that builds for
     /// Vite: its place is on the next line, or it is something else.
     CODED = r"^ {0,4}\[(?P<k>[A-Z][A-Z_]{2,})\] (?P<m>.+)$";
+    /// ``F401 [*] `os` imported but unused`` of Ruff, and its place below too.
+    CODED_OF_RUFF = r"^(?P<k>[A-Z]{1,5}\d{2,5}|invalid-syntax):?(?: \[\*\])? (?P<m>.+)$";
+    /// `src/a.js:2:5 lint/suspicious/noDebugger  FIXABLE  ━━━` of Biome: what
+    /// is wrong is below.
+    OF_BIOME = r"^FILE:(?P<l>\d+):(?P<c>\d+) (?P<k>[a-z]+(?:/\w+)*)(?: +FIXABLE)? +━+$";
+    /// `1798600273054 ERROR "src/A.svelte" 1:23 "…"` of svelte-check.
+    OF_SVELTE = r#"^\d+ (?P<w>ERROR|WARNING) "FILE" (?P<l>\d+):(?P<c>\d+) "(?P<m>.+)"$"#;
     /// `ERROR in ./src/a.js` of Rspack: the reasons come, then `╭─[2:13]`.
     OF_RSPACK = r"^(?P<w>ERROR|WARNING) in FILE$";
-    REASON = r"^\s*(?:╰─▶\s*)?[×⚠]\s+(?P<m>.+)$";
+    REASON = r"^\s*(?:╰─▶\s*)?(?P<w>[×⚠!])\s+(?P<m>.+)$";
     PLACE_ALONE = r"^\s*╭─\[(?P<l>\d+):(?P<c>\d+)\]$";
 
     /// `  File "a.py", line 2`: what is wrong comes below, last.
@@ -97,8 +104,8 @@ ways! {
 
     /// A file alone on its line, above its problems, of ESLint.
     FILE_ALONE = r"^FILE$";
-    /// `  3:5  error  'x' is not defined  no-undef`.
-    ROW_OF_ESLINT = r"^\s+(?P<l>\d+):(?P<c>\d+)\s+(?P<w>error|warning)\s+(?P<m>.+?)(?:\s{2,}(?P<k>\S+))?$";
+    /// `  3:5  error  'x' is not defined  no-undef`; a sign for Stylelint.
+    ROW_OF_ESLINT = r"^\s+(?P<l>\d+):(?P<c>\d+)\s+(?P<w>error|warning|[×✖⚠])\s+(?P<m>.+?)(?:\s{2,}(?P<k>\S+))?$";
 
     /// Where `make` goes: what it says next is written from there.
     ENTERS = r#"^\S*make(?:\.exe)?(?:\[\d+\])?\s?: (?:Entering directory|on entre dans le répertoire|se entra en el directorio|(?P<out>Leaving directory|on quitte le répertoire|se sale del directorio)) [`'"«]\s*(?P<f>.+?)\s*['"»]\.?$"#;
@@ -107,7 +114,8 @@ ways! {
 }
 
 /// Those that say all on one line.
-static WHOLE: [&LazyLock<Regex>; 12] = [
+static WHOLE: [&LazyLock<Regex>; 13] = [
+    &OF_SVELTE,
     &OF_RUBY,
     &PLACE_FIRST,
     &IN_BRACKETS,
@@ -189,10 +197,15 @@ impl Reader {
         }
         if let Some(mut problem) = self.place.take() {
             if !self.of_python {
-                let reason = REASON
-                    .captures(line)
-                    .map_or(line, |c| c.name("m").map_or(line, |m| m.as_str()));
-                problem.message = reason.trim().to_owned();
+                match REASON.captures(line) {
+                    None => problem.message = line.trim().to_owned(),
+                    Some(c) => {
+                        problem.message = text(&c, "m").to_owned();
+                        if text(&c, "w") == "!" {
+                            problem.weight = Weight::Warning;
+                        }
+                    }
+                }
                 return self.found(problem);
             }
             if let Some(c) = END_OF_PYTHON.captures(line) {
@@ -228,6 +241,7 @@ impl Reader {
             .captures(line)
             .or_else(|| OF_WEBPACK.captures(line))
             .or_else(|| OF_TS_LOADER.captures(line))
+            .or_else(|| OF_BIOME.captures(line))
         {
             self.let_go();
             self.of_python = false;
@@ -246,6 +260,10 @@ impl Reader {
             let place = problem(&c);
             (head.file, head.line, head.column) = (place.file, place.line, place.column);
             return self.found(head);
+        }
+        if let Some(c) = CODED_OF_RUFF.captures(line) {
+            self.coded = Some(problem(&c));
+            return;
         }
         if let Some(c) = CODED.captures(line) {
             let mut coded = problem(&c);
@@ -398,7 +416,9 @@ fn problem(c: &Captures<'_>) -> Problem {
         | "aviso"
         | "advertencia"
         | "warnung"
-        | "deprecation warning" => Weight::Warning,
+        | "deprecation warning"
+        | "⚠"
+        | "!" => Weight::Warning,
         _ => Weight::Error,
     };
     Problem {

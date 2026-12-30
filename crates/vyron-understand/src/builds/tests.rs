@@ -331,6 +331,75 @@ $ROOT/Sources/Shop/main.swift:2:14: error: cannot find 'y' in scope
     assert_eq!(said("dart", &["bin/a.dart"], dart), wanted);
 }
 
+/// What the checkers of today write, taken from a real run: Ruff, ty, Biome,
+/// Oxlint, Stylelint and svelte-check.
+#[test]
+fn reads_the_checkers_of_today() {
+    let files = [
+        "src/a.py",
+        "src/b.py",
+        "src/a.js",
+        "src/a.css",
+        "src/A.svelte",
+    ];
+    let python = "\
+F401 [*] `os` imported but unused
+ --> src/a.py:1:8
+  |
+1 | import os
+  |        ^^
+help: Remove unused import: `os`
+
+F821 Undefined name `b`
+ --> src/a.py:6:7
+
+invalid-syntax: Expected a parameter or the end of the parameter list
+ --> src/b.py:1:7
+
+Found 3 errors.
+error[invalid-explicit-return]: Return type does not match returned value
+ --> src/a.py:4:12
+E501 is about a line that is too long
+";
+    let wanted = "\
+E src/a.py:1:8 F401|`os` imported but unused
+E src/a.py:6:7 F821|Undefined name `b`
+E src/b.py:1:7 invalid-syntax|Expected a parameter or the end of the parameter list
+E src/a.py:4:12 invalid-explicit-return|Return type does not match returned value
+";
+    assert_eq!(said("python today", &files, python), wanted);
+
+    let web = "\
+src/a.js:2:5 lint/suspicious/noAssignInExpressions ━━━━━━━━━━
+
+  × The assignment should not be in an expression.
+
+    1 │ let a = 1;
+  i The use of assignments in expressions is confusing.
+
+src/a.js:1:1 lint/style/useConst  FIXABLE  ━━━━━━━━━━
+
+  ! This let declares a variable that is only assigned once.
+
+src/a.js:2:14: warning eslint(no-debugger): `debugger` statement is not allowed
+src/a.css
+  1:5  ×  Unknown property \"colr\"  property-no-unknown
+
+× 1 problem (1 error, 0 warnings)
+1798600273053 START \"/shop\"
+1798600273054 ERROR \"src/A.svelte\" 1:23 \"Type 'string' is not assignable to type 'number'.\"
+1798600273054 COMPLETED 110 FILES 1 ERRORS 0 WARNINGS 1 FILES_WITH_PROBLEMS
+";
+    let wanted = "\
+E src/a.js:2:5 lint/suspicious/noAssignInExpressions|The assignment should not be in an expression.
+E src/a.css:1:5 property-no-unknown|Unknown property \"colr\"
+E src/A.svelte:1:23 |Type 'string' is not assignable to type 'number'.
+W src/a.js:1:1 lint/style/useConst|This let declares a variable that is only assigned once.
+W src/a.js:2:14 |eslint(no-debugger): `debugger` statement is not allowed
+";
+    assert_eq!(said("web today", &files, web), wanted);
+}
+
 #[test]
 fn reads_what_checks_the_languages_that_are_not_compiled() {
     let python = "*** Error compiling './a.py'...\n  File \"./a.py\", line 2\n    return a +\n\
