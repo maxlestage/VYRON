@@ -206,6 +206,9 @@ pub struct Release {
     pub told: bool,
 }
 
+/// How many names are told of what an agent left out.
+const MOST_LACKING: usize = 8;
+
 impl Given {
     /// Whether it is what was expected: a review of all the changes, a plan
     /// that looked at what it would touch, an answer to each alert, documents,
@@ -217,7 +220,10 @@ impl Given {
             Given::Review(review) => review.unread.is_empty() && review.absent.is_empty(),
             Given::Tests(tests) => !tests.passed.is_empty() && tests.failed.is_empty(),
             Given::Repair(repair) => !repair.fixed.is_empty() && repair.failing.is_empty(),
-            Given::Plan(plan) => plan.unseen.is_empty() && plan.absent.is_empty(),
+            Given::Plan(plan) => {
+                let some = plan.files > 0 || !plan.new.is_empty();
+                some && plan.unseen.is_empty() && plan.absent.is_empty()
+            }
             Given::Alerts(alerts) => alerts.unanswered.is_empty() && alerts.absent.is_empty(),
             Given::Speed(all) => {
                 let any = |moved| all.iter().any(|speed| speed.moved() == Some(moved));
@@ -230,6 +236,92 @@ impl Given {
                 release.to.is_some() && !release.back && release.left.is_empty() && release.told
             }
         }
+    }
+
+    /// What is missing for it to be what was expected, told to the agent that
+    /// gives it while it may still put it right: none when nothing is.
+    /// `runs`: it can run tests and commands. A test left failing is not
+    /// missing anything: the code may be what is wrong.
+    pub(crate) fn lacks(&self, runs: bool) -> Option<String> {
+        let mut all: Vec<String> = Vec::new();
+        let mut say = |wrong: bool, what: &str| {
+            if wrong {
+                all.push(what.to_owned());
+            }
+        };
+        let mut lists: Vec<(&str, Vec<String>)> = Vec::new();
+        let gone = |absent: &[Absent]| absent.iter().map(Absent::said).collect();
+        const GONE: &str = "These places are not in the project";
+        match self {
+            Given::Review(review) => {
+                lists.push(("You did not read all the changes of", review.unread.clone()));
+                lists.push((GONE, gone(&review.absent)));
+            }
+            Given::Plan(plan) => {
+                let some = plan.files > 0 || !plan.new.is_empty();
+                say(
+                    !some,
+                    "It names no file of code by its place: write one line for each file to change, `path:line`, what changes there, and what uses it.",
+                );
+                lists.push((
+                    "You did not ask the graph tool what uses",
+                    plan.unseen.clone(),
+                ));
+                lists.push((
+                    "These places are not in the project; after the path of a file to make, write (new)",
+                    gone(&plan.absent),
+                ));
+            }
+            Given::Alerts(alerts) => {
+                lists.push((
+                    "These alerts have no line of their own",
+                    alerts.unanswered.clone(),
+                ));
+                lists.push((GONE, gone(&alerts.absent)));
+            }
+            Given::Tests(tests) => {
+                let none = tests.passed.is_empty() && tests.failed.is_empty();
+                say(
+                    runs && none && tests.unknown.is_empty(),
+                    "No new test was seen to run: write it, and run the tests with the command you ran before you changed anything.",
+                );
+            }
+            Given::Repair(repair) => say(
+                runs && repair.fixed.is_empty() && repair.failing.is_empty(),
+                "No test was seen to fail, then to pass once the code had changed: write the one that fails without your correction, and run it both ways.",
+            ),
+            Given::Speed(speeds) => say(
+                runs && !speeds.iter().any(|speed| speed.moved().is_some()),
+                "Nothing was measured both before and after a change: measure the same command again.",
+            ),
+            Given::Documents(written) => {
+                say(written.files == 0, "No document was written.");
+                lists.push((GONE, gone(&written.absent)));
+                lists.push(("These links lead to no file", written.links.clone()));
+            }
+            Given::Release(release) => {
+                say(release.to.is_none(), "No file says a new version.");
+                say(
+                    release.back,
+                    "The new number does not come after the last one.",
+                );
+                lists.push(("These files still say the old number", release.left.clone()));
+                say(
+                    release.to.is_some() && !release.told,
+                    "No document you changed names the new version.",
+                );
+            }
+        }
+        for (what, names) in lists.iter().filter(|(_, names)| !names.is_empty()) {
+            let more = names.len().saturating_sub(MOST_LACKING);
+            let some = names.iter().take(MOST_LACKING).map(String::as_str);
+            let some = some.collect::<Vec<_>>().join(", ");
+            all.push(match more {
+                0 => format!("{what}: {some}."),
+                more => format!("{what}: {some}, and {more} more."),
+            });
+        }
+        (!all.is_empty()).then(|| all.join("\n"))
     }
 
     /// How many places it names that are not there.

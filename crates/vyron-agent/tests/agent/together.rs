@@ -15,7 +15,7 @@ struct At {
     said: Receiver<Update>,
     answers: Sender<Approval>,
     cancel: Arc<AtomicBool>,
-    model: std::thread::JoinHandle<Vec<String>>,
+    model: Served,
     /// What the window keeps of it.
     claim: Claim,
     told: Vec<Update>,

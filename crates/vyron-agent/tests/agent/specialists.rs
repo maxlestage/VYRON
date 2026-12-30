@@ -402,6 +402,49 @@ fn a_plan_looks_at_what_it_would_change() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// What its work misses is told to the agent while it may still put it right,
+/// once; and what it had found is not lost for a short answer.
+#[test]
+fn what_is_missing_is_told_to_the_agent_first() {
+    const VAGUE: &str = "```json\n{\"tool\":\"finish\",\"summary\":\"Change the cart, then its user, and look at what else needs the total.\"}\n```";
+    const LOOK: &str = "```json\n{\"tool\":\"graph\",\"path\":\"cart.py\"}\n```";
+    const RIGHT: &str =
+        "```json\n{\"tool\":\"finish\",\"summary\":\"1. `cart.py:1`: the total.\"}\n```";
+    const SHORT: &str = "```json\n{\"tool\":\"finish\",\"summary\":\"Done.\"}\n```";
+    let root = shop("sent-back");
+    let ended = |replies: Vec<&'static str>, steps: usize| {
+        let (endpoint, server) = model_told(replies);
+        let mut task = task(&endpoint, &root, "Add a tax");
+        task.reach = Reach::of(Specialty::Architect);
+        task.budget = Budget::steps(steps);
+        let (_say, answers) = mpsc::channel();
+        let (mut said, mut given) = (None, None);
+        run(task, &AtomicBool::new(false), &answers, |u| match u {
+            Update::Verdict(verdict) => given = verdict.given,
+            Update::End(Outcome::Done(text), _) => said = Some(text),
+            _ => {}
+        });
+        (server.join().unwrap(), said.unwrap(), given.unwrap())
+    };
+    let back = "this is missing:\\nIt names no file of code by its place";
+    let (told, said, given) = ended(vec![VAGUE, LOOK, RIGHT], 9);
+    assert!(told[1].contains(back), "{}", told[1]);
+    assert_eq!(said, "1. `cart.py:1`: the total.");
+    assert!(given.holds(), "{given:?}");
+    // Once only.
+    let (told, said, given) = ended(vec![VAGUE, SHORT], 9);
+    assert_eq!(told.len(), 2);
+    assert!(
+        said.starts_with("Change the cart") && said.ends_with("Done."),
+        "{said}"
+    );
+    assert!(!given.holds());
+    // Nothing is left to put it right with.
+    let (told, _, _) = ended(vec![VAGUE], 2);
+    assert_eq!(told.len(), 1);
+    let _ = std::fs::remove_dir_all(root);
+}
+
 const SAID_BAD: &str = "```json\n{\"tool\":\"write_file\",\"path\":\"tests/said.txt\",\"content\":\"test adds ... FAILED\\n\"}\n```";
 const SAID_GOOD: &str = "```json\n{\"tool\":\"write_file\",\"path\":\"tests/said.txt\",\"content\":\"test adds ... ok\\n\"}\n```";
 const FIX: &str =

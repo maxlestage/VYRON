@@ -47,6 +47,7 @@ Sous la question, vous choisissez aussi à qui la mission est donnée. Comme un 
 - **Sécurité reçoit 30 endroits au plus**, les plus graves d'abord. VYRON dit combien il en reste.
 - **Version ne publie jamais.** Une étiquette, un envoi ou un paquet se font par une commande, et il n'en lance aucune. Il ne change que les documents, les fichiers qui disent le numéro et ceux qu'un outil écrit d'après eux. Le reste, c'est vous qui le faites : la fiche le rappelle.
 - **« Plus rapide »** veut dire que la mesure du milieu, après, est plus courte que la plus courte d'avant. Sinon l'écart peut venir du hasard, et le travail est montré comme non prouvé. Une commande plus lente aussi. Il faut au moins trois mesures en deux minutes.
+- **Ce qui manque est d'abord dit à l'agent**, une fois, tant qu'il lui reste des étapes : un fichier du plan qu'il n'a pas regardé, une alerte sans réponse, un endroit qui n'existe pas, un nouveau test que personne n'a vu tourner. Ce que la fiche vous montre est jugé après.
 - **Un document** est reconnu à son nom : Markdown et ses cousins, README, CHANGELOG, ou un texte dans `docs/`. Seul ce que la mission a écrit est vérifié : un lien déjà cassé avant n'est pas compté. Les liens vers Internet ne sont pas essayés.
 - **Débogage n'a pas le débogueur** : il lit, lance les tests et les commandes que vous acceptez.
 - **Le rôle vaut jusqu'à la fermeture de VYRON.** Une mission interrompue reprend avec le sien.

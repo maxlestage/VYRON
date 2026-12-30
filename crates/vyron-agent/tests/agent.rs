@@ -33,7 +33,7 @@ mod writers;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use vyron_agent::context::{self, Piece};
 use vyron_agent::door::Part;
@@ -47,57 +47,120 @@ use vyron_filesystem::copies::{self, Keeper};
 use vyron_filesystem::{By, Door};
 
 /// A model that gives each reply in turn, streamed, and keeps what it was
-/// sent.
-fn model(replies: Vec<&'static str>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+/// sent. Told what is missing in its work, it stands by its answer: it gives
+/// it again, and that is not among what it was sent.
+fn model(replies: Vec<&'static str>) -> (String, Served) {
+    serve(replies, true)
+}
+
+/// The same, that answers what is missing with its next reply.
+fn model_told(replies: Vec<&'static str>) -> (String, Served) {
+    serve(replies, false)
+}
+
+/// A model at work.
+struct Served {
+    address: std::net::SocketAddr,
+    over: Arc<AtomicBool>,
+    handle: std::thread::JoinHandle<Vec<String>>,
+}
+
+impl Served {
+    /// Nobody asks any more: what it was sent.
+    fn join(self) -> std::thread::Result<Vec<String>> {
+        self.over.store(true, Ordering::SeqCst);
+        // It may wait for one more.
+        let _ = std::net::TcpStream::connect(self.address);
+        self.handle.join()
+    }
+}
+
+/// Whether the last thing it is told is what is missing in its work.
+fn is_sent_back(request: &str) -> bool {
+    let told = request.rfind("The editor checked your work");
+    told > request.rfind("\"role\":\"assistant\"")
+}
+
+fn serve(replies: Vec<&'static str>, stands_by: bool) -> (String, Served) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let address = listener.local_addr().unwrap();
+    let endpoint = format!("http://{address}/v1");
+    let over = Arc::new(AtomicBool::new(false));
+    let ends = over.clone();
     let handle = std::thread::spawn(move || {
         let mut seen = Vec::new();
-        for reply in replies {
-            let (mut socket, _) = listener.accept().unwrap();
-            let mut request = Vec::new();
-            let mut buf = [0u8; 8192];
-            loop {
-                let n = socket.read(&mut buf).unwrap();
-                request.extend_from_slice(&buf[..n]);
-                let text = String::from_utf8_lossy(&request).to_string();
-                if let Some(end) = text.find("\r\n\r\n") {
-                    let length = text[..end]
-                        .lines()
-                        .find_map(|l| {
-                            l.to_ascii_lowercase()
-                                .strip_prefix("content-length:")
-                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
-                        })
-                        .unwrap_or(0);
-                    if request.len() >= end + 4 + length {
-                        break;
-                    }
-                }
-                if n == 0 {
-                    break;
-                }
+        let mut given = 0;
+        loop {
+            // The last reply is given: only its work may come back.
+            if given == replies.len() && (!stands_by || ends.load(Ordering::SeqCst)) {
+                return seen;
             }
-            let content = serde_json::to_string(reply).unwrap();
-            let body = format!(
-                "data: {{\"choices\":[{{\"delta\":{{\"content\":{content}}}}}]}}\n\n\
-                 data: {{\"choices\":[],\"usage\":{{\"prompt_tokens\":100,\"completion_tokens\":20}}}}\n\n\
-                 data: [DONE]\n\n"
-            );
-            socket
-                .write_all(
-                    format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                        body.len()
-                    )
-                    .as_bytes(),
-                )
-                .unwrap();
-            seen.push(String::from_utf8_lossy(&request).to_string());
+            let (mut socket, _) = listener.accept().unwrap();
+            let request = whole_request(&mut socket);
+            if request.is_empty() {
+                continue;
+            }
+            if stands_by && given > 0 && is_sent_back(&request) {
+                send_reply(&mut socket, replies[given - 1]);
+            } else if let Some(reply) = replies.get(given) {
+                send_reply(&mut socket, reply);
+                seen.push(request);
+                given += 1;
+            }
         }
-        seen
     });
-    (endpoint, handle)
+    let served = Served {
+        address,
+        over,
+        handle,
+    };
+    (endpoint, served)
+}
+
+/// All that is asked; nothing when nobody asks.
+fn whole_request(socket: &mut std::net::TcpStream) -> String {
+    let mut request = Vec::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        let n = socket.read(&mut buf).unwrap();
+        request.extend_from_slice(&buf[..n]);
+        let text = String::from_utf8_lossy(&request).to_string();
+        if let Some(end) = text.find("\r\n\r\n") {
+            let length = text[..end]
+                .lines()
+                .find_map(|l| {
+                    l.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                })
+                .unwrap_or(0);
+            if request.len() >= end + 4 + length {
+                break;
+            }
+        }
+        if n == 0 {
+            break;
+        }
+    }
+    String::from_utf8_lossy(&request).to_string()
+}
+
+fn send_reply(socket: &mut std::net::TcpStream, reply: &str) {
+    let content = serde_json::to_string(reply).unwrap();
+    let body = format!(
+        "data: {{\"choices\":[{{\"delta\":{{\"content\":{content}}}}}]}}\n\n\
+         data: {{\"choices\":[],\"usage\":{{\"prompt_tokens\":100,\"completion_tokens\":20}}}}\n\n\
+         data: [DONE]\n\n"
+    );
+    socket
+        .write_all(
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        )
+        .unwrap();
 }
 
 fn project(name: &str) -> PathBuf {

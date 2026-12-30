@@ -39,6 +39,16 @@ pub enum Absent {
     },
 }
 
+impl Absent {
+    /// It, for the agent that named it.
+    pub(crate) fn said(&self) -> String {
+        match self {
+            Absent::File(path) => path.clone(),
+            Absent::Line { path, line, of } => format!("{path}:{line} (it has {of} lines)"),
+        }
+    }
+}
+
 /// Where what an answer names is looked for.
 pub struct Place<'a> {
     /// The folder of the project.

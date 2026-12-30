@@ -949,6 +949,7 @@ fn one(
     } = desk;
     let mut idle = 0;
     let mut asked_for_words = false;
+    let mut sent_back: Option<String> = None;
     let mut last: Option<Call> = None;
     // What was read since a file may have changed.
     let mut read: Vec<Call> = Vec::new();
@@ -1019,6 +1020,30 @@ fn one(
                 history.push(Message::new(Role::User, NO_WORDS));
                 continue;
             }
+            // What the person would read of it is told to the agent first,
+            // once: it may still put it right.
+            let specialty = task.reach.specialty;
+            let first = sent_back.is_none();
+            if first && always.meter.steps_left() > 1 && specialty != Specialty::General {
+                sent_back = Some(summary.clone());
+                let runs = ws.may_run().is_ok();
+                let lacks = ws
+                    .handed(&summary, cancel)
+                    .and_then(|given| given.lacks(runs));
+                if let Some(lacks) = lacks {
+                    let told = format!(
+                        "The editor checked your work, and this is missing:\n{lacks}\nPut it right, then write finish again with all of your answer, not only what changes. What cannot be done, say why."
+                    );
+                    history.push(Message::new(Role::User, told));
+                    continue;
+                }
+            }
+            // Asked for all of its answer again, a small model may only say
+            // that it is done: what it said first is not lost.
+            let summary = match sent_back {
+                Some(first) if summary.len() * 3 < first.len() => format!("{first}\n\n{summary}"),
+                _ => summary,
+            };
             return (Outcome::Done(summary), call.flag("again"));
         }
         let known = read.contains(&call);
