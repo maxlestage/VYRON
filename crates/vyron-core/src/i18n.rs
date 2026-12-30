@@ -11495,6 +11495,32 @@ pub struct Strings {
     pub wf_c_undo: &'static str,
     /// Said once the change is undone.
     pub wf_c_back: &'static str,
+    /// Workflows: the step in the form does nothing yet.
+    pub wf_c_nothing: &'static str,
+    /// Workflows: changes the name and the starts of a workflow.
+    pub wf_w_change: &'static str,
+    /// Workflows: adds a workflow to the file.
+    pub wf_w_add: &'static str,
+    /// Workflows: the title of the form of one more workflow.
+    pub wf_w_new: &'static str,
+    /// Workflows: over the first step of a new workflow.
+    pub wf_w_first: &'static str,
+    /// Workflows: its name.
+    pub wf_w_name: &'static str,
+    /// Workflows: an example of a name.
+    pub wf_w_name_hint: &'static str,
+    /// Workflows: what starts it by itself.
+    pub wf_w_start: &'static str,
+    /// Workflows: the person still agrees.
+    pub wf_w_start_hint: &'static str,
+    /// Workflows: how many steps go at once.
+    pub wf_w_at_once: &'static str,
+    /// Workflows: VYRON chooses how many steps go at once.
+    pub wf_w_auto: &'static str,
+    /// Workflows: takes the workflow out of the file.
+    pub wf_w_remove: &'static str,
+    /// Workflows: before a workflow is taken away; its name.
+    pub wf_w_remove_sure: &'static str,
     /// A workflow that puts the project somewhere, and starts by itself.
     pub wf_never_alone: &'static str,
     /// {}: the id that `back` names.

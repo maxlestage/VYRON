@@ -6,6 +6,7 @@
 
 use super::drawing::{self, Drawing};
 use super::view::{framed, main_button};
+use super::whole;
 use egui::{ComboBox, DragValue, Label, RichText, ScrollArea, TextEdit, Ui, vec2};
 use std::collections::BTreeSet;
 use vyron_core::Strings;
@@ -14,7 +15,8 @@ use vyron_filesystem::tasks::Task;
 use vyron_panel::icons;
 use vyron_panel::look::Palette;
 use vyron_workflow::{
-    Change, Changed, Check, FILE, Refused, Sheet, System, When, Work, Workflow, change, read, sheet,
+    Change, Changed, Check, Cover, FILE, Refused, Sheet, System, When, Whole, Work, Workflow,
+    Wrong, change, change_whole, read, sheet,
 };
 
 /// What a click asks for.
@@ -41,6 +43,9 @@ pub(super) struct Form {
     /// The commands of the extensions, each with its title.
     commands: Vec<(String, String)>,
     workflow: Workflow,
+    /// What the workflow says of itself, when it is a new one: the step is
+    /// its first.
+    cover: Option<Cover>,
     /// The id of the step; none for one more.
     step: Option<String>,
     /// As the file says it.
@@ -83,7 +88,14 @@ fn list(text: &str) -> Vec<String> {
 /// Why a change is refused, in words.
 pub(super) fn refused(why: Refused, t: &Strings) -> Vec<String> {
     match why {
-        Refused::Wrong(all) => all.iter().map(|wrong| wrong.said(t)).collect(),
+        Refused::Wrong(all) => {
+            // The form has no words of the file to choose from.
+            let said = |wrong: &Wrong| match wrong {
+                Wrong::NotOneAct(_) => t.wf_c_nothing.to_owned(),
+                wrong => wrong.said(t),
+            };
+            all.iter().map(said).collect()
+        }
         Refused::ByHand => vec![fill(t.wf_c_by_hand, &[&FILE])],
         Refused::Gone => vec![t.wf_c_moved.to_owned()],
     }
@@ -107,12 +119,48 @@ impl Form {
             },
             false => sheet(&text, &workflow.id, &id)?,
         };
+        let its = ((!more).then_some(id), step);
+        Some(Form::with(
+            (text, tasks, commands),
+            workflow,
+            None,
+            its,
+            before,
+            t,
+        ))
+    }
+
+    /// The form of one more workflow: what it says of itself, and its first
+    /// step.
+    pub(super) fn first(given: (String, Vec<Task>, Vec<(String, String)>), t: &Strings) -> Form {
+        let none = Workflow {
+            id: String::new(),
+            name: String::new(),
+            line: 0,
+            steps: Vec::new(),
+            at_once: None,
+            start: Vec::new(),
+            target: None,
+            goes_back: false,
+        };
+        let cover = Some(Cover::default());
+        Form::with(given, none, cover, (None, 0), Sheet::default(), t)
+    }
+
+    fn with(
+        (text, tasks, commands): (String, Vec<Task>, Vec<(String, String)>),
+        workflow: Workflow,
+        cover: Option<Cover>,
+        (step, place): (Option<String>, usize),
+        before: Sheet,
+        t: &Strings,
+    ) -> Form {
         let mut after = BTreeSet::new();
-        if !more {
+        if let Some(id) = &step {
             // In the order they run: whoever waits for it comes after it.
             for its in &workflow.steps {
                 let mut needs = its.needs.iter().map(|need| &workflow.steps[*need].id);
-                if needs.any(|need| *need == id || after.contains(need)) {
+                if needs.any(|need| need == id || after.contains(need)) {
                     after.insert(its.id.clone());
                 }
             }
@@ -148,9 +196,10 @@ impl Form {
             keys: lines(&before.keys),
             writes: lines(before.writes.as_deref().unwrap_or_default()),
             sheet: before.clone(),
-            step: (!more).then_some(id),
+            step,
+            cover,
             becomes: workflow.clone(),
-            place: step,
+            place,
             wrong: Vec::new(),
             note: Vec::new(),
             before,
@@ -161,7 +210,7 @@ impl Form {
             workflow,
         };
         form.follow(t);
-        Some(form)
+        form
     }
 
     /// Fills in what could be better: when it runs, and for how long. Nothing
@@ -215,6 +264,12 @@ impl Form {
         }
     }
 
+    /// The workflow it is the first step of, when that one is new.
+    pub(super) fn whole(&self) -> Option<Whole> {
+        let cover = self.cover.clone()?;
+        Some(Whole::New(cover, Box::new(self.wanted())))
+    }
+
     /// The change that takes the step away.
     pub(super) fn removal(&self) -> Option<Change> {
         self.step.clone().map(Change::Remove)
@@ -225,9 +280,26 @@ impl Form {
         change(&self.text, &self.workflow.id, what, &self.tasks)
     }
 
+    /// The same for a workflow that is new, and its id.
+    pub(super) fn done_whole(&self, what: &Whole) -> Result<(String, Option<String>), Refused> {
+        change_whole(&self.text, what, &self.tasks)
+    }
+
     /// Looks at what the workflow becomes.
     fn follow(&mut self, t: &Strings) {
         self.note.clear();
+        if let Some(what) = self.whole() {
+            match self.done_whole(&what) {
+                Ok((text, id)) => {
+                    self.wrong.clear();
+                    let all = read(&text, &self.tasks).unwrap_or_default();
+                    let found = all.into_iter().find(|w| Some(&w.id) == id.as_ref());
+                    self.becomes = found.unwrap_or_else(|| self.workflow.clone());
+                }
+                Err(why) => self.wrong = refused(why, t),
+            }
+            return;
+        }
         match self.done(self.change()) {
             Ok(changed) => {
                 self.wrong.clear();
@@ -265,7 +337,12 @@ impl Form {
 const NAMES: f32 = 150.0;
 
 /// A setting: its name, then what it is; gives the id of the name.
-fn setting(ui: &mut Ui, name: &str, colors: &Palette, add: impl FnOnce(&mut Ui, egui::Id)) {
+pub(super) fn setting(
+    ui: &mut Ui,
+    name: &str,
+    colors: &Palette,
+    add: impl FnOnce(&mut Ui, egui::Id),
+) {
     ui.horizontal_top(|ui| {
         let name = RichText::new(name).size(12.5).color(colors.text_muted);
         let label = ui.allocate_ui(vec2(NAMES, 20.0), |ui| {
@@ -279,7 +356,7 @@ fn setting(ui: &mut Ui, name: &str, colors: &Palette, add: impl FnOnce(&mut Ui, 
 }
 
 /// A text of a setting, on a line.
-fn field(ui: &mut Ui, text: &mut String, hint: &str, wide: f32, name: egui::Id) {
+pub(super) fn field(ui: &mut Ui, text: &mut String, hint: &str, wide: f32, name: egui::Id) {
     let field = TextEdit::singleline(text)
         .hint_text(hint)
         .desired_width(wide.min(ui.available_width()));
@@ -301,6 +378,7 @@ fn many(ui: &mut Ui, text: &mut String, hint: &str, name: egui::Id) {
 pub(super) fn page(ui: &mut Ui, form: &mut Form, t: &Strings, colors: &Palette) -> Option<Click> {
     let mut clicked = None;
     let title = match &form.step {
+        None if form.cover.is_some() => t.wf_w_new.to_owned(),
         None => t.wf_c_new.to_owned(),
         Some(_) => fill(t.wf_c_of, &[&form.becomes.steps[form.place].name]),
     };
@@ -312,11 +390,18 @@ pub(super) fn page(ui: &mut Ui, form: &mut Form, t: &Strings, colors: &Palette) 
     });
     ui.add_space(6.0);
     let place = ui.available_size();
-    let top = Drawing::of(&form.becomes.steps).height(place.x, place.y * 0.42);
-    let before = form.wanted();
+    // A new workflow has no drawing before its first step does something.
+    let drawn = !form.becomes.steps.is_empty() && form.cover.is_none();
+    let top = match drawn {
+        true => Drawing::of(&form.becomes.steps).height(place.x, place.y * 0.42),
+        false => 0.0,
+    };
+    let before = (form.wanted(), form.cover.clone());
     ui.allocate_ui(vec2(place.x, top), |ui| {
         ui.set_min_size(vec2(place.x, top));
-        if let Some(at) = drawing::show(ui, &form.becomes, (None, None), form.place, t, colors) {
+        if drawn
+            && let Some(at) = drawing::show(ui, &form.becomes, (None, None), form.place, t, colors)
+        {
             let id = form.becomes.steps[at].id.clone();
             form.link(&id);
         }
@@ -334,8 +419,7 @@ pub(super) fn page(ui: &mut Ui, form: &mut Form, t: &Strings, colors: &Palette) 
             .auto_shrink([false, false])
             .show(ui, |ui| settings(ui, form, t, colors));
     });
-    let now = form.wanted();
-    if now != before {
+    if (form.wanted(), form.cover.clone()) != before {
         form.follow(t);
     }
     ui.add_space(6.0);
@@ -361,32 +445,28 @@ pub(super) fn page(ui: &mut Ui, form: &mut Form, t: &Strings, colors: &Palette) 
 }
 
 fn settings(ui: &mut Ui, form: &mut Form, t: &Strings, colors: &Palette) {
+    if let Some(cover) = &mut form.cover {
+        whole::settings(ui, cover, true, t, colors);
+        ui.add_space(6.0);
+        let first = RichText::new(t.wf_w_first).size(13.0).strong();
+        ui.add(Label::new(first).wrap());
+        ui.add_space(4.0);
+    }
     setting(ui, t.wf_c_name, colors, |ui, name| {
         field(ui, &mut form.sheet.name, "", 320.0, name);
     });
     setting(ui, t.wf_c_does, colors, |ui, name| does(ui, form, name, t));
-    setting(ui, t.wf_c_waits, colors, |ui, _| {
-        waits(ui, form, t);
-        let hint = RichText::new(t.wf_c_waits_hint).size(11.5);
-        ui.add(Label::new(hint.color(colors.text_muted)).wrap());
-    });
-    setting(ui, t.wf_c_when, colors, |ui, name| {
-        let said = |when: When| match when {
-            When::Passed => t.wf_c_passed,
-            When::Failed => t.wf_t_failed,
-            When::Always => t.wf_t_always,
-        };
-        ComboBox::from_id_salt("wf-c-when")
-            .selected_text(said(form.sheet.when))
-            .width(240.0)
-            .show_ui(ui, |ui| {
-                for when in When::ALL {
-                    ui.selectable_value(&mut form.sheet.when, when, said(when));
-                }
-            })
-            .response
-            .labelled_by(name);
-    });
+    if form.cover.is_none() {
+        setting(ui, t.wf_c_waits, colors, |ui, _| {
+            waits(ui, form, t);
+            let hint = RichText::new(t.wf_c_waits_hint).size(11.5);
+            ui.add(Label::new(hint.color(colors.text_muted)).wrap());
+        });
+    }
+    // Nothing comes before the first step.
+    if form.cover.is_none() {
+        when(ui, form, t, colors);
+    }
     setting(ui, t.wf_c_on, colors, |ui, _| {
         ui.horizontal(|ui| {
             for system in System::ALL {
@@ -439,6 +519,27 @@ fn settings(ui: &mut Ui, form: &mut Form, t: &Strings, colors: &Palette) {
             many(ui, &mut form.writes, "target, dist", name);
             ui.checkbox(&mut form.sheet.internet, t.wf_c_internet);
         }
+    });
+}
+
+/// Whether it wants those before it to have passed.
+fn when(ui: &mut Ui, form: &mut Form, t: &Strings, colors: &Palette) {
+    setting(ui, t.wf_c_when, colors, |ui, name| {
+        let said = |when: When| match when {
+            When::Passed => t.wf_c_passed,
+            When::Failed => t.wf_t_failed,
+            When::Always => t.wf_t_always,
+        };
+        ComboBox::from_id_salt("wf-c-when")
+            .selected_text(said(form.sheet.when))
+            .width(240.0)
+            .show_ui(ui, |ui| {
+                for when in When::ALL {
+                    ui.selectable_value(&mut form.sheet.when, when, said(when));
+                }
+            })
+            .response
+            .labelled_by(name);
     });
 }
 

@@ -56,7 +56,9 @@ mod walled;
 pub use again::{Again, Doing, Remade, Unmade, again};
 pub use alone::{Agreed, Alone};
 pub use delivery::{Deliveries, Delivery, Ended, Open, Source, There};
-pub use edit::{Change, Changed, Refused, Sheet, Work, change, sheet};
+pub use edit::{
+    Change, Changed, Cover, Refused, Sheet, Whole, Work, change, change_whole, cover, sheet,
+};
 pub use file::{
     Act, Check, FILE, FORMAT, Fault, Inside, Start, Step, System, Target, When, Workflow, Wrong,
     read,

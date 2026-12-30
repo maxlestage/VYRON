@@ -16,6 +16,7 @@ mod learning;
 mod past;
 pub(crate) mod shelf;
 mod view;
+mod whole;
 
 pub(crate) use past::when;
 pub(crate) use view::ended;
@@ -208,6 +209,8 @@ pub struct WorkflowsState {
     sending: Option<delivering::Sending>,
     /// The step that is being changed, or added.
     changing: Option<changing::Form>,
+    /// The workflow that is being changed as a whole.
+    whole: Option<whole::Form>,
     /// The deliveries ready to be added, when they are looked at.
     adding: Option<adding::Page>,
     /// What the runs teach of the workflow shown.
@@ -360,6 +363,22 @@ impl WorkflowsState {
         {
             self.changing = None;
         }
+        if let (Some(form), Some(root)) = (&self.whole, &self.root)
+            && text_in(&root.join(FILE)).as_ref() != Some(&form.text)
+        {
+            self.whole = None;
+        }
+    }
+
+    /// Opens the form of one more workflow, and of its first step.
+    fn one_more(&mut self, host: &mut dyn Host) {
+        let Some((text, tasks)) = self.as_seen(host) else {
+            return self.moved(host);
+        };
+        let commands = self.root.as_ref().and_then(|root| host.checks(root));
+        let commands = commands.map(|checks| checks.all()).unwrap_or_default();
+        let form = changing::Form::first((text, tasks, commands), host.strings());
+        self.changing = Some(form);
     }
 
     /// Opens the form of a step, or of one `more` after it; or of the step as
@@ -392,7 +411,7 @@ impl WorkflowsState {
 
     /// The file is not the one that was shown any more.
     fn moved(&mut self, host: &mut dyn Host) {
-        self.changing = None;
+        (self.changing, self.whole) = (None, None);
         self.undone.clear();
         self.look(host);
         self.note = Some((Level::Warn, host.strings().wf_c_moved.to_owned()));
@@ -404,6 +423,23 @@ impl WorkflowsState {
         let (Some(root), Some(mut form)) = (self.root.clone(), self.changing.take()) else {
             return;
         };
+        if let Some(what) = form.whole() {
+            match form.done_whole(&what) {
+                Err(why) => {
+                    form.note = changing::refused(why, t);
+                    self.changing = Some(form);
+                }
+                Ok((text, id)) => match self.puts(host, &root, &form.text, &text) {
+                    Some(true) => self.is_written(host, (form.text, text), id),
+                    Some(false) => self.moved(host),
+                    None => {
+                        form.note = vec![fill(t.wf_c_unwritten, &[&FILE])];
+                        self.changing = Some(form);
+                    }
+                },
+            }
+            return;
+        }
         let what = match remove {
             true => form.removal(),
             false => Some(form.change()),

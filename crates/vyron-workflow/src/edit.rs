@@ -12,6 +12,10 @@ use std::ops::Range;
 use toml_edit::{Array, Document, Item, Table};
 use vyron_filesystem::tasks::Task;
 
+mod whole;
+
+pub use whole::{Cover, Whole, change_whole, cover};
+
 /// The words of a step, in the order they are written.
 const WORDS: [&str; 18] = [
     "id",
@@ -182,15 +186,9 @@ pub fn change(
     let step = match &change {
         Change::Add(sheet) => {
             let last = steps.last().ok_or(Refused::Gone)?;
-            let id = new_id(&sheet.name, &|id| place(id).is_some());
-            let mut block = format!("[[workflow.step]]{0}id = {1}", edits.end, quoted(&id));
-            for (word, value) in words(sheet, &id) {
-                let implied = word == "needs" && sheet.needs == [last.id.clone()];
-                if let Some(value) = value.filter(|_| !implied) {
-                    block.push_str(&format!("{}{word} = {value}", edits.end));
-                }
-            }
+            let id = new_id(&sheet.name, "step", &|id| place(id).is_some());
             let end = edits.end;
+            let block = block(sheet, &id, Some(&last.id), end);
             edits.lines(edits.after(last), &format!("{end}{block}"));
             waits.insert(id.clone(), sheet.needs.iter().cloned().collect());
             Some(id)
@@ -254,6 +252,22 @@ fn same_but(before: &[Workflow], after: &[Workflow], at: usize, step: Option<&st
     bare(before) == bare(after)
 }
 
+/// A step as it is written for the first time; `above`: the id of the one
+/// just above it, which it waits for without a word.
+fn block(sheet: &Sheet, id: &str, above: Option<&str>, end: &str) -> String {
+    let mut block = format!("[[workflow.step]]{end}id = {}", quoted(id));
+    let implied = match above {
+        Some(above) => sheet.needs == [above],
+        None => sheet.needs.is_empty(),
+    };
+    for (word, value) in words(sheet, id) {
+        if let Some(value) = value.filter(|_| word != "needs" || !implied) {
+            block.push_str(&format!("{end}{word} = {value}"));
+        }
+    }
+    block
+}
+
 type Waits = HashMap<String, BTreeSet<String>>;
 
 /// The ids each step waits for.
@@ -309,31 +323,42 @@ struct Written<'a> {
     said: Vec<Said<'a>>,
 }
 
-/// The steps of a workflow, as they follow each other in the file.
-fn steps<'a>(doc: &'a Document<&str>, workflow: &str) -> Result<Vec<Written<'a>>, Refused> {
-    let id = |table: &Table| table.get("id").and_then(Item::as_str).map(str::to_owned);
+/// The workflow of this id in the file.
+fn table<'a>(doc: &'a Document<&str>, workflow: &str) -> Result<&'a Table, Refused> {
     let all = doc.get("workflow").and_then(Item::as_array_of_tables);
     let mut all = all.ok_or(Refused::ByHand)?.iter();
-    let found = all.find(|table| id(table).as_deref() == Some(workflow));
-    let steps = found.ok_or(Refused::Gone)?.get("step");
-    let steps = steps.and_then(Item::as_array_of_tables);
-    let written = |table: &'a Table| {
-        let said = table.iter().map(|(word, item)| {
-            Some(Said {
-                word,
-                key: table.key(word)?.span()?,
-                value: item.span()?,
-                item,
-            })
-        });
-        let mut said: Vec<Said> = said.collect::<Option<_>>()?;
-        said.sort_by_key(|said| said.value.start);
-        Some(Written {
-            id: id(table)?,
-            start: table.span()?.start,
-            said,
+    let found = all.find(|table| id_of(table).as_deref() == Some(workflow));
+    found.ok_or(Refused::Gone)
+}
+
+fn id_of(table: &Table) -> Option<String> {
+    table.get("id").and_then(Item::as_str).map(str::to_owned)
+}
+
+/// What a table says by itself, and where; none when that cannot be told.
+fn written(table: &Table) -> Option<Written<'_>> {
+    let own = table.iter().filter(|(_, item)| item.is_value());
+    let said = own.map(|(word, item)| {
+        Some(Said {
+            word,
+            key: table.key(word)?.span()?,
+            value: item.span()?,
+            item,
         })
-    };
+    });
+    let mut said: Vec<Said> = said.collect::<Option<_>>()?;
+    said.sort_by_key(|said| said.value.start);
+    Some(Written {
+        id: id_of(table)?,
+        start: table.span()?.start,
+        said,
+    })
+}
+
+/// The steps of a workflow, as they follow each other in the file.
+fn steps<'a>(doc: &'a Document<&str>, workflow: &str) -> Result<Vec<Written<'a>>, Refused> {
+    let steps = table(doc, workflow)?.get("step");
+    let steps = steps.and_then(Item::as_array_of_tables);
     let steps = steps.ok_or(Refused::ByHand)?.iter().map(written);
     steps.collect::<Option<_>>().ok_or(Refused::ByHand)
 }
@@ -441,8 +466,9 @@ fn words(sheet: &Sheet, id: &str) -> Vec<(&'static str, Option<String>)> {
     WORDS.into_iter().skip(1).map(of).collect()
 }
 
-/// An id for a step, from its name: what its file calls it.
-fn new_id(name: &str, taken: &dyn Fn(&str) -> bool) -> String {
+/// An id from a name: what the file calls it; `or`: for a name that gives
+/// none.
+fn new_id(name: &str, or: &str, taken: &dyn Fn(&str) -> bool) -> String {
     let mut id = String::new();
     for c in name.to_lowercase().chars() {
         let plain = match c {
@@ -466,7 +492,7 @@ fn new_id(name: &str, taken: &dyn Fn(&str) -> bool) -> String {
     }
     id.truncate(40);
     let id = match id.trim_end_matches('-') {
-        "" => "step",
+        "" => or,
         id => id,
     };
     free(id, taken)
@@ -595,32 +621,46 @@ impl<'a> Edits<'a> {
             if left == Some(word) && left != taken {
                 continue;
             }
-            match (step.get(instead.unwrap_or(word)), is) {
-                (Some(said), Some(value)) => {
-                    if let Some(all) = said.item.as_array().filter(|_| instead.is_none())
-                        && let Some(wants) = list_of(new, word)
-                        && self.list(all, wants)
-                    {
-                        continue;
-                    }
-                    self.keep_comments(said);
-                    if instead.is_some() {
-                        self.all.push((said.key.clone(), (*word).to_owned()));
-                    }
-                    self.all.push((said.value.clone(), value));
+            self.word(step, &WORDS, (word, instead), is, list_of(new, word));
+        }
+    }
+
+    /// Writes what a word is now, or takes it away; `instead`: the word whose
+    /// place it takes, `wants`: what its list holds, `order`: that of the
+    /// words of such a thing.
+    fn word(
+        &mut self,
+        its: &Written,
+        order: &[&str],
+        (word, instead): (&str, Option<&str>),
+        is: Option<String>,
+        wants: Option<&[String]>,
+    ) {
+        match (its.get(instead.unwrap_or(word)), is) {
+            (Some(said), Some(value)) => {
+                if let Some(all) = said.item.as_array().filter(|_| instead.is_none())
+                    && let Some(wants) = wants
+                    && self.list(all, wants)
+                {
+                    return;
                 }
-                (Some(said), None) => {
-                    self.keep_comments(said);
-                    let line = self.line(said.key.start);
-                    let end = self.next(said.value.end);
-                    let after = comments(&self.text[said.value.end..end]);
-                    let after = after.iter().map(|text| self.own_line(said, text));
-                    let after = after.collect();
-                    self.all.push((line..end, after));
+                self.keep_comments(said);
+                if instead.is_some() {
+                    self.all.push((said.key.clone(), word.to_owned()));
                 }
-                (None, Some(value)) => self.say(step, word, &value),
-                (None, None) => {}
+                self.all.push((said.value.clone(), value));
             }
+            (Some(said), None) => {
+                self.keep_comments(said);
+                let line = self.line(said.key.start);
+                let end = self.next(said.value.end);
+                let after = comments(&self.text[said.value.end..end]);
+                let after = after.iter().map(|text| self.own_line(said, text));
+                let after = after.collect();
+                self.all.push((line..end, after));
+            }
+            (None, Some(value)) => self.say(its, order, word, &value),
+            (None, None) => {}
         }
     }
 
@@ -642,10 +682,10 @@ impl<'a> Edits<'a> {
         }
     }
 
-    /// Says a word that the step did not.
-    fn say(&mut self, step: &Written, word: &str, value: &str) {
-        let rank = |word: &str| WORDS.iter().position(|known| *known == word);
-        let before = step.said.iter().filter(|said| rank(said.word) < rank(word));
+    /// Says a word that it did not.
+    fn say(&mut self, its: &Written, order: &[&str], word: &str, value: &str) {
+        let rank = |word: &str| order.iter().position(|known| *known == word);
+        let before = its.said.iter().filter(|said| rank(said.word) < rank(word));
         let Some(said) = before.max_by_key(|said| rank(said.word)) else {
             return;
         };

@@ -37,7 +37,7 @@ group = "run"   # build, test, run ou other
 
 ## Tout vérifier en un geste
 
-*Outils › Enchaînements* lance plusieurs étapes l'une après l'autre (mise en forme, analyse, secrets, tests, construction) et s'arrête à la première qui échoue. Elles y sont dessinées, reliées à ce qu'elles attendent ; un clic sur l'une montre ce qu'elle écrit, et *Changer* la règle ou la relie sans toucher au reste du fichier. Le projet les écrit dans `vyron.workflow.toml`, à sa racine ; s'il n'en a pas, la fenêtre vous en propose un, fait de ce que le projet sait déjà faire.
+*Outils › Enchaînements* lance plusieurs étapes l'une après l'autre (mise en forme, analyse, secrets, tests, construction) et s'arrête à la première qui échoue. Elles y sont dessinées, reliées à ce qu'elles attendent ; un clic sur l'une montre ce qu'elle écrit, et *Changer* la règle ou la relie sans toucher au reste du fichier. Le projet les écrit dans `vyron.workflow.toml`, à sa racine ; s'il n'en a pas, la fenêtre vous en propose un, fait de ce que le projet sait déjà faire. *Ajouter un enchaînement* en crée d'autres.
 
 ```toml
 format = 1

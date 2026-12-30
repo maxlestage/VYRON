@@ -82,7 +82,7 @@ fn a_step_is_added_and_linked_from_the_drawing() {
     // Without a command it cannot be, and it is said.
     let button = format!("{}  Save", vyron_panel::icons::CHECK);
     assert!(!stage.is_enabled(&button));
-    stage.assert_shows(&["needs one of these"]);
+    stage.assert_shows(&["Say what the step does"]);
     stage.write("The command, as in the terminal", "echo weighed");
     assert!(stage.is_enabled(&button));
     // It waits for Build; Small tests too once its card is clicked.

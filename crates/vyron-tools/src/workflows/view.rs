@@ -8,6 +8,7 @@ use super::given;
 use super::learning::{self, usual};
 use super::past::{Seen, when};
 use super::shelf;
+use super::whole;
 use super::{Going, Page, Part, Shown, WorkflowsState};
 use crate::measured;
 use crate::security_scanner::texts;
@@ -79,6 +80,12 @@ pub(super) enum Asked {
     See(usize),
     /// What was clicked in its form.
     Changing(changing::Click),
+    /// Changes the workflow shown, as a whole.
+    ChangeIt,
+    /// What was clicked in its form.
+    Whole(whole::Click),
+    /// Adds a workflow.
+    OneMore,
     /// Puts back what the last change replaced.
     Undo,
     /// The deliveries ready to be added.
@@ -239,6 +246,9 @@ pub(super) fn window(
         Some(Asked::Changing(changing::Click::Back)) => me.changing = None,
         Some(Asked::Changing(changing::Click::Save)) => me.write_step(host, false),
         Some(Asked::Changing(changing::Click::Remove)) => me.write_step(host, true),
+        Some(Asked::ChangeIt) => me.change_it(host),
+        Some(Asked::Whole(click)) => me.whole_clicked(host, click),
+        Some(Asked::OneMore) => me.one_more(host),
         Some(Asked::Undo) => me.undo(host),
         Some(Asked::Offers) => me.offers(host),
         Some(Asked::Adding(click)) => me.adds(host, click),
@@ -304,6 +314,9 @@ fn contents(ui: &mut Ui, me: &mut WorkflowsState, t: &Strings, colors: &Palette)
     }
     if let Some(form) = &mut me.changing {
         return changing::page(ui, form, t, colors).map(Asked::Changing);
+    }
+    if let Some(form) = &mut me.whole {
+        return whole::page(ui, form, t, colors).map(Asked::Whole);
     }
     if let Some(page) = &me.shelf {
         let workflows = match &me.page {
@@ -492,15 +505,23 @@ fn chain(
     });
     if let Page::Read(all) = &me.page
         && past.is_none()
-        && all.len() > 1
+        && (all.len() > 1 || !running)
     {
         ui.add_space(4.0);
         // As many lines as their names want.
         ui.horizontal_wrapped(|ui| {
-            for one in all {
+            for one in all.iter().filter(|_| all.len() > 1) {
                 let chosen = Button::selectable(one.id == workflow.id, &one.name);
                 if ui.add_enabled(!running, chosen).clicked() {
                     asked = Some(Asked::Choose(one.id.clone()));
+                }
+            }
+            if !running {
+                if ui.button(t.wf_w_change).clicked() {
+                    asked = Some(Asked::ChangeIt);
+                }
+                if ui.button(t.wf_w_add).clicked() {
+                    asked = Some(Asked::OneMore);
                 }
             }
         });
