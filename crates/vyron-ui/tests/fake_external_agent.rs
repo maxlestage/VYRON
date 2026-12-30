@@ -550,7 +550,7 @@ fn a_server_of_tools_is_added_tried_and_used() {
     settle(&mut h, 100);
     let server = tool_server(&bench, false);
     fill_in(&mut h, t.xa_name, &server.name);
-    fill_in(&mut h, t.xa_program, &server.program);
+    fill_in(&mut h, t.ts_program, &server.program);
     fill_in(&mut h, t.xa_args, &server.args.join("\n"));
     check(&mut h, "It answers. Its tools (3): find_order, write, wait");
     // Its trial used no tool, and it is not running any more.
