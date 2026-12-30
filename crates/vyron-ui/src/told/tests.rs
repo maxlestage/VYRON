@@ -284,20 +284,23 @@ fn what_is_saved_in_a_copy_waits_to_leave() {
         }
         wb.ssh.project().unwrap().waiting()
     };
+    // A slow Windows looks long for a computer of this name before it says
+    // there is none, and other tests run meanwhile.
+    const PATIENT: Duration = Duration::from_secs(120);
     // The folder is counted whole when it opens: what is written while it is
     // would be seen then, whoever wrote.
     let start = Instant::now();
     while !wb.ssh.project().unwrap().is_quiet() {
-        assert!(start.elapsed() < Duration::from_secs(20), "it is counted");
+        assert!(start.elapsed() < PATIENT, "it is counted");
         wb.ssh_poll();
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(write(&mut wb, "came.txt", By::Git), 0);
     while write(&mut wb, "mine.txt", By::Person) != 1 {
-        assert!(start.elapsed() < Duration::from_secs(20), "it is not noted");
+        assert!(start.elapsed() < PATIENT, "it is not noted");
     }
     while write(&mut wb, "agent.txt", By::Agent) != 2 {
-        assert!(start.elapsed() < Duration::from_secs(20), "it is not noted");
+        assert!(start.elapsed() < PATIENT, "it is not noted");
     }
     // Beside it, nothing leaves.
     let beside = place.write("c.txt", "x");

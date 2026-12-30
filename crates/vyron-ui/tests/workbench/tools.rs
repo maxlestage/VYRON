@@ -5089,7 +5089,14 @@ pub(crate) fn until_shown(h: &mut Harness<Workbench>, says: &str) {
         assert!(start.elapsed() < Duration::from_secs(30), "no {says:?}");
         wait(h, 10);
     }
-    h.run();
+    // A slow computer still draws that it waits for the extension.
+    while h.run_ok().is_none() {
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "it draws for ever"
+        );
+        wait(h, 10);
+    }
 }
 
 #[test]
