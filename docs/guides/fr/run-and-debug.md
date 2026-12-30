@@ -13,7 +13,7 @@ Un programme qui veut écrire dans votre presse-papiers demande d'abord.
 VYRON reconnaît de quoi un projet est fait à ses fichiers, et propose de le construire, de le tester et de le lancer :
 
 - Rust (`Cargo.toml`), JavaScript et TypeScript (`package.json`, avec npm, pnpm, yarn ou bun), Go, Python, Rythme et Facile ;
-- C et C++ avec CMake, Java et Kotlin avec Maven ou Gradle, .NET, PHP avec Composer, Ruby, Swift, Dart et Flutter, Elixir, Zig ;
+- C et C++ avec CMake (ses *presets* aussi, ceux qui valent pour cet ordinateur), Java et Kotlin avec Maven ou Gradle, .NET, PHP avec Composer, Ruby, Swift, Dart et Flutter, Elixir, Zig ;
 - un `Makefile`, un `justfile`, et en dernier les scripts Shell à la racine et dans `scripts` dont la première ligne dit ce qui les lance (`#!/bin/sh`).
 
 **Les sous-projets comptent aussi** : un `package.json` dans `site/` ou un `go.mod` dans `services/api/` donnent leurs tâches, lancées dans leur dossier, qui est écrit à côté du nom. Si le dossier ouvert n'a rien pour construire, VYRON prend le projet du fichier ouvert, sinon le seul qu'il trouve, sinon il vous montre la liste. Il regarde quatre niveaux de dossiers et vingt-quatre projets au plus, et laisse de côté un dossier qui est un autre dépôt Git.

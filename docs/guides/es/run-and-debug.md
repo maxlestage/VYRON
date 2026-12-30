@@ -13,7 +13,7 @@ Un programa que quiere escribir en tu portapapeles pregunta antes.
 VYRON reconoce de qué está hecho un proyecto por sus archivos, y propone construirlo, probarlo y lanzarlo:
 
 - Rust (`Cargo.toml`), JavaScript y TypeScript (`package.json`, con npm, pnpm, yarn o bun), Go, Python, Rythme y Facile;
-- C y C++ con CMake, Java y Kotlin con Maven o Gradle, .NET, PHP con Composer, Ruby, Swift, Dart y Flutter, Elixir, Zig;
+- C y C++ con CMake (también sus *presets*, los que valen para este ordenador), Java y Kotlin con Maven o Gradle, .NET, PHP con Composer, Ruby, Swift, Dart y Flutter, Elixir, Zig;
 - un `Makefile`, un `justfile` y, al final, los scripts de Shell en la raíz y en `scripts` cuya primera línea dice qué los ejecuta (`#!/bin/sh`).
 
 **Los proyectos de dentro también cuentan**: un `package.json` en `site/` o un `go.mod` en `services/api/` dan sus tareas, lanzadas en su carpeta, que está escrita junto al nombre. Si la carpeta abierta no tiene nada que construir, VYRON toma el proyecto del archivo abierto, o el único que encuentra, o te muestra la lista. Mira cuatro niveles de carpetas y veinticuatro proyectos como máximo, y deja de lado una carpeta que es otro repositorio Git.

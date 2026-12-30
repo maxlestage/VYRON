@@ -22,8 +22,12 @@ fn all(source: Source, tasks: &[(Group, &str, &str)]) -> Vec<Task> {
 }
 
 /// CMake is told first where to build: `build`, which it makes. Told again,
-/// it only reads what changed.
+/// it only reads what changed. A project that has presets says it better.
 pub(super) fn cmake(folder: &Path) -> Vec<Task> {
+    let presets = super::presets::tasks(folder);
+    if presets.iter().any(|task| task.group == Group::Build) {
+        return presets;
+    }
     const SET: &str = "cmake -S . -B build";
     const BUILD: &str = "cmake --build build";
     let c = |group, name: &str, first: &[&str], command: &str| {

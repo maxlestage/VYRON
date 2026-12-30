@@ -14,6 +14,7 @@ use vyron_core::process::is_for_windows;
 use vyron_core::{Language, script};
 
 mod more;
+mod presets;
 mod profile;
 
 pub use profile::has_release;

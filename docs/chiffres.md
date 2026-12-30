@@ -1,6 +1,6 @@
 # Les chiffres de VYRON
 
-Mesurés le 30/12/2026 sur le commit `7cf78fd` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
+Mesurés le 30/12/2026 sur le commit `7833f41` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
 
 Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires compris). Le **code** est tout fichier `.rs` d'une crate hors de son dossier `tests/` et de ses fichiers `tests.rs` ; les tests écrits dans un module (`mod tests`) restent comptés dans le code, comme dans les audits.
 
@@ -8,11 +8,11 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 
 | Mesure | Valeur |
 |---|---|
-| Commits | 909 |
+| Commits | 910 |
 | Crates | 45 |
-| Lignes de Rust | 598 422, dont 460 133 de code et 138 289 de tests à part |
+| Lignes de Rust | 598 872, dont 460 552 de code et 138 320 de tests à part |
 | `vyron-ui` | 95 912 lignes de code, 20 % du code |
-| Fonctions de test | 5 079, dont 145 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
+| Fonctions de test | 5 082, dont 145 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
 | Commandes | 415 |
 | `Workbench` | 37 champs ; `Workbench::run` fait 33 lignes |
 | Fils lancés à la main dans le code du programme (B-01) | 50 (3 par `thread::spawn`) |
@@ -42,7 +42,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-event-bus` | 268 | 0 | 4 | 1 | 0 | platform-core |
 | `vyron-extension-sdk` | 1 340 | 0 | 7 | 4 | 0 | — |
 | `vyron-extensions` | 7 715 | 5 644 | 152 | 21 | 1 | filesystem, net, platform-core, settings, update |
-| `vyron-filesystem` | 12 152 | 3 941 | 175 | 31 | 3 | core, editor, platform-core |
+| `vyron-filesystem` | 12 571 | 3 972 | 178 | 32 | 3 | core, editor, platform-core |
 | `vyron-forge` | 8 346 | 5 391 | 161 | 26 | 1 | git, net |
 | `vyron-game-studio` | 2 726 | 0 | 19 | 2 | 0 | core, filesystem, panel |
 | `vyron-git` | 25 349 | 11 969 | 383 | 34 | 3 | — |

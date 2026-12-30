@@ -13,7 +13,7 @@ A program that wants to write to your clipboard asks first.
 VYRON knows what a project is made of from its files, and offers to build it, test it and start it:
 
 - Rust (`Cargo.toml`), JavaScript and TypeScript (`package.json`, with npm, pnpm, yarn or bun), Go, Python, Rythme and Facile;
-- C and C++ with CMake, Java and Kotlin with Maven or Gradle, .NET, PHP with Composer, Ruby, Swift, Dart and Flutter, Elixir, Zig;
+- C and C++ with CMake (its presets too, those that are for this computer), Java and Kotlin with Maven or Gradle, .NET, PHP with Composer, Ruby, Swift, Dart and Flutter, Elixir, Zig;
 - a `Makefile`, a `justfile`, and last the shell scripts at the root and in `scripts` whose first line says what runs them (`#!/bin/sh`).
 
 **The projects inside count too**: a `package.json` in `site/` or a `go.mod` in `services/api/` give their tasks, run in their folder, which is written beside the name. If the open folder has nothing to build, VYRON takes the project of the open file, or the only one it finds, or shows you the list. It looks at four levels of folders and twenty-four projects at most, and leaves out a folder that is another Git repository.

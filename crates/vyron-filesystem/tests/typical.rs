@@ -106,6 +106,37 @@ const C: Typical = Typical {
     run: None,
 };
 
+/// The same, that says itself how it is built.
+const C_PRESETS: Typical = Typical {
+    name: "c-presets",
+    files: &[
+        C.files[0],
+        C.files[1],
+        (
+            "CMakePresets.json",
+            r#"{
+  "version": 3,
+  "configurePresets": [
+    {"name": "base", "hidden": true, "binaryDir": "${sourceDir}/out/${presetName}"},
+    {"name": "elsewhere", "inherits": "base", "condition": {"type": "const", "value": false}},
+    {"name": "dev", "inherits": "base"}
+  ],
+  "buildPresets": [
+    {"name": "far", "configurePreset": "elsewhere"},
+    {"name": "dev", "configurePreset": "dev", "configuration": "Debug"}
+  ],
+  "testPresets": [{"name": "quick", "configurePreset": "dev", "configuration": "Debug"}]
+}"#,
+        ),
+    ],
+    build: Some("cmake --preset dev && cmake --build --preset dev"),
+    test: Some(
+        "cmake --preset dev && cmake --build --preset dev && \
+         ctest --preset quick --output-on-failure",
+    ),
+    run: None,
+};
+
 const JAVA: &str = "public class Shop {\n    public static void main(String[] a) {}\n}\n";
 
 const MAVEN: Typical = Typical {
@@ -288,9 +319,9 @@ const RYTHME: Typical = Typical {
     run: Some("rythme run"),
 };
 
-const ALL: [&Typical; 15] = [
-    &RUST, &NODE, &GO, &C, &MAVEN, &GRADLE, &DOTNET, &PHP, &RUBY, &SWIFT, &DART, &FLUTTER, &ELIXIR,
-    &ZIG, &RYTHME,
+const ALL: [&Typical; 16] = [
+    &RUST, &NODE, &GO, &C, &C_PRESETS, &MAVEN, &GRADLE, &DOTNET, &PHP, &RUBY, &SWIFT, &DART,
+    &FLUTTER, &ELIXIR, &ZIG, &RYTHME,
 ];
 
 /// What runs for a group, or nothing.

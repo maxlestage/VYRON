@@ -38,6 +38,10 @@ impl Task {
             (Source::Zig, _) if zig_lets(&root.join(&self.folder)) => {
                 format!("{} -Doptimize=ReleaseSafe", self.command)
             }
+            // A preset says how it is built.
+            (Source::CMake, _) if self.commands().any(|c| c.contains("--preset ")) => {
+                return self.clone();
+            }
             (Source::CMake, _) => return self.cmake_release(),
             _ => return self.clone(),
         };
