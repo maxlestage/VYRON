@@ -180,18 +180,59 @@ impl Source {
     }
 }
 
-/// An address with its password hidden.
-pub fn masked(url: &str) -> String {
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return url.to_owned();
+/// What stands for a password.
+const DOTS: &str = "••••";
+
+/// Where the passwords of an address are, each with its name: none for the
+/// one before the `@`, that of its option for those after the `?`.
+fn passwords(url: &str) -> Vec<(&str, std::ops::Range<usize>)> {
+    let Some(start) = url.find("://").map(|at| at + 3) else {
+        return Vec::new();
     };
-    match rest.split_once('@') {
-        Some((who, place)) => match who.split_once(':') {
-            Some((user, _)) => format!("{scheme}://{user}:••••@{place}"),
-            None => url.to_owned(),
-        },
-        None => url.to_owned(),
+    let mut found = Vec::new();
+    let query = url[start..].find('?').map_or(url.len(), |at| start + at);
+    // One written as it is may hold any sign: the last `@` ends it. Better too
+    // much hidden, when the name of the base has one, than too little.
+    if let Some(end) = url[start..query].rfind('@').map(|at| start + at)
+        && let Some(colon) = url[start..end].find(':')
+    {
+        found.push(("", start + colon + 1..end));
     }
+    let mut from = query + 1;
+    for option in url.get(from..).unwrap_or_default().split('&') {
+        if let Some((name, value)) = option.split_once('=')
+            && name.to_lowercase().ends_with("password")
+        {
+            let value_at = from + name.len() + 1;
+            found.push((name, value_at..value_at + value.len()));
+        }
+        from += option.len() + 1;
+    }
+    found
+}
+
+/// An address with its passwords hidden.
+pub fn masked(url: &str) -> String {
+    let mut out = url.to_owned();
+    for (_, one) in passwords(url).into_iter().rev() {
+        out.replace_range(one, DOTS);
+    }
+    out
+}
+
+/// An address that was shown [`masked`], and perhaps changed since, with the
+/// passwords of the `real` one put back where the dots still are.
+pub fn unmasked(shown: &str, real: &str) -> String {
+    let mut out = shown.to_owned();
+    let known = passwords(real);
+    for (name, one) in passwords(shown).into_iter().rev() {
+        if shown[one.clone()] == *DOTS
+            && let Some((_, password)) = known.iter().find(|(of, _)| *of == name)
+        {
+            out.replace_range(one, &real[password.clone()]);
+        }
+    }
+    out
 }
 
 /// A column of a table.
@@ -2266,6 +2307,39 @@ mod tests {
             "postgres://ana:••••@db:5432/shop"
         );
         assert_eq!(masked("postgres://db/shop"), "postgres://db/shop");
+        // Hidden whole, whatever it holds; and put back as it was.
+        for (real, shown) in [
+            (
+                "mysql://ana:a@b/c@db:3306/shop",
+                "mysql://ana:••••@db:3306/shop",
+            ),
+            (
+                "postgres://ana:x@db/shop?sslmode=require",
+                "postgres://ana:••••@db/shop?sslmode=require",
+            ),
+            (
+                "postgres://db/shop?user=ana&password=x&a=b",
+                "postgres://db/shop?user=ana&password=••••&a=b",
+            ),
+            (
+                "postgres://ana:x@db/shop?sslpassword=y",
+                "postgres://ana:••••@db/shop?sslpassword=••••",
+            ),
+            (
+                "postgres://db:5432/shop?application_name=a@b",
+                "postgres://db:5432/shop?application_name=a@b",
+            ),
+            ("postgres://ana@db:5432/shop", "postgres://ana@db:5432/shop"),
+        ] {
+            assert_eq!(masked(real), shown);
+            assert_eq!(unmasked(shown, real), real);
+        }
+        // Another server with the same password; then another password.
+        let real = "postgres://ana:s3cret@db/shop";
+        let other = unmasked("postgres://ana:••••@test:5433/shop", real);
+        assert_eq!(other, "postgres://ana:s3cret@test:5433/shop");
+        let typed = "postgres://ana:new@db/shop";
+        assert_eq!(unmasked(typed, real), typed);
         assert_eq!(
             index_columns("CREATE UNIQUE INDEX a ON public.t USING btree (email, \"Name\")"),
             vec!["email", "Name"]

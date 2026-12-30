@@ -34,8 +34,10 @@ type Read = Result<Vec<Table>, String>;
 /// The Compare tab.
 #[derive(Default)]
 pub struct CompareState {
-    /// The other database, as typed.
+    /// The other database, as typed: a password that was read is hidden.
     pub address: String,
+    /// The address that `address` was shown from.
+    real: String,
     /// The other database read.
     pub other: Option<Source>,
     /// Its tables, or why it could not be read.
@@ -58,6 +60,7 @@ impl CompareState {
         source: Source,
         repaint: std::sync::Arc<std::sync::OnceLock<egui::Context>>,
     ) {
+        (self.address, self.real) = crate::shown(&source);
         let opened = source.clone();
         self.job = Some(Task::spawn("vyron-database-compare", &repaint, move |_| {
             Conn::open(&opened, true).and_then(|mut c| c.tables())
@@ -203,7 +206,7 @@ pub fn compare_tab(
                 .font(egui::TextStyle::Monospace),
         );
         let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let source = Source::parse(&state.compare.address);
+        let source = crate::typed_in(&state.compare.address, &state.compare.real);
         let ok = source.is_some() && !state.compare.reading();
         if (ui
             .add_enabled(ok, egui::Button::new(t.db_cmp_run))
@@ -234,7 +237,6 @@ pub fn compare_tab(
             );
             for s in others {
                 if ui.small_button(s.label()).clicked() {
-                    state.compare.address = s.text();
                     asked.compare = Some(s);
                 }
             }

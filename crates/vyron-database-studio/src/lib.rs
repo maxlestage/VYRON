@@ -153,8 +153,11 @@ pub struct DatabaseStudioState {
     pub cut: Option<usize>,
     /// What that search left out of the project.
     unread: Unread,
-    /// A file or an address typed.
+    /// A file or an address, as it is typed: the password of one that was
+    /// found, or opened, is hidden.
     pub address: String,
+    /// The address that `address` was shown from.
+    real: String,
     /// Whether nothing may be changed.
     pub read_only: bool,
     /// The database open.
@@ -235,6 +238,7 @@ impl Default for DatabaseStudioState {
             cut: None,
             unread: Unread::default(),
             address: String::new(),
+            real: String::new(),
             read_only: true,
             source: None,
             is_new: false,
@@ -521,9 +525,23 @@ impl DatabaseStudioState {
             && self.address.is_empty()
             && let Some((first, _)) = self.found.first()
         {
-            self.address = first.text();
+            (self.address, self.real) = shown(first);
         }
     }
+}
+
+/// An address as it is shown, its password hidden, and as it is.
+fn shown(source: &Source) -> (String, String) {
+    let real = source.text();
+    match source {
+        Source::Sqlite(_) => (real.clone(), real),
+        Source::Postgres(_) | Source::Mysql(_) => (vyron_db::masked(&real), real),
+    }
+}
+
+/// The database that an address names: `real` has the password hidden in it.
+fn typed_in(address: &str, real: &str) -> Option<Source> {
+    Source::parse(&vyron_db::unmasked(address, real))
 }
 
 impl DatabaseStudioState {
@@ -570,7 +588,7 @@ impl DatabaseStudioState {
     /// databases are neither looked for nor proposed any more. The one that
     /// is open stays, with what was not sent to it: it is theirs.
     pub fn leave(&mut self) {
-        let proposed = self.found.first().map(|(first, _)| first.text());
+        let proposed = self.found.first().map(|(first, _)| shown(first).0);
         if self.source.is_none() && proposed.is_some_and(|first| first == self.address) {
             self.address.clear();
         }
@@ -590,6 +608,8 @@ impl DatabaseStudioState {
             s => s,
         };
         let source = typed(source);
+        // One just typed too: its password was seen long enough.
+        (self.address, self.real) = shown(&source);
         // Looked at before the thread, which makes it.
         let is_new = matches!(&source, Source::Sqlite(path) if !path.exists());
         let mut read_only = self.read_only;
@@ -1221,7 +1241,7 @@ fn connection(
             .labelled_by(label.id);
         let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         if (ui.button(t.db_open).clicked() || enter)
-            && let Some(source) = Source::parse(&state.address)
+            && let Some(source) = typed_in(&state.address, &state.real)
         {
             asked.connect = Some(source);
         }
@@ -1279,7 +1299,6 @@ fn found(
             chip(ui, source.engine().name(), colors.accent, colors);
             ui.push_id(("found", i), |ui| {
                 if ui.button(source.label()).clicked() {
-                    state.address = source.text();
                     asked.connect = Some(source.clone());
                 }
             });
@@ -3157,6 +3176,37 @@ mod tests {
         assert_eq!(state.source.as_ref(), Some(&state.found[0].0));
         drop(state);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The password of an address found, or typed then opened, is never on
+    /// screen; the rest is changed without typing it again.
+    #[test]
+    fn the_password_of_an_address_is_not_shown() {
+        let folder = Folder::with(&[]);
+        let real = "postgres://ana:s3cret@127.0.0.1:1/shop";
+        std::fs::write(folder.0.join(".env"), format!("DATABASE_URL={real}\n")).unwrap();
+        let host = Fake::on(&folder.0);
+        let mut studio = DatabaseStudioState::default();
+        studio.show(&host);
+        until(|| {
+            studio.take_found();
+            studio.finding.is_none()
+        });
+        assert_eq!(studio.address, "postgres://ana:••••@127.0.0.1:1/shop");
+        let asked = typed_in(&studio.address, &studio.real).unwrap();
+        assert_eq!(asked.text(), real);
+        // Another base of the same server.
+        studio.address = studio.address.replace("/shop", "/test");
+        let asked = typed_in(&studio.address, &studio.real).unwrap();
+        assert_eq!(asked.text(), real.replace("/shop", "/test"));
+        let typed = Source::parse("mysql://ana:other@127.0.0.1:1/shop").unwrap();
+        studio.connect(typed, &host);
+        assert_eq!(studio.address, "mysql://ana:••••@127.0.0.1:1/shop");
+        assert_eq!(typed_in(&studio.address, &studio.real), studio.source);
+        // The one compared with, too.
+        let other = Source::parse(real).unwrap();
+        studio.compare.read(other, Default::default());
+        assert!(!studio.compare.address.contains("s3cret"));
     }
 
     #[test]

@@ -228,7 +228,8 @@ fn at_work(
             stop = r.on_disabled_hover_text(t.dbh_read_only).clicked();
         }
     });
-    if !session.sql.trim().is_empty() {
+    // What this window asks to draw the list is not worth a line.
+    if !session.own && !session.sql.trim().is_empty() {
         let one = session.sql.split_whitespace().collect::<Vec<_>>().join(" ");
         let mut shown: String = one.chars().take(QUERY).collect();
         if shown.len() < one.len() {
