@@ -32,7 +32,7 @@ if [ -f sshd.pid ]; then
   echo "a server runs there already: stop it first, with --stop" >&2
   exit 1
 fi
-port=${VYRON_SSH_PORT:-52222}
+port=${VYRON_SSH_PORT:-12222}
 user=$(id -un)
 
 # The key of the server, another one it does not have, and those of three

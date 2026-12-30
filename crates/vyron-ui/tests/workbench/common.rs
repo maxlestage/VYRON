@@ -406,12 +406,31 @@ pub(crate) fn script_server(replies: Vec<&'static str>) -> String {
     script_server_asked(replies).0
 }
 
-/// The same, and the requests it received.
+/// Whether the last thing a model is told is what is missing in its work.
+pub(crate) fn is_sent_back(request: &str) -> bool {
+    let told = request.rfind("The editor checked your work");
+    told > request.rfind("\"role\":\"assistant\"")
+}
+
+/// The requests that ask a model for something new.
+pub(crate) fn asked_anew(seen: &[String]) -> Vec<&String> {
+    let asks = |r: &&String| r.starts_with("POST") && !is_sent_back(r);
+    seen.iter().filter(asks).collect()
+}
+
+/// The same, and the requests it received. Told what is missing in its work,
+/// it stands by its answer: it gives it again.
 pub(crate) fn script_server_asked(
     replies: Vec<&'static str>,
 ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
     let mut replies = replies.into_iter();
-    model_that_says(move |_| replies.next().unwrap_or("Nothing more."))
+    let mut last = "Nothing more.";
+    model_that_says(move |request| {
+        if !is_sent_back(request) {
+            last = replies.next().unwrap_or("Nothing more.");
+        }
+        last
+    })
 }
 
 /// A model that chooses each reply by the request, and the requests it

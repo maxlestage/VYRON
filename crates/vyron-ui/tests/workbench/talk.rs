@@ -213,11 +213,10 @@ fn a_mission_of_several_agents_is_resumed_by_all() {
     settle(&mut h);
     h.get_by_label("Resume").click();
     until(&mut h, "all of them", |_| {
-        let seen = seen.lock().unwrap();
-        seen.iter().filter(|text| text.starts_with("POST")).count() == 3
+        asked_anew(&seen.lock().unwrap()).len() == 3
     });
     let seen = seen.lock().unwrap();
-    let asked: Vec<_> = seen.iter().filter(|r| r.starts_with("POST")).collect();
+    let asked = asked_anew(&seen);
     assert!(asked[0].contains("You are number 1 of 3"));
     assert!(asked[0].contains("Do the task again from its start"));
     assert!(asked[1].contains("Say one, then two."));

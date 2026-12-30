@@ -45,13 +45,13 @@ tls="--ssl-ca=/certs/ca.pem --ssl-cert=/certs/server.pem --ssl-key=/tmp/tls/serv
 
 # shellcheck disable=SC2086
 docker rm -f $servers >/dev/null 2>&1 || true
-docker run -d --name vyron-postgres -p 55432:5432 -v "$dir:/certs:ro" \
+docker run -d --name vyron-postgres -p 15432:5432 -v "$dir:/certs:ro" \
   -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=vyron --entrypoint sh postgres:19 -c \
   "$(key postgres "postgres -c ssl=on -c ssl_cert_file=/certs/server.pem -c ssl_key_file=/tmp/tls/server.key")" >&2
-docker run -d --name vyron-mysql -p 53306:3306 -v "$dir:/certs:ro" \
+docker run -d --name vyron-mysql -p 13306:3306 -v "$dir:/certs:ro" \
   -e MYSQL_ROOT_PASSWORD="$password" -e MYSQL_DATABASE=vyron --entrypoint sh mysql:26 -c \
   "$(key mysql "mysqld $tls")" >&2
-docker run -d --name vyron-mariadb -p 53307:3306 -v "$dir:/certs:ro" \
+docker run -d --name vyron-mariadb -p 13307:3306 -v "$dir:/certs:ro" \
   -e MARIADB_ROOT_PASSWORD="$password" -e MARIADB_DATABASE=vyron --entrypoint sh mariadb:13 -c \
   "$(key mysql "mariadbd $tls")" >&2
 
@@ -80,6 +80,6 @@ done
 
 echo "VYRON_TEST_SERVERS=required"
 echo "VYRON_TEST_CA=$dir/ca.pem"
-echo "VYRON_TEST_POSTGRES=postgres://postgres:$password@localhost:55432/vyron"
-echo "VYRON_TEST_MYSQL=mysql://root:$password@localhost:53306/vyron"
-echo "VYRON_TEST_MARIADB=mariadb://root:$password@localhost:53307/vyron"
+echo "VYRON_TEST_POSTGRES=postgres://postgres:$password@localhost:15432/vyron"
+echo "VYRON_TEST_MYSQL=mysql://root:$password@localhost:13306/vyron"
+echo "VYRON_TEST_MARIADB=mariadb://root:$password@localhost:13307/vyron"

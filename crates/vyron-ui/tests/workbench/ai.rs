@@ -1580,7 +1580,7 @@ fn several_agents_do_a_mission_one_after_the_other() {
         h.get_by_label_contains(told);
     }
     let asked: Vec<String> = asked.lock().unwrap().clone();
-    let asked: Vec<_> = asked.iter().filter(|r| r.starts_with("POST")).collect();
+    let asked = asked_anew(&asked);
     let of = |i: usize| asked[i];
     assert!(of(1).contains("Change `shop.py:1` to three."));
     assert!(of(4).contains("says two, not three"));
