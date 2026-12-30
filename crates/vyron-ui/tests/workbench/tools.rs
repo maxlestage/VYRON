@@ -5142,7 +5142,8 @@ fn the_panel_of_an_extension_comes_when_asked_and_is_used_from_the_keyboard() {
         h.event(Event::Text((*what).into()));
         h.run();
         h.key_press(Key::Enter);
-        h.run();
+        // It draws that it waits for the extension: not until it is still.
+        h.step();
         until_shown(&mut h, &format!("{} to do", i + 1));
     }
     h.get_by_label("milk").click();

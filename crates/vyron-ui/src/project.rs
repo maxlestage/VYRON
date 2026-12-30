@@ -85,6 +85,9 @@ pub struct ProjectSearch {
     searched: Option<(PathBuf, Query, PathFilter)>,
     /// Files were written since it started: it is to be done again.
     stale: bool,
+    /// The one going on is the same as the one before, done again: what that
+    /// one found still stands meanwhile.
+    again: bool,
     /// What was not there when it was searched.
     unread: Unread,
     results: Option<Arc<Found>>,
@@ -486,6 +489,7 @@ impl Workbench {
             // It was about something else.
             shown.confirm = false;
         }
+        shown.again = shown.searched == wanted;
         shown.unread = unread;
         shown.searched = wanted;
         shown.stale = false;
@@ -654,8 +658,11 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         return;
     }
     ui.label(RichText::new(status).size(12.0).color(colors.text_muted));
-    // "Nothing found" is only true of the files that are here.
-    if wb.project.search.job.is_none() && wb.project.search.results.is_some() {
+    // "Nothing found" is only true of the files that are here. What is offered
+    // for the others does not go away while the same search is done again: the
+    // person may be about to click it.
+    let stands = wb.project.search.job.is_none() || wb.project.search.again;
+    if stands && wb.project.search.results.is_some() {
         let there = crate::view::search_there(wb, ui, t, colors);
         let unread = wb.project.search.unread.text(t).filter(|_| !there);
         unread::line(ui, unread.as_deref(), colors);

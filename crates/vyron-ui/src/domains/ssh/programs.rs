@@ -28,6 +28,9 @@ type Ran = (Shell, Result<Vec<String>, vyron_ssh::Fault>);
 pub(crate) struct Programs {
     shell: Option<Shell>,
     connecting: Option<Connecting<Shell>>,
+    /// The connection being made was for a search given up: the one asked for
+    /// since then makes its own.
+    left: bool,
     task: Option<Task<Ran>>,
     search: Option<Search>,
     /// The folders and the files that a search asks to look at again.
@@ -119,6 +122,7 @@ impl Programs {
         }
         if let Some(connecting) = &mut self.connecting {
             connecting.stop();
+            self.left = true;
         }
     }
 }
@@ -317,9 +321,11 @@ impl Workbench {
             return;
         };
         p.programs.connecting = None;
+        let left = std::mem::take(&mut p.programs.left);
         p.asked_enough();
         match ended {
             Ok(shell) => p.programs.shell = Some(shell),
+            Err(_) if left => {}
             Err(Cannot::Why(Why::Stopped)) => p.programs.search = None,
             Err(cannot) => {
                 let text = cannot.text(p.computer(), t);

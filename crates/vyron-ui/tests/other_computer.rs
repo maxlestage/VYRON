@@ -62,6 +62,8 @@ fn main() -> ExitCode {
         what_went_there_meanwhile_goes_from_here,
         a_copy_is_forgotten_and_nothing_else,
         a_text_is_found_there_once_the_person_says_yes,
+        the_search_there_stays_offered_while_files_change,
+        another_search_while_the_first_connects_is_done,
         the_commands_ask_for_nothing_twice_and_can_be_forbidden,
         a_terminal_opens_there_once_the_person_says_yes,
         a_terminal_says_when_its_connection_ends,
@@ -1030,6 +1032,52 @@ fn a_text_is_found_there_once_the_person_says_yes(server: &Path) {
     h.step();
     searched(&mut h);
     until(&mut h, "the pattern", |h| shows(h, EN.search_results_one));
+}
+
+/// What changes there makes the search here start again: its button does not
+/// go away under the hand of the person.
+fn the_search_there_stays_offered_while_files_change(server: &Path) {
+    let b = Bench::new(server);
+    let mut h = b.opened();
+    b.open_file(&mut h, "notes.md");
+    search(&mut h, "total");
+    let offer = told(EN.ss_search_there, &["workshop"]);
+    until(&mut h, "the offer", |h| shows(h, &offer));
+    for name in ["one.py", "two.py", "three.py"] {
+        let before = unread_there(&h);
+        b.put(name, "nothing\n");
+        until(&mut h, "the new file", |h| {
+            assert!(shows(h, &offer), "it went away");
+            unread_there(h) != before
+        });
+    }
+}
+
+/// The person changes their mind while the connection of the first search is
+/// being made: the second one is not lost with it.
+fn another_search_while_the_first_connects_is_done(server: &Path) {
+    let b = Bench::new(server);
+    let mut h = b.opened();
+    search(&mut h, "total");
+    click(&mut h, &told(EN.ss_search_there, &["workshop"]));
+    let allow = h.query_all(by().label_contains(EN.ss_allow)).last();
+    allow.expect("the question").click();
+    h.step();
+    h.step();
+    // At once: it still connects.
+    h.state_mut().run(CommandId::FindInProject);
+    h.step();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    typed(&mut h, "delivery");
+    h.key_press(Key::Enter);
+    h.step();
+    searched(&mut h);
+}
+
+/// The line about the files that are only there.
+fn unread_there(h: &Window) -> Option<String> {
+    let mut all = texts(h).into_iter();
+    all.find(|text| text.contains("not on this computer"))
 }
 
 fn the_commands_ask_for_nothing_twice_and_can_be_forbidden(server: &Path) {
