@@ -98,6 +98,8 @@ A tool server is a program installed on your computer that gives the agent what 
 2. If it needs a key, put the key in a variable of your computer and write the name of that variable in *Advanced*, never its value.
 3. *Check* starts it for a moment in an empty folder and shows its tools, without using any.
 
+**An online service** sometimes gives an address instead of a program: paste it in the same place (`https://…`), with the name of the variable that holds its key. VYRON sends this key to this address only. What the agent gives its tools leaves for that service, once you agree. A service where you have to sign in with the browser is not supported yet.
+
 The server starts with a mission that may act, in a trusted folder, and stops with it. Before each tool, the agent asks for your agreement and shows what it gives it; *Always* is for that tool, during the mission. VYRON does not know what a tool does: it has your rights, may act out of the project, and nothing can then be undone. A project cannot add a server. The external agents only get those you tick for them.
 
 ## Work with an external agent

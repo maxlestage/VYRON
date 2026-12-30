@@ -1,5 +1,6 @@
-//! Tools given by a program of the person: a server of the Model Context
-//! Protocol (MCP), that VYRON starts and speaks with on its pipes.
+//! Tools given by a server of the Model Context Protocol (MCP): a program of
+//! the person, that VYRON starts and speaks with on its pipes, or one reached
+//! another way ([`Way`]).
 //!
 //! What it says of its tools is written by somebody else: it is shown and
 //! passed on as a text, and nothing is decided from it.
@@ -14,7 +15,9 @@ const OPENED: &str = "2025-11-25";
 /// The versions of that kind VYRON understands: all give tools the same way.
 const OLDER: [&str; 4] = [OPENED, "2025-06-18", "2025-03-26", "2024-11-05"];
 /// The version whose requests each say what they are.
-const ALONE: &str = "2026-07-28";
+pub const ALONE: &str = "2026-07-28";
+/// Where such a request says its version.
+pub const ITS_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 
 /// How long a server has to open, and to say its tools: a first start may
 /// download what it needs.
@@ -64,6 +67,11 @@ impl Tool {
 pub enum Problem {
     /// It did not start: why.
     NotStarted(String),
+    /// It is somewhere else, and could not be reached or does not answer as
+    /// such a server: why.
+    Unreachable(String),
+    /// It wants a key, or not this one.
+    NeedsKey,
     /// It stopped, or writes something else than the protocol. What it wrote
     /// last, that may hold a secret.
     Gone(String),
@@ -91,13 +99,85 @@ pub struct Answer {
 /// Whether who waits is to stop there.
 pub type Stop<'a> = &'a dyn Fn() -> bool;
 
+/// How a server is spoken with.
+pub trait Way: Send {
+    /// Asks something, and waits `within` at most for what it is answered.
+    fn ask(
+        &mut self,
+        method: &str,
+        params: Value,
+        within: Duration,
+        stop: Stop,
+    ) -> Result<Result<Value, Failure>, Problem>;
+
+    /// Tells something that has no answer.
+    fn tell(&mut self, method: &str, params: Value);
+
+    /// What it wrote last beside its answers, that may hold a secret.
+    fn words(&self) -> String {
+        String::new()
+    }
+}
+
 /// A server that runs. Dropped, it is stopped with all it started: see
 /// [`Client`].
 pub struct Tools {
-    client: Client,
+    way: Box<dyn Way>,
     /// Each request says the version, and who asks.
     alone: bool,
     tools: Vec<Tool>,
+}
+
+/// What it asks that is not a tool is refused with this.
+pub const REFUSED: &str = "not offered by VYRON";
+
+impl Way for Client {
+    fn ask(
+        &mut self,
+        method: &str,
+        params: Value,
+        within: Duration,
+        stop: Stop,
+    ) -> Result<Result<Value, Failure>, Problem> {
+        // The time is counted here too: what it tells meanwhile is no answer.
+        let until = Instant::now() + within;
+        let asked = Client::ask(self, method, params, Some(within));
+        loop {
+            if stop() {
+                let about = json!({ "requestId": asked, "reason": "stopped by the person" });
+                Client::tell(self, "notifications/cancelled", about);
+                return Err(Problem::Stopped);
+            }
+            match self.next(LOOK) {
+                Some(Incoming::Answer { id, result }) if id == asked => {
+                    if matches!(result, Err(Failure::TimedOut(_))) {
+                        let about = json!({ "requestId": asked, "reason": "too long" });
+                        Client::tell(self, "notifications/cancelled", about);
+                    }
+                    return Ok(result);
+                }
+                Some(Incoming::Request { id, method, .. }) => match method.as_str() {
+                    "ping" => self.answer(id, json!({})),
+                    // Neither the folders of the person, nor their model, nor
+                    // a question to them: nothing was said to be offered.
+                    _ => self.refuse(id, UNKNOWN_METHOD, REFUSED),
+                },
+                Some(Incoming::End { last, .. }) => return Err(Problem::Gone(last)),
+                Some(_) | None => {}
+            }
+            if Instant::now() >= until + LOOK * 4 {
+                return Err(Problem::TooLong(within));
+            }
+        }
+    }
+
+    fn tell(&mut self, method: &str, params: Value) {
+        Client::tell(self, method, params);
+    }
+
+    fn words(&self) -> String {
+        Client::words(self).text()
+    }
 }
 
 impl Tools {
@@ -107,8 +187,13 @@ impl Tools {
             true => Problem::Stopped,
             false => Problem::NotStarted(e.to_string()),
         })?;
+        Tools::over(Box::new(client), stop)
+    }
+
+    /// Speaks with a server that is there, and asks for its tools.
+    pub fn over(way: Box<dyn Way>, stop: Stop) -> Result<Tools, Problem> {
         let mut server = Tools {
-            client,
+            way,
             alone: false,
             tools: Vec::new(),
         };
@@ -151,7 +236,7 @@ impl Tools {
                 if !OLDER.contains(&version) {
                     return Err(Problem::OtherVersion);
                 }
-                self.client.tell("notifications/initialized", json!({}));
+                self.way.tell("notifications/initialized", json!({}));
                 Ok(())
             }
             Err(refused @ Failure::Refused { .. }) => {
@@ -218,43 +303,12 @@ impl Tools {
     ) -> Result<Result<Value, Failure>, Problem> {
         if self.alone {
             params["_meta"] = json!({
-                "io.modelcontextprotocol/protocolVersion": ALONE,
+                ITS_VERSION: ALONE,
                 "io.modelcontextprotocol/clientInfo": who(),
                 "io.modelcontextprotocol/clientCapabilities": {},
             });
         }
-        // The time is counted here too: what it tells meanwhile is no answer.
-        let until = Instant::now() + within;
-        let asked = self.client.ask(method, params, Some(within));
-        loop {
-            if stop() {
-                let about = json!({ "requestId": asked, "reason": "stopped by the person" });
-                self.client.tell("notifications/cancelled", about);
-                return Err(Problem::Stopped);
-            }
-            match self.client.next(LOOK) {
-                Some(Incoming::Answer { id, result }) if id == asked => {
-                    if matches!(result, Err(Failure::TimedOut(_))) {
-                        let about = json!({ "requestId": asked, "reason": "too long" });
-                        self.client.tell("notifications/cancelled", about);
-                    }
-                    return Ok(result);
-                }
-                Some(Incoming::Request { id, method, .. }) => match method.as_str() {
-                    "ping" => self.client.answer(id, json!({})),
-                    // Neither the folders of the person, nor their model, nor
-                    // a question to them: nothing was said to be offered.
-                    _ => self
-                        .client
-                        .refuse(id, UNKNOWN_METHOD, "not offered by VYRON"),
-                },
-                Some(Incoming::End { last, .. }) => return Err(Problem::Gone(last)),
-                Some(_) | None => {}
-            }
-            if Instant::now() >= until + LOOK * 4 {
-                return Err(Problem::TooLong(within));
-            }
-        }
+        self.way.ask(method, params, within, stop)
     }
 
     /// What a failure is, for who asked.
@@ -269,7 +323,7 @@ impl Tools {
             }),
             Failure::TooLarge => Problem::TooLarge,
             Failure::TimedOut(within) => Problem::TooLong(within),
-            Failure::Stopped => Problem::Gone(self.client.words().text()),
+            Failure::Stopped => Problem::Gone(self.way.words()),
         }
     }
 }

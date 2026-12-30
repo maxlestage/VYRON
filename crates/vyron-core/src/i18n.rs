@@ -9171,8 +9171,26 @@ pub struct Strings {
     pub ts_notice: &'static str,
     /// Servers of tools: the instructions give a value to these variables.
     pub ts_notice_variables: &'static str,
-    /// Servers of tools: the server is at an address.
-    pub ts_notice_far: &'static str,
+    /// Servers of tools: title of the field of the program, or of the address.
+    pub ts_program: &'static str,
+    /// Servers of tools: in that field while it is empty.
+    pub ts_program_hint: &'static str,
+    /// Servers of tools: the server is at an address: its computer.
+    pub ts_goes_to: &'static str,
+    /// Servers of tools: the address is not one where VYRON goes.
+    pub ts_bad_address: &'static str,
+    /// Servers of tools: title of the field of the variable of the key.
+    pub ts_key: &'static str,
+    /// Servers of tools: under that field.
+    pub ts_key_hint: &'static str,
+    /// Servers of tools: the instructions pasted have a key.
+    pub ts_notice_key: &'static str,
+    /// Servers of tools: what trying a server at an address does.
+    pub ts_about_check_far: &'static str,
+    /// Servers of tools: the server at an address did not answer as one.
+    pub ts_unreachable: &'static str,
+    /// Servers of tools: the server at an address refuses without a key, or this one.
+    pub ts_needs_key: &'static str,
     /// Under the field of its variables.
     pub ts_keep_hint: &'static str,
     /// It has no name, or that of another one.

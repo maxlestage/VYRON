@@ -98,6 +98,8 @@ Un servidor de herramientas es un programa instalado en tu ordenador que da al a
 2. Si necesita una clave, ponla en una variable de tu ordenador y escribe el nombre de esa variable en *Avanzado*, nunca su valor.
 3. *Comprobar* lo inicia un momento en una carpeta vacía y muestra sus herramientas, sin usar ninguna.
 
+**Un servicio en línea** da a veces una dirección en lugar de un programa: pégala en el mismo sitio (`https://…`), con el nombre de la variable que contiene su clave. VYRON solo envía esta clave a esta dirección. Lo que el agente da a sus herramientas sale hacia ese servicio, después de tu permiso. Un servicio en el que hay que iniciar sesión con el navegador aún no es compatible.
+
 El servidor se inicia con una misión que puede actuar, en una carpeta de confianza, y se detiene con ella. Antes de cada herramienta, el agente te pide permiso y muestra lo que le da; *Siempre* vale para esa herramienta, durante la misión. VYRON no sabe qué hace una herramienta: tiene tus permisos, puede actuar fuera del proyecto, y entonces nada se puede deshacer. Un proyecto no puede añadir servidores. Los agentes externos solo reciben los que marcas para ellos.
 
 ## Trabajar con un agente externo

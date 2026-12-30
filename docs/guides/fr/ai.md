@@ -98,6 +98,8 @@ Un serveur d'outils est un programme installé sur votre ordinateur qui donne à
 2. S'il lui faut une clé, mettez-la dans une variable de votre ordinateur et écrivez le nom de cette variable dans *Avancé*, jamais sa valeur.
 3. *Vérifier* le lance un moment dans un dossier vide et montre ses outils, sans s'en servir.
 
+**Un service en ligne** donne parfois une adresse au lieu d'un programme : collez-la à la même place (`https://…`), avec le nom de la variable qui contient sa clé. VYRON n'envoie cette clé qu'à cette adresse. Ce que l'agent donne à ses outils part vers ce service, après votre accord. Un service où il faut se connecter dans le navigateur n'est pas encore pris en charge.
+
 Le serveur démarre avec une mission qui peut agir, dans un dossier approuvé, et s'arrête avec elle. Avant chaque outil, l'agent demande votre accord et montre ce qu'il lui donne ; *Toujours* vaut pour cet outil, le temps de la mission. VYRON ne sait pas ce que fait un outil : il a vos droits, peut agir hors du projet, et rien ne permet alors de revenir en arrière. Un projet ne peut pas ajouter de serveur. Les agents externes ne reçoivent que ceux que vous cochez pour eux.
 
 ## Travailler avec un agent externe

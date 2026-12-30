@@ -15,7 +15,7 @@
 | `extension-data` | 1.0 | `extensions-kept/`, ce que chaque extension garde : un dossier par extension, un fichier pour tous les projets et un par projet | VYRON | [Écrire une extension](../guides/fr/write-an-extension.md#garder-des-données) |
 | `extension-uses` | 1.0 | `extensions-used/`, ce que chaque extension a fait de ses permissions : un dossier par extension, un fichier dedans | VYRON | [Le guide des extensions](../guides/fr/extensions.md#ce-quelle-a-fait-de-ses-droits) |
 | `update` | 1.0 | Le fichier signé `vyron-update.json` d'une version | VYRON et la publication | [Ce qu'une version doit passer](../quality/release-criteria.md) |
-| `settings` | 1.14 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
+| `settings` | 1.15 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
 | `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
 | `project-architecture` | 1.0 | `.vyron/architecture.toml`, les règles d'un projet : quelle partie peut en utiliser une autre | vos projets, et votre équipe | [Comprendre un projet](../guides/fr/understand-a-project.md) |
@@ -186,3 +186,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `project-architecture` | 1.0 | 30/12/2026 | Première version : `from`, puis `never` ou `only`, et `why` |
 | `project-workflows` | 1.9 | 30/12/2026 | `check = "architecture"` |
 | `workflow-history` | 1.7 | 30/12/2026 | `uses` et `nowhere` d'un endroit trouvé : une règle d'architecture enfreinte |
+| `settings` | 1.15 | 30/12/2026 | Le `program` d'un serveur d'outils (`ai.servers`) peut être une adresse `https://…` ; la première variable de `keep` est alors celle de sa clé. Un VYRON plus ancien dit que ce programme n'existe pas |

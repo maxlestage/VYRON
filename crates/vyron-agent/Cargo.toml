@@ -20,13 +20,11 @@ vyron-platform-core.workspace = true
 vyron-sandbox.workspace = true
 vyron-understand.workspace = true
 vyron-security.workspace = true
+base64.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-
-[dev-dependencies]
-base64.workspace = true
 
 [lints]
 workspace = true

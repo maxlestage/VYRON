@@ -2,7 +2,7 @@
 //! the form that adds or changes one. What is typed is looked at as for an
 //! external agent: see [`super::form`].
 
-use super::form::{Bad, Click, LONGEST, WIDE, find, lines, listed, wrong_start};
+use super::form::{Bad, Click, LONGEST, WIDE, find, is_variable, lines, listed, wrong_start};
 use super::small;
 use crate::agent::fold;
 use egui::{Align, Label, RichText, TextEdit, Ui};
@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use vyron_agent::external::{Found, Leash, Outcome};
-use vyron_agent::servers::{NoTools, Problem, Server};
+use vyron_agent::servers::{NoTools, Problem, Server, far};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::icons;
@@ -38,8 +38,8 @@ struct Notice {
     /// The variables it gives a value to: only their names, as a value may be
     /// a key.
     variables: Vec<String>,
-    /// It is reached at an address: VYRON starts programs only.
-    far: bool,
+    /// It wants a key, written among what is sent with each request.
+    key: bool,
 }
 
 impl Notice {
@@ -72,12 +72,32 @@ impl Notice {
         let env = one.get("env").and_then(Value::as_object);
         Notice {
             name: name.to_owned(),
-            program: one.get("command").and_then(text).unwrap_or_default(),
+            program: (one.get("command").or(one.get("url")))
+                .and_then(text)
+                .unwrap_or_default(),
             args: args.into_iter().flatten().filter_map(text).collect(),
             variables: env.into_iter().flat_map(Map::keys).cloned().collect(),
-            far: !one.contains_key("command"),
+            key: one.get("headers").is_some_and(|all| !all.is_null()),
         }
     }
+}
+
+/// What is wrong with a server at an address: `found` is that one, when it is
+/// one where VYRON goes.
+fn wrong_address(found: Option<&Path>, keep: &[String]) -> Vec<Bad> {
+    let mut bad = Vec::new();
+    let Some(address) = found.and_then(Path::to_str) else {
+        return vec![Bad::Address];
+    };
+    let after = address.split(['?', '&', '#']).skip(1);
+    let after: Vec<String> = after.map(str::to_owned).collect();
+    if !vyron_agent::external::secret_arguments(&after).is_empty() {
+        bad.push(Bad::Secret);
+    }
+    if keep.len() > 1 || !keep.iter().all(|name| is_variable(name)) {
+        bad.push(Bad::Variable);
+    }
+    bad
 }
 
 /// The part of the settings about the servers of tools, while they are open.
@@ -184,14 +204,21 @@ impl Form {
 
     /// The server, as typed.
     fn typed(&self) -> ToolServer {
+        let far = self.is_far();
         ToolServer {
             name: self.name.trim().to_owned(),
             program: self.program.trim().to_owned(),
-            args: lines(&self.args),
+            // Neither is for one that is somewhere else.
+            args: if far { Vec::new() } else { lines(&self.args) },
             keep: lines(&self.keep),
             on: !self.off,
-            external: self.external,
+            external: self.external && !far,
         }
+    }
+
+    /// Whether an address was typed in the place of the program.
+    fn is_far(&self) -> bool {
+        far::is_like_an_address(&self.program)
     }
 
     /// The person chose this file as its program.
@@ -227,7 +254,10 @@ impl Form {
     }
 
     fn look_now(&mut self, all: &[ToolServer], root: Option<&Path>) {
-        self.found = find(&self.program);
+        self.found = match self.is_far() {
+            true => far::address(&self.program).map(PathBuf::from),
+            false => find(&self.program),
+        };
         self.bad.clear();
         if self.saving {
             let own = self.editing.as_ref();
@@ -239,7 +269,10 @@ impl Form {
         if self.saving || self.trying {
             let typed = self.typed();
             let found = self.found.as_deref();
-            let wrong = wrong_start(found, &typed.args, &typed.keep, root);
+            let wrong = match self.is_far() {
+                true => wrong_address(found, &typed.keep),
+                false => wrong_start(found, &typed.args, &typed.keep, root),
+            };
             self.advanced |= wrong.contains(&Bad::Variable);
             self.bad.extend(wrong);
         }
@@ -349,21 +382,27 @@ impl Form {
         typed |= r.changed();
         told(ui, &[|bad| *bad == Bad::Name]);
 
-        let id = title(ui, t.xa_program);
+        let id = title(ui, t.ts_program);
         ui.horizontal_wrapped(|ui| {
             let field = TextEdit::singleline(&mut self.program)
-                .hint_text(t.xa_program_hint)
+                .hint_text(t.ts_program_hint)
                 .desired_width((wide - 100.0).max(120.0));
             typed |= ui.add(field).labelled_by(id).changed();
             if ui.button(t.ms_choose).clicked() {
                 wants = Some(Wants::Choose);
             }
         });
+        let far = self.is_far();
         if let Some(found) = &self.found {
-            small(ui, fill(t.xa_found, &[&found.display()]), muted);
+            match found.to_str().filter(|_| far) {
+                Some(at) => small(ui, fill(t.ts_goes_to, &[&far::computer(at)]), muted),
+                None => small(ui, fill(t.xa_found, &[&found.display()]), muted),
+            }
         }
         match &self.notice {
-            Some(notice) if notice.far => small(ui, t.ts_notice_far.to_owned(), colors.warning),
+            Some(notice) if notice.key && far => {
+                small(ui, t.ts_notice_key.to_owned(), colors.warning);
+            }
             Some(notice) if !notice.variables.is_empty() => {
                 let names = notice.variables.join(", ");
                 small(ui, fill(t.ts_notice_variables, &[&names]), colors.warning);
@@ -371,7 +410,10 @@ impl Form {
             None if self.program.is_empty() => small(ui, t.ts_notice.to_owned(), muted),
             _ => {}
         }
-        told(ui, &[|bad| matches!(bad, Bad::Program | Bad::Inside)]);
+        told(
+            ui,
+            &[|bad| matches!(bad, Bad::Program | Bad::Inside | Bad::Address)],
+        );
 
         let list = |ui: &mut Ui, text: &mut String, id: egui::Id| {
             let field = TextEdit::multiline(text)
@@ -380,18 +422,30 @@ impl Form {
                 .desired_width(wide);
             ui.add(field).labelled_by(id).changed()
         };
-        let id = title(ui, t.xa_args);
-        typed |= list(ui, &mut self.args, id);
-        small(ui, t.ts_args_hint, muted);
+        if far {
+            let id = title(ui, t.ts_key);
+            let field = TextEdit::singleline(&mut self.keep)
+                .hint_text("SHOP_TOKEN")
+                .desired_width(wide);
+            typed |= ui.add(field).labelled_by(id).changed();
+            small(ui, t.ts_key_hint, muted);
+            told(ui, &[|bad| *bad == Bad::Variable]);
+        } else {
+            let id = title(ui, t.xa_args);
+            typed |= list(ui, &mut self.args, id);
+            small(ui, t.ts_args_hint, muted);
+        }
         told(ui, &[|bad| matches!(bad, Bad::Argument(_) | Bad::Secret)]);
 
         ui.add_space(4.0);
         let mut on = !self.off;
         ui.checkbox(&mut on, t.ts_on);
         self.off = !on;
-        ui.add_space(4.0);
-        fold(ui, &mut self.advanced, t.xa_advanced, muted, false);
-        if self.advanced {
+        if !far {
+            ui.add_space(4.0);
+            fold(ui, &mut self.advanced, t.xa_advanced, muted, false);
+        }
+        if self.advanced && !far {
             let id = title(ui, t.xa_keep);
             typed |= list(ui, &mut self.keep, id);
             small(ui, t.ts_keep_hint, muted);
@@ -436,7 +490,11 @@ impl Form {
         let label = format!("{}  {}", icons::CHECK, t.xc_check);
         let clicked = ui.button(label).clicked();
         // Always there: the click on the button is a yes to this.
-        small(ui, t.ts_about_check, colors.text_muted);
+        let about = match self.is_far() {
+            true => t.ts_about_check_far,
+            false => t.ts_about_check,
+        };
+        small(ui, about, colors.text_muted);
         let Some((of, came)) = &self.tried else {
             return clicked;
         };
@@ -488,6 +546,8 @@ pub fn problem(why: &Problem, t: &Strings) -> String {
     };
     match why {
         Problem::NotStarted(why) => fill(t.ts_not_started, &[&t.plain(why)]),
+        Problem::Unreachable(why) => with(t.ts_unreachable, &t.plain(why)),
+        Problem::NeedsKey => t.ts_needs_key.to_owned(),
         Problem::Gone(last) => with(t.ts_gone, last),
         Problem::OtherVersion => t.ts_other_version.to_owned(),
         Problem::TooLong(within) => fill(t.ts_silent, &[&within.as_secs()]),
@@ -698,8 +758,9 @@ mod tests {
             stage.assert_shows(&["SHOP_KEY"]);
             stage.assert_hides(&["of-nora"]);
         }
-        let far = Notice::read(r#"{"mcpServers": {"far": {"type": "http", "url": "https://a"}}}"#);
-        assert!(far.is_some_and(|notice| notice.far && notice.program.is_empty()));
+        let far = r#"{"mcpServers": {"far": {"type": "http", "url": "https://a"}}}"#;
+        let far = Notice::read(far).unwrap();
+        assert_eq!((&*far.program, far.key), ("https://a", false));
         for other in [
             "npx",
             "/usr/bin/node",
@@ -709,6 +770,52 @@ mod tests {
             r#""a b/node""#,
         ] {
             assert_eq!(Notice::read(other), None, "{other}");
+        }
+    }
+
+    /// One at an address: its key is in a variable, and the rest is for a
+    /// program.
+    #[test]
+    fn a_server_at_an_address_is_added() {
+        let t = Locale::En.strings();
+        let mut stage = drawn(Locale::En, Vec::new(), 560.0);
+        stage.tall(1600.0);
+        stage.click(t.ts_add);
+        let far = r#"{"mcpServers": {"tickets": {"type": "http", "url": "https://shop.example.com/mcp",
+            "headers": {"Authorization": "Bearer of-nora"}}}}"#;
+        let form = stage.view().servers.form.as_mut().unwrap();
+        form.program = far.into();
+        form.changed = true;
+        stage.draw();
+        stage.draw();
+        stage.assert_shows(&["shop.example.com", t.ts_notice_key, t.ts_key]);
+        stage.assert_shows(&[t.ts_about_check_far]);
+        stage.assert_hides(&["of-nora", t.xa_args, t.xa_advanced, t.ts_about_check]);
+        stage.write("SHOP_TOKEN", "SHOP_KEY");
+        stage.click(t.save);
+        let server = ToolServer {
+            name: "tickets".into(),
+            program: "https://shop.example.com/mcp".into(),
+            args: Vec::new(),
+            keep: vec!["SHOP_KEY".into()],
+            on: true,
+            external: false,
+        };
+        assert_eq!(stage.view().saved, [(None, server)]);
+        // Not in clear on a network, nor with a key in it.
+        for (address, wrong) in [
+            ("http://shop.example.com/mcp", t.ts_bad_address),
+            (
+                "https://shop.example.com/mcp?api_key=of-nora",
+                t.ts_bad_secret,
+            ),
+        ] {
+            let form = stage.view().servers.form.as_mut().unwrap();
+            form.program = address.into();
+            form.changed = true;
+            stage.draw();
+            stage.draw();
+            stage.assert_shows(&[wrong]);
         }
     }
 

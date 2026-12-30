@@ -78,6 +78,8 @@ pub(super) enum Bad {
     Name,
     /// The program is not there.
     Program,
+    /// It is no address where VYRON goes.
+    Address,
     /// It is a file of the project open.
     Inside,
     /// An argument is a file of the project open: its path there.
@@ -94,6 +96,7 @@ impl Bad {
         match self {
             Bad::Name => t.xa_bad_name.to_owned(),
             Bad::Program => t.xa_bad_program.to_owned(),
+            Bad::Address => t.ts_bad_address.to_owned(),
             Bad::Inside => t.xa_bad_inside.to_owned(),
             Bad::Argument(file) => fill(t.xa_bad_argument, &[file]),
             Bad::Secret => t.xa_bad_secret.to_owned(),
@@ -203,7 +206,7 @@ pub(super) fn lines(text: &str) -> Vec<String> {
 }
 
 /// Whether it is the name of a variable, and nothing more.
-fn is_variable(name: &str) -> bool {
+pub(super) fn is_variable(name: &str) -> bool {
     let first = name.chars().next();
     first.is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')

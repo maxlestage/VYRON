@@ -1,6 +1,7 @@
 //! The servers of tools of the person: programs that speak the Model Context
 //! Protocol (MCP), and give the agent what VYRON does not have: their
-//! tickets, their database, their browser…
+//! tickets, their database, their browser… Some are somewhere else, at an
+//! address: see [`far`].
 //!
 //! They come from the settings of the person only, never from a project, and
 //! start with a mission that may run commands, in a folder that is trusted.
@@ -17,6 +18,8 @@ use vyron_acp::session;
 use vyron_acp::tools::{Tool, Tools};
 
 pub use vyron_acp::tools::{Problem, Stop};
+
+pub mod far;
 
 /// The longest a tool takes to answer.
 pub(crate) const LIMIT: Duration = Duration::from_secs(120);
@@ -36,15 +39,48 @@ const MOST_NAMES: usize = 60;
 pub struct Server {
     /// Its name, for the person and for the model.
     pub name: String,
-    /// Its program, by its full path.
+    /// Its program, by its full path; or the address where it is.
     pub program: PathBuf,
     /// Its arguments.
     pub args: Vec<String>,
-    /// The variables it gets though they hold a secret.
+    /// The variables it gets though they hold a secret; for one that is at an
+    /// address, the first is that of its key.
     pub keep: Vec<String>,
 }
 
 impl Server {
+    /// Speaks with it at its address, when it has one.
+    fn far(&self, stop: Stop) -> Option<Result<Tools, Problem>> {
+        let said = self.program.to_str()?;
+        if !far::is_like_an_address(said) {
+            return None;
+        }
+        let Some(address) = far::address(said) else {
+            return Some(Err(Problem::Unreachable("not an https address".into())));
+        };
+        let key = match self.keep.first() {
+            None => None,
+            // A key that is not there, or that no header can hold.
+            Some(name) => match std::env::var(name).map(|key| key.trim().to_owned()) {
+                Ok(key) if far::goes_in_a_header(&key) => Some(key),
+                _ => return Some(Err(Problem::NeedsKey)),
+            },
+        };
+        let way = far::Far::new(address.to_owned(), key);
+        Some(Tools::over(Box::new(way), stop))
+    }
+
+    /// Why it does not work, without what the variables that the person named
+    /// hold: that is not for the screen either.
+    fn unsaid(&self, why: Problem) -> Problem {
+        let named = self.keep.iter().filter_map(|name| std::env::var(name).ok());
+        let named: Vec<String> = named.filter(|value| value.len() >= 6).collect();
+        hidden(why, |text: &str| {
+            let hide = |text: String, value: &String| text.replace(value, "••••");
+            safe(&named.iter().fold(text.to_owned(), hide))
+        })
+    }
+
     /// Its program, as that of an agent: it is started with the same care.
     /// The folder of the `project`, that many servers are given by its full
     /// path, becomes the one where it starts: the copy a mission works in, so
@@ -90,6 +126,9 @@ impl Server {
     /// Starts it in `folder` for a mission in `project`, and asks for its
     /// tools. A program that is a file of the project is not started.
     fn open(&self, folder: &Path, project: &Path, stop: Stop) -> Result<Tools, Problem> {
+        if let Some(opened) = self.far(stop) {
+            return opened;
+        }
         let program = self.program(Some(project));
         if let Some(file) = from_project(&program, project) {
             return Err(Problem::NotStarted(format!(
@@ -107,6 +146,7 @@ pub(crate) fn hidden(why: Problem, hide: impl Fn(&str) -> String) -> Problem {
         Problem::Gone(last) => Problem::Gone(hide(&last)),
         Problem::Refused(why) => Problem::Refused(hide(&why)),
         Problem::NotStarted(why) => Problem::NotStarted(hide(&why)),
+        Problem::Unreachable(why) => Problem::Unreachable(hide(&why)),
         why => why,
     }
 }
@@ -131,6 +171,11 @@ pub fn try_it(
     cancel: &AtomicBool,
     leash: &Leash,
 ) -> Result<Vec<String>, NoTools> {
+    let names = |tools: &Tools| tools.tools().iter().map(|t| t.name.clone()).collect();
+    if let Some(opened) = server.far(&|| cancel.load(Ordering::Relaxed)) {
+        let tried = opened.as_ref().map(names).map_err(Clone::clone);
+        return tried.map_err(|why| NoTools::Talk(server.unsaid(why)));
+    }
     let check = Check {
         agent: server.program(project),
         place: place.to_owned(),
@@ -139,22 +184,11 @@ pub fn try_it(
     };
     let (bare, launch) = alone(&check).map_err(NoTools::Start)?;
     let tools = Tools::open(&launch, leash, &|| cancel.load(Ordering::Relaxed));
-    let names = |tools: &Tools| tools.tools().iter().map(|t| t.name.clone()).collect();
     let tried = tools.as_ref().map(names).map_err(Clone::clone);
     // The server goes before its folder.
     drop(tools);
     drop(bare);
-    // The person named these: what they hold is not for the screen either.
-    let named = server
-        .keep
-        .iter()
-        .filter_map(|name| std::env::var(name).ok());
-    let named: Vec<String> = named.filter(|value| value.len() >= 6).collect();
-    let hide = |text: &str| {
-        let hide = |text: String, value: &String| text.replace(value, "••••");
-        safe(&named.iter().fold(text.to_owned(), hide))
-    };
-    tried.map_err(|why| NoTools::Talk(hidden(why, hide)))
+    tried.map_err(|why| NoTools::Talk(server.unsaid(why)))
 }
 
 /// The servers that run beside a mission. Dropped, they are stopped with all
@@ -247,6 +281,10 @@ impl Servers {
             Err(Problem::TooLong(within)) => {
                 Err(format!("No answer came in {} s.", within.as_secs()))
             }
+            Err(Problem::Unreachable(why)) => Err(format!("{server} could not be reached. {why}")),
+            Err(Problem::NeedsKey) => Err(format!(
+                "{server} refuses the key of the person: tell them."
+            )),
             Err(Problem::TooLarge) => Err("Its answer is too large: ask for less.".into()),
             Err(Problem::Stopped) => Err("Stopped.".into()),
             Err(Problem::NotStarted(_) | Problem::OtherVersion) => Err("It does not work.".into()),

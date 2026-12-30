@@ -111,18 +111,24 @@ pub fn read_line(reader: &mut impl BufRead, max: usize) -> Line {
         if line.trim_ascii().is_empty() {
             continue;
         }
-        if line.trim_ascii_start().first() != Some(&b'{') {
-            return Line::Text(plain(&line));
-        }
-        let marks = marks(&line);
-        let read = if marks > MAX_MARKS {
-            parse(&line).map(|head| Line::Heavy(head, line.len()))
-        } else {
-            let weight = line.len() + marks * MARK_WEIGHT;
-            parse(&line).map(|message| Line::Message(message, weight))
-        };
-        return read.unwrap_or_else(|| Line::Text(plain(&line)));
+        return message(&line);
     }
+}
+
+/// Reads a whole message, wherever it came from: never [`Line::TooLarge`] nor
+/// [`Line::End`].
+pub fn message(line: &[u8]) -> Line {
+    if line.trim_ascii_start().first() != Some(&b'{') {
+        return Line::Text(plain(line));
+    }
+    let marks = marks(line);
+    let read = if marks > MAX_MARKS {
+        parse(line).map(|head| Line::Heavy(head, line.len()))
+    } else {
+        let weight = line.len() + marks * MARK_WEIGHT;
+        parse(line).map(|message| Line::Message(message, weight))
+    };
+    read.unwrap_or_else(|| Line::Text(plain(line)))
 }
 
 /// How many marks of structure a line of JSON has, outside its texts.

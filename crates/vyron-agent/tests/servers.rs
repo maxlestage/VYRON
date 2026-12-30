@@ -48,6 +48,7 @@ fn main() {
         a_server_may_change_the_project_and_it_is_told,
         a_server_is_tried_from_the_settings,
         published_servers_are_used,
+        a_published_server_is_reached_at_its_address,
     ];
     let wanted = args.iter().skip(1).find(|arg| !arg.starts_with('-'));
     let mut passed = 0;
@@ -483,4 +484,55 @@ fn published_servers_are_used() {
         }
     }
     assert_eq!(std::fs::read_to_string(file("b.txt")).unwrap(), "two");
+}
+
+/// The same published server, at an address of this computer: with a mission,
+/// and in the trial of the settings.
+fn a_published_server_is_reached_at_its_address() {
+    let Some(npm) = std::env::var_os("VYRON_TEST_MCP").map(PathBuf::from) else {
+        println!("  VYRON_TEST_MCP is not set: skipped");
+        return;
+    };
+    let free = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    let main = npm.join("node_modules/@modelcontextprotocol/server-everything/dist/index.js");
+    let mut node = std::process::Command::new(vyron_core::process::which("node").unwrap());
+    let mut node = node.arg(main).arg("streamableHttp");
+    node = node.env("PORT", port.to_string());
+    let quiet = std::process::Stdio::null;
+    let mut node = node.stdout(quiet()).stderr(quiet()).spawn().unwrap();
+    let start = Instant::now();
+    while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+        assert!(start.elapsed() < Duration::from_secs(30));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let bench = Bench::new("far");
+    let server = Server {
+        name: "Shop".into(),
+        program: format!("http://127.0.0.1:{port}/mcp").into(),
+        args: Vec::new(),
+        keep: vec!["NORA_TOKEN".into()],
+    };
+    let (cancel, leash) = (AtomicBool::new(false), Leash::default());
+    let found = try_it(&server, &bench.dir, None, &cancel, &leash);
+    println!("  {found:?}");
+    let actions = [
+        uses("echo", json!({"message": "one tea"})),
+        uses("get-sum", json!({"a": 2, "b": 3})),
+    ];
+    let seen = bench.mission(&actions, |task| task.servers = vec![server], Approval::Once);
+    let _ = node.kill();
+    let _ = node.wait();
+    assert!(found.is_ok_and(|tools| tools.iter().any(|tool| tool == "echo")));
+    assert_eq!(seen.asked.len(), 2, "{:?}", seen.asked);
+    let said: Vec<_> = seen
+        .results
+        .iter()
+        .map(|(ok, said)| (*ok, said.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [(true, "Echo: one tea"), (true, "The sum of 2 and 3 is 5.")]
+    );
 }
