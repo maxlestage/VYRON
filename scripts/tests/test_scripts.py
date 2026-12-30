@@ -263,6 +263,29 @@ class Roles(unittest.TestCase):
         self.roles.write(root, {**base, **(files or {})})
         return judge(root, said)
 
+    def test_a_comparison_that_was_stopped_goes_on(self):
+        asked = []
+
+        def mission(program, endpoint, model, agent, task):
+            asked.append(agent)
+            if len(asked) == 2:
+                raise KeyboardInterrupt
+            return {"agent": agent, "end": "done", "judged": {"right": 1}, "seconds": 1, "steps": 2}
+
+        self.roles.mission = mission
+        out = self.root / "out.json"
+        line = ["program", "http://127.0.0.1:1", "small", str(out), "--only", "debug", "--tries", "1"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(KeyboardInterrupt):
+                self.roles.main(line)
+            self.roles.main(line)
+        # What was done is not asked again.
+        self.assertEqual(asked, ["general", "debug", "debug"])
+        self.assertEqual([each["agent"] for each in json.loads(out.read_text())], ["general", "debug"])
+        # Another model is not compared with this one.
+        with self.assertRaises(SystemExit):
+            self.roles.main([*line[:2], "other", *line[3:]])
+
     def test_a_repair_is_the_right_amount_and_a_test_that_holds_it(self):
         right = self.roles.MONEY.replace("int(rest or 0)", 'int(rest.ljust(2, "0"))')
         self.assertNotEqual(right, self.roles.MONEY)

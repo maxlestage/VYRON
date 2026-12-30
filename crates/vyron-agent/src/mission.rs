@@ -179,6 +179,11 @@ impl Meter {
         self.budget.steps.saturating_sub(self.spent.steps)
     }
 
+    /// Whether this step is the one that leaves half of them.
+    pub(crate) fn is_half(&self) -> bool {
+        self.steps_left() == self.first.steps / 2
+    }
+
     /// The limit that ended the mission, if any.
     pub(crate) fn ended(&self) -> Option<Limit> {
         self.ended

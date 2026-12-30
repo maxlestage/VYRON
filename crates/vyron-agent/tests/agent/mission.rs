@@ -134,6 +134,29 @@ fn a_mission_runs_no_more_commands_than_it_may() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// A model that goes round is told so: that it asks the same again, and that
+/// half of its steps are gone. After a change, reading again is right.
+#[test]
+fn one_that_goes_round_is_told() {
+    let root = project("round");
+    let list = || act(json!({"tool": "list_files", "path": "."}));
+    let replies = vec![read(), list(), read(), write("one.txt"), read(), END];
+    let (endpoint, server) = model(replies);
+    let mut task = task(&endpoint, &root, "Work");
+    task.budget = Budget::steps(8);
+    let (_answer, answers) = mpsc::channel();
+    let mut told = Vec::new();
+    run(task, &AtomicBool::new(false), &answers, |u| told.push(u));
+    let asked = server.join().unwrap();
+    assert_eq!(asked.len(), 6);
+    let times = |n: usize, what: &str| asked[n].matches(what).count();
+    let same = "You already asked exactly this";
+    assert_eq!([times(2, same), times(3, same), times(5, same)], [0, 1, 1]);
+    let half = "Half of your steps are gone, 4 are left";
+    assert_eq!([times(3, half), times(4, half), times(5, half)], [0, 1, 1]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// A mission taken up again has what was left of it, not all of it again.
 #[test]
 fn what_was_spent_before_counts() {

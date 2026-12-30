@@ -9,6 +9,9 @@ for it, with a real model: `roles.py <mission> <endpoint> <model> <out.json>
 Both agents get the same project, the same request, the same model and the same
 level. What they give back is judged here, by what it does: the model that
 answered has no say in it, and neither has VYRON.
+
+It takes hours on a computer without a graphics card: stopped, it goes on from
+what `<out.json>` has when it is asked again. Remove this file to begin anew.
 """
 
 import json
@@ -414,14 +417,20 @@ def main(args):
     program, endpoint, model, out, *options = args
     options = dict(zip(options[::2], options[1::2]))
     tries = int(options.get("--tries", 3))
-    done = []
+    # Those of another model are not to be compared with these.
+    done = json.loads(Path(out).read_text()) if Path(out).exists() else []
+    if any(each.get("model") != model for each in done):
+        sys.exit(f"{out} has the answers of another model: name another file")
+    known = {(each["task"], each["try"], each["agent"]) for each in done}
     for name, task in TASKS.items():
         if options.get("--only", name) != name:
             continue
         for number in range(tries):
             for agent in ("general", name):
+                if (name, number + 1, agent) in known:
+                    continue
                 told = mission(Path(program).resolve(), endpoint, model, agent, task)
-                done.append({"task": name, "try": number + 1, **told})
+                done.append({"task": name, "try": number + 1, "model": model, **told})
                 Path(out).write_text(json.dumps(done, indent=1) + "\n")
                 print(name, agent, number + 1, told["end"], told["judged"], told["seconds"], "s", flush=True)
         for agent in ("general", name):

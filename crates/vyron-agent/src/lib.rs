@@ -907,6 +907,27 @@ struct Desk<'a> {
     cancel: &'a AtomicBool,
 }
 
+/// The tools that only read: asked the same again while nothing changed, they
+/// say the same.
+const READS: &[&str] = &[
+    "list_files",
+    "read_file",
+    "search",
+    "symbols",
+    "definition",
+    "references",
+    "uses",
+    "hotspots",
+    "experts",
+    "graph",
+    "tests",
+    "dependencies",
+    "history",
+    "alerts",
+    "changes",
+    "semantic_search",
+];
+
 /// The work of one agent, from what it is told to its answer: how it ended,
 /// and whether it asks for something to be corrected.
 fn one(
@@ -924,6 +945,8 @@ fn one(
     } = desk;
     let mut idle = 0;
     let mut last: Option<Call> = None;
+    // What was read since a file may have changed.
+    let mut read: Vec<Call> = Vec::new();
     loop {
         if cancel.load(Ordering::Relaxed) {
             return (Outcome::Stopped, false);
@@ -990,7 +1013,13 @@ fn one(
                 .unwrap_or(said);
             return (Outcome::Done(summary), call.flag("again"));
         }
+        let known = read.contains(&call);
         let again = last.as_ref() == Some(&call);
+        match READS.contains(&call.tool.as_str()) {
+            true if !known => read.push(call.clone()),
+            true => {}
+            false => read.clear(),
+        }
         let (ok, result) = match act(&call, ws, servers, cancel, person, always, send) {
             Ok(r) => (true, r),
             Err(e) => (false, e),
@@ -1015,11 +1044,19 @@ fn one(
         }
         if again {
             told.push_str("\n\nYou did exactly this just before: do something else, or finish.");
+        } else if known {
+            told.push_str(
+                "\n\nYou already asked exactly this, and changed nothing since: the answer is the same. Do something else, or finish.",
+            );
         }
         let left = always.meter.steps_left();
         if left < 3 {
             told.push_str(&format!(
                 "\n\n{left} steps left: finish soon, saying what is left to do."
+            ));
+        } else if always.meter.is_half() {
+            told.push_str(&format!(
+                "\n\nHalf of your steps are gone, {left} are left: look only for what the answer still needs, then finish."
             ));
         }
         history.push(Message::new(Role::User, told));
