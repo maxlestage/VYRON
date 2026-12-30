@@ -59,8 +59,8 @@ ways! {
     OF_KOTLIN = r"^(?P<w>[ew]): (?:file://)?FILE:(?:(?P<l>\d+):(?P<c>\d+):?| \((?P<l2>\d+), (?P<c2>\d+)\):) (?P<m>.+)$";
     /// `  error - bin/a.dart:2:11 - … - unused_import` of the Dart analyzer.
     OF_DART = r"^\s*(?P<w>error|warning) [-•] FILE:(?P<l>\d+):(?P<c>\d+) [-•] (?P<m>.+) [-•] (?P<k>\w+)$";
-    /// `src/a.ts (3:8): …` of Rollup and Vite.
-    OF_ROLLUP = r"^FILE \((?P<l>\d+):(?P<c>\d+)\): (?P<m>.+)$";
+    /// `src/a.ts (3:8): …` of Rollup, after `[!] RollupError: ` or not.
+    OF_ROLLUP = r"^(?:\[!\] (?:\w+: )?)?FILE \((?P<l>\d+):(?P<c>\d+)\): (?P<m>.+)$";
     /// `a.sh: line 3: …`.
     OF_SHELL = r"^FILE: (?:line|ligne|línea) (?P<l>\d+): (?P<m>.+)$";
     /// `PHP Parse error:  … in a.php on line 2`.
@@ -73,8 +73,15 @@ ways! {
     /// `✘ [ERROR] …` of esbuild: its place comes below.
     HEAD_OF_ESBUILD = r"^\S \[(?P<w>ERROR|WARNING)\] (?P<m>.+)$";
     /// `  --> src/main.rs:3:9` of Rust and Rythme, `└─ lib/shop.ex:4:9` of
-    /// Elixir, or the place alone on its line.
-    BELOW = r"^\s*(?:(?:-->|└─|┌─|╭─\[)\s*|\s)FILE:(?P<l>\d+)(?::(?P<c>\d+))?(?:\]|:.*)?$";
+    /// Elixir, `╭─[ src/a.js:2:21 ]` of Vite, or the place alone on its line.
+    BELOW = r"^\s*(?:(?:-->|└─|┌─|╭─\[)\s*|\s)FILE:(?P<l>\d+)(?::(?P<c>\d+))?(?: ?\]|:.*)?$";
+    /// `[UNRESOLVED_IMPORT] Could not resolve …` of Rolldown, that builds for
+    /// Vite: its place is on the next line, or it is something else.
+    CODED = r"^ {0,4}\[(?P<k>[A-Z][A-Z_]{2,})\] (?P<m>.+)$";
+    /// `ERROR in ./src/a.js` of Rspack: the reasons come, then `╭─[2:13]`.
+    OF_RSPACK = r"^(?P<w>ERROR|WARNING) in FILE$";
+    REASON = r"^\s*(?:╰─▶\s*)?[×⚠]\s+(?P<m>.+)$";
+    PLACE_ALONE = r"^\s*╭─\[(?P<l>\d+):(?P<c>\d+)\]$";
 
     /// `  File "a.py", line 2`: what is wrong comes below, last.
     ABOVE_OF_PYTHON = r#"^\s*File "(?P<f>[^"<>]+)", lines? (?P<l>\d+)(?:-\d+)?(?:, characters (?P<c>\d+)-\d+:)?"#;
@@ -82,8 +89,11 @@ ways! {
     END_OF_PYTHON = r"^(?P<k>\w*(?:Error|Exception|Warning))\b[^:]*: (?P<m>.+)$";
     /// `CMake Error at CMakeLists.txt:4 (message):`: what is wrong is below.
     OF_CMAKE = r"^CMake (?P<w>Error|Warning|Deprecation Warning)(?: \(dev\))? at FILE:(?P<l>\d+) .*:$";
-    /// `ERROR in ./src/a.ts 3:8` of webpack: what is wrong is below.
-    OF_WEBPACK = r"^(?P<w>ERROR|WARNING) in FILE[ :](?P<l>\d+):(?P<c>\d+)(?:-[\d:]+)?$";
+    /// `ERROR in ./src/a.ts 3:8` of webpack, which now has a code too: what is
+    /// wrong is below.
+    OF_WEBPACK = r"^(?P<w>ERROR|WARNING)(?:\[\w+\])? in FILE[ :](?P<l>\d+):(?P<c>\d+)(?:-[\d:]+)?$";
+    /// `[tsl] ERROR in /shop/src/a.ts(3,8)` of its TypeScript.
+    OF_TS_LOADER = r"^\[tsl\] (?P<w>ERROR|WARNING) in FILE\((?P<l>\d+),(?P<c>\d+)\)$";
 
     /// A file alone on its line, above its problems, of ESLint.
     FILE_ALONE = r"^FILE$";
@@ -135,6 +145,12 @@ pub struct Reader {
     place: Option<Problem>,
     /// Whether that place is one of Python, whose reason comes last.
     of_python: bool,
+    /// What Rolldown says is wrong, when the line before was so.
+    coded: Option<Problem>,
+    /// The file Rspack says something of.
+    named: Option<Problem>,
+    /// It said that the build failed: what it said before was not why.
+    failed: bool,
     /// The file the rows that come are about.
     file: Option<String>,
     /// Where `make` is, and where it goes back to.
@@ -163,9 +179,20 @@ impl Reader {
         if line.len() > LONGEST_LINE {
             return;
         }
+        self.failed |= line.contains("Build failed");
+        if let Some(mut coded) = self.coded.take()
+            && let Some(c) = BELOW.captures(line)
+        {
+            let place = problem(&c);
+            (coded.file, coded.line, coded.column) = (place.file, place.line, place.column);
+            return self.found(coded);
+        }
         if let Some(mut problem) = self.place.take() {
             if !self.of_python {
-                problem.message = line.trim().to_owned();
+                let reason = REASON
+                    .captures(line)
+                    .map_or(line, |c| c.name("m").map_or(line, |m| m.as_str()));
+                problem.message = reason.trim().to_owned();
                 return self.found(problem);
             }
             if let Some(c) = END_OF_PYTHON.captures(line) {
@@ -200,6 +227,7 @@ impl Reader {
         if let Some(c) = OF_CMAKE
             .captures(line)
             .or_else(|| OF_WEBPACK.captures(line))
+            .or_else(|| OF_TS_LOADER.captures(line))
         {
             self.let_go();
             self.of_python = false;
@@ -218,6 +246,34 @@ impl Reader {
             let place = problem(&c);
             (head.file, head.line, head.column) = (place.file, place.line, place.column);
             return self.found(head);
+        }
+        if let Some(c) = CODED.captures(line) {
+            let mut coded = problem(&c);
+            if !self.failed {
+                coded.weight = Weight::Warning;
+            }
+            self.coded = Some(coded);
+            return;
+        }
+        if let Some(c) = OF_RSPACK.captures(line) {
+            self.named = Some(problem(&c));
+            return;
+        }
+        if let Some(named) = &mut self.named {
+            if let Some(c) = REASON.captures(line) {
+                named.message = text(&c, "m").to_owned();
+                return;
+            }
+            if let Some(c) = PLACE_ALONE.captures(line) {
+                let place = problem(&c);
+                let named = Problem {
+                    line: place.line,
+                    column: place.column,
+                    ..named.clone()
+                };
+                self.named = None;
+                return self.found(named);
+            }
         }
         if let Some(c) = ENTERS.captures(line) {
             match c.name("out") {

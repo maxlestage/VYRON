@@ -150,6 +150,7 @@ a.ts(1,7): error TS2322: Type 'string' is not assignable to type 'number'.
     src/a.ts:3:8:
       3 │ import \"./till\"
 src/b.ts (4:9): \"total\" is not exported by \"src/till.ts\", imported by \"src/b.ts\".
+[!] RollupError: src/b.ts (6:13): Expression expected
 ERROR in ./src/a.ts 5:2-9
 Module not found: Error: Can't resolve './bag'
 ";
@@ -159,9 +160,87 @@ E a.ts:1:7 TS2322|Type 'string' is not assignable to type 'number'.
 E b.ts:2:18 TS2552|Cannot find name 'totl'.
 E src/a.ts:3:8 |Could not resolve \"./till\"
 E src/b.ts:4:9 |\"total\" is not exported by \"src/till.ts\", imported by \"src/b.ts\".
+E src/b.ts:6:13 |Expression expected
 E src/a.ts:5:2 |Module not found: Error: Can't resolve './bag'
 ";
     assert_eq!(said("ts", &files, output), wanted);
+
+    // What webpack 5.114 writes, and its loader of TypeScript.
+    let webpack = "\
+./src/a.js 44 bytes [built] [code generated] [1 error]
+
+ERROR[ERR_WEBPACK_MODULE_PARSE] in ./src/a.js 2:13
+Module parse failed: Unexpected token (2:13)
+File was parsed as module type 'javascript/auto'.
+> 2 |   return n * ;
+    |              ^
+ @ ./src/index.js 1:0-34 3:12-17
+
+ERROR in $ROOT/src/a.ts
+./src/a.ts 1:6-7
+[tsl] ERROR in $ROOT/src/a.ts(1,7)
+      TS2322: Type 'string' is not assignable to type 'number'.
+
+webpack 5.114.5 compiled with 2 errors in 304 ms
+";
+    let wanted = "\
+E src/a.js:2:13 |Module parse failed: Unexpected token (2:13)
+E src/a.ts:1:7 |TS2322: Type 'string' is not assignable to type 'number'.
+";
+    let files = ["src/a.js", "src/a.ts", "src/index.js"];
+    assert_eq!(said("webpack", &files, webpack), wanted);
+
+    // Vite 8, which builds with Rolldown: what it says before it fails is not
+    // why it did.
+    let vite = "\
+[EVAL] Use of direct `eval` function is strongly discouraged.
+   ╭─[ src/a.js:2:3 ]
+   │
+ 2 │   eval(\"1\");
+───╯
+
+✗ Build failed in 37ms
+error during build:
+  Build failed with 2 errors:
+
+  [UNRESOLVED_IMPORT] Could not resolve './missing.js' in src/index.js
+     ╭─[ src/index.js:2:21 ]
+     │
+   2 │ import missing from \"./missing.js\";
+  ───╯
+
+  [PARSE_ERROR] Unexpected token
+     ╭─[ src/a.js:4:14 ]
+
+      at unwrapBindingResult (file:///shop/node_modules/rolldown/dist/shared/error.mjs:110:128)
+[INFO] Nothing is wrong here.
+Done.
+";
+    let wanted = "\
+E src/index.js:2:21 UNRESOLVED_IMPORT|Could not resolve './missing.js' in src/index.js
+E src/a.js:4:14 PARSE_ERROR|Unexpected token
+W src/a.js:2:3 EVAL|Use of direct `eval` function is strongly discouraged.
+";
+    assert_eq!(said("vite", &files, vite), wanted);
+
+    let rspack = "\
+ERROR in ./src/a.js
+  × Module parse failed:
+  ╰─▶   × JavaScript parse error: Unexpected token ';'
+         ╭─[2:13]
+       2 │   return n * ;
+
+ERROR in ./src/index.js 2:1-36
+  × Module not found: Can't resolve './missing.js' in '/shop/src'
+   ╭─[2:0]
+
+Rspack compiled with 2 errors in 25 ms
+";
+    let wanted = "\
+E src/a.js:2:13 |JavaScript parse error: Unexpected token ';'
+E src/index.js:2:1 |Module not found: Can't resolve './missing.js' in '/shop/src'
+";
+    assert_eq!(said("rspack", &files, rspack), wanted);
 
     let eslint = "\n$ROOT/src/a.js\n  3:5   error    'x' is not defined  no-undef\n  \
                   4:1   warning  Unexpected console statement  no-console\n\n\
