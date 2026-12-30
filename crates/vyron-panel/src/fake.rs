@@ -2,7 +2,7 @@
 //! tool in its tests, with the texts in English.
 
 use crate::ai_job::{AboutFile, AiJob};
-use crate::host::{AnswerView, AtWork, CodeView, Host, MarkdownView, Slow, Window};
+use crate::host::{AnswerView, AtWork, CodeView, Host, MarkdownView, Slow, Versions, Window};
 use crate::look::Palette;
 use crate::servers::Server;
 use crate::unread::Unread;
@@ -91,6 +91,10 @@ pub struct Fake {
     pub slow: Vec<Slow>,
     /// The places it showed in the windows of other tools.
     pub windows: Vec<Window>,
+    /// What it says of the versions, and what it was asked of them.
+    pub versions: Versions,
+    /// The commands whose versions were asked about.
+    pub versions_of: Vec<Vec<(PathBuf, String)>>,
 }
 
 /// The project of a folder, for the VYRON that keeps its files in `kept`.
@@ -353,6 +357,10 @@ impl Host for Fake {
             self.say(Level::Warn, text);
         }
         !held
+    }
+    fn versions(&mut self, _root: &Path, commands: &[(PathBuf, String)]) -> Versions {
+        self.versions_of.push(commands.to_vec());
+        self.versions
     }
     fn run_in_terminal(&mut self, title: String, command: String) {
         self.terminal.push((title, command));

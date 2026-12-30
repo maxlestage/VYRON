@@ -90,6 +90,38 @@ fn a_version_that_is_here_starts_the_task_alone() {
     assert_eq!(titles(&h), ["cargo: build"]);
 }
 
+/// The tools that run something for the project ask the same question: told
+/// no, they start nothing; told yes once, none asks again.
+#[test]
+fn the_tests_and_the_debugger_ask_too() {
+    let main = ("src/main.rs", "fn main() {}\n");
+    let (mut h, dir) = opened("kits-tools", &[("Cargo.toml", &cargo("99.0")), main]);
+    let question = "The version asked for is not here";
+    h.state_mut().run(CommandId::ShowTestRadar);
+    settle(&mut h);
+    h.get_by_label_contains("Run the tests").click();
+    seen(&mut h, question);
+    // Of the question, over the window of the tests.
+    h.get_all_by_label("Close").last().unwrap().click();
+    settle(&mut h);
+    wait(&mut h, 200);
+    assert!(!shows(&h, question) && shows(&h, "Run the tests"));
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+
+    h.state_mut().open_path(dir.join("src/main.rs"));
+    settle(&mut h);
+    h.state_mut().run(CommandId::StartDebugging);
+    seen(&mut h, question);
+    h.get_by_label("Run anyway").click();
+    // It goes on to build it, and Cargo says the rest.
+    seen(&mut h, "The build failed");
+    // Accepted once: a task is not asked about again.
+    h.state_mut().run(CommandId::RunBuildTask);
+    until(&mut h, "the task", |wb| !wb.terminals().0.is_empty());
+    assert!(!shows(&h, question));
+}
+
 #[test]
 fn another_folder_forgets_the_task_that_waited() {
     let first = temp("kits-first");

@@ -85,6 +85,34 @@ fn a_workflow_runs_to_its_end_and_shows_each_step() {
     assert_eq!(stage.host().changes.len(), 1, "what it wrote is followed");
 }
 
+/// A version that is missing is told before the failure: the workflow waits
+/// for the answer, and starts by itself, or not.
+#[test]
+fn it_waits_for_the_versions_of_the_project() {
+    let (_folder, mut stage) = open(&[(FILE, TWO)]);
+    for (answer, runs) in [(Versions::No, false), (Versions::Good, true)] {
+        stage.host().versions = Versions::Wait;
+        run(&mut stage);
+        stage.draw();
+        assert!(stage.view().held.is_some() && !stage.view().running());
+        stage.host().versions = answer;
+        stage.draw();
+        assert!(stage.view().held.is_none());
+        assert_eq!(stage.view().going.is_some(), runs);
+    }
+    stage.wait(|p| p.view.over().is_some());
+    // Its commands, and not what VYRON checks by itself.
+    let asked = stage.host().versions_of.pop().unwrap();
+    assert!(
+        asked.contains(&(PathBuf::new(), "echo hello there".into())),
+        "{asked:?}"
+    );
+    assert!(
+        asked.iter().all(|(_, command)| command.starts_with("echo")),
+        "{asked:?}"
+    );
+}
+
 #[test]
 fn the_step_that_fails_is_shown_and_the_rest_is_not_run() {
     let (folder, mut stage) = open(&[(FILE, TWO)]);

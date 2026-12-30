@@ -16,7 +16,7 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::process::{Room, Who, written_for};
 use vyron_filesystem::projects::Known;
-use vyron_panel::host::Host;
+use vyron_panel::host::{Host, Versions};
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{Ended, Task};
@@ -106,6 +106,9 @@ pub struct TestRadarState {
     /// Whether forgetting the history waits for a second click.
     pub clearing: bool,
     going: Option<Going>,
+    /// What starts once the versions of the languages are known: some tests
+    /// alone, and whether the lines are measured.
+    held: Option<(Option<Part>, bool)>,
     /// Whether the runs kept were read: not before the project is known.
     read: bool,
     /// The runs ended before that, each with its project.
@@ -392,14 +395,28 @@ impl TestRadarState {
             host.say(Level::Warn, why);
             return;
         }
-        self.stop_tests();
-        let (command, part_of) = match part {
-            Some(part) => (part.command, Some(part.of)),
-            None => (self.command.trim().to_owned(), None),
+        let command = match &part {
+            Some(part) => part.command.clone(),
+            None => self.command.trim().to_owned(),
         };
         if command.is_empty() {
+            self.stop_tests();
             return;
         }
+        self.held = None;
+        match host.versions(&root, &[(PathBuf::new(), command.clone())]) {
+            Versions::Good => {}
+            Versions::Wait => {
+                self.held = Some((part, lines));
+                return;
+            }
+            Versions::No => {
+                self.choose = false;
+                return;
+            }
+        }
+        self.stop_tests();
+        let part_of = part.map(|part| part.of);
         // The tests are those of the folder there now.
         let project = host.project_now(&root);
         let folder = root.clone();
@@ -457,6 +474,9 @@ impl TestRadarState {
     /// Takes what the run read.
     fn test_radar_poll(&mut self, host: &mut dyn Host) {
         self.read_runs(host);
+        if let Some((part, lines)) = self.held.take() {
+            self.run_tests(host, part, lines);
+        }
         let Some(going) = &mut self.going else {
             return;
         };
@@ -549,6 +569,7 @@ impl TestRadarState {
     /// then is kept for it.
     fn forget(&mut self) {
         self.stop_tests();
+        self.held = None;
         let command = std::mem::take(&mut self.command);
         // One the tool proposed is proposed again.
         if let Some(root) = self.root.take()
@@ -1309,6 +1330,31 @@ mod tests {
         let t = stage.host().strings();
         assert_eq!(stage.host().said, [(Level::Warn, t.trust_first.to_owned())]);
         assert!(!folder.0.join("it-ran").exists());
+    }
+
+    /// The versions the project asks for are looked at first: the tests wait
+    /// for the answer, and start by themselves, or not.
+    #[test]
+    fn the_tests_wait_for_the_versions_of_the_project() {
+        let folder = Folder::with(&[]);
+        let mut stage = Stage::<TestRadarState>::open(Fake::on(&folder.0));
+        stage.view().command = "echo ran> it-ran".to_owned();
+        for (answer, ran) in [(Versions::No, false), (Versions::Good, true)] {
+            stage.host().versions = Versions::Wait;
+            stage.click("Run the tests");
+            stage.draw();
+            assert!(stage.view().held.is_some() && !stage.view().running());
+            stage.host().versions = answer;
+            stage.draw();
+            assert!(stage.view().held.is_none());
+            stage.wait(|p| !p.view.running());
+            assert_eq!(folder.0.join("it-ran").exists(), ran);
+        }
+        let asked = stage.host().versions_of.pop();
+        assert_eq!(
+            asked,
+            Some(vec![(PathBuf::new(), "echo ran> it-ran".into())])
+        );
     }
 
     #[test]

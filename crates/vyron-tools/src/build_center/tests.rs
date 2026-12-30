@@ -151,6 +151,23 @@ fn nothing_is_built_before_the_folder_is_trusted_and_without_a_task() {
     stage.assert_shows(&["Open a project folder first."]);
 }
 
+/// The version the project asks for is looked at first: the build waits.
+#[test]
+fn a_build_waits_for_the_versions_of_the_project() {
+    let (folder, kept) = (shop(TWO), Folder::with(&[]));
+    let mut stage = open(&folder, &kept);
+    for (answer, builds) in [(Versions::No, 0), (Versions::Good, 1)] {
+        stage.host().versions = Versions::Wait;
+        stage.click(BUILD);
+        stage.draw();
+        assert!(!stage.view().building());
+        stage.host().versions = answer;
+        stage.draw();
+        stage.wait(|p| !p.view.building());
+        assert_eq!(stage.view().builds.len(), builds);
+    }
+}
+
 /// A build said in a terminal is read, kept, and told.
 #[test]
 fn a_build_of_a_terminal_is_kept_too() {

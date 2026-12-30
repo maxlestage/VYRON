@@ -10,9 +10,10 @@ use vyron_core::log::Level;
 use vyron_core::process::Runs;
 use vyron_core::{CommandId, Language, Strings};
 use vyron_editor::TextVersion;
+use vyron_filesystem::toolchain::Kit;
 use vyron_filesystem::{By, Changes, DocumentId, Door, Exclude};
 use vyron_panel::ai_job::{AboutFile, AiJob};
-use vyron_panel::host::{AnswerView, AtWork, CodeView, Host, MarkdownView, Slow, Window};
+use vyron_panel::host::{AnswerView, AtWork, CodeView, Host, MarkdownView, Slow, Versions, Window};
 use vyron_panel::tool::Tool;
 use vyron_panel::unread::Unread;
 
@@ -316,6 +317,22 @@ impl Host for Workbench {
 
     fn may_run(&mut self, place: &Path) -> bool {
         self.may_run_in(place)
+    }
+
+    fn versions(&mut self, root: &Path, commands: &[(PathBuf, String)]) -> Versions {
+        let mut wanted = Vec::new();
+        for (folder, command) in commands {
+            if let Some(kit) = Kit::of_command(command) {
+                let one = (folder.clone(), kit);
+                if !wanted.contains(&one) {
+                    wanted.push(one);
+                }
+            }
+        }
+        match wanted.is_empty() {
+            true => Versions::Good,
+            false => self.kits_say(root, wanted),
+        }
     }
 
     fn goes_on(&self, left: &Path) -> bool {

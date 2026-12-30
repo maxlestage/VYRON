@@ -29,7 +29,7 @@ command = "cargo run -- --port 8080"
 group = "run"   # build, test, run ou other
 ```
 
-**La bonne version des outils.** Avant une tâche de Rust, Node.js, Python ou Go, VYRON lit la version que le projet demande (`rust-toolchain.toml`, `Cargo.toml`, `.nvmrc`, `package.json`, `.python-version`, `pyproject.toml`, `go.mod`, `.tool-versions`…) et la compare à celle qui serait lancée. Si elle n'est pas là, il le dit avant l'échec, avec la commande qui l'installe quand il la connaît. Rien ne s'installe sans votre accord ; *Lancer quand même* vaut jusqu'à la fermeture. *Outils et versions du projet* (palette) montre tout d'un coup.
+**La bonne version des outils.** Avant une tâche, des tests, une construction, un enchaînement ou un débogage en Rust, Node.js, Python ou Go, VYRON lit la version que le projet demande (`rust-toolchain.toml`, `.nvmrc`, `pyproject.toml`, `go.mod`…) et la compare à celle qui serait lancée. Si elle n'est pas là, il le dit avant l'échec, avec la commande qui l'installe quand il la connaît. Rien ne s'installe sans votre accord ; *Lancer quand même* vaut jusqu'à la fermeture. *Outils et versions du projet* (palette) montre tout d'un coup.
 
 **Debug ou Release** se choisit une fois par projet, dans cette même fenêtre ou avec *Changer de profil : Debug ou Release*. Le choix vaut pour les tâches de Cargo, CMake, .NET, Swift et Zig ; la barre d'état écrit *Release* tant qu'il est là. Les enchaînements et le débogueur ne changent pas.
 

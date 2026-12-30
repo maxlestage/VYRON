@@ -190,7 +190,7 @@ impl Workbench {
 
     /// Debugs a file: saves, builds, starts.
     fn start_debugging_file(&mut self, file: PathBuf) {
-        if !self.may_run_in(&file) {
+        if !self.may_run_in(&file) || self.kits_hold_debug(&file) {
             return;
         }
         self.show_debugger();
@@ -396,6 +396,9 @@ impl Workbench {
 
     /// Follows the session: the build, then what the debugger says.
     pub(crate) fn debug_poll(&mut self) {
+        if let Some(file) = self.kits_debugs() {
+            self.start_debugging_file(file);
+        }
         // The breakpoints follow the text even when the editor is not drawn.
         for d in &mut self.docs {
             d.breakpoints.follow(d.buffer.rope(), d.buffer.version());

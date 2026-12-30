@@ -8,13 +8,15 @@ use crate::workbench::Workbench;
 use egui::{Id, RichText};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use vyron_core::Strings;
+use std::time::{Duration, Instant};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::script::quote;
+use vyron_core::{Language, Strings};
 use vyron_filesystem::made_of;
 use vyron_filesystem::tasks::{Task, has_release};
 use vyron_filesystem::toolchain::{self, Asked, Fit, Here, Kit, Need};
+use vyron_panel::host::Versions;
 use vyron_panel::task::{self, Ended};
 use vyron_terminal::shells;
 
@@ -36,16 +38,17 @@ impl Row {
     }
 
     fn key(&self) -> Key {
-        key(&self.folder, self.kit, &self.needs)
+        key(self.kit, &self.needs)
     }
 }
 
-/// What was asked for, and where: another version asked is another question.
-type Key = (PathBuf, Kit, Vec<String>);
+/// What was asked for, and by which files: another version asked is another
+/// question, and the same one from a folder inside is not.
+type Key = (Kit, Vec<(PathBuf, String)>);
 
-fn key(folder: &Path, kit: Kit, needs: &[Need]) -> Key {
-    let asked = needs.iter().map(|need| need.asked.clone()).collect();
-    (folder.to_path_buf(), kit, asked)
+fn key(kit: Kit, needs: &[Need]) -> Key {
+    let asked = needs.iter().map(|n| (n.file.clone(), n.asked.clone()));
+    (kit, asked.collect())
 }
 
 /// What the versions are looked at for.
@@ -53,9 +56,17 @@ fn key(folder: &Path, kit: Kit, needs: &[Need]) -> Key {
 enum For {
     /// This task waits.
     Task(Task),
+    /// A tool, or the debugger, asks again until it is answered.
+    Work(Wanted),
     /// The person wants the list.
     List,
 }
+
+/// The languages of a work, each with its folder from the root.
+type Wanted = Vec<(PathBuf, Kit)>;
+
+/// How long a refusal waits for the one that asked: it asks at each frame.
+const HEARD: Duration = Duration::from_secs(5);
 
 /// A look at the versions, in the background.
 struct Look {
@@ -81,6 +92,10 @@ pub(crate) struct Kits {
     /// The answers that let a task run without looking again: what was good,
     /// or what the person accepted.
     settled: HashSet<(PathBuf, Key)>,
+    /// What the person did not start, and when, until it is told.
+    refused: Option<(Wanted, Instant)>,
+    /// The file to debug once its version is known.
+    debugs: Option<PathBuf>,
 }
 
 impl Kits {
@@ -165,13 +180,84 @@ impl Workbench {
             return false;
         }
         let needs = toolchain::needs(&place, root, kit);
-        let key = key(&task.folder, kit, &needs);
+        let key = key(kit, &needs);
         if needs.is_empty() || (self.running.kits.settled).contains(&(root.to_path_buf(), key)) {
             return false;
         }
         let all = vec![(task.folder.clone(), kit)];
         self.kits_look(root, all, For::Task(task.clone()));
         true
+    }
+
+    /// What the versions say of a work of these languages, that asks again as
+    /// long as it must wait.
+    pub(crate) fn kits_say(&mut self, root: &Path, mut wanted: Wanted) -> Versions {
+        let kits = &mut self.running.kits;
+        let is_it = |purpose: &For| matches!(purpose, For::Work(one) if *one == wanted);
+        let refused = kits.refused.take_if(|(one, _)| *one == wanted);
+        if refused.is_some_and(|(_, at)| at.elapsed() < HEARD) {
+            return Versions::No;
+        }
+        let looked = kits.look.as_ref().map(|look| &look.purpose);
+        if looked
+            .or(kits.shown.as_ref().map(|s| &s.purpose))
+            .is_some_and(is_it)
+        {
+            return Versions::Wait;
+        }
+        // In its container, the versions are those the project chose.
+        if self.is_ssh_folder(root) || self.running.rooms.of(root).is_some() {
+            return Versions::Good;
+        }
+        let all = wanted.clone();
+        wanted.retain(|(folder, kit)| {
+            let place = root.join(folder);
+            let needs = toolchain::needs(&place, root, *kit);
+            let key = (root.to_path_buf(), key(*kit, &needs));
+            let known = needs.is_empty() || self.running.kits.settled.contains(&key);
+            !known && !self.is_held(&place)
+        });
+        if wanted.is_empty() {
+            return Versions::Good;
+        }
+        let kits = &self.running.kits;
+        // One question at a time: this one comes after.
+        if kits.look.is_none() && kits.shown.is_none() {
+            self.kits_look(root, all.clone(), For::Work(all));
+        }
+        Versions::Wait
+    }
+
+    /// Whether the debugger must wait: it then starts by itself, or the
+    /// person is asked.
+    pub(crate) fn kits_hold_debug(&mut self, file: &Path) -> bool {
+        self.running.kits.debugs = None;
+        let kit = match Language::from_path(file) {
+            Language::Rust => Kit::Rust,
+            Language::Python => Kit::Python,
+            Language::Go => Kit::Go,
+            Language::JavaScript | Language::TypeScript => Kit::Node,
+            _ => return false,
+        };
+        let Some(root) = self.open_root() else {
+            return false;
+        };
+        let Some(folder) = file.strip_prefix(&root).ok().and_then(Path::parent) else {
+            return false;
+        };
+        match self.kits_say(&root, vec![(folder.to_path_buf(), kit)]) {
+            Versions::Good => false,
+            Versions::Wait => {
+                self.running.kits.debugs = Some(file.to_path_buf());
+                true
+            }
+            Versions::No => true,
+        }
+    }
+
+    /// The file whose debugging waited, to be asked about again.
+    pub(crate) fn kits_debugs(&mut self) -> Option<PathBuf> {
+        self.running.kits.debugs.take()
     }
 
     fn kits_look(&mut self, root: &Path, all: Vec<(PathBuf, Kit)>, purpose: For) {
@@ -213,6 +299,18 @@ impl Workbench {
             // The versions are not known: the task tells the rest.
             Ended::Lost => Vec::new(),
         };
+        if let For::Work(wanted) = &purpose
+            && rows.is_empty()
+        {
+            // Not to be looked at for ever.
+            let keys = wanted.iter().map(|(folder, kit)| {
+                let needs = toolchain::needs(&root.join(folder), &root, *kit);
+                (root.clone(), key(*kit, &needs))
+            });
+            let keys: Vec<_> = keys.collect();
+            self.running.kits.settled.extend(keys);
+            return;
+        }
         let good = rows.iter().filter(|row| row.missing().is_none());
         let good: Vec<_> = good.map(|row| (root.clone(), row.key())).collect();
         self.running.kits.settled.extend(good);
@@ -220,7 +318,9 @@ impl Workbench {
             For::Task(task) if rows.iter().all(|row| row.missing().is_none()) => {
                 self.start_task(task.clone());
             }
-            For::Task(_) | For::List => {
+            // It asks again, and is told so.
+            For::Work(_) if rows.iter().all(|row| row.missing().is_none()) => {}
+            For::Task(_) | For::Work(_) | For::List => {
                 self.running.kits.shown = Some(Shown {
                     profile: has_profile(&root),
                     root,
@@ -357,28 +457,40 @@ pub(crate) fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static String
     match answer {
         None => {}
         Some(Answer::Profile) => wb.toggle_release(),
-        Some(Answer::Close) => wb.running.kits.shown = None,
+        Some(Answer::Close) => {
+            if let Some(shown) = wb.running.kits.shown.take() {
+                refuse(wb, shown.purpose);
+            }
+        }
         Some(Answer::Install(folder, title, command)) => {
             let shown = wb.running.kits.shown.take();
             // What the person asked for is what is run again afterwards.
-            if wb.terminal_task_here(Some(folder), title, &[&command])
-                && let Some(Shown {
-                    purpose: For::Task(task),
-                    ..
-                }) = shown
-            {
-                wb.running.tasks.last = Some(task);
+            let runs = wb.terminal_task_here(Some(folder), title, &[&command]);
+            match shown.map(|shown| shown.purpose) {
+                Some(For::Task(task)) if runs => wb.running.tasks.last = Some(task),
+                Some(purpose) => refuse(wb, purpose),
+                None => {}
             }
         }
         Some(Answer::Run) => {
-            if let Some(shown) = wb.running.kits.shown.take()
-                && let For::Task(task) = shown.purpose
-            {
+            if let Some(shown) = wb.running.kits.shown.take() {
                 // Said once: not at each build of the day.
                 let keys = shown.rows.iter().map(|row| (shown.root.clone(), row.key()));
                 wb.running.kits.settled.extend(keys);
-                wb.start_task(task);
+                if let For::Task(task) = shown.purpose {
+                    wb.start_task(task);
+                }
             }
+        }
+    }
+}
+
+/// The person does not start it: the one that waits is told.
+fn refuse(wb: &mut Workbench, purpose: For) {
+    if let For::Work(wanted) = purpose {
+        wb.running.kits.refused = Some((wanted, Instant::now()));
+        if let Some(ctx) = wb.repaint.get() {
+            ctx.request_repaint();
         }
     }
 }

@@ -38,14 +38,14 @@ use vyron_core::log::Level;
 use vyron_core::process::{Place, Room, Who, written_for};
 use vyron_filesystem::projects::Known;
 use vyron_filesystem::{Exclude, tasks};
-use vyron_panel::host::Host;
+use vyron_panel::host::{Host, Versions};
 use vyron_panel::look::Palette;
 use vyron_panel::task::{Ended, Repaint, Task};
 use vyron_panel::tool::Tool;
 use vyron_understand::observatory::{duration, shown};
 use vyron_workflow::{
-    Answers, Before, Book, FILE, Fault, How, Keys, Left, Over, Pen, Said, Sheet, Was, With,
-    Workflow, read, starter,
+    Act, Answers, Before, Book, FILE, Fault, How, Keys, Left, Over, Pen, Said, Sheet, System, Was,
+    With, Workflow, read, starter,
 };
 
 /// How many lines of a step are kept: the last ones say why it failed.
@@ -156,6 +156,18 @@ enum Part {
     Left,
 }
 
+/// The commands of a workflow that this computer runs, from the root of the
+/// project.
+fn commands(workflow: &Workflow) -> Vec<(PathBuf, String)> {
+    let here = |on: &[System]| on.is_empty() || on.iter().any(|system| system.is_here());
+    let steps = workflow.steps.iter().filter(|step| here(&step.on));
+    let commands = steps.filter_map(|step| match &step.act {
+        Act::Command(command) => Some((PathBuf::new(), command.clone())),
+        Act::Check(_) | Act::Extension(_) => None,
+    });
+    commands.collect()
+}
+
 /// A workflow about to run.
 struct Wish {
     workflow: Workflow,
@@ -183,6 +195,8 @@ pub struct WorkflowsState {
     note: Option<(Level, String)>,
     root: Option<PathBuf>,
     going: Option<Going>,
+    /// What starts once the versions of the languages are known.
+    held: Option<(Part, Option<(Workflow, Keys)>)>,
     kept: Kept,
     /// The keys of the workflow about to run, when it asks for some.
     given: Option<given::Page>,
@@ -493,6 +507,20 @@ impl WorkflowsState {
         let Some(workflow) = self.workflow().cloned() else {
             return;
         };
+        if let Some(root) = self.root.clone() {
+            self.held = None;
+            match host.versions(&root, &commands(&workflow)) {
+                Versions::Good => {}
+                Versions::Wait => {
+                    self.held = Some((part, given));
+                    return;
+                }
+                Versions::No => {
+                    self.sending = None;
+                    return;
+                }
+            }
+        }
         let keys = match given {
             // Given to these commands, and to no other.
             Some((to, keys)) if to == workflow => Some(keys),
@@ -998,6 +1026,9 @@ impl Tool for WorkflowsState {
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
+        if let Some((part, given)) = self.held.take() {
+            self.start(host, part, given);
+        }
         if let (Some(root), Some(going)) = (&self.root, &mut self.going) {
             let ran = going.running();
             going.listen(root, host);
@@ -1073,6 +1104,7 @@ impl WorkflowsState {
             self.elsewhere.insert(root, going);
         }
         self.root = None;
+        self.held = None;
         self.page = Page::default();
         self.chosen = None;
         self.step = None;

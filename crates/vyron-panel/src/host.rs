@@ -73,6 +73,19 @@ pub enum Window {
     },
 }
 
+/// What the versions of the languages say of a work about to start.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Versions {
+    /// Those the project asks for are here, or the person goes on without.
+    #[default]
+    Good,
+    /// They are looked at, or the person is asked: to ask again at the next
+    /// frame.
+    Wait,
+    /// The person does not start it.
+    No,
+}
+
 /// The window of VYRON, as a tool sees it: its texts, its messages, the
 /// model of the settings, a file to pick, a new document to open.
 pub trait Host {
@@ -252,6 +265,13 @@ pub trait Host {
     /// A task as the person chose to build the project: in Release, or not.
     fn as_built(&self, task: &vyron_filesystem::tasks::Task) -> vyron_filesystem::tasks::Task {
         task.clone()
+    }
+    /// Whether the versions of the languages that the project in `root` asks
+    /// for are here, for these commands, each in its folder from there. A
+    /// tool asks before it starts them, again as long as it must wait: one
+    /// that is missing is told before the failure.
+    fn versions(&mut self, _root: &Path, _commands: &[(PathBuf, String)]) -> Versions {
+        Versions::Good
     }
     /// Runs a command in a new tab of the terminal, unless the folder open
     /// is not trusted: the window then says so.

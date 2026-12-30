@@ -17,7 +17,7 @@ use vyron_core::log::Level;
 use vyron_core::process::{Who, written_for};
 use vyron_filesystem::projects::Known;
 use vyron_filesystem::tasks::{self, Group};
-use vyron_panel::host::Host;
+use vyron_panel::host::{Host, Versions};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{Ended, Task};
@@ -87,6 +87,8 @@ pub struct BuildCenterState {
     clearing: bool,
     error: Option<String>,
     live: Option<Live>,
+    /// Whether a build starts once the versions of the languages are known.
+    held: bool,
     /// Those that go on in the projects left, and since when they are.
     elsewhere: HashMap<PathBuf, (Live, Instant)>,
     /// The builds kept, being read: they were not before their project is
@@ -228,6 +230,16 @@ impl BuildCenterState {
         if self.error.is_some() {
             return;
         }
+        let folder = asked
+            .folder
+            .strip_prefix(&asked.root)
+            .unwrap_or(&asked.folder);
+        let command = (folder.to_path_buf(), asked.command.clone());
+        let versions = host.versions(&asked.root, &[command]);
+        self.held = versions == Versions::Wait;
+        if versions != Versions::Good {
+            return;
+        }
         self.shown = None;
         let (dir, project) = (host.kept_file("builds"), host.project_now(&asked.root));
         let room = measured::room_of(host, Some(&asked.root));
@@ -289,6 +301,9 @@ impl BuildCenterState {
     }
 
     fn build_center_poll(&mut self, host: &mut dyn Host) {
+        if std::mem::take(&mut self.held) {
+            self.build(host);
+        }
         let ended = self.live.as_mut().and_then(Live::listen);
         if let Some((ended, live)) = ended.and_then(|ended| Some((ended, self.live.take()?))) {
             self.over(host, &live.asked.root, ended);
