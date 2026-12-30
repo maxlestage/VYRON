@@ -785,6 +785,14 @@ const WAYS: &[Way] = &[
         ),
     },
     Way {
+        file: "vyron-tools/src/project_graph/parts.rs",
+        function: "write_rules",
+        test: (
+            "vyron-tools/src/project_graph/parts/tests.rs",
+            "the_first_rules_are_written_on_a_click",
+        ),
+    },
+    Way {
         file: "vyron-tools/src/workflows.rs",
         function: "create",
         test: (

@@ -1,6 +1,7 @@
 //! The page of Project Graph on the parts of the project: what they are
 //! worth, what would make them simpler and what that would give, and what
-//! changed since a version that Git keeps.
+//! changed since a version that Git keeps; and the rules the project gives
+//! itself, with what breaks them.
 
 use super::{flows, place};
 use egui::{Checkbox, ComboBox, Grid, Label, RichText, ScrollArea, Ui, vec2};
@@ -8,12 +9,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_core::log::Level;
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::task::{self, Task};
 use vyron_understand::architecture::{Architecture, Change, Difference, Measures, Version};
 use vyron_understand::code::{Apart, Code, Flow, Group};
 use vyron_understand::graph::Graph;
+use vyron_understand::rules::{self, Fault, Judged, Rules, Wrong};
 
 /// The most lines shown of a list.
 const MOST: usize = 8;
@@ -27,6 +30,25 @@ struct Now {
     versions: Vec<Version>,
     /// Why Git is not read, though the project has some.
     git_waits: Option<String>,
+    /// The rules of the project, when it has some, or what is wrong in them.
+    kept: Option<Result<Kept, Fault>>,
+}
+
+/// The rules of the project, and what they say of it.
+struct Kept {
+    rules: Rules,
+    judged: Judged,
+}
+
+impl Kept {
+    fn read(root: &Path, files: &Graph) -> Option<Result<Kept, Fault>> {
+        let rules = match Rules::load(root) {
+            Ok(rules) => rules?,
+            Err(fault) => return Some(Err(fault)),
+        };
+        let judged = rules.check(root, files);
+        Some(Ok(Kept { rules, judged }))
+    }
 }
 
 /// A version compared, or what Git says of it.
@@ -55,6 +77,9 @@ pub struct Parts {
     version: Option<Version>,
     compared: Option<Compared>,
     compared_job: Option<Task<Compared>>,
+    /// The first rules of the project are to be written, then opened.
+    write: bool,
+    pub(super) written: bool,
 }
 
 impl Parts {
@@ -95,6 +120,9 @@ impl Parts {
         if let Some(compared) = task::take(&mut self.compared_job, host, title) {
             self.compared = Some(compared);
         }
+        if std::mem::take(&mut self.write) {
+            self.write_rules(host);
+        }
         if !self.open {
             return;
         }
@@ -105,9 +133,11 @@ impl Parts {
         let Some(now) = &self.now else {
             if let (None, Some(files)) = (&self.now_job, files) {
                 let (files, repo) = (files.clone(), host.git_repo());
+                let root = host.root();
                 let read = move |_: &task::Worker<()>| {
                     let one = Architecture::of(&files);
                     Now {
+                        kept: root.and_then(|root| Kept::read(&root, &files)),
                         measures: one.measures(),
                         changes: one.changes(),
                         versions: repo.map(|repo| Version::all(&repo)).unwrap_or_default(),
@@ -144,6 +174,127 @@ impl Parts {
     }
 }
 
+impl Parts {
+    /// Writes the first rules of the project: only what explains them.
+    fn write_rules(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let Some(root) = host.root() else {
+            return;
+        };
+        let path = root.join(rules::FILE);
+        if host.keeps_from_writing(&path) {
+            return;
+        }
+        let mut door = host.door(&root);
+        let folder = path.parent().map_or(Ok(()), |folder| door.folder(folder));
+        // Never in the place of one written meanwhile.
+        let done = folder.and_then(|()| door.create(&path, t.ar_rules_first.as_bytes()));
+        host.changed(door.close());
+        match done {
+            Ok(()) => self.written = true,
+            Err(e) => {
+                let why = t.plain(&e.to_string());
+                host.say(Level::Error, fill(t.file_error, &[&rules::FILE, &why]));
+            }
+        }
+    }
+}
+
+/// What is wrong in the file of the rules.
+fn wrong(what: &Wrong, t: &Strings) -> String {
+    match what {
+        Wrong::Unread(why) => why.clone(),
+        Wrong::Format => t.ar_fault_format.to_owned(),
+        Wrong::NeverOrOnly => t.ar_fault_never_or_only.to_owned(),
+        Wrong::Place(place) => fill(t.ar_fault_place, &[place]),
+    }
+}
+
+/// The rules of the project. Gives the file to open; `write` is set when the
+/// person wants the first ones.
+fn kept(
+    ui: &mut Ui,
+    kept: Option<&Result<Kept, Fault>>,
+    write: &mut bool,
+    t: &'static Strings,
+    colors: &Palette,
+) -> Open {
+    let small = |text: String, color| RichText::new(text).size(12.5).color(color);
+    let count = match kept {
+        Some(Ok(kept)) => kept.rules.all.len(),
+        _ => 0,
+    };
+    let title = fill(t.ar_rules, &[&t.count(count)]);
+    ui.add(Label::new(RichText::new(title).size(13.5).strong()).truncate());
+    let mut open = None;
+    let file = || Some((PathBuf::from(rules::FILE), None));
+    let kept = match kept {
+        None => {
+            let none = small(fill(t.ar_rules_none, &[&rules::FILE]), colors.text_muted);
+            ui.add(Label::new(none).wrap());
+            *write |= ui.button(t.ar_rules_write).clicked();
+            return None;
+        }
+        Some(Err(fault)) => {
+            let why = wrong(&fault.what, t);
+            let said = fill(t.ar_rules_fault, &[&rules::FILE, &fault.line, &why]);
+            ui.add(Label::new(small(said, colors.error)).wrap());
+            if ui.link(fill(t.ar_rules_open, &[&rules::FILE])).clicked() {
+                open = Some((PathBuf::from(rules::FILE), Some(fault.line)));
+            }
+            return open;
+        }
+        Some(Ok(kept)) => kept,
+    };
+    if ui
+        .link(RichText::new(fill(t.ar_rules_open, &[&rules::FILE])).size(12.5))
+        .clicked()
+    {
+        open = file();
+    }
+    if kept.judged.is_fine() && count > 0 {
+        ui.label(small(t.ar_rules_kept.to_owned(), colors.success));
+    }
+    for (n, rule) in kept.rules.all.iter().enumerate() {
+        ui.add_space(6.0);
+        let from = rule.from.join(", ");
+        let said = match rule.never.is_empty() {
+            false => fill(t.ar_rule_never, &[&from, &rule.never.join(", ")]),
+            true => fill(t.ar_rule_only, &[&from, &rule.only.join(", ")]),
+        };
+        ui.add(Label::new(RichText::new(said).size(13.0)).wrap());
+        ui.indent(("vyron-parts-rule", n), |ui| {
+            if !rule.why.is_empty() {
+                ui.add(Label::new(small(rule.why.clone(), colors.text_muted)).wrap());
+            }
+            for (_, place) in kept.judged.nowhere.iter().filter(|(of, _)| *of == n) {
+                let said = fill(t.ar_rules_nowhere, &[place]);
+                ui.add(Label::new(small(said, colors.warning)).wrap());
+            }
+            let broken = kept.judged.broken.iter();
+            let broken: Vec<_> = broken.filter(|one| one.rule == n).collect();
+            if broken.is_empty() {
+                return;
+            }
+            let said = fill(t.ar_rules_broken, &[&broken.len()]);
+            ui.label(small(said, colors.error));
+            let mut list = |ui: &mut Ui, all: &[&rules::Broken]| {
+                for one in all {
+                    let said = fill(t.ar_uses, &[&written(&one.from), &written(&one.to)]);
+                    if ui.link(RichText::new(said).size(12.0)).clicked() {
+                        open = Some((one.from.clone(), one.line));
+                    }
+                }
+            };
+            list(ui, &broken[..broken.len().min(MOST)]);
+            rest(ui, ("rule", n), broken.len(), t, |ui| {
+                list(ui, &broken[MOST..])
+            });
+        });
+    }
+    open
+}
+
 /// How a version is named.
 fn named(version: &Version, t: &Strings) -> String {
     match version {
@@ -174,6 +325,7 @@ pub(super) fn page(
     let mut version = page.version.clone();
     let mut ticked = page.ticked.clone();
     let mut wanted = page.wanted.clone();
+    let mut write = false;
     let scroll = ScrollArea::vertical().id_salt("vyron-parts");
     scroll.auto_shrink([false, false]).show(ui, |ui| {
         let after = page.ticked.contains(&true).then_some(&page.after);
@@ -188,7 +340,10 @@ pub(super) fn page(
             since(ui, version, compared, t, colors);
             ui.add_space(14.0);
         }
-        open = changes(ui, now, &mut ticked, t, colors).map(|file| (file, None));
+        open = kept(ui, now.kept.as_ref(), &mut write, t, colors);
+        ui.add_space(14.0);
+        let change = changes(ui, now, &mut ticked, t, colors).map(|file| (file, None));
+        open = open.take().or(change);
         let Some(code) = code else {
             return;
         };
@@ -203,6 +358,7 @@ pub(super) fn page(
         }
     });
     (page.ticked, page.wanted) = (ticked, wanted);
+    page.write |= write;
     if version != page.version {
         page.version = version;
         (page.compared, page.compared_job) = (None, None);

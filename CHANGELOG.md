@@ -6,7 +6,7 @@
 
 Première version publiée de VYRON, un éditeur de code pour Linux, Windows et macOS. C'est une préversion : essayez-la, et gardez une copie de ce qui compte.
 
-- **Comprendre un projet** : sa santé dès l'accueil, ses points chauds, qui connaît quel code, ses dépendances.
+- **Comprendre un projet** : sa santé dès l'accueil, ses points chauds, qui connaît quel code, ses dépendances, et les règles qu'il donne à son architecture.
 - **Écrire** : plusieurs curseurs, repliage, vue divisée, serveurs de langage installés quand vous le demandez.
 - **Lancer et déboguer** : Rust, C, C++, Python, Go, JavaScript, TypeScript et Rythme. En Rust, en Rythme, en Go et en Python, un clic au bout de la ligne lance le programme ou un test ; dans un script, le clic est sur la première ligne (`#!/bin/sh`), et les scripts Shell du projet sont dans ses tâches. ShellCheck trouve leurs erreurs et shfmt les met en forme, une fois installés par vos soins.
 - **Git** : l'historique, le rebase, les conflits ; un projet en ligne s'ouvre, et vos changements s'y publient, sans le cloner.
@@ -36,7 +36,7 @@ Première version publiée de VYRON, un éditeur de code pour Linux, Windows et 
 
 The first released version of VYRON, a code editor for Linux, Windows and macOS. It is a preview: try it, and keep a copy of what matters.
 
-- **Understand a project**: its health on the welcome screen, its hot spots, who knows which code, its dependencies.
+- **Understand a project**: its health on the welcome screen, its hot spots, who knows which code, its dependencies, and the rules it gives its architecture.
 - **Write**: several carets, folding, a split view, language servers installed when you ask.
 - **Run and debug**: Rust, C, C++, Python, Go, JavaScript, TypeScript and Rythme. In Rust, Rythme, Go and Python, a click at the end of the line runs the program or a test; in a script, the click is on the first line (`#!/bin/sh`), and the shell scripts of the project are in its tasks. ShellCheck finds their mistakes and shfmt formats them, once you install them.
 - **Git**: history, rebase, conflicts; an online project opens, and your changes are published to it, without cloning it.
@@ -66,7 +66,7 @@ Good to know:
 
 La primera versión publicada de VYRON, un editor de código para Linux, Windows y macOS. Es una versión preliminar: pruébala y guarda una copia de lo importante.
 
-- **Entender un proyecto**: su salud desde el inicio, sus puntos calientes, quién conoce qué código, sus dependencias.
+- **Entender un proyecto**: su salud desde el inicio, sus puntos calientes, quién conoce qué código, sus dependencias, y las reglas que da a su arquitectura.
 - **Escribir**: varios cursores, plegado, vista dividida, servidores de lenguaje instalados cuando lo pides.
 - **Ejecutar y depurar**: Rust, C, C++, Python, Go, JavaScript, TypeScript y Rythme. En Rust, en Rythme, en Go y en Python, un clic al final de la línea ejecuta el programa o un test; en un script, el clic está en la primera línea (`#!/bin/sh`), y los scripts de Shell del proyecto están en sus tareas. ShellCheck encuentra sus errores y shfmt les da formato, cuando los instalas.
 - **Git**: el historial, el rebase, los conflictos; un proyecto en línea se abre, y tus cambios se publican en él, sin clonarlo.

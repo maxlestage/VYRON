@@ -1,4 +1,4 @@
-version 1.8
+version 1.9
 Head.format: Option<Spanned<i64>>
 Written._format: i64 #[serde(rename="format")]
 Written.workflow: Vec<WrittenWorkflow> #[serde(default)]

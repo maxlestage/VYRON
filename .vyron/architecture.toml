@@ -1,0 +1,32 @@
+# Which parts of VYRON may use which, on the links between files. The layers of
+# the crates themselves are checked by `crates/vyron-core/tests/layers.rs`.
+format = 1
+
+[[rule]]
+from = [
+    "crates/vyron-agent",
+    "crates/vyron-core",
+    "crates/vyron-filesystem",
+    "crates/vyron-git",
+    "crates/vyron-security",
+    "crates/vyron-understand",
+    "crates/vyron-workflow",
+]
+never = [
+    "crates/vyron-app",
+    "crates/vyron-panel",
+    "crates/vyron-panels",
+    "crates/vyron-tools",
+    "crates/vyron-ui",
+]
+why = "What works draws nothing: it is tested, and may run, without a window."
+
+[[rule]]
+from = ["crates/vyron-server", "crates/vyron-worker"]
+never = ["crates/vyron-agent", "crates/vyron-ui", "crates/vyron-panel*"]
+why = "The server of a team is another program: it has no window, and no agent."
+
+[[rule]]
+from = ["crates/vyron-panel"]
+never = ["crates/vyron-tools", "crates/vyron-panels", "crates/vyron-ui"]
+why = "The bricks know nothing of the views built with them."

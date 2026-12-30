@@ -1,0 +1,10 @@
+version 1.0
+Written.format: toml::Spanned<u32>
+Written.rule: Vec<toml::Spanned<WrittenRule>> #[serde(default)]
+WrittenRule.from: Vec<String>
+WrittenRule.never: Vec<String> #[serde(default)]
+WrittenRule.only: Vec<String> #[serde(default)]
+WrittenRule.why: String #[serde(default)]
+const FILE:&str=".vyron/architecture.toml"
+struct Written #[serde(deny_unknown_fields)]
+struct WrittenRule #[serde(deny_unknown_fields)]

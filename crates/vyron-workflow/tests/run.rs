@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use vyron_filesystem::Exclude;
 use vyron_workflow::{
-    Act, Answers, Aside, Before, Check, How, Keys, Left, Over, Said, Step, System, Was, When, Why,
-    With, Workflow, go_on, run,
+    Act, Answers, Aside, Before, Check, How, Keys, Left, Over, Said, Step, System, Unable, Was,
+    When, Why, With, Workflow, go_on, run,
 };
 
 struct Folder(PathBuf);
@@ -220,6 +220,42 @@ fn a_grave_problem_stops_the_check_of_security_not_that_of_the_secrets() {
         (found[0].file.as_path(), found[0].line),
         (Path::new("run.py"), 4)
     );
+}
+
+/// The rules a project gives its architecture stop a workflow too, and one that
+/// has none, or that cannot be read, is not taken for one that keeps them.
+#[test]
+fn a_rule_of_the_architecture_stops_the_check() {
+    let folder = Folder::new("rules");
+    folder.write("ui/window.py", "import os\nfrom base.table import rows\n");
+    folder.write("base/table.py", "rows = []\n");
+    let check = || vec![Act::Check(Check::Architecture)];
+    let how = || {
+        let (over, _) = go(&folder.0, check(), &AtomicBool::new(false));
+        over.steps.into_iter().next().unwrap().how
+    };
+    let file = ".vyron/architecture.toml";
+    assert_eq!(how(), How::Unable(Unable::Nothing(file.into())));
+    folder.write(
+        file,
+        "format = 1\n[[rule]]\nfrom = [\"base\"]\nnever = [\"ui\"]\n",
+    );
+    assert_eq!(how(), How::Passed);
+    let rule =
+        "format = 1\n[[rule]]\nfrom = [\"ui\"]\nnever = [\"base\", \"gone\"]\nwhy = \"No.\"\n";
+    folder.write(file, rule);
+    let How::Found(found, 2) = how() else {
+        panic!("{:?}", how());
+    };
+    assert_eq!(found[0].file, Path::new("ui").join("window.py"));
+    let table = Path::new("base").join("table.py");
+    assert_eq!(
+        (found[0].line, &found[0].why),
+        (2, &Why::Uses(table, "No.".into()))
+    );
+    assert_eq!(found[1].why, Why::Nowhere("gone".into()));
+    folder.write(file, "format = 1\n[[rules]]\n");
+    assert_eq!(how(), How::Unable(Unable::Unread(file.into())));
 }
 
 #[test]

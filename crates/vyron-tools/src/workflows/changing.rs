@@ -497,6 +497,7 @@ fn does(ui: &mut Ui, form: &mut Form, name: egui::Id, t: &Strings) {
             let said = |check: Check| match check {
                 Check::Secrets => t.wf_check_secrets,
                 Check::Security => t.wf_check_security,
+                Check::Architecture => t.wf_check_architecture,
             };
             for check in Check::ALL {
                 ui.radio_value(&mut form.check, check, said(check));

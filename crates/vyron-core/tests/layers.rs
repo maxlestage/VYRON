@@ -78,6 +78,11 @@ const SAME_LAYER: &[(&str, &str, &str)] = &[
     ),
     (
         "vyron-workflow",
+        "vyron-understand",
+        "the rules a project gives its architecture",
+    ),
+    (
+        "vyron-workflow",
         "vyron-artifacts",
         "what a step makes is kept",
     ),

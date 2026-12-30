@@ -3725,6 +3725,36 @@ pub struct Strings {
     pub ar_given: &'static str,
     /// Before the parts that use a type.
     pub ar_taken: &'static str,
+    /// Project Graph, architecture: the title of the rules, {} is how many.
+    pub ar_rules: &'static str,
+    /// Project Graph, architecture: the project has no rules; {} is their file.
+    pub ar_rules_none: &'static str,
+    /// Project Graph, architecture: the button that writes the first ones.
+    pub ar_rules_write: &'static str,
+    /// Project Graph, architecture: the link to their file, {}.
+    pub ar_rules_open: &'static str,
+    /// Project Graph, architecture: none is broken.
+    pub ar_rules_kept: &'static str,
+    /// Project Graph, architecture: their file cannot be used: the file, the line, why.
+    pub ar_rules_fault: &'static str,
+    /// Project Graph, architecture: a rule: these never use those.
+    pub ar_rule_never: &'static str,
+    /// Project Graph, architecture: a rule: these use only those.
+    pub ar_rule_only: &'static str,
+    /// Project Graph, architecture: how many times it is broken.
+    pub ar_rules_broken: &'static str,
+    /// Project Graph, architecture: a rule names a place where no file is.
+    pub ar_rules_nowhere: &'static str,
+    /// Project Graph, architecture: the format is not known.
+    pub ar_fault_format: &'static str,
+    /// Project Graph, architecture: a rule needs one of the two.
+    pub ar_fault_never_or_only: &'static str,
+    /// Project Graph, architecture: a place out of the project, {}.
+    pub ar_fault_place: &'static str,
+    /// Project Graph, architecture: a check of a workflow: the rules of the architecture.
+    pub wf_check_architecture: &'static str,
+    /// Project Graph, architecture: the first file of the rules.
+    pub ar_rules_first: &'static str,
     /// The guide: Project Graph.
     pub gi_graph: &'static str,
     /// Merge Requests: its title.

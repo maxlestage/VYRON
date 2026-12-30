@@ -23,6 +23,7 @@ vyron-git.workspace = true
 vyron-platform-core.workspace = true
 vyron-sandbox.workspace = true
 vyron-security.workspace = true
+vyron-understand.workspace = true
 
 [lints]
 workspace = true

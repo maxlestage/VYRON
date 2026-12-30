@@ -1,4 +1,4 @@
-version 1.6
+version 1.7
 End.at: i64
 End.cut: bool
 End.how: HowKept
@@ -11,8 +11,10 @@ End.took: Duration
 End.tries: u32
 FoundKept.file: PathBuf
 FoundKept.line: usize
+FoundKept.nowhere: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
 FoundKept.rule: String
 FoundKept.said: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
+FoundKept.uses: Option<PathBuf> #[serde(default,skip_serializing_if="Option::is_none")]
 Head.at: i64
 Head.v: u32
 Head.workflow: WorkflowKept

@@ -856,6 +856,7 @@ pub(super) fn does(step: &Step, t: &Strings) -> String {
         Act::Command(command) => command.clone(),
         Act::Check(Check::Secrets) => t.wf_check_secrets.to_owned(),
         Act::Check(Check::Security) => t.wf_check_security.to_owned(),
+        Act::Check(Check::Architecture) => t.wf_check_architecture.to_owned(),
         Act::Extension(command) => match checks::named(command) {
             Some((extension, command)) => fill(t.wf_x_does, &[&extension, &command]),
             None => command.clone(),
@@ -1333,8 +1334,16 @@ fn places(
         .show(ui, |ui| {
             for place in found {
                 let title = match &place.why {
-                    Why::Rule(rule) => texts(t, rule).0,
-                    Why::Said(what) => what,
+                    Why::Rule(rule) => texts(t, rule).0.to_owned(),
+                    Why::Said(what) => what.clone(),
+                    Why::Uses(to, why) => {
+                        let said = fill(t.ar_uses, &[&place.file.display(), &to.display()]);
+                        match why.is_empty() {
+                            true => said,
+                            false => format!("{said} — {why}"),
+                        }
+                    }
+                    Why::Nowhere(place) => fill(t.ar_rules_nowhere, &[place]),
                 };
                 ui.add(Label::new(RichText::new(title).size(12.5)).wrap());
                 // What is said of the project as a whole leads nowhere.

@@ -77,6 +77,7 @@ pub mod publishing;
 pub mod radar;
 pub mod release;
 pub mod repo_weight;
+pub mod rules;
 pub mod signing;
 pub mod speeds;
 pub mod symbols;

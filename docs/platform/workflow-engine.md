@@ -44,7 +44,7 @@ Ici, `tests` et `notes` n'attendent que `secrets` : elles avancent en même temp
 | `name` | le nom montré ; l'`id` sans lui |
 | `run` | une commande, lancée à la racine du projet |
 | `task` | une tâche du projet, par le nom que montre *Lancer une tâche…* |
-| `check` | un contrôle de VYRON : `secrets`, ou `security` (les secrets et les problèmes graves). Rien n'est lancé, les fichiers de tests sont laissés de côté |
+| `check` | un contrôle de VYRON : `secrets`, `security` (les secrets et les problèmes graves) ou `architecture` (les [règles que le projet donne à son architecture](../guides/fr/understand-a-project.md)). Rien n'est lancé, les fichiers de tests sont laissés de côté |
 | `extension` | une commande d'une de vos extensions, `nora.todos/check` : elle regarde les fichiers de `files`, un par un, et chaque remarque fait échouer l'étape, sauf celles qu'elle donne comme simples informations (API 1.9), qui sont seulement dites. [Le guide](../guides/fr/extension-checks.md) |
 | `needs` | les étapes à finir avant. Sans lui, l'étape juste au-dessus ; avec `[]`, aucune |
 | `when` | `passed` : si rien n'a échoué, c'est la règle sans lui. `failed` : si une étape qu'elle attend, de près ou de loin, n'a pas réussi. `always` : dans tous les cas |

@@ -17,6 +17,7 @@ use vyron_core::Strings;
 use vyron_filesystem::Away;
 use vyron_security::veil::Known;
 pub use vyron_understand::brief::Fact;
+use vyron_understand::rules as architecture;
 
 /// The files of rules, in the order they are read.
 pub const RULE_FILES: &[&str] = &[
@@ -109,6 +110,15 @@ pub fn rules(root: &Path) -> Option<Rules> {
         }
         text.push_str(&format!("## {path}\n{}\n\n", &content[..end]));
         files.push(path);
+    }
+    // Those of its architecture too: checked here, better kept from the start.
+    if let Ok(Some(rules)) = architecture::Rules::load(root)
+        && !rules.all.is_empty()
+    {
+        let told = rules.told();
+        let told = known.hide(&told, 0..told.len());
+        text.push_str(&format!("## {}\n{told}\n", architecture::FILE));
+        files.push(architecture::FILE.to_owned());
     }
     (!files.is_empty()).then(|| Rules {
         files,
@@ -342,6 +352,29 @@ mod tests {
         .iter()
         .map(|s| (*s).to_owned())
         .collect()
+    }
+
+    /// Those of the architecture are told too; a file of them that cannot be
+    /// read says nothing, and keeps nothing from the others.
+    #[test]
+    fn the_rules_of_the_architecture_are_told() {
+        let root = std::env::temp_dir().join(format!("vyron-arch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".vyron")).unwrap();
+        let file = root.join(architecture::FILE);
+        let text = "format = 1\n[[rule]]\nfrom = [\"ui\"]\nnever = [\"base\"]\nwhy = \"No.\"\n";
+        std::fs::write(&file, text).unwrap();
+        let told = rules(&root).unwrap();
+        assert_eq!(told.files, [architecture::FILE]);
+        assert!(
+            told.text.contains("- ui never uses base: No."),
+            "{}",
+            told.text
+        );
+        std::fs::write(root.join("AGENTS.md"), "Be short.\n").unwrap();
+        std::fs::write(&file, "format = 1\n[[rules]]\n").unwrap();
+        assert_eq!(rules(&root).unwrap().files, ["AGENTS.md"]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

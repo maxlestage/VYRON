@@ -248,3 +248,69 @@ fn a_type_is_found_among_many() {
     stage.assert_shows(&["Line11"]);
     stage.assert_hides(&["Line7", "… and 4 more"]);
 }
+
+const RULES: &str = "format = 1\n\n[[rule]]\nfrom = [\"cart\"]\nnever = [\"clients\"]\n\
+                     why = \"The cart knows nobody.\"\n\n[[rule]]\nfrom = [\"gone\"]\nonly = [\"cart\"]\n";
+
+fn writes(folder: &Folder, text: &str) {
+    std::fs::create_dir_all(folder.0.join(".vyron")).unwrap();
+    std::fs::write(folder.0.join(rules::FILE), text).unwrap();
+}
+
+/// The rules of the project are its own: what breaks them is told with why,
+/// and leads to the line.
+#[test]
+fn the_rules_of_the_project_say_what_breaks_them() {
+    let folder = Folder::with(&SHOP);
+    writes(&folder, RULES);
+    let mut stage = open(Fake::on(&folder.0));
+    let native = |path: &str| path.replace('/', std::path::MAIN_SEPARATOR_STR);
+    let link = format!(
+        "{} needs {}",
+        native("cart/total.py"),
+        native("clients/address.py")
+    );
+    stage.assert_shows(&[
+        "The rules of the project (2)",
+        "cart never uses clients",
+        "The cart knows nobody.",
+        "Broken 3 times",
+        &link,
+        "No file is in gone: a folder that was renamed",
+    ]);
+    stage.assert_hides(&["Each of them is kept."]);
+    stage.click(&link);
+    let place = stage.host().places.last().unwrap().clone();
+    assert_eq!(place, (folder.0.join("cart/total.py"), 1, 0));
+}
+
+/// A slip of the pen in the file is said where it is.
+#[test]
+fn a_fault_in_the_rules_is_told_with_its_line() {
+    let folder = Folder::with(&SHOP);
+    writes(&folder, "format = 1\n[[rule]]\nfrom = [\"cart\"]\n");
+    let stage = open(Fake::on(&folder.0));
+    stage.assert_shows(&[".vyron/architecture.toml cannot be read, line 2"]);
+}
+
+/// The first rules only explain: they are written on a click, and read.
+#[test]
+fn the_first_rules_are_written_on_a_click() {
+    let folder = Folder::with(&SHOP);
+    let mut stage = open(Fake::on(&folder.0));
+    stage.assert_shows(&["This project has no rules of architecture"]);
+    stage.click("Write rules");
+    stage.draw();
+    let text = std::fs::read_to_string(folder.0.join(rules::FILE)).unwrap();
+    assert_eq!(Rules::read(&text), Ok(Rules::default()));
+    // What it shows is a rule, once its marks are taken away.
+    let shown: String = text
+        .lines()
+        .map(|line| line.strip_prefix("# ").unwrap_or(line))
+        .filter(|line| line.contains(" = ") && !line.contains("check") || *line == "[[rule]]")
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let (rules, format) = shown.rsplit_once("format").unwrap();
+    let rules = Rules::read(&format!("format{format}{rules}")).unwrap();
+    assert_eq!(rules.all.len(), 2);
+}

@@ -156,7 +156,7 @@ Un événement porte un identifiant unique, la version de son schéma, sa date, 
 | Recherche sémantique multilingue | En partie | Recherche par le sens (`vyron-agent`), sur les 4 000 premiers extraits d'un projet ; les langues dépendent du modèle choisi |
 | Analyse de l'historique Git | Fait | `vyron-understand`, `vyron-security`, Code Timeline (`vyron-tools`) |
 | Mémoire persistante par projet | Fait | Notes, décisions et tâches, avec leur histoire, partagées par Git ou par le serveur ; les conversations avec l'IA restent sur l'ordinateur |
-| Détection des problèmes architecturaux | Fait | Imports en cercle, fichiers qui font plusieurs choses, liens à couper entre les parties ; pas de règles propres au projet |
+| Détection des problèmes architecturaux | Fait | Imports en cercle, fichiers qui font plusieurs choses, liens à couper entre les parties, et les règles que le projet se donne |
 | Analyse des changements avant validation | Fait | « Comprendre ce changement » : `vyron-understand` |
 | Régressions potentielles | Fait | Ce qu'un changement peut casser, les tests des fichiers touchés, avant et après |
 | Suggestions de refactorisation | Fait | À la demande sur une sélection, et une architecture plus simple proposée pour tout le projet |

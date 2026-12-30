@@ -258,6 +258,31 @@ fn what_the_person_stopped_goes_on_too() {
     assert_eq!(folder.book().all().len(), 1);
 }
 
+/// What breaks a rule of the architecture comes back as it was told, its
+/// file and its reason apart: the window says it in the language of today.
+#[test]
+fn a_broken_rule_comes_back_as_it_was() {
+    let folder = Folder::new("rules");
+    let writes = |path: &str, text: &str| {
+        let path = folder.0.join("shop").join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    writes("ui/window.py", "from base.table import rows\n");
+    writes("base/table.py", "rows = []\n");
+    let rule =
+        "format = 1\n[[rule]]\nfrom = [\"ui\"]\nnever = [\"base\", \"gone\"]\nwhy = \"No.\"\n";
+    writes(".vyron/architecture.toml", rule);
+    let all = workflow(vec![Step::new("a", Act::Check(Check::Architecture))]);
+    let over = runs(&folder, &all, &AtomicBool::new(false), &mut || {});
+    assert!(matches!(over.steps[0].how, How::Found(_, 2)), "{over:?}");
+    let past = folder.book().all().remove(0);
+    assert_eq!(
+        past.steps[0].left.as_ref().map(|left| &left.how),
+        Some(&over.steps[0].how)
+    );
+}
+
 #[test]
 fn the_last_lines_are_kept_without_their_secrets() {
     let folder = Folder::new("said");

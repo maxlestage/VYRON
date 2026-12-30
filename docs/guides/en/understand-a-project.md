@@ -44,6 +44,23 @@ In the drawing, a shield marks a file where *Security Scanner* finds a problem, 
 
 The *Architecture* tab looks at the parts of the project: its crates in Rust, its folders elsewhere. It says how many are linked, which ones use each other in a circle, and what share of the files a change may touch. Below, VYRON suggests files to move or links to cut. Tick some: the numbers of the next column say what it would give. Nothing is changed; a click on a link opens the file to rework.
 
+A project may also give itself rules: which part never uses another, or uses only some. *Write rules*, in the same place, makes `.vyron/architecture.toml`, which goes with the code:
+
+```toml
+format = 1
+
+[[rule]]
+from = ["src/ui"]
+never = ["src/database"]
+why = "The window asks the services."
+
+[[rule]]
+from = ["src/core"]
+only = ["src/text"]
+```
+
+A place is a folder or a file, from the root of the project; `*` stands for anything inside a name (`crates/*/src`). `only` always lets a part use itself. The tests may use everything. The tab shows each link that breaks a rule, with why there is one, and a click leads to the line. It also warns when a rule names a folder that is not there: renamed, or misspelt, it protects nothing. The AI is given these rules before it writes, and the step `check = "architecture"` of a [workflow](../../platform/workflow-engine.md) stops when one is broken.
+
 Further down, two lists:
 - *Files that do several things at once*: in each one, groups of functions never use each other. Each group has at least 100 lines and could have a file of its own.
 - *Data that go from one part to another*: for each type, the part that defines it, those that give it and those that use it. A click shows where. Write the name of a type or of a part to find it.

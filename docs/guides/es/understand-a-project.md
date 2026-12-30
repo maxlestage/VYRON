@@ -44,6 +44,23 @@ En el dibujo, un escudo marca un archivo donde *Security Scanner* encuentra un p
 
 La pestaña *Arquitectura* mira las partes del proyecto: sus crates en Rust, sus carpetas en lo demás. Dice cuántas están enlazadas, cuáles se usan en círculo y qué parte de los archivos puede tocar un cambio. Debajo, VYRON propone archivos que mover o enlaces que cortar. Marca algunos: los números de la columna de al lado dicen qué daría. Nada se modifica; un clic en un enlace abre el archivo que rehacer.
 
+Un proyecto también puede darse sus propias reglas: qué parte nunca usa otra, o solo usa algunas. *Escribir reglas*, en el mismo sitio, crea `.vyron/architecture.toml`, que va con el código:
+
+```toml
+format = 1
+
+[[rule]]
+from = ["src/ui"]
+never = ["src/database"]
+why = "La ventana pregunta a los servicios."
+
+[[rule]]
+from = ["src/core"]
+only = ["src/text"]
+```
+
+Un lugar es una carpeta o un archivo, desde la raíz del proyecto; `*` vale cualquier cosa dentro de un nombre (`crates/*/src`). `only` siempre deja que una parte se use a sí misma. Los tests pueden usarlo todo. La pestaña muestra cada enlace que incumple una regla, con su motivo, y un clic lleva a la línea. También avisa cuando una regla nombra una carpeta que no existe: renombrada, o mal escrita, no protege nada. La IA recibe estas reglas antes de escribir, y el paso `check = "architecture"` de un [flujo](../../platform/workflow-engine.md) se detiene si se incumple una.
+
 Más abajo, dos listas:
 - *Archivos que hacen varias cosas a la vez*: en cada uno, hay grupos de funciones que nunca se usan entre sí. Cada grupo tiene al menos 100 líneas y podría tener su propio archivo.
 - *Datos que pasan de una parte a otra*: para cada tipo, la parte que lo define, las que lo dan y las que lo usan. Un clic muestra dónde. Escribe el nombre de un tipo o de una parte para encontrarlo.

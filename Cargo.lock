@@ -6639,6 +6639,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sysinfo",
+ "toml",
  "vyron-core",
  "vyron-deps",
  "vyron-filesystem",
@@ -6703,6 +6704,7 @@ dependencies = [
  "vyron-platform-core",
  "vyron-sandbox",
  "vyron-security",
+ "vyron-understand",
 ]
 
 [[package]]

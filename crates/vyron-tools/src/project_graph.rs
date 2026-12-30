@@ -409,6 +409,12 @@ impl GraphState {
             self.lay_out();
         }
         self.parts.poll(self.files.as_ref(), host);
+        if std::mem::take(&mut self.parts.written) {
+            self.open = false;
+            if let Some(root) = &self.root {
+                host.open_path(root.join(vyron_understand::rules::FILE));
+            }
+        }
         self.around.poll(host);
         if let Some(asked) = &mut self.question.last {
             asked.job.poll();

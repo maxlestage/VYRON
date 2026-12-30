@@ -270,17 +270,20 @@ pub enum Check {
     Secrets,
     /// That, and no grave security problem.
     Security,
+    /// The project keeps the rules it gives its own architecture.
+    Architecture,
 }
 
 impl Check {
     /// All of them.
-    pub const ALL: [Check; 2] = [Check::Secrets, Check::Security];
+    pub const ALL: [Check; 3] = [Check::Secrets, Check::Security, Check::Architecture];
 
     /// Its name in the file.
     pub fn word(self) -> &'static str {
         match self {
             Check::Secrets => "secrets",
             Check::Security => "security",
+            Check::Architecture => "architecture",
         }
     }
 }

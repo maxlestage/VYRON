@@ -19,6 +19,8 @@ use vyron_filesystem::Exclude;
 use vyron_platform_core::TaskId;
 use vyron_sandbox::Lack;
 use vyron_security::security::{self, Severity};
+use vyron_understand::graph;
+use vyron_understand::rules::{self, Rules};
 
 /// The most places a check names: past that, its window says the rest.
 const MOST_FOUND: usize = 50;
@@ -224,6 +226,10 @@ pub enum Why {
     Rule(&'static str),
     /// What an extension said.
     Said(String),
+    /// The file uses this one, against a rule of the project: why it is one.
+    Uses(PathBuf, String),
+    /// A rule names this place, where no file is.
+    Nowhere(String),
 }
 
 /// What is left of a step.
@@ -899,8 +905,44 @@ fn how(ended: &Ended, limit: Option<Duration>) -> How {
     }
 }
 
+/// Whether the project keeps the rules of its architecture.
+fn keeps(with: &With, stop: &AtomicBool) -> How {
+    let rules = match Rules::load(with.root) {
+        Ok(Some(rules)) => rules,
+        Ok(None) => return How::Unable(Unable::Nothing(rules::FILE.to_owned())),
+        Err(_) => return How::Unable(Unable::Unread(rules::FILE.into())),
+    };
+    let judged = rules.check(with.root, &graph::build(with.root, with.exclude, stop));
+    if stop.load(Ordering::Relaxed) {
+        return How::Stopped;
+    }
+    let mut found: Vec<Found> = Vec::new();
+    for broken in judged.broken.iter().take(MOST_FOUND) {
+        found.push(Found {
+            file: broken.from.clone(),
+            line: broken.line.unwrap_or(1),
+            why: Why::Uses(broken.to.clone(), rules.all[broken.rule].why.clone()),
+        });
+    }
+    // A rule about a folder that is gone keeps nothing any more.
+    found.extend(judged.nowhere.iter().map(|(_, place)| Found {
+        file: rules::FILE.into(),
+        line: 1,
+        why: Why::Nowhere(place.clone()),
+    }));
+    let all = judged.broken.len() + judged.nowhere.len();
+    found.truncate(MOST_FOUND);
+    match all {
+        0 => How::Passed,
+        _ => How::Found(found, all),
+    }
+}
+
 /// Looks at the files. The tests are left aside: their secrets are made up.
 fn look(check: Check, with: &With, stop: &AtomicBool) -> How {
+    if check == Check::Architecture {
+        return keeps(with, stop);
+    }
     let report = security::scan(with.root, with.exclude, stop);
     // Before what it found: stopped half-way, it did not look at everything.
     if stop.load(Ordering::Relaxed) {
@@ -912,6 +954,7 @@ fn look(check: Check, with: &With, stop: &AtomicBool) -> How {
             && match check {
                 Check::Secrets => secret,
                 Check::Security => secret || f.rule.severity == Severity::High,
+                Check::Architecture => false,
             }
     };
     let found: Vec<Found> = report

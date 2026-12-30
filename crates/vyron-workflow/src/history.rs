@@ -190,6 +190,12 @@ struct FoundKept {
     /// … what an extension said, its secrets masked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     said: Option<String>,
+    /// … the file used against a rule of the project, with why in `said`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    uses: Option<PathBuf>,
+    /// … the place a rule of the project names, where no file is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    nowhere: Option<String>,
 }
 
 impl From<&Workflow> for WorkflowKept {
@@ -290,16 +296,24 @@ impl WorkflowKept {
 impl From<&How> for HowKept {
     fn from(how: &How) -> HowKept {
         let found = |found: &Found| {
-            let (rule, said) = match &found.why {
-                Why::Rule(rule) => ((*rule).to_owned(), None),
-                Why::Said(said) => (String::new(), Some(secrets::mask_text(said))),
-            };
-            FoundKept {
+            let mut kept = FoundKept {
                 file: found.file.clone(),
                 line: found.line,
-                rule,
-                said,
+                rule: String::new(),
+                said: None,
+                uses: None,
+                nowhere: None,
+            };
+            match &found.why {
+                Why::Rule(rule) => kept.rule = (*rule).to_owned(),
+                Why::Said(said) => kept.said = Some(secrets::mask_text(said)),
+                Why::Uses(to, why) => {
+                    kept.uses = Some(to.clone());
+                    kept.said = Some(secrets::mask_text(why));
+                }
+                Why::Nowhere(place) => kept.nowhere = Some(place.clone()),
             }
+            kept
         };
         match how {
             How::Passed => HowKept::Passed,
@@ -348,9 +362,11 @@ impl HowKept {
             Some(Found {
                 file: found.file,
                 line: found.line,
-                why: match found.said {
-                    Some(said) => Why::Said(said),
-                    None => Why::Rule(security::rule(&found.rule)?.id),
+                why: match (found.uses, found.nowhere, found.said) {
+                    (Some(to), _, why) => Why::Uses(to, why.unwrap_or_default()),
+                    (None, Some(place), _) => Why::Nowhere(place),
+                    (None, None, Some(said)) => Why::Said(said),
+                    (None, None, None) => Why::Rule(security::rule(&found.rule)?.id),
                 },
             })
         };
