@@ -18,6 +18,16 @@
 - Les mots de passe sont masqués partout où une adresse s'affiche.
 - La connexion est chiffrée dès que le serveur le peut ; son état réel s'affiche à côté de l'adresse. Vers un autre ordinateur, le certificat du serveur est vérifié par défaut : `?sslrootcert=autorite.pem` le vérifie avec votre autorité, `?sslmode=require` chiffre sans le vérifier. `?sslmode=verify-full` l'exige aussi sur votre machine.
 
+## Regarder comment elle va
+
+L'onglet *État* dit ce que la base occupe, table par table. Sur un serveur, il montre aussi qui est connecté, ce que chacun lance, depuis combien de temps et qui attend qui, puis les index que rien n'utilise. Regarder ne change rien.
+
+- *Chercher ce qui est abîmé* vérifie un fichier SQLite ou les tables de MySQL et MariaDB.
+- *Nettoyer* rend la place de ce qui a été supprimé et recompte les tables.
+- *Arrêter sa requête* arrête ce que lance une autre connexion, sans la fermer. Il faut le droit de le faire sur le serveur.
+
+Nettoyer et arrêter demandent deux clics, et *Lecture seule* décochée. Un index se retire avec un SQL que vous lisez avant de le lancer.
+
 ## Comparer et auditer
 
 - **Comparer** confronte le schéma à une autre base et écrit le SQL de migration ; l'autre base n'est ouverte qu'en lecture seule.

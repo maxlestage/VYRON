@@ -59,7 +59,7 @@ Sous les domaines se trouve le cœur de la plateforme : espace de travail, évé
 | Performance Lab | Profilage (où passe le temps) et benchmarks (essais de vitesse) | Fait : Performance Observatory, avec le temps et la mémoire fonction par fonction |
 | Security Center | Audit et secrets | Fait : Security Scanner, Code Radar, Security Toolkit |
 | Dependency Center | Versions, licences et vulnérabilités de ce que le projet utilise | Dependency Guardian, avec les licences de tous les composants |
-| Database Studio | SQL et administration des bases | En partie : requêtes, cellules, schémas, audit |
+| Database Studio | SQL et administration des bases | Fait : requêtes, cellules, schémas, audit, tailles, sessions et entretien |
 | Game Studio | Outils de développement de jeux | Fait |
 | Model Studio | Modèles d'IA et données | Fait |
 | Git Center | Branches, commits, revues | Fait : fusion, branches, copies de travail, demandes de fusion |

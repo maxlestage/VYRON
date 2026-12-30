@@ -6016,6 +6016,50 @@ pub struct Strings {
     pub db_audit_all_the: &'static str,
     /// Database Studio: system prompt for the audit; {} is the engine.
     pub db_audit_ai_system: &'static str,
+    /// Database Studio, Health: the tab on the size of the database and its upkeep.
+    pub dbh_title: &'static str,
+    /// Database Studio, Health: what a cleaning would give back, {} is a size.
+    pub dbh_free: &'static str,
+    /// Database Studio, Health: looks at it again.
+    pub dbh_look: &'static str,
+    /// Database Studio, Health: looks for damage.
+    pub dbh_check: &'static str,
+    /// Database Studio, Health: cleans the database.
+    pub dbh_clean: &'static str,
+    /// Database Studio, Health: what cleaning does.
+    pub dbh_clean_hint: &'static str,
+    /// Database Studio, Health: why it cannot be clicked.
+    pub dbh_read_only: &'static str,
+    /// Database Studio, Health: the same button, to be clicked again.
+    pub dbh_sure: &'static str,
+    /// Database Studio, Health: the check found nothing.
+    pub dbh_sound: &'static str,
+    /// Database Studio, Health: the cleaning is done.
+    pub dbh_cleaned: &'static str,
+    /// Database Studio, Health: who is connected, {} is how many.
+    pub dbh_sessions: &'static str,
+    /// Database Studio, Health: the connection of this window.
+    pub dbh_own: &'static str,
+    /// Database Studio, Health: it is kept waiting by these sessions.
+    pub dbh_waits: &'static str,
+    /// Database Studio, Health: stops the query of somebody else.
+    pub dbh_stop: &'static str,
+    /// Database Studio, Health: indexes nothing used, {} is how many.
+    pub dbh_unused: &'static str,
+    /// Database Studio, Health: what to think of them.
+    pub dbh_unused_why: &'static str,
+    /// Database Studio, Health: puts the SQL that drops the index in the editor.
+    pub dbh_drop: &'static str,
+    /// Database Studio, Health: the tables by size, {} is how many.
+    pub dbh_tables: &'static str,
+    /// Database Studio, Health: a column of this list.
+    pub dbh_table: &'static str,
+    /// Database Studio, Health: a column: the rows, as the server estimates them.
+    pub dbh_rows: &'static str,
+    /// Database Studio, Health: a column: the size of the rows.
+    pub dbh_data: &'static str,
+    /// Database Studio, Health: a column: the size of the indexes.
+    pub dbh_indexes: &'static str,
     /// Database audit: kind.
     pub db_k_plain_password: &'static str,
     /// Database audit: advice.

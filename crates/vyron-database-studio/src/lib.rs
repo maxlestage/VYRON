@@ -3,6 +3,7 @@
 //! query read, the relations drawn, and the model asked to write or
 //! explain SQL (`vyron-db`).
 
+pub mod health;
 pub mod tools;
 
 #[cfg(test)]
@@ -56,6 +57,8 @@ pub enum Tab {
     Compare,
     /// The personal data and the security faults of the database.
     Audit,
+    /// Its size, who works in it, and its upkeep.
+    Health,
 }
 
 /// What the model is asked.
@@ -83,6 +86,10 @@ enum Job {
     Plan(String),
     Apply(Vec<String>),
     Audit(Vec<Table>, usize),
+    Health,
+    /// Stops the query of a session.
+    Stop(u64),
+    Upkeep(health::Work),
 }
 
 /// What the worker answers.
@@ -99,6 +106,10 @@ enum Reply {
     Plan(Result<Vec<Step>, String>),
     Applied(Result<u64, String>),
     Audited(vyron_db::audit::Audit),
+    Health(Result<vyron_db::admin::Health, String>),
+    Stopped(Result<(), String>),
+    /// What an upkeep found.
+    Kept(health::Work, Result<Vec<String>, String>),
 }
 
 /// The task that holds the connection: it reads the jobs sent, and sends
@@ -207,6 +218,8 @@ pub struct DatabaseStudioState {
     pub compare: tools::CompareState,
     /// The Audit tab.
     pub audit: tools::AuditState,
+    /// The Health tab.
+    pub health: health::HealthState,
     worker: Option<Worker>,
     /// The SQL the model wrote has dots in place of a secret.
     hidden: bool,
@@ -252,6 +265,7 @@ impl Default for DatabaseStudioState {
             busy: 0,
             compare: Default::default(),
             audit: Default::default(),
+            health: Default::default(),
             security: None,
             worker: None,
             hidden: false,
@@ -636,6 +650,15 @@ impl DatabaseStudioState {
                         }
                         Reply::Audited(audit)
                     }
+                    Job::Health => Reply::Health(conn.health()),
+                    Job::Stop(session) => Reply::Stopped(conn.stop_query(session)),
+                    Job::Upkeep(work) => Reply::Kept(
+                        work,
+                        match work {
+                            health::Work::Check => conn.check(),
+                            health::Work::Clean => conn.clean(),
+                        },
+                    ),
                 };
                 tell(reply);
             }
@@ -655,6 +678,7 @@ impl DatabaseStudioState {
         state.error = None;
         state.confirm = None;
         state.security = None;
+        state.health = Default::default();
         state.audit = tools::AuditState {
             sample: state.audit.sample,
             ..Default::default()
@@ -679,6 +703,7 @@ impl DatabaseStudioState {
             self.worker = None;
             self.busy = 0;
             self.audit.running = false;
+            self.health.running = false;
             self.error = Some(fill(t.task_lost, &[&t.db_title]));
         }
         for reply in replies {
@@ -777,6 +802,33 @@ impl DatabaseStudioState {
                 Reply::Audited(audit) => {
                     state.audit.running = false;
                     state.audit.result = Some(audit);
+                }
+                Reply::Health(seen) => {
+                    state.health.running = false;
+                    match seen {
+                        Ok(seen) => state.health.seen = Some(seen),
+                        Err(e) => {
+                            // Not asked again for ever.
+                            state.health.seen.get_or_insert_default();
+                            state.error = Some(e);
+                        }
+                    }
+                }
+                Reply::Stopped(done) => {
+                    if let Err(e) = done {
+                        state.error = Some(e);
+                    }
+                    state.send(Job::Health);
+                }
+                Reply::Kept(work, done) => {
+                    match done {
+                        Ok(wrong) => state.health.told = Some((work, wrong)),
+                        Err(e) => state.error = Some(e),
+                    }
+                    if work == health::Work::Clean {
+                        state.tell_file(app, true);
+                    }
+                    state.send(Job::Health);
                 }
             }
         }
@@ -901,6 +953,31 @@ impl DatabaseStudioState {
         self.audit.running = true;
         let sample = self.audit.sample;
         self.send(Job::Audit(tables, sample));
+    }
+
+    /// Does what the Health tab asked.
+    fn keep_up(&mut self, ask: health::Ask) {
+        let job = match ask {
+            health::Ask::Look => Job::Health,
+            health::Ask::Work(work) => {
+                self.health.told = None;
+                Job::Upkeep(work)
+            }
+            health::Ask::Stop(session) => Job::Stop(session),
+            health::Ask::Sql(sql) => {
+                self.sql = sql;
+                self.tab = Tab::Sql;
+                return;
+            }
+            health::Ask::Pick(table) => {
+                self.tab = Tab::Data;
+                self.pick(&table);
+                return;
+            }
+        };
+        self.error = None;
+        self.health.running = true;
+        self.send(job);
     }
 
     /// Asks the model to write, explain or speed up SQL.
@@ -1042,6 +1119,7 @@ pub fn window(
                         Tab::Relations => relations_tab(ui, state, t, colors, &mut asked),
                         Tab::Compare => tools::compare_tab(ui, state, t, colors, &mut asked.tools),
                         Tab::Audit => tools::audit_tab(ui, state, t, colors, &mut asked.tools),
+                        Tab::Health => asked.health = health::tab(ui, state, t, colors),
                     }
                 });
             });
@@ -1086,6 +1164,9 @@ pub fn window(
     if let Some(purpose) = asked.ai {
         state.ask_ai(purpose, app);
     }
+    if let Some(ask) = asked.health {
+        state.keep_up(ask);
+    }
     tools::act(state, app, ctx, asked.tools, t);
     if let Some(text) = asked.copy {
         ctx.copy_text(text);
@@ -1115,6 +1196,7 @@ struct Asked {
     ai: Option<Purpose>,
     copy: Option<String>,
     tools: tools::Asked,
+    health: Option<health::Ask>,
     /// How the window draws Markdown.
     markdown: Option<MarkdownView>,
 }
@@ -1274,6 +1356,7 @@ fn tabs(ui: &mut Ui, state: &mut DatabaseStudioState, t: &Strings, colors: &Pale
             (Tab::Relations, t.db_relations),
             (Tab::Compare, t.db_compare),
             (Tab::Audit, t.db_audit),
+            (Tab::Health, t.dbh_title),
         ] {
             if ui.selectable_label(state.tab == tab, label).clicked() {
                 state.tab = tab;

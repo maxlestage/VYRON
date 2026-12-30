@@ -380,6 +380,73 @@ fn exercise(url: &str) {
 }
 
 /// How safe the connection is, whatever the address asks.
+/// What the server is like from the inside, with somebody else at work on it:
+/// their query is seen, then stopped, and their session stays.
+fn administration(url: &str) {
+    let source = Source::parse(url).expect("an address");
+    let mysql = source.engine() == Engine::Mysql;
+    let mut c = Conn::open(&source, false).expect("the server answers");
+    must(&mut c, "DROP TABLE IF EXISTS vy_rooms");
+    must(
+        &mut c,
+        "CREATE TABLE vy_rooms (id INTEGER PRIMARY KEY, name VARCHAR(80));
+         CREATE INDEX vy_rooms_name ON vy_rooms (name);
+         INSERT INTO vy_rooms VALUES (1, 'first'), (2, 'second')",
+    );
+    assert_eq!(c.clean(), Ok(Vec::new()));
+    assert_eq!(c.check(), Ok(Vec::new()));
+
+    let mut other = Conn::open(&source, false).expect("a second one");
+    let work = std::thread::spawn(move || {
+        let sleeps = if mysql {
+            "SELECT SLEEP(60)"
+        } else {
+            "SELECT pg_sleep(60)"
+        };
+        let (rows, error) = other.run(sleeps, 1);
+        // The session is still there: only its query was stopped. MySQL
+        // gives 1 back rather than an error for this very query.
+        let stopped = error.is_some() || rows[0].rows[0][0].shown() == "1";
+        (stopped, other.run("SELECT 1", 1).1)
+    });
+    // Read only, one looks all the same.
+    let mut looks = Conn::open(&source, true).expect("a third one");
+    let start = std::time::Instant::now();
+    let (health, at_work) = loop {
+        let health = looks.health().expect("what it is like");
+        let is_it =
+            |s: &&vyron_db::admin::Session| s.busy && s.sql.to_lowercase().contains("sleep(60)");
+        if let Some(found) = health.sessions.iter().find(is_it).cloned() {
+            break (health, found);
+        }
+        assert!(start.elapsed().as_secs() < 20, "{health:?}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    assert!(!at_work.own && !at_work.user.is_empty(), "{at_work:?}");
+    assert_eq!(health.sessions.iter().filter(|s| s.own).count(), 1);
+    assert!(!health.version.is_empty() && health.size.is_some_and(|size| size > 0));
+    let rooms = health.tables.iter().find(|t| t.table == "vy_rooms");
+    let rooms = rooms.expect("the size of the table");
+    assert!(rooms.data > 0 && rooms.rows == Some(2), "{rooms:?}");
+    if !mysql {
+        let unused: Vec<&str> = health.unused.iter().map(|u| u.index.as_str()).collect();
+        assert!(unused.contains(&"vy_rooms_name"), "{unused:?}");
+        assert!(!unused.contains(&"vy_rooms_pkey"), "{unused:?}");
+    }
+    c.stop_query(at_work.id).expect("it is stopped");
+    assert_eq!(work.join().unwrap(), (true, None));
+    assert!(
+        start.elapsed().as_secs() < 50,
+        "it was stopped, not waited for"
+    );
+    for unused in &health.unused {
+        if unused.table == "vy_rooms" {
+            must(&mut c, &unused.drop_sql(source.engine()));
+        }
+    }
+    must(&mut c, "DROP TABLE vy_rooms");
+}
+
 fn encryption(url: &str, source: &Source) {
     let open = |more: &str| {
         let source = Source::parse(&with(url, more)).expect("an address");
@@ -422,6 +489,7 @@ fn encryption(url: &str, source: &Source) {
 fn postgresql_for_real() {
     if let Some(url) = server("VYRON_TEST_POSTGRES") {
         exercise(&url);
+        administration(&url);
     }
 }
 
@@ -429,6 +497,7 @@ fn postgresql_for_real() {
 fn mysql_for_real() {
     if let Some(url) = server("VYRON_TEST_MYSQL") {
         exercise(&url);
+        administration(&url);
     }
 }
 
@@ -436,5 +505,6 @@ fn mysql_for_real() {
 fn mariadb_for_real() {
     if let Some(url) = server("VYRON_TEST_MARIADB") {
         exercise(&url);
+        administration(&url);
     }
 }

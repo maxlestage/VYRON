@@ -4,6 +4,7 @@
 //! and the statements that would change or lose data told apart before
 //! they run.
 
+pub mod admin;
 pub mod audit;
 pub mod diff;
 pub mod tls;
