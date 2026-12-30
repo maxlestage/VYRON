@@ -119,6 +119,31 @@ fn copy_of(root: &Path, name: &str) -> String {
 
 /// A command the person let run shows a private file to the model as
 /// `read_file` does: the window is told, and is not when it was refused.
+/// A command that fails may miss the version the project asks for: it is told
+/// once, and only read.
+#[test]
+fn the_version_the_project_asks_for_is_told_when_a_command_fails() {
+    let root = project("version-asked");
+    let manifest = "[package]\nname = \"shop\"\nrust-version = \"99.0\"\n";
+    std::fs::write(root.join("Cargo.toml"), manifest).unwrap();
+    let commands = [
+        "cargo --version",
+        "cargo no-such-thing",
+        "cargo no-such-thing",
+    ];
+    let told = work(task("", &root, "Build it"), &commands, |_, _| {
+        Approval::Once
+    });
+    let results = told.iter().filter_map(|u| match u {
+        Update::Result(_, said) if said.starts_with("Exit code") => Some(said),
+        _ => None,
+    });
+    let told = |said: &String| said.contains("The project asks for Rust ≥ 99.0 (Cargo.toml).");
+    let told: Vec<bool> = results.map(told).collect();
+    assert_eq!(told, [false, true, false]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
 #[test]
 fn a_private_file_a_command_reads_is_told() {
     const READ: &str = if cfg!(windows) {

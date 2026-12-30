@@ -262,6 +262,8 @@ pub struct Workspace {
     /// The first run of each command of the tests, to compare the others
     /// with.
     tested: BTreeMap<String, vyron_understand::test_radar::Run>,
+    /// The languages whose version, as the project asks for it, was told.
+    versions_told: Vec<toolchain::Kit>,
     /// What is said of the work once it ends.
     seen: Witness,
     /// What was shown of the changes, for an agent that reviews them.
@@ -317,6 +319,7 @@ impl Workspace {
             // the start.
             known: crate::private_values(root).into(),
             tested: BTreeMap::new(),
+            versions_told: Vec::new(),
             seen: Witness::default(),
             reviewed: Default::default(),
             alerts: Default::default(),
@@ -610,6 +613,27 @@ impl Workspace {
                 .or_insert_with(|| run.clone());
         }
         Ok((run, text))
+    }
+
+    /// The version of a language that the project asks for, told once when a
+    /// command of this language failed: it may be why. It is only read: to
+    /// look for the one that is here would run a program that nobody agreed
+    /// to.
+    pub(crate) fn version_asked(&mut self, command: &str) -> Option<String> {
+        let kit = toolchain::Kit::of_command(command)?;
+        if self.versions_told.contains(&kit) {
+            return None;
+        }
+        let needs = toolchain::needs(&self.root, &self.root, kit);
+        let need = needs.first()?;
+        self.versions_told.push(kit);
+        Some(format!(
+            "\n\nThe project asks for {} {} ({}). If the failure comes from another version here, \
+             tell the person: do not change what the project asks for.",
+            kit.name(),
+            need.shown(),
+            need.file.display()
+        ))
     }
 
     /// Runs the tests once, for VYRON to compare: no model is told of them,

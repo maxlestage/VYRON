@@ -1317,7 +1317,10 @@ fn act(
                 true => ws.measure(&command, online, &always.permit, COMMAND_LIMIT, cancel),
                 false => ws.run(&command, online, &always.permit, COMMAND_LIMIT, cancel),
             };
-            let around = around(turn, ran.is_ok());
+            let mut around = around(turn, ran.is_ok());
+            if ran.is_err() {
+                around.extend(ws.version_asked(&command));
+            }
             by_command(ws, send);
             let (Ok(out) | Err(out)) = &ran;
             tell_shown(ws, &command, out, &told, send);
@@ -1341,7 +1344,10 @@ fn act(
             let told = tell_named(ws, &command, send);
             let ran = ws.run_tests(&command, online, &always.permit, cancel);
             let passed = ran.as_ref().is_ok_and(|(run, _)| proof::passed(run));
-            let around = around(turn, passed);
+            let mut around = around(turn, passed);
+            if !passed {
+                around.extend(ws.version_asked(&command));
+            }
             by_command(ws, send);
             ws.copies().after_command();
             let (run, mut text) = ran?;
