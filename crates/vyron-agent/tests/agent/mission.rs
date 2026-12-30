@@ -157,6 +157,33 @@ fn one_that_goes_round_is_told() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// `...` is no answer: all it found would be lost. It is asked for words
+/// once, and what it says then is taken, whatever it is.
+#[test]
+fn an_end_without_words_is_asked_again_once() {
+    let end = |summary: &str| act(json!({"tool": "finish", "summary": summary}));
+    for (replies, steps, wanted, asked) in [
+        (vec![read(), end("..."), END], 9, "Done.", 3),
+        (vec![end("…"), end(" ")], 9, "", 2),
+        // Nothing is left to ask with.
+        (vec![end("...")], 1, "", 1),
+    ] {
+        let root = project("no-words");
+        let (endpoint, server) = model(replies);
+        let mut task = task(&endpoint, &root, "Work");
+        task.budget = Budget::steps(steps);
+        let (_answer, answers) = mpsc::channel();
+        let mut told = Vec::new();
+        run(task, &AtomicBool::new(false), &answers, |u| told.push(u));
+        let heard = server.join().unwrap();
+        assert_eq!(heard.len(), asked);
+        assert_eq!(outcome(&told), &Outcome::Done(wanted.into()));
+        let again = heard[asked - 1].contains("Your summary says nothing");
+        assert_eq!(again, asked > 1);
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
 /// Before its last reply, a model is told that it is the last: what it found
 /// would be lost with one more tool.
 #[test]

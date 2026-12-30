@@ -75,7 +75,11 @@ const OLD_RESULT: usize = 600;
 const RECENT: usize = 6;
 
 /// What the model is told when its reply has no action.
-const NUDGE: &str = "Your reply had no action block, so nothing was done. You act only by writing the block as text in your reply, for instance:\n```json\n{\"tool\":\"read_file\",\"path\":\"src/main.rs\"}\n```\nEvery tool is available. Write the next action now, or {\"tool\":\"finish\",\"summary\":\"...\"} if the work is done.";
+const NUDGE: &str = "Your reply had no action block, so nothing was done. You act only by writing the block as text in your reply, for instance:\n```json\n{\"tool\":\"read_file\",\"path\":\"src/main.rs\"}\n```\nEvery tool is available. Write the next action now, or {\"tool\":\"finish\",\"summary\":\"What was done, in a few lines.\"} if the work is done.";
+
+/// Said once to a model that finishes with no words: `...`, copied from an
+/// example, in the place of all it found.
+const NO_WORDS: &str = "Your summary says nothing, and it is all the person will read. Write finish again, with a summary in full sentences: what you found or did, the files by their path, and what is left.";
 
 /// The most steps of a task, by how much the model thinks.
 pub fn steps_for(level: Level) -> usize {
@@ -944,6 +948,7 @@ fn one(
         cancel,
     } = desk;
     let mut idle = 0;
+    let mut asked_for_words = false;
     let mut last: Option<Call> = None;
     // What was read since a file may have changed.
     let mut read: Vec<Call> = Vec::new();
@@ -1006,11 +1011,14 @@ fn one(
         };
         idle = 0;
         if call.tool == "finish" {
-            let summary = call
-                .text("summary")
-                .map(str::to_owned)
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or(said);
+            let speaks = |text: &String| text.chars().any(char::is_alphanumeric);
+            let summary = call.text("summary").map(str::to_owned);
+            let summary = summary.filter(speaks).unwrap_or(said);
+            if !speaks(&summary) && !asked_for_words && always.meter.steps_left() > 0 {
+                asked_for_words = true;
+                history.push(Message::new(Role::User, NO_WORDS));
+                continue;
+            }
             return (Outcome::Done(summary), call.flag("again"));
         }
         let known = read.contains(&call);
