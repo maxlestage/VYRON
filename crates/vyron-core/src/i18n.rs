@@ -6060,6 +6060,10 @@ pub struct Strings {
     pub dbh_data: &'static str,
     /// Database Studio, Health: a column: the size of the indexes.
     pub dbh_indexes: &'static str,
+    /// Database Studio, Health: a very large file.
+    pub dbh_large: &'static str,
+    /// Database Studio, Health: measures its tables all the same.
+    pub dbh_measure: &'static str,
     /// Database audit: kind.
     pub db_k_plain_password: &'static str,
     /// Database audit: advice.

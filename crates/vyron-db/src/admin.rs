@@ -7,6 +7,10 @@ use crate::{Conn, Engine, Value, ident};
 /// The most tables, sessions or indexes read.
 const MOST: usize = 500;
 
+/// The largest file whose tables are measured without being asked: all of it
+/// is read for that.
+const LARGE: u64 = 1024 * 1024 * 1024;
+
 /// What a database is like now.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Health {
@@ -18,6 +22,8 @@ pub struct Health {
     pub free: Option<u64>,
     /// Its tables, the largest first.
     pub tables: Vec<Size>,
+    /// They were not measured: the file is large, and nobody asked.
+    pub unmeasured: bool,
     /// Those who are connected to it, the busiest first. None for a file.
     pub sessions: Vec<Session>,
     /// The indexes nothing used since the server counts.
@@ -171,16 +177,17 @@ impl Conn {
     }
 
     /// What the database is like now. What the account may not see is left
-    /// out.
-    pub fn health(&mut self) -> Result<Health, String> {
+    /// out, and so are the tables of a very large file unless all of it is to
+    /// be read (`whole`).
+    pub fn health(&mut self, whole: bool) -> Result<Health, String> {
         match self.engine() {
-            Engine::Sqlite => self.health_of_file(),
+            Engine::Sqlite => self.health_of_file(whole),
             Engine::Postgres => self.health_of_postgres(),
             Engine::Mysql => self.health_of_mysql(),
         }
     }
 
-    fn health_of_file(&mut self) -> Result<Health, String> {
+    fn health_of_file(&mut self, whole: bool) -> Result<Health, String> {
         let mut pragma = |name: &str| {
             let row = self.value(&format!("PRAGMA {name}"))?;
             number(&row, 0)
@@ -189,11 +196,16 @@ impl Conn {
         let size = pragma("page_count").map(|count| count * page);
         let free = pragma("freelist_count").map(|count| count * page);
         let version = self.value("SELECT sqlite_version()");
-        let sizes = self.cells(LITE_SIZES)?;
+        let unmeasured = !whole && size.is_some_and(|size| size > LARGE);
+        let sizes = match unmeasured {
+            true => Vec::new(),
+            false => self.cells(LITE_SIZES)?,
+        };
         Ok(Health {
             version: version.map(|row| text(&row, 0)).unwrap_or_default(),
             size,
             free,
+            unmeasured,
             tables: (sizes.iter())
                 .map(|row| Size {
                     table: text(row, 0),
@@ -217,6 +229,7 @@ impl Conn {
             version: version.map(|row| text(&row, 0)).unwrap_or_default(),
             size: size.and_then(|row| number(&row, 0)),
             free: None,
+            unmeasured: false,
             tables: (sizes.iter())
                 .map(|row| Size {
                     table: text(row, 0),
@@ -290,6 +303,7 @@ impl Conn {
             version: text(&about, 0),
             size: Some(tables.iter().map(Size::all).sum()),
             free: sizes.iter().map(|row| number(row, 4)).sum(),
+            unmeasured: false,
             tables,
             sessions,
             unused: (unused.iter())
@@ -404,7 +418,7 @@ mod tests {
                 (WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 400)
                  SELECT x FROM c)";
         assert_eq!(conn.run(sql, 1).1, None);
-        let health = conn.health().unwrap();
+        let health = conn.health(false).unwrap();
         assert!(health.version.starts_with("3."), "{health:?}");
         let names: Vec<&str> = health.tables.iter().map(|t| t.table.as_str()).collect();
         assert_eq!(names, ["goods", "small"]);
@@ -413,17 +427,17 @@ mod tests {
         assert_eq!((health.free, health.sessions.len()), (Some(0), 0));
 
         assert_eq!(conn.run("DELETE FROM goods", 1).1, None);
-        let before = conn.health().unwrap();
+        let before = conn.health(false).unwrap();
         assert!(before.free.unwrap() > 400_000);
         assert_eq!(conn.clean(), Ok(Vec::new()));
-        let after = conn.health().unwrap();
+        let after = conn.health(false).unwrap();
         assert_eq!(after.free, Some(0));
         assert!(after.size < before.size);
         assert_eq!(conn.check(), Ok(Vec::new()));
 
         // Read only, it is looked at, and not cleaned.
         let mut conn = Conn::open(&source, true).unwrap();
-        assert_eq!(conn.health().unwrap(), after);
+        assert_eq!(conn.health(false).unwrap(), after);
         assert!(conn.clean().is_err());
         drop(conn);
         let _ = std::fs::remove_file(&file);

@@ -45,6 +45,8 @@ pub enum Work {
 pub enum Ask {
     /// To look again.
     Look,
+    /// To measure the tables of a large file.
+    Measure,
     /// An upkeep.
     Work(Work),
     /// To stop the query of this session.
@@ -154,6 +156,16 @@ pub fn tab(
                     }
                 });
             }
+        }
+        if seen.unmeasured {
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(muted(t.dbh_large.to_owned()));
+                if ui.button(t.dbh_measure).clicked() {
+                    asked = Some(Ask::Measure);
+                }
+            });
+            return;
         }
         title(ui, fill(t.dbh_tables, &[&t.count(seen.tables.len())]));
         let grid = Grid::new("vyron-db-sizes").num_columns(4).striped(true);
@@ -354,8 +366,19 @@ mod tests {
         stage.click("Stop its query");
         stage.assert_shows(&["Sure? Click again"]);
         stage.click("Write the SQL");
-        let studio = &stage.view().studio;
+        let studio = &mut stage.view().studio;
         assert_eq!(studio.tab, Tab::Sql);
         assert_eq!(studio.sql, "DROP INDEX \"goods_old\";");
+        // A very large file is read whole only when it is asked.
+        studio.tab = Tab::Health;
+        studio.health.seen = Some(Health {
+            unmeasured: true,
+            ..Health::default()
+        });
+        stage.draw();
+        stage.assert_hides(&["Tables ("]);
+        stage.click("Measure the tables");
+        settled(&mut stage);
+        stage.assert_shows(&["Tables (2)"]);
     }
 }

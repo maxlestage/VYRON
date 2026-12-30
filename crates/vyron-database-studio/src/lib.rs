@@ -86,7 +86,8 @@ enum Job {
     Plan(String),
     Apply(Vec<String>),
     Audit(Vec<Table>, usize),
-    Health,
+    /// What it is like, reading all of a large file or not.
+    Health(bool),
     /// Stops the query of a session.
     Stop(u64),
     Upkeep(health::Work),
@@ -670,7 +671,7 @@ impl DatabaseStudioState {
                         }
                         Reply::Audited(audit)
                     }
-                    Job::Health => Reply::Health(conn.health()),
+                    Job::Health(whole) => Reply::Health(conn.health(whole)),
                     Job::Stop(session) => Reply::Stopped(conn.stop_query(session)),
                     Job::Upkeep(work) => Reply::Kept(
                         work,
@@ -838,7 +839,7 @@ impl DatabaseStudioState {
                     if let Err(e) = done {
                         state.error = Some(e);
                     }
-                    state.send(Job::Health);
+                    state.send(Job::Health(false));
                 }
                 Reply::Kept(work, done) => {
                     match done {
@@ -848,7 +849,7 @@ impl DatabaseStudioState {
                     if work == health::Work::Clean {
                         state.tell_file(app, true);
                     }
-                    state.send(Job::Health);
+                    state.send(Job::Health(false));
                 }
             }
         }
@@ -978,7 +979,8 @@ impl DatabaseStudioState {
     /// Does what the Health tab asked.
     fn keep_up(&mut self, ask: health::Ask) {
         let job = match ask {
-            health::Ask::Look => Job::Health,
+            health::Ask::Look => Job::Health(false),
+            health::Ask::Measure => Job::Health(true),
             health::Ask::Work(work) => {
                 self.health.told = None;
                 Job::Upkeep(work)

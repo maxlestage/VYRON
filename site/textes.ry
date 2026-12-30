@@ -370,7 +370,7 @@ fr = typographie.francais({
   excl_titre: "Au-delà de l'éditeur."
   excl_lead: "Des fonctionnalités qui donnent à VYRON une identité propre."
   exclusives: [
-    ["graphe" "Project Graph" "Quel fichier utilise quel autre, en un graphe où l'on se promène, et pour chaque fonction son code, son histoire, ses tests, ce qui l'utilise et ce qui peut casser si vous la modifiez. Les failles, les agents au travail, les points lents et ce qui construit chaque fichier y sont à leur place."]
+    ["graphe" "Project Graph" "Quel fichier utilise quel autre, en un graphe où l'on se promène, et pour chaque fonction son code, son histoire, ses tests, ce qui l'utilise et ce qui peut casser si vous la modifiez. Les failles, les agents au travail, les points lents et ce qui construit chaque fichier y sont à leur place. Votre projet peut y écrire ses règles : quelle partie n'en utilise jamais une autre."]
     ["cible" "Santé du projet" "Ce que trouvent les outils du projet, dans l'ordre où le traiter, et une note de A à E suivie sur 90 jours."]
     ["branche" "Comprendre un changement" "Avant de valider : ce que devient la note du projet, les secrets, les fichiers fragiles, et à qui demander une relecture."]
     ["horloge" "Code Timeline" "L'évolution visuelle de chaque fichier, et la comparaison entre ses versions."]
@@ -394,7 +394,7 @@ fr = typographie.francais({
     ["globe" "AI Translate" "Un fichier réécrit dans un autre de 28 langages, de façon idiomatique, ouvert à côté de l'original. Et d'un clic droit : expliquer, documenter, tester, accélérer, simplifier."]
     ["cadenas" "Secret History" "Les clés, jetons et mots de passe qu'un commit a un jour ajoutés, même supprimés du code depuis : toujours dans chaque clone. L'IA dit comment les révoquer, le plan de nettoyage se copie."]
     ["bouclier" "Threat Model" "Le modèle de menaces STRIDE du projet en une minute : routes, conteneurs, code sensible et failles lus par VYRON, secrets masqués, chaque menace avec sa défense. Enregistré en THREAT_MODEL.md."]
-    ["base" "Database Studio" "SQLite, PostgreSQL, MySQL et MariaDB dans l'éditeur : lignes modifiées en une transaction, plan d'exécution expliqué, schémas comparés, données personnelles repérées."]
+    ["base" "Database Studio" "SQLite, PostgreSQL, MySQL et MariaDB dans l'éditeur : lignes modifiées en une transaction, plan d'exécution expliqué, schémas comparés, données personnelles repérées, taille des tables et requêtes en cours."]
     ["prise" "Port Monitor" "Qui écoute sur quel port, ce qui y répond, et le port que le .env demande alors qu'un autre processus le tient."]
     ["base" "Repo Weight" "Les fichiers qui pèsent dans l'historique Git, même supprimés, et les conseils pour alléger le dépôt."]
     ["etiquette" "Changelog Writer" "Les commits depuis la dernière étiquette rangés en journal, puis la version publiée avec votre accord : étiquette, page, fichiers signés et paquets."]
@@ -936,7 +936,7 @@ en = {
   excl_titre: "Beyond the editor."
   excl_lead: "Features that give VYRON an identity of its own."
   exclusives: [
-    ["graphe" "Project Graph" "Which file uses which, in a graph you can walk through, and for each function its code, its history, its tests, what uses it and what may break if you change it. Security problems, agents at work, slow points and what builds each file are shown where they are."]
+    ["graphe" "Project Graph" "Which file uses which, in a graph you can walk through, and for each function its code, its history, its tests, what uses it and what may break if you change it. Security problems, agents at work, slow points and what builds each file are shown where they are. Your project can write its own rules there: which part never uses another."]
     ["cible" "Project Health" "What the tools of the project find, in the order to deal with it, and a grade from A to E followed over 90 days."]
     ["branche" "Understand a Change" "Before you commit: what the grade of the project becomes, the secrets, the fragile files, and whom to ask for a review."]
     ["horloge" "Code Timeline" "The visual history of each file, and comparison between its versions."]
@@ -960,7 +960,7 @@ en = {
     ["globe" "AI Translate" "A file rewritten in another of 28 languages, idiomatically, opened beside the original. And with a right click: explain, document, test, speed up, simplify."]
     ["cadenas" "Secret History" "The keys, tokens and passwords a commit once added, even deleted from the code since: still in every clone. The AI says how to revoke them; the cleanup plan is copied."]
     ["bouclier" "Threat Model" "The project's STRIDE threat model in a minute: routes, containers, sensitive code and weaknesses read by VYRON, secrets masked, each threat with its defense. Saved as THREAT_MODEL.md."]
-    ["base" "Database Studio" "SQLite, PostgreSQL, MySQL and MariaDB in the editor: rows changed in one transaction, the query plan explained, schemas compared, personal data spotted."]
+    ["base" "Database Studio" "SQLite, PostgreSQL, MySQL and MariaDB in the editor: rows changed in one transaction, the query plan explained, schemas compared, personal data spotted, table sizes and the queries that run."]
     ["prise" "Port Monitor" "Who listens on which port, what answers on it, and the port the .env asks for while another process holds it."]
     ["base" "Repo Weight" "The files that weigh in the Git history, even deleted ones, and the advice to make the repository lighter."]
     ["etiquette" "Changelog Writer" "The commits since the last tag sorted into a changelog, then the release published with your agreement: tag, page, signed files and packages."]
@@ -1502,7 +1502,7 @@ es = {
   excl_titre: "Más allá del editor."
   excl_lead: "Funciones que dan a VYRON una identidad propia."
   exclusives: [
-    ["graphe" "Project Graph" "Qué archivo usa cuál, en un grafo que puedes recorrer y, para cada función, su código, su historia, sus pruebas, qué la usa y qué puede romperse si la cambias. Los fallos de seguridad, los agentes que trabajan, los puntos lentos y lo que construye cada archivo aparecen en su sitio."]
+    ["graphe" "Project Graph" "Qué archivo usa cuál, en un grafo que puedes recorrer y, para cada función, su código, su historia, sus pruebas, qué la usa y qué puede romperse si la cambias. Los fallos de seguridad, los agentes que trabajan, los puntos lentos y lo que construye cada archivo aparecen en su sitio. Tu proyecto puede escribir ahí sus reglas: qué parte nunca usa otra."]
     ["cible" "Salud del proyecto" "Lo que encuentran las herramientas del proyecto, en el orden en que tratarlo, y una nota de la A a la E seguida durante 90 días."]
     ["branche" "Entender un cambio" "Antes de confirmar: en qué queda la nota del proyecto, los secretos, los archivos frágiles y a quién pedir una revisión."]
     ["horloge" "Code Timeline" "La evolución visual de cada archivo y la comparación entre sus versiones."]
@@ -1526,7 +1526,7 @@ es = {
     ["globe" "AI Translate" "Un archivo reescrito en otro de 28 lenguajes, de forma idiomática, abierto junto al original. Y con un clic derecho: explicar, documentar, probar, acelerar, simplificar."]
     ["cadenas" "Secret History" "Las claves, tokens y contraseñas que un commit añadió alguna vez, aunque se borraran del código: siguen en cada clon. La IA dice cómo revocarlos; el plan de limpieza se copia."]
     ["bouclier" "Threat Model" "El modelo de amenazas STRIDE del proyecto en un minuto: rutas, contenedores, código sensible y fallos leídos por VYRON, secretos ocultos, cada amenaza con su defensa. Guardado como THREAT_MODEL.md."]
-    ["base" "Database Studio" "SQLite, PostgreSQL, MySQL y MariaDB en el editor: filas cambiadas en una transacción, el plan de ejecución explicado, esquemas comparados, datos personales señalados."]
+    ["base" "Database Studio" "SQLite, PostgreSQL, MySQL y MariaDB en el editor: filas cambiadas en una transacción, el plan de ejecución explicado, esquemas comparados, datos personales señalados, tamaño de las tablas y consultas en curso."]
     ["prise" "Port Monitor" "Quién escucha en qué puerto, qué responde, y el puerto que pide el .env mientras otro proceso lo ocupa."]
     ["base" "Repo Weight" "Los archivos que pesan en el historial de Git, incluso borrados, y los consejos para aligerar el repositorio."]
     ["etiquette" "Changelog Writer" "Los commits desde la última etiqueta ordenados en un registro de cambios, y la versión publicada con tu acuerdo: etiqueta, página, archivos firmados y paquetes."]

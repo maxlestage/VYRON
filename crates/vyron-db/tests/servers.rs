@@ -413,7 +413,7 @@ fn administration(url: &str) {
     let mut looks = Conn::open(&source, true).expect("a third one");
     let start = std::time::Instant::now();
     let (health, at_work) = loop {
-        let health = looks.health().expect("what it is like");
+        let health = looks.health(false).expect("what it is like");
         let is_it =
             |s: &&vyron_db::admin::Session| s.busy && s.sql.to_lowercase().contains("sleep(60)");
         if let Some(found) = health.sessions.iter().find(is_it).cloned() {

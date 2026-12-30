@@ -1137,7 +1137,7 @@ end
 test "MySQL, the schema comparison and the data audit are on the site"
   assert(client.get("/news").body.contains("Bases de données, comparées et auditées") "French, on the news")
   assert(client.get("/en/roadmap").body.contains("Databases: MySQL and MariaDB, two schemas compared") "English, on the roadmap")
-  assert(client.get("/es/exclusives").body.contains("esquemas comparados, datos personales señalados.") "Spanish, among the exclusives")
+  assert(client.get("/es/exclusives").body.contains("esquemas comparados, datos personales señalados, tamaño de las tablas y consultas en curso.") "Spanish, among the exclusives")
   assert(client.get("/en/exclusives").body.contains("SQLite, PostgreSQL, MySQL and MariaDB in the editor") "English, among the exclusives")
 end
 
