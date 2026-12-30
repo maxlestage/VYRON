@@ -425,6 +425,10 @@ mod there {
             let plan = attach::prepare(target, Some(&root), &GO_ON);
             let plan = plan.unwrap_or_else(|p| panic!("{p:?}"));
             assert_eq!(plan.there.as_ref(), Some(&sides));
+            // Else it waits for the symbols of the system, on the Internet.
+            let first = plan.launch["initCommands"][0].as_str();
+            let quiet = first.is_some_and(|first| first.contains("debuginfod"));
+            assert_eq!(quiet, plan.adapter.kind == Kind::Lldb, "{first:?}");
             let session = stopped(&plan, &root.join(file), line);
             let _ = counts.lines.try_iter().count();
             std::thread::sleep(Duration::from_millis(500));

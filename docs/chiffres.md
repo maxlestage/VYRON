@@ -1,6 +1,6 @@
 # Les chiffres de VYRON
 
-Mesurés le 30/12/2026 sur le commit `496f928` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
+Mesurés le 30/12/2026 sur le commit `62347fa` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
 
 Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires compris). Le **code** est tout fichier `.rs` d'une crate hors de son dossier `tests/` et de ses fichiers `tests.rs` ; les tests écrits dans un module (`mod tests`) restent comptés dans le code, comme dans les audits.
 
@@ -8,9 +8,9 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 
 | Mesure | Valeur |
 |---|---|
-| Commits | 928 |
+| Commits | 929 |
 | Crates | 45 |
-| Lignes de Rust | 602 910, dont 463 474 de code et 139 436 de tests à part |
+| Lignes de Rust | 602 926, dont 463 486 de code et 139 440 de tests à part |
 | `vyron-ui` | 95 925 lignes de code, 20 % du code |
 | Fonctions de test | 5 112, dont 146 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
 | Commandes | 415 |
@@ -33,7 +33,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-collaboration` | 2 136 | 0 | 6 | 6 | 1 | net, platform-core, update |
 | `vyron-container` | 5 166 | 2 272 | 50 | 9 | 1 | core, net, platform-core |
 | `vyron-core` | 28 188 | 7 351 | 267 | 48 | 2 | platform-core |
-| `vyron-dap` | 8 574 | 3 462 | 133 | 17 | 6 | core, platform-core |
+| `vyron-dap` | 8 586 | 3 466 | 133 | 17 | 6 | core, platform-core |
 | `vyron-database-studio` | 4 463 | 0 | 38 | 3 | 0 | core, db, filesystem, panel |
 | `vyron-db` | 4 745 | 510 | 35 | 5 | 0 | — |
 | `vyron-deps` | 4 435 | 166 | 31 | 7 | 0 | net |

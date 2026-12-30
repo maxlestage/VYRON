@@ -324,10 +324,8 @@ pub fn prepare(target: &Target, top: Option<&Path>, cancel: &AtomicBool) -> Resu
         Runner::Nothing if target.is_of_go() => (crate::go::delve()?, of_go(target.pid)),
         Runner::Nothing => {
             let adapter = adapters::native()?;
-            let mut asked = json!({ "pid": target.pid });
-            if adapter.kind == Kind::Lldb {
-                asked["initCommands"] = json!(adapters::first_commands_here());
-            }
+            let first = adapters::first_commands_here();
+            let asked = of_native(adapter.kind, target.pid, &first);
             (adapter, asked)
         }
     };
@@ -359,7 +357,11 @@ fn prepare_there(target: &Target, there: &There, top: PathBuf) -> Result<Plan, P
             let (_, adapter) = there.go(&top)?;
             (adapter, of_go(pid))
         }
-        Runner::Nothing => (there.native(&top)?, json!({ "pid": pid })),
+        Runner::Nothing => {
+            let adapter = there.native(&top)?;
+            let asked = of_native(adapter.kind, pid, &[adapters::NO_DOWNLOAD]);
+            (adapter, asked)
+        }
     };
     Ok(Plan {
         adapter,
@@ -369,6 +371,16 @@ fn prepare_there(target: &Target, there: &There, top: PathBuf) -> Result<Plan, P
         attached: true,
         there: Some(there.sides.clone()),
     })
+}
+
+/// What LLDB or GDB is asked. What LLDB does `first` keeps it from waiting for
+/// the symbols of the system, on the Internet, while the program is held.
+fn of_native(kind: Kind, pid: u32, first: &[&str]) -> Value {
+    let mut asked = json!({ "pid": pid });
+    if kind == Kind::Lldb {
+        asked["initCommands"] = json!(first);
+    }
+    asked
 }
 
 /// What Delve is asked.

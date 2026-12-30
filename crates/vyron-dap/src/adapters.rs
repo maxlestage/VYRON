@@ -249,7 +249,7 @@ pub fn initialize_arguments(kind: Kind, locale: &str) -> Value {
 
 /// Tells LLDB to leave the symbols of the system where they are, on the
 /// Internet.
-const NO_DOWNLOAD: &str = "?settings clear plugin.symbol-locator.debuginfod.server-urls";
+pub(crate) const NO_DOWNLOAD: &str = "?settings clear plugin.symbol-locator.debuginfod.server-urls";
 
 /// What LLDB does before the program starts. Some systems tell it to
 /// download the symbols of their libraries (Ubuntu in `/etc/lldb/lldbinit`,
