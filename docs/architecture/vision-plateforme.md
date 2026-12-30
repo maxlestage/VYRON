@@ -5,11 +5,11 @@
 - **Date** : 23/12/2026
 - **Statut** : adoptée comme référence, en cours
 - **Origine** : votre document « VYRON — Architecture Next-Gen ». Il décide de l'ambition, des domaines, des règles et de l'ordre des phases. Cette page le met en ordre et dit, en face de chaque demande, ce que le code fait déjà.
-- **Vérifiée sur** : le commit `032912a` de la branche `logiciel`, en lisant le code (rien n'a été relancé pour l'écrire).
+- **Vérifiée sur** : le commit `032912a` de la branche `logiciel`, en lisant le code (rien n'a été relancé pour l'écrire). Les états « Aujourd'hui » ont été relus le 30/12/2026.
 - **Le travail, point par point** : [la feuille de route 4.0](../feuille-de-route-4.0.md). La phase 0 termine la [3.0](../feuille-de-route-3.0.md), sauf D-02 (le travail par SSH, sur une autre machine), fait en fin de phase 1 : la 3.0 reste ouverte pour ce seul point jusqu'à P1-12.
 
 ## Quelques mots, une fois pour toutes
-- **Crate** : une brique du programme, avec son nom et son rôle. VYRON en a 33.
+- **Crate** : une brique du programme, avec son nom et son rôle. VYRON en avait 33 le 23/12/2026 ; [combien aujourd'hui](../chiffres.md).
 - **Couche** : un étage de l'architecture. Une brique ne s'appuie que sur les étages du dessous, ou sur une brique du même étage quand le schéma le permet. De bas en haut : le **socle**, les **services**, les **briques d'interface**, les **vues**, l'**assemblage** (le programme final).
 - **Contrat** : ce que deux briques se promettent (les noms, les données échangées), pour qu'on puisse changer l'une sans casser l'autre.
 - **Événement** : un fait annoncé à tous ceux que cela concerne, par exemple « ce fichier vient d'être écrit ».
@@ -107,11 +107,11 @@ Une représentation interactive de tout un projet : fichiers et modules, classes
 
 | Règle | Aujourd'hui |
 |---|---|
-| Pas d'accès aux secrets sans autorisation | En partie : tenu par l'agent, l'assistant et la recherche par le sens ; pas par la modification par l'IA, la complétion en ligne, ni aucun des outils qui interrogent le modèle (message de commit, relecture, terminal, traduction, scanner de sécurité…) |
+| Pas d'accès aux secrets sans autorisation | Tenu : tout ce qui part vers un modèle passe par une seule porte, qui masque les secrets reconnus et laisse les fichiers privés ([la règle](../ai/permissions.md)). Un agent externe lit sa copie telle quelle |
 | Pas de publication sans validation | Tenu : l'agent n'a aucun outil pour publier, et chaque commande demande votre accord |
-| Pas de suppression irréversible sans validation | Pas tenu : l'agent supprime un fichier ordinaire sans demander, et le moyen de revenir en arrière se perd à la fermeture de VYRON |
-| Pas d'exécution de code non approuvé dans l'espace de travail principal | En partie : chaque commande est approuvée, mais elle s'exécute dans le vrai projet |
-| Pas de modification silencieuse des workflows de sécurité | En partie : écrire un fichier de CI attend votre accord pour GitHub et GitLab, pas pour Forgejo, Gitea et les autres |
+| Pas de suppression irréversible sans validation | Tenu : une copie est gardée trente jours ; sans copie possible, ou pour un fichier privé, l'agent demande. Une commande que vous acceptez peut effacer ailleurs |
+| Pas d'exécution de code non approuvé dans l'espace de travail principal | Tenu pour une mission dans une copie, derrière [un mur](../security/sandboxing.md) sous Linux et macOS. *Dans le projet*, chaque commande est approuvée et s'y exécute |
+| Pas de modification silencieuse des workflows de sécurité | Tenu : écrire un fichier d'une CI connue de VYRON, ou un fichier qu'elle lance, attend votre accord |
 | Toute action est journalisée | Tenu pour l'IA depuis le 27/12/2026 : [le journal de l'IA](storage-architecture.md) |
 
 ### Les cinq pièges à éviter
@@ -153,7 +153,7 @@ Un événement porte un identifiant unique, la version de son schéma, sa date, 
 |---|---|---|
 | Analyse de l'ensemble du dépôt | Fait | Santé, points chauds, carte du savoir : `vyron-understand` |
 | Compréhension des symboles et des dépendances | Fait | Un seul index des noms et de leurs liens (`vyron-understand`), et les serveurs de langage |
-| Recherche sémantique multilingue | En partie | Recherche par le sens (`vyron-agent`), sur les 4 000 premiers extraits d'un projet ; les langues dépendent du modèle choisi |
+| Recherche sémantique multilingue | Fait | Recherche par le sens (`vyron-agent`), sur tout le projet, jusqu'à 100 000 extraits ; les langues dépendent du modèle choisi |
 | Analyse de l'historique Git | Fait | `vyron-understand`, `vyron-security`, Code Timeline (`vyron-tools`) |
 | Mémoire persistante par projet | Fait | Notes, décisions et tâches, avec leur histoire, partagées par Git ou par le serveur ; les conversations avec l'IA restent sur l'ordinateur |
 | Détection des problèmes architecturaux | Fait | Imports en cercle, fichiers qui font plusieurs choses, liens à couper entre les parties, et les règles que le projet se donne |
@@ -199,13 +199,13 @@ Il peut s'appuyer sur des outils externes, en gardant ses propres contrats Rust.
 | Demandé | État | Ce qui existe, et où |
 |---|---|---|
 | Détection des langages | Fait | Une seule détection, pour quinze langages ou outils et les sous-projets (`vyron-filesystem`) |
-| Gestion des toolchains (compilateurs et leurs versions) | Rien | Seuls les serveurs de langage s'installent (`vyron-lsp`) |
+| Gestion des toolchains (compilateurs et leurs versions) | Fait | VYRON dit quelle version de Rust, Node, Python ou Go le projet demande et laquelle est là, et propose de l'installer, après votre accord (P3-09) |
 | Compilation incrémentale, builds parallèles, profils Debug et Release | En partie | Ce que font Cargo, npm ou Go ; VYRON n'ajoute que le choix du profil, pour Rust |
-| Tests unitaires, d'intégration et de bout en bout | En partie | Test Radar : une vingtaine d'outils, Playwright compris, avec l'historique, les lignes essayées et l'image de l'écran au moment d'un échec |
-| Débogage | En partie | Rust, C, C++, Python, Go, Rythme, JavaScript et TypeScript : `vyron-dap` ; les tests aussi pour Rust, Python, Go, JavaScript et TypeScript |
+| Tests unitaires, d'intégration et de bout en bout | Fait | Test Radar : une vingtaine d'outils, Playwright compris, avec l'historique, les lignes essayées et l'image de l'écran au moment d'un échec |
+| Débogage | Fait | Rust, C, C++, Python, Go, Rythme, JavaScript et TypeScript : `vyron-dap` ; les tests aussi pour Rust, Python, Go, JavaScript et TypeScript |
 | Profiling processeur et mémoire | En partie | Performance Observatory mesure un programme entier, et dit quelle fonction prend le temps ou garde la mémoire (P3-15) : Rust, C et C++, avec samply et heaptrack ; la mémoire sous Linux seulement |
-| Performances, comparaison entre builds, régressions | En partie | Build Center garde soixante constructions et compare chacune à la précédente ; Observatory garde ses mesures avec l'état du code et signale ce qui a ralenti (P3-14) |
-| Gestion des artefacts | Versions gardées, comparées, vérifiées et nettoyées (P3-16), refaites à partir de leur commit (P3-17) | `vyron-artifacts` |
+| Performances, comparaison entre builds, régressions | Fait | Build Center garde soixante constructions et compare chacune à la précédente ; Observatory garde ses mesures avec l'état du code et signale ce qui a ralenti (P3-14) |
+| Gestion des artefacts | Fait | `vyron-artifacts` : versions gardées, comparées, vérifiées et nettoyées (P3-16), refaites à partir de leur commit (P3-17) |
 
 ### 5.4 Workflow Engine
 Un workflow est un enchaînement d'étapes : format, analyse, sécurité, tests, construction, vérification, accord, publication. Il est décrit dans un fichier versionné (par exemple `vyron.workflow.toml`), vérifié strictement avant d'être lancé. Il a un identifiant, une version, un graphe sans boucle non autorisée, des permissions, un état conservé et des résultats vérifiables.
@@ -235,7 +235,7 @@ Trois catégories sont visées : extensions **UI** (panneaux, outils, thèmes), 
 | Demandé | État | Ce qui existe, et où |
 |---|---|---|
 | Gestion des versions | Fait | Le numéro, les notes, l'étiquette et la page de la version, après un oui |
-| SBOM (la liste des composants d'un logiciel) | Oui | Export de `vyron-deps` : tous les composants, leurs licences et qui apporte quoi |
+| SBOM (la liste des composants d'un logiciel) | Fait | Export de `vyron-deps` : tous les composants, leurs licences et qui apporte quoi |
 | Vérification des dépendances | En partie | Versions et failles connues pour Cargo, npm, PyPI et Go ; les paquets de Rythme sont listés, sans contrôle : aucune base publique ne connaît leurs failles |
 | Signatures | Fait | Les mises à jour de VYRON ; et les fichiers de vos versions, avec votre clé SSH ou OpenPGP |
 | Provenance, releases, publication, déploiements et leur historique, retour en arrière | Fait | Provenance, fichiers et paquets d'une version, déploiements avec leur historique et leur retour en arrière ; pas encore essayé sur de vrais comptes |
@@ -329,7 +329,7 @@ Elles partagent un seul socle logiciel. Le gratuit, les services hébergés éve
 - Des dates : les phases sont des jalons, pas des promesses.
 
 ## 13. Ce qui a été corrigé en vérifiant
-Votre document est gardé tel que vous l'avez décidé. Le code le contredit sur quelques faits :
+Votre document est gardé tel que vous l'avez décidé. Le code du 23/12/2026 le contredisait sur quelques faits. La suite a été faite depuis pour beaucoup d'entre eux : [la feuille de route](../feuille-de-route-4.0.md) dit lesquels.
 
 1. **« VYRON 3.0 » devient la 4.0.** Une feuille de route 3.0 est en cours et vous demandez de ne pas la remplacer trop tôt : la phase 0 la termine, sauf le travail par SSH, fait en fin de phase 1 ; les phases 1 à 9 sont la 4.0.
 2. **Neuf domaines, pas huit** : le texte en annonce huit et en liste neuf.
