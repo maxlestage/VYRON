@@ -94,7 +94,7 @@ VYRON knows these variables by their names: a password under another name, or in
 
 A tool server is a program installed on your computer that gives the agent what VYRON does not have: your tickets, your database, your browser… It speaks the MCP protocol, and its instructions say how to start it.
 
-1. In *Preferences*, *Assistant*, *Tool servers (MCP)*, choose *Add a server…*: a name, its program, its arguments, one per line.
+1. In *Preferences*, *Assistant*, *Tool servers (MCP)*, choose *Add a server…*: a name, its program, its arguments, one per line. If its instructions give a block of JSON, paste it in place of the program: it fills the rest.
 2. If it needs a key, put the key in a variable of your computer and write the name of that variable in *Advanced*, never its value.
 3. *Check* starts it for a moment in an empty folder and shows its tools, without using any.
 

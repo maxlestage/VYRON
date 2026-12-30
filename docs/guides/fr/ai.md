@@ -94,7 +94,7 @@ VYRON reconnaît ces variables à leur nom : un mot de passe rangé sous un autr
 
 Un serveur d'outils est un programme installé sur votre ordinateur qui donne à l'agent ce que VYRON n'a pas : vos tickets, votre base, votre navigateur… Il parle le protocole MCP, et sa notice dit comment le lancer.
 
-1. Dans *Préférences*, *Assistant*, *Serveurs d'outils (MCP)*, choisissez *Ajouter un serveur…* : un nom, son programme, ses arguments, un par ligne.
+1. Dans *Préférences*, *Assistant*, *Serveurs d'outils (MCP)*, choisissez *Ajouter un serveur…* : un nom, son programme, ses arguments, un par ligne. Si sa notice donne un bloc JSON, collez-le à la place du programme : il remplit le reste.
 2. S'il lui faut une clé, mettez-la dans une variable de votre ordinateur et écrivez le nom de cette variable dans *Avancé*, jamais sa valeur.
 3. *Vérifier* le lance un moment dans un dossier vide et montre ses outils, sans s'en servir.
 

@@ -6,6 +6,7 @@ use super::form::{Bad, Click, LONGEST, WIDE, find, lines, listed, wrong_start};
 use super::small;
 use crate::agent::fold;
 use egui::{Align, Label, RichText, TextEdit, Ui};
+use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use vyron_agent::external::{Found, Leash, Outcome};
@@ -26,6 +27,57 @@ pub fn of_settings(server: &ToolServer) -> Option<Server> {
         args: server.args.clone(),
         keep: server.keep.clone(),
     })
+}
+
+/// What the notice of a server says of it: the JSON that most editors read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Notice {
+    name: String,
+    program: String,
+    args: Vec<String>,
+    /// The variables it gives a value to: only their names, as a value may be
+    /// a key.
+    variables: Vec<String>,
+    /// It is reached at an address: VYRON starts programs only.
+    far: bool,
+}
+
+impl Notice {
+    /// Reads it, when this text is one: the first server it has.
+    fn read(text: &str) -> Option<Notice> {
+        let text = text.trim().trim_end_matches(',');
+        if !text.starts_with(['{', '"']) {
+            return None;
+        }
+        // Copied from the middle of the file: without its braces.
+        let whole = || serde_json::from_str(&format!("{{{text}}}"));
+        let all: Map<String, Value> = serde_json::from_str(text).or_else(|_| whole()).ok()?;
+        let is_one =
+            |one: &Map<String, Value>| one.contains_key("command") || one.contains_key("url");
+        if is_one(&all) {
+            return Some(Notice::of("", &all));
+        }
+        let inside = |name: &str| all.get(name).and_then(Value::as_object);
+        let servers = inside("mcpServers").or(inside("servers")).unwrap_or(&all);
+        let mut each = servers
+            .iter()
+            .filter_map(|(name, one)| Some((name, one.as_object()?)));
+        let (name, one) = each.find(|(_, one)| is_one(one))?;
+        Some(Notice::of(name, one))
+    }
+
+    fn of(name: &str, one: &Map<String, Value>) -> Notice {
+        let text = |value: &Value| value.as_str().map(str::to_owned);
+        let args = one.get("args").and_then(Value::as_array);
+        let env = one.get("env").and_then(Value::as_object);
+        Notice {
+            name: name.to_owned(),
+            program: one.get("command").and_then(text).unwrap_or_default(),
+            args: args.into_iter().flatten().filter_map(text).collect(),
+            variables: env.into_iter().flat_map(Map::keys).cloned().collect(),
+            far: !one.contains_key("command"),
+        }
+    }
 }
 
 /// The part of the settings about the servers of tools, while they are open.
@@ -110,6 +162,8 @@ pub struct Form {
     at_work: Option<Trying>,
     /// What was tried, and what came of it; none when it was lost.
     tried: Option<(ToolServer, Option<Tried>)>,
+    /// The notice that was pasted, until something else is.
+    notice: Option<Notice>,
 }
 
 impl Form {
@@ -151,8 +205,25 @@ impl Form {
     /// nothing is typed.
     pub fn look(&mut self, all: &[ToolServer], root: Option<&Path>) {
         if std::mem::take(&mut self.changed) {
+            self.fill_from_notice();
             self.look_now(all, root);
         }
+    }
+
+    /// Fills the form when what is in the place of the program is the notice
+    /// of a server, pasted there.
+    fn fill_from_notice(&mut self) {
+        let Some(notice) = Notice::read(&self.program) else {
+            return;
+        };
+        self.program.clone_from(&notice.program);
+        self.args = notice.args.join("\n");
+        self.keep = notice.variables.join("\n");
+        if self.name.trim().is_empty() {
+            self.name.clone_from(&notice.name);
+        }
+        self.advanced |= !notice.variables.is_empty();
+        self.notice = Some(notice);
     }
 
     fn look_now(&mut self, all: &[ToolServer], root: Option<&Path>) {
@@ -290,6 +361,15 @@ impl Form {
         });
         if let Some(found) = &self.found {
             small(ui, fill(t.xa_found, &[&found.display()]), muted);
+        }
+        match &self.notice {
+            Some(notice) if notice.far => small(ui, t.ts_notice_far.to_owned(), colors.warning),
+            Some(notice) if !notice.variables.is_empty() => {
+                let names = notice.variables.join(", ");
+                small(ui, fill(t.ts_notice_variables, &[&names]), colors.warning);
+            }
+            None if self.program.is_empty() => small(ui, t.ts_notice.to_owned(), muted),
+            _ => {}
         }
         told(ui, &[|bad| matches!(bad, Bad::Program | Bad::Inside)]);
 
@@ -582,6 +662,54 @@ mod tests {
             ..tickets()
         };
         assert_eq!(stage.view().saved, [(None, expected)]);
+    }
+
+    /// What the notice of a server gives is pasted whole, in any of its forms;
+    /// the values of its variables are not kept.
+    #[test]
+    fn the_notice_of_a_server_fills_the_form() {
+        let program = here().replace('\\', "\\\\");
+        let one = format!(
+            r#"{{"command": "{program}", "args": ["-y", "@shop/tickets"], "env": {{"SHOP_KEY": "of-nora"}}}}"#
+        );
+        for text in [
+            format!(r#"{{"mcpServers": {{"tickets": {one}}}}}"#),
+            format!(r#"{{ "servers": {{ "tickets": {one}, "other": {{"url": "https://a"}} }} }}"#),
+            format!(r#""tickets": {one},"#),
+            one.clone(),
+        ] {
+            let mut stage = drawn(Locale::En, Vec::new(), 560.0);
+            stage.tall(1600.0);
+            let t = Locale::En.strings();
+            stage.click(t.ts_add);
+            stage.assert_shows(&[t.ts_notice]);
+            let form = stage.view().servers.form.as_mut().unwrap();
+            form.program = text.clone();
+            form.changed = true;
+            stage.draw();
+            let form = stage.view().servers.form.as_mut().unwrap();
+            let name = if text == one { "" } else { "tickets" };
+            assert_eq!((&*form.name, &*form.program), (name, &*here()), "{text}");
+            assert_eq!(
+                (&*form.args, &*form.keep),
+                ("-y\n@shop/tickets", "SHOP_KEY")
+            );
+            stage.draw();
+            stage.assert_shows(&["SHOP_KEY"]);
+            stage.assert_hides(&["of-nora"]);
+        }
+        let far = Notice::read(r#"{"mcpServers": {"far": {"type": "http", "url": "https://a"}}}"#);
+        assert!(far.is_some_and(|notice| notice.far && notice.program.is_empty()));
+        for other in [
+            "npx",
+            "/usr/bin/node",
+            "{",
+            "{}",
+            r#"{"a": 1}"#,
+            r#""a b/node""#,
+        ] {
+            assert_eq!(Notice::read(other), None, "{other}");
+        }
     }
 
     #[test]

@@ -94,7 +94,7 @@ VYRON reconoce estas variables por su nombre: una contraseña con otro nombre, o
 
 Un servidor de herramientas es un programa instalado en tu ordenador que da al agente lo que VYRON no tiene: tus incidencias, tu base de datos, tu navegador… Habla el protocolo MCP, y sus instrucciones dicen cómo iniciarlo.
 
-1. En *Preferencias*, *Asistente*, *Servidores de herramientas (MCP)*, elige *Añadir un servidor…*: un nombre, su programa y sus argumentos, uno por línea.
+1. En *Preferencias*, *Asistente*, *Servidores de herramientas (MCP)*, elige *Añadir un servidor…*: un nombre, su programa y sus argumentos, uno por línea. Si sus instrucciones dan un bloque JSON, pégalo en lugar del programa: rellena el resto.
 2. Si necesita una clave, ponla en una variable de tu ordenador y escribe el nombre de esa variable en *Avanzado*, nunca su valor.
 3. *Comprobar* lo inicia un momento en una carpeta vacía y muestra sus herramientas, sin usar ninguna.
 

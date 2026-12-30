@@ -9167,6 +9167,12 @@ pub struct Strings {
     pub ts_name_hint: &'static str,
     /// Under the field of its arguments.
     pub ts_args_hint: &'static str,
+    /// Servers of tools: under the program of a new server.
+    pub ts_notice: &'static str,
+    /// Servers of tools: the instructions give a value to these variables.
+    pub ts_notice_variables: &'static str,
+    /// Servers of tools: the server is at an address.
+    pub ts_notice_far: &'static str,
     /// Under the field of its variables.
     pub ts_keep_hint: &'static str,
     /// It has no name, or that of another one.
