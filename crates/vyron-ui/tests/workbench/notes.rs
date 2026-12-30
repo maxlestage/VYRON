@@ -50,6 +50,13 @@ fn click(h: &mut Window, label: &str) {
     h.run();
 }
 
+/// The same, when it asks something of Git: the window turns its wheel until
+/// the answer is there.
+fn click_and_wait(h: &mut Window, label: &str) {
+    h.get_by_label(label).click();
+    settle(h);
+}
+
 #[test]
 fn a_note_is_answered_settled_and_opened_again() {
     let dir = temp("notes-answered");
@@ -296,8 +303,7 @@ fn the_past_of_a_decision_is_in_the_commits() {
     settle(&mut h);
     assert!(h.query_by_label("No cookies").is_none());
     let history = format!("{} History", vyron_ui::icons::HISTORY);
-    click(&mut h, &history);
-    settle(&mut h);
+    click_and_wait(&mut h, &history);
     h.get_by_label("Before: Prices in cents");
     assert_eq!(
         h.query_all_by_label("No cookies").count(),
@@ -307,8 +313,7 @@ fn the_past_of_a_decision_is_in_the_commits() {
     h.get_by_label("Taken out");
     click(&mut h, &history);
     // That of one entry, then all of it again.
-    click(&mut h, "History of this entry");
-    settle(&mut h);
+    click_and_wait(&mut h, "History of this entry");
     h.get_by_label("Before: Prices in cents");
     assert!(h.query_by_label("Taken out").is_none());
     click(&mut h, "The whole history");
@@ -334,8 +339,7 @@ fn the_past_waits_for_the_folder_to_be_trusted() {
     settle(&mut h);
     h.state_mut().run(CommandId::ShowMemory);
     settle(&mut h);
-    click(&mut h, &format!("{} History", vyron_ui::icons::HISTORY));
-    settle(&mut h);
+    click_and_wait(&mut h, &format!("{} History", vyron_ui::icons::HISTORY));
     h.get_by_label_contains("VYRON does not run Git in it");
     h.state_mut().run(CommandId::TrustFolder);
     settle(&mut h);
