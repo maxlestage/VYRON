@@ -16,7 +16,7 @@ In the editor, click *Run the test* at the end of its line: it runs in the termi
 
 *Measure the lines tried* runs all the tests and notes each line they go through. The margin of the editor then shows a red bar beside a line never tried, and a thin green one beside the others; *Lines never tried* lists the files. *Understand this change* says which ones you just added that no test runs. A line tried is not a line checked. The setting *Lines tried by the tests* takes these bars away.
 
-It works with Cargo, Go, pytest, `unittest`, Jest, Vitest, Mocha, Node, Bun, Maven, Gradle, .NET, PHPUnit, Ruby, Swift and Dart. When a tool is missing, VYRON says so and offers the command that installs it. Rythme, Facile, bats, C, C++, Elixir and Zig cannot tell.
+It works with Cargo, Go, pytest, `unittest`, Jest, Vitest, Mocha, Node, Bun, Maven, Gradle, .NET, PHPUnit, Ruby, Swift and Dart. When a tool is missing, VYRON says so and offers the command that installs it. In C and C++, it works on Linux with CMake and GCC: VYRON builds aside, in `build/covered`, and leaves your own build alone. Rythme, Facile, bats, Elixir and Zig cannot tell.
 
 ## The tests that open a page
 

@@ -100,6 +100,48 @@ static TOOLS: LazyLock<Vec<(Regex, Ask)>> = LazyLock::new(|| {
     ]
 });
 
+static CTEST: LazyLock<Regex> = LazyLock::new(|| tool(r"ctest(?:\.exe)?"));
+
+/// Where CMake builds what counts its lines, beside what the person builds.
+const COUNTED: &str = "build/covered";
+
+/// The tests of CMake, as VYRON itself runs them: their program is built
+/// aside so that GCC counts the lines that run, and gcov tells them. A
+/// project built in another way says itself where, and is not guessed.
+fn ctest(before: &str, last: &str) -> Option<Plan> {
+    if is_for_windows() || (cfg!(target_os = "macos") && !is_for_elsewhere()) {
+        // Neither has the gcov of GCC, whatever the name says.
+        return None;
+    }
+    let (set, build, tests) = ("-B build ", "--build build ", "--test-dir build ");
+    if ![(before, set), (before, build), (last, tests)]
+        .iter()
+        .all(|(text, one)| text.contains(one))
+    {
+        return None;
+    }
+    let flags = "-DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS=--coverage -DCMAKE_CXX_FLAGS=--coverage";
+    let before = before
+        .replace(set, &format!("-B {COUNTED} {flags} "))
+        .replace(build, &format!("--build {COUNTED} "));
+    let last = last.replace(tests, &format!("--test-dir {COUNTED} "));
+    let folder = before.find("cmake ").map_or("", |at| &before[..at]);
+    // What a run before counted says nothing of this one.
+    let left = format!("find {COUNTED} -name '*.gcda'");
+    Some(Plan {
+        command: format!("{before}{left} -delete && {last}"),
+        then: Some(format!(
+            "{folder}{left} -exec gcov --json-format --stdout {{}} + > {HERE}/gcov.json"
+        )),
+        needs: Some(Needs {
+            name: "GCC (gcov)",
+            words: &["unrecognized command-line option '--coverage'"],
+            get: Vec::new(),
+        }),
+        ..Plan::default()
+    })
+}
+
 /// Whether VYRON knows how to ask this command which lines its tests run.
 pub fn measures(command: &str, root: &Path) -> bool {
     plan(command, root).is_some()
@@ -115,6 +157,9 @@ pub(crate) fn plan(command: &str, root: &Path) -> Option<Plan> {
     };
     if last.contains([';', '|', '&', '<', '>', '`', '\n']) || last.contains("$(") {
         return None;
+    }
+    if CTEST.is_match(last) {
+        return ctest(before, last);
     }
     let found = |(tool, ask): &(Regex, Ask)| Some((tool.find(last)?.end(), *ask));
     let (own, ask) = TOOLS.iter().find_map(found)?;
@@ -486,6 +531,27 @@ mod tests {
         ] {
             assert_eq!(of(command), asked, "{command}");
         }
+        // Built aside, and only as VYRON runs it: elsewhere, where it is built
+        // is not known.
+        let own = "cd a && cmake -S . -B build && cmake --build build && \
+                   ctest --test-dir build --output-on-failure -C Debug -R x";
+        if cfg!(target_os = "linux") {
+            let asked = plan(own, Path::new("none")).unwrap();
+            assert_eq!(
+                asked.command,
+                "cd a && cmake -S . -B build/covered -DCMAKE_BUILD_TYPE=Debug \
+                 -DCMAKE_C_FLAGS=--coverage -DCMAKE_CXX_FLAGS=--coverage && \
+                 cmake --build build/covered && \
+                 find build/covered -name '*.gcda' -delete && \
+                 ctest --test-dir build/covered --output-on-failure -C Debug -R x"
+            );
+            let then = "cd a && find build/covered -name '*.gcda' \
+                        -exec gcov --json-format --stdout {} + > {reports}/gcov.json";
+            assert_eq!(asked.then.as_deref(), Some(then));
+        } else {
+            assert_eq!(of(own), "");
+        }
+        assert_eq!(of("cmake --preset dev && ctest --preset dev"), "");
         let last = plan("cd a && python -m unittest", Path::new("none")).unwrap();
         let then = "cd a && python -m coverage lcov -o {reports}/python.info";
         assert_eq!(last.then.as_deref(), Some(then));

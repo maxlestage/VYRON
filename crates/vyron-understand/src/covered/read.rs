@@ -1,6 +1,6 @@
 //! The reports that tell which lines ran, whatever wrote them: LCOV, the
 //! profile of Go, the XML of JaCoCo, of Cobertura and of Clover, and the JSON
-//! of LLVM and of SimpleCov.
+//! of LLVM, of SimpleCov and of gcov.
 
 use super::{Covered, LARGEST, Lines, MOST_FILES};
 use crate::test_radar::reports::{placed, walk};
@@ -206,9 +206,15 @@ fn go(text: &str) -> Found {
 
 fn json(text: &str) -> Found {
     let mut found = Found::new();
-    let Ok(all) = serde_json::from_str::<Value>(text) else {
-        return found;
-    };
+    // gcov writes one after the other, one for each file it compiled.
+    let all = serde_json::Deserializer::from_str(text).into_iter::<Value>();
+    for one in all.map_while(Result::ok) {
+        of_json(&one, &mut found);
+    }
+    found
+}
+
+fn of_json(all: &Value, found: &mut Found) {
     let array = |value: &Value| value.as_array().cloned().unwrap_or_default();
     for data in array(&all["data"]) {
         for file in array(&data["files"]) {
@@ -217,6 +223,23 @@ fn json(text: &str) -> Found {
                 &array(&file["segments"]),
                 found.entry(name.to_owned()).or_default(),
             );
+        }
+    }
+    // Of gcov, whose names start where it was compiled.
+    let place = all["current_working_directory"]
+        .as_str()
+        .unwrap_or_default();
+    for file in array(&all["files"]) {
+        let Some(name) = file["file"].as_str() else {
+            continue;
+        };
+        let name = Path::new(place).join(name).to_string_lossy().into_owned();
+        let lines = found.entry(name).or_default();
+        for line in array(&file["lines"]) {
+            if let (Some(at), Some(count)) = (line["line_number"].as_u64(), line["count"].as_u64())
+            {
+                add(lines, at as usize, count > 0);
+            }
         }
     }
     // Of SimpleCov: each of its commands, then its files.
@@ -234,7 +257,6 @@ fn json(text: &str) -> Found {
             }
         }
     }
-    found
 }
 
 /// The lines of LLVM: it says the places where the count changes, as

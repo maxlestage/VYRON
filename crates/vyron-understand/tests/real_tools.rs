@@ -514,6 +514,46 @@ fn lines_of_go() {
 }
 
 #[test]
+#[ignore = "needs CMake and GCC"]
+fn lines_of_ctest() {
+    // The gcov of the other systems is not that of GCC.
+    if !cfg!(target_os = "linux") || !here(&["cmake", "ctest", "gcov"]) {
+        return;
+    }
+    let list = "cmake_minimum_required(VERSION 3.16)\nproject(shop C)\nenable_testing()\n\
+                add_library(cart src/cart.c)\nadd_executable(cart_test tests/cart.c)\n\
+                target_link_libraries(cart_test cart)\nadd_test(NAME adds COMMAND cart_test)\n";
+    let cart = "int total(int price, int count) {\n    if (count > 100) {\n        \
+                return 0; /* never */\n    }\n    return price * count; /* tried */\n}\n";
+    let test = "int total(int, int);\n\nint main(void) {\n    return total(2, 3) != 6;\n}\n";
+    let project = Project::with(
+        "lines of cmake",
+        &[
+            ("till/CMakeLists.txt", list),
+            ("till/src/cart.c", cart),
+            ("till/tests/cart.c", test),
+        ],
+    );
+    let command = "cd till && cmake -S . -B build && cmake --build build && \
+                   ctest --test-dir build --output-on-failure -C Debug --output-junit {reports}/ctest.xml";
+    try_lines(&project.0, command);
+    // Again: what the first run counted is not told as if it ran now.
+    let other = cart.replace("count > 100", "count == 3");
+    let other = other
+        .replace("never", "x")
+        .replace("tried", "never")
+        .replace("x */", "tried */");
+    std::fs::write(project.0.join("till/src/cart.c"), other).unwrap();
+    let test = project.0.join("till/tests/cart.c");
+    std::fs::write(
+        &test,
+        "int total(int, int);\nint main(void) { return total(2, 3); }\n",
+    )
+    .unwrap();
+    try_lines(&project.0, command);
+}
+
+#[test]
 #[ignore = "needs Node"]
 fn lines_of_node() {
     if !here(&["node"]) {

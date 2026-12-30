@@ -16,7 +16,7 @@ En el editor, haz clic en *Ejecutar la prueba* al final de su línea: se ejecuta
 
 *Medir las líneas probadas* ejecuta todos los tests y anota cada línea por la que pasan. El margen del editor muestra después una raya roja junto a una línea nunca probada, y una fina raya verde junto a las demás; *Líneas nunca probadas* da la lista de archivos. *Entender este cambio* dice cuáles acabas de añadir sin que un test pase por ellas. Una línea probada no es una línea comprobada. El ajuste *Líneas probadas por los tests* quita esas rayas.
 
-Funciona con Cargo, Go, pytest, `unittest`, Jest, Vitest, Mocha, Node, Bun, Maven, Gradle, .NET, PHPUnit, Ruby, Swift y Dart. Si falta una herramienta, VYRON lo dice y propone el comando que la instala. Rythme, Facile, bats, C, C++, Elixir y Zig no saben decirlo.
+Funciona con Cargo, Go, pytest, `unittest`, Jest, Vitest, Mocha, Node, Bun, Maven, Gradle, .NET, PHPUnit, Ruby, Swift y Dart. Si falta una herramienta, VYRON lo dice y propone el comando que la instala. En C y C++, funciona en Linux con CMake y GCC: VYRON compila aparte, en `build/covered`, sin tocar tu compilación. Rythme, Facile, bats, Elixir y Zig no saben decirlo.
 
 ## Los tests que abren una página
 

@@ -16,7 +16,7 @@ Dans l'éditeur, cliquez sur *Lancer le test* au bout de sa ligne : il s'exécut
 
 *Mesurer les lignes essayées* lance tous les tests et note chaque ligne par laquelle ils passent. La marge de l'éditeur montre ensuite un trait rouge devant une ligne jamais essayée, et un fin trait vert devant les autres ; *Lignes jamais essayées* liste les fichiers. *Comprendre ce changement* dit celles que vous venez d'ajouter sans qu'un test y passe. Une ligne essayée n'est pas une ligne vérifiée. Le réglage *Lignes essayées par les tests* retire ces traits.
 
-La mesure marche avec Cargo, Go, pytest, `unittest`, Jest, Vitest, Mocha, Node, Bun, Maven, Gradle, .NET, PHPUnit, Ruby, Swift et Dart. S'il manque un outil, VYRON le dit et propose la commande qui l'installe. Rythme, Facile, bats, C, C++, Elixir et Zig ne savent pas le dire.
+La mesure marche avec Cargo, Go, pytest, `unittest`, Jest, Vitest, Mocha, Node, Bun, Maven, Gradle, .NET, PHPUnit, Ruby, Swift et Dart. S'il manque un outil, VYRON le dit et propose la commande qui l'installe. En C et C++, elle marche sous Linux avec CMake et GCC : VYRON construit à part, dans `build/covered`, sans toucher à votre construction. Rythme, Facile, bats, Elixir et Zig ne savent pas le dire.
 
 ## Les tests qui ouvrent une page
 
