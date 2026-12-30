@@ -580,8 +580,10 @@ impl Agents {
             return;
         };
         self.public = None;
-        let home = program.ancestors().find(|at| at.ends_with(&offer.id));
+        // In the store only: another folder of the computer may have its name.
+        let home = self.store.as_ref().map(|store| store.join(&offer.id));
         let same = |agent: &&ExternalAgent| {
+            let home = home.as_deref();
             home.is_some_and(|home| Path::new(&agent.program).starts_with(home))
         };
         match all.iter().find(same) {
@@ -1218,6 +1220,51 @@ mod tests {
             ("Helper a", vec!["acp".to_owned()])
         );
         assert_eq!(typed.program, here());
+    }
+
+    /// Installed again in another version, an agent keeps what the person chose
+    /// for it; one of the same name elsewhere on the computer is another one.
+    #[test]
+    fn a_newer_version_keeps_what_the_person_chose() {
+        let store = std::env::temp_dir().join("a").join("agents");
+        let agent = |name: &str, program: PathBuf| ExternalAgent {
+            name: name.into(),
+            program: program.display().to_string(),
+            ..nora()
+        };
+        let elsewhere = store.parent().unwrap().join("tool");
+        let all = [
+            agent("Elsewhere", elsewhere),
+            agent("Mine", store.join("a").join("1.0.0").join("a")),
+        ];
+        let mut agents = Agents {
+            store: Some(store.clone()),
+            public: Some(Public::default()),
+            ..Agents::default()
+        };
+        let program = store.join("a").join("1.2.0").join("a");
+        let new = program.clone();
+        let work = Task::spawn("install", &Default::default(), move |_| Ok(new));
+        agents
+            .public
+            .as_mut()
+            .unwrap()
+            .installs(offer("a", None), work);
+        while agents.form.is_none() {
+            agents.public_poll(&all);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let form = agents.form.unwrap();
+        let typed = form.typed();
+        assert_eq!(
+            (form.editing.as_deref(), typed.name.as_str()),
+            (Some("Mine"), "Mine")
+        );
+        assert_eq!(typed.program, program.display().to_string());
+        assert_eq!(
+            (typed.keep, typed.asks),
+            (vec!["NORA_KEY".to_owned()], vec!["ask".to_owned()])
+        );
     }
 
     /// What VYRON installed is erased with it, and the person is told before.

@@ -177,7 +177,14 @@ struct Known {
 const KNOWN: &[Known] = &[
     Known {
         file: "vyron-agent/src/public.rs",
-        functions: &["install", "bring", "download", "by_npm", "sweep"],
+        functions: &[
+            "install",
+            "startable",
+            "bring",
+            "download",
+            "by_npm",
+            "sweep",
+        ],
         settled: true,
         why: "the agents installed from the public list, in a folder of VYRON: never in a \
               project",

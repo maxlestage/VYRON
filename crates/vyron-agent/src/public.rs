@@ -259,6 +259,10 @@ pub fn install(
         if !real(&new.join(&program))?.starts_with(real(&new)?) {
             return Err(Trouble::NoProgram);
         }
+        // Only now: before, it could be that of a program elsewhere.
+        if matches!(how, How::File { .. }) {
+            startable(&new.join(&program)).map_err(disk)?;
+        }
         let _ = std::fs::remove_dir_all(&place);
         std::fs::rename(&new, &place).map_err(disk)?;
         Ok(place.join(program))
@@ -267,6 +271,27 @@ pub fn install(
         let _ = std::fs::remove_dir_all(&new);
     }
     done
+}
+
+/// Lets its owner start it, where that is a right of the file.
+fn startable(program: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = program.metadata()?.permissions().mode();
+        std::fs::set_permissions(program, std::fs::Permissions::from_mode(mode | 0o100))?;
+    }
+    let _ = program;
+    Ok(())
+}
+
+/// The program that unpacks. That of Windows itself, which reads every kind:
+/// the one of Git, often found first, does not.
+fn unpacks() -> OsString {
+    let windows = std::env::var_os("SystemRoot").filter(|_| cfg!(windows));
+    let own = windows.map(|root| Path::new(&root).join("System32").join("tar.exe"));
+    let own = own.filter(|program| program.is_file());
+    own.map_or_else(|| "tar".into(), Into::into)
 }
 
 /// Downloads a file, and unpacks it.
@@ -299,20 +324,12 @@ fn bring(
     }
     if packed.is_some() {
         say(Doing::Installs);
-        // Both programs of this name refuse what would go out of the folder.
-        let line = ["tar", "--no-same-owner", "-xf"].map(OsString::from);
-        let mut line = line.to_vec();
-        line.push(file.clone().into());
+        // It refuses what would go out of the folder. By its name alone: a
+        // `C:` before it would be the name of a computer for some.
+        let name = file.file_name().unwrap_or_default().to_owned();
+        let line = vec![unpacks(), "--no-same-owner".into(), "-xf".into(), name];
         run(line, folder, stop)?;
         std::fs::remove_file(&file).map_err(disk)?;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let there = folder.join(program);
-        let mode = there.metadata().map_err(|_| Trouble::NoProgram)?;
-        let mode = std::fs::Permissions::from_mode(mode.permissions().mode() | 0o100);
-        std::fs::set_permissions(&there, mode).map_err(disk)?;
     }
     Ok(program.to_path_buf())
 }
@@ -704,7 +721,12 @@ mod tests {
     #[test]
     fn a_program_out_of_its_folder_is_refused() {
         let folder = Folder::new("link");
-        std::os::unix::fs::symlink("/bin/sh", folder.0.join("helper")).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let other = folder.0.join("other");
+        std::fs::write(&other, "of the person").unwrap();
+        let mode = |mode| std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(&other, mode(0o600)).unwrap();
+        std::os::unix::fs::symlink(&other, folder.0.join("helper")).unwrap();
         let packed = std::process::Command::new("tar")
             .args(["-czf", "a.tgz", "helper"])
             .current_dir(&folder.0)
@@ -722,6 +744,9 @@ mod tests {
             &mut |_| {},
         );
         assert_eq!(done, Err(Trouble::NoProgram));
+        // Nor does it get a right by it.
+        let now = other.metadata().unwrap().permissions().mode();
+        assert_eq!(now & 0o777, 0o600);
     }
 
     /// With a made-up npm, which writes what it was asked and a package of its
