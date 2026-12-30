@@ -1050,7 +1050,12 @@ fn one(
             );
         }
         let left = always.meter.steps_left();
-        if left < 3 {
+        if left == 1 {
+            // What was found would be lost with one more tool.
+            told.push_str(
+                "\n\nOne reply is left: make it finish, with all you found and what is left to do. Whatever else you would do now is lost.",
+            );
+        } else if left < 3 {
             told.push_str(&format!(
                 "\n\n{left} steps left: finish soon, saying what is left to do."
             ));

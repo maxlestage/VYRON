@@ -157,6 +157,27 @@ fn one_that_goes_round_is_told() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// Before its last reply, a model is told that it is the last: what it found
+/// would be lost with one more tool.
+#[test]
+fn the_last_reply_is_told_to_be_the_last() {
+    let root = project("last-reply");
+    let list = || act(json!({"tool": "list_files", "path": "."}));
+    let (endpoint, server) = model(vec![read(), list(), END]);
+    let mut task = task(&endpoint, &root, "Work");
+    task.budget = Budget::steps(3);
+    let (_answer, answers) = mpsc::channel();
+    let mut told = Vec::new();
+    run(task, &AtomicBool::new(false), &answers, |u| told.push(u));
+    let asked = server.join().unwrap();
+    let last = "One reply is left: make it finish";
+    let times = |n: usize| asked[n].matches(last).count();
+    assert_eq!([times(0), times(1), times(2)], [0, 0, 1]);
+    assert!(asked[1].contains("2 steps left: finish soon"));
+    assert!(matches!(outcome(&told), Outcome::Done(_)));
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// A mission taken up again has what was left of it, not all of it again.
 #[test]
 fn what_was_spent_before_counts() {
